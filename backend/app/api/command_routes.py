@@ -164,7 +164,8 @@ def run_scoped_command(
     """Forward a command and request attribution to the scoped command runner.
 
     A null capability is reserved for the one control command that stays available while
-    its capability is disabled.
+    its capability is disabled and for the curation quality, note and edit commands, which
+    no capability gates.
     """
     return _execute_command(
         db,

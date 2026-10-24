@@ -74,6 +74,17 @@ def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
     return INGEST_WORKSPACE_ID
 
 
+def register_scientist_key(monkeypatch) -> tuple[str, str]:
+    """Register a fresh API key as a scientist in the ingest workspace; return it and its name."""
+    api_key = f"curation-scientist-{uuid4()}"
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
+    register_ingest_principal(api_key, role="scientist")
+    with SessionLocal() as db:
+        name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
+    return api_key, name
+
+
 def create_run(name: str) -> str:
     with SessionLocal() as db:
         run = Run(

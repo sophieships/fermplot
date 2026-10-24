@@ -10,7 +10,9 @@ from pydantic import ValidationError
 
 from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, Measurement, MeasurementNormalized, Run
+from app.models.domain import (
+    CommandReceipt, CurationAction, Measurement, MeasurementNormalized, Run,
+)
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import (
     CurationConflictError,
@@ -27,6 +29,7 @@ from tests.unit_resolution_support import (
     create_run,
     ingest,
     prepare_ingest_env,
+    register_scientist_key,
 )
 
 
@@ -116,9 +119,8 @@ class FakeCorrectionService:
 
 
 @pytest.fixture
-def curation_client(monkeypatch, api_client, principal_factory):
+def fake_curation(monkeypatch):
     FakeCorrectionService.instances = []
-    db = MagicMock()
     monkeypatch.setattr(
         "app.api.endpoints.curation.CorrectionService",
         FakeCorrectionService,
@@ -137,13 +139,26 @@ def curation_client(monkeypatch, api_client, principal_factory):
         "app.api.endpoints.curation.bump_run_data_revisions",
         fake_bump,
     )
-    db.revision_calls = revision_calls
+    return revision_calls
+
+
+@pytest.fixture
+def curation_client(fake_curation, api_client, principal_factory):
+    db = MagicMock()
+    db.revision_calls = fake_curation
     actor = principal_factory("scientist", display_name="curator")
     return api_client(principal=actor, authorization=actor, db=db), db
 
 
-def test_mark_invalid_endpoint_calls_correction_service(curation_client):
-    client, db = curation_client
+@pytest.fixture
+def scoped_curation_client(requires_postgres, client, fake_curation, monkeypatch):
+    api_key, actor_name = register_scientist_key(monkeypatch)
+    return client, {"X-Api-Key": api_key}, fake_curation, actor_name
+
+
+@pytest.mark.integration
+def test_mark_invalid_endpoint_calls_correction_service(scoped_curation_client):
+    client, headers, revision_calls, actor_name = scoped_curation_client
     measurement_id = uuid4()
 
     response = client.post(
@@ -153,6 +168,7 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
             "reason": "Probe fouling",
             "selection_query": {"run_id": "run-1"},
         },
+        headers=headers,
     )
 
     assert response.status_code == 200
@@ -165,12 +181,14 @@ def test_mark_invalid_endpoint_calls_correction_service(curation_client):
     call_name, measurement_ids, kwargs = service.calls[0]
     assert call_name == "mark_invalid"
     assert measurement_ids == [measurement_id]
-    assert kwargs["ctx"].actor_name == "curator"
+    assert kwargs["ctx"].actor_name == actor_name
     assert kwargs["ctx"].source == "http"
     assert kwargs["reason"] == "Probe fouling"
     assert kwargs["selection_query"] == {"run_id": "run-1"}
-    db.commit.assert_called_once()
-    assert len(db.revision_calls) == 1
+    with SessionLocal() as db:
+        receipts = [(row.operation, row.result_id) for row in db.query(CommandReceipt)]
+    assert receipts == [("curation.mark_invalid", UUID(body["id"]))]
+    assert len(revision_calls) == 1
 
 
 def test_edit_value_endpoint_requires_exactly_one_value(curation_client):

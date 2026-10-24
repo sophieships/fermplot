@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from typing import Annotated
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, Header, Query, Request
+from pydantic import BaseModel
 from sqlalchemy import func, text
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import run_scoped_command
 from app.api.endpoints.data import curation_rows_query
 from app.core.authorization import (
     active_workspace,
@@ -47,6 +49,7 @@ from app.schemas.curation import (
     ReverseActionRequest,
 )
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
     CurationConflictError, CurationError, RemapMetricError, SynchronousRemapError,
@@ -108,6 +111,39 @@ def _mutation_response(db: Session, action: CurationAction) -> CurationMutationR
         **_action_response(action).model_dump(),
         run_data_revisions=list(revisions),
     )
+
+
+def _run_curation_command(
+    request: Request,
+    db: Session,
+    actor: Principal,
+    operation: str,
+    payload: BaseModel,
+    write: Callable[[CommandContext], CurationActionResponse],
+) -> CurationActionResponse:
+    """Stage one correction under the scoped command's lock, live authority and receipt."""
+    written: list[CurationActionResponse] = []
+
+    def handler(context: CommandContext) -> CommandResult:
+        written.append(write(context))
+        return CommandResult(200, "curation_action", written[0].id, None, None)
+
+    run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation=operation,
+            idempotency_key=str(uuid4()),
+            path={},
+            body=payload.model_dump(mode="json"),
+        ),
+        handler=handler,
+        check_visibility=lambda: None,
+        minimum_role="scientist",
+        capability=None,
+    )
+    return written[0]
 
 
 def _execute_remap_request(
@@ -216,20 +252,15 @@ def mark_measurements_invalid(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as invalid through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        action = _correction_service(db, actor).mark_invalid(
+    return _run_curation_command(
+        request, db, actor, "curation.mark_invalid", payload,
+        lambda context: _mutation_response(db, _correction_service(db, actor).mark_invalid(
             payload.measurement_ids,
-            ctx=ctx,
+            ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
-        )
-        response = _mutation_response(db, action)
-        db.commit()
-    except CurationError:
-        db.rollback()
-        raise
-    return response
+        )),
+    )
 
 
 @router.post(
@@ -245,20 +276,15 @@ def mark_measurements_suspect(
     db: Session = Depends(get_db),
 ):
     """Mark curated measurements as suspect through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        action = _correction_service(db, actor).mark_suspect(
+    return _run_curation_command(
+        request, db, actor, "curation.mark_suspect", payload,
+        lambda context: _mutation_response(db, _correction_service(db, actor).mark_suspect(
             payload.measurement_ids,
-            ctx=ctx,
+            ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
-        )
-        response = _mutation_response(db, action)
-        db.commit()
-    except CurationError:
-        db.rollback()
-        raise
-    return response
+        )),
+    )
 
 
 @router.post(
@@ -274,20 +300,15 @@ def restore_measurement_quality(
     db: Session = Depends(get_db),
 ):
     """Restore curated measurements to good quality through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        action = _correction_service(db, actor).restore_quality(
+    return _run_curation_command(
+        request, db, actor, "curation.restore_quality", payload,
+        lambda context: _mutation_response(db, _correction_service(db, actor).restore_quality(
             payload.measurement_ids,
-            ctx=ctx,
+            ctx=context.audit,
             reason=payload.reason,
             selection_query=payload.selection_query,
-        )
-        response = _mutation_response(db, action)
-        db.commit()
-    except CurationError:
-        db.rollback()
-        raise
-    return response
+        )),
+    )
 
 
 @router.post(
@@ -303,20 +324,16 @@ def add_deviation_note(
     db: Session = Depends(get_db),
 ):
     """Record a ledger-only deviation note through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        action = _correction_service(db, actor).add_deviation_note(
+    return _run_curation_command(
+        request, db, actor, "curation.deviation_note", payload,
+        lambda context: _action_response(_correction_service(db, actor).add_deviation_note(
             payload.measurement_ids,
-            ctx=ctx,
+            ctx=context.audit,
             note=payload.note,
             reason=payload.reason,
             selection_query=payload.selection_query,
-        )
-        db.commit()
-    except CurationError:
-        db.rollback()
-        raise
-    return _action_response(action)
+        )),
+    )
 
 
 @router.post(
@@ -333,22 +350,17 @@ def edit_measurement_value(
     db: Session = Depends(get_db),
 ):
     """Edit one curated measurement value through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        action = _correction_service(db, actor).edit_value(
+    return _run_curation_command(
+        request, db, actor, "curation.edit_value", payload,
+        lambda context: _mutation_response(db, _correction_service(db, actor).edit_value(
             measurement_id,
-            ctx=ctx,
+            ctx=context.audit,
             reason=payload.reason,
             value_numeric=payload.value_numeric,
             value_text=payload.value_text,
             value_json=payload.value_json,
-        )
-        response = _mutation_response(db, action)
-        db.commit()
-    except CurationError:
-        db.rollback()
-        raise
-    return response
+        )),
+    )
 
 
 @router.post(
