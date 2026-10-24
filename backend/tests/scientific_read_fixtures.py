@@ -64,8 +64,9 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
         Measurement.measurement_type_id.isnot(None),
     )
     # Migration tests seed this fixture at revisions before the curated condition exists;
-    # at head the loaded condition must travel with the row into its re-insert.
-    columns = {column["name"] for column in inspect(db.get_bind()).get_columns("measurements")}
+    # at head the loaded condition must travel with the row into its re-insert. Inspecting
+    # on the session's own connection keeps a caller's table lock from blocking the lookup.
+    columns = {column["name"] for column in inspect(db.connection()).get_columns("measurements")}
     load = [] if "value_condition" in columns else [defer(Measurement.value_condition)]
     rows = db.scalars(
         select(Measurement).where(*unevidenced).options(*load).order_by(Measurement.id)
