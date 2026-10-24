@@ -46,12 +46,14 @@ def _seed_two_runs(engine, *, minutes: int) -> UUID:
     with Session(engine) as session:
         session.add(Workspace(id=workspace_id, slug=f"run-ts-{workspace_id}", name="Run ts"))
         session.flush()
-        session.add_all([
-            Run(id=run_id, workspace_id=workspace_id, name="Run", origin_ts_utc=origin,
-                origin_kind="derived")
-            for run_id in (older_run_id, newer_run_id)
-        ])
-        session.flush()
+        for run_id in (older_run_id, newer_run_id):
+            session.execute(
+                text(
+                    "INSERT INTO runs (id, workspace_id, name, origin_ts_utc, origin_kind) "
+                    "VALUES (:id, :workspace_id, 'Run', :origin, 'derived')"
+                ),
+                {"id": run_id, "workspace_id": workspace_id, "origin": origin},
+            )
         type_id = session.execute(
             text(
                 "INSERT INTO measurement_types (code, name, current_version) "

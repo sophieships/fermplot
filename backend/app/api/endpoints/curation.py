@@ -52,6 +52,7 @@ from app.services.curation_errors import (
     CurationConflictError, CurationError, RemapMetricError, SynchronousRemapError,
 )
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
 router = APIRouter()
 
@@ -101,6 +102,8 @@ def _mutation_response(db: Session, action: CurationAction) -> CurationMutationR
         workspace_id=action.workspace_id,
         run_ids=run_ids,
     )
+    for run in db.query(Run).filter(Run.id.in_(run_ids)):
+        refresh_run_temporal_boundaries(db, run)
     return CurationMutationResponse(
         **_action_response(action).model_dump(),
         run_data_revisions=list(revisions),

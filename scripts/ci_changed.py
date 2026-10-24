@@ -33,6 +33,8 @@ GATE_DEFINITION = (
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
     "scripts/pack_ambr_station.py",
+    "scripts/ops/pg-backup-to-s3.sh",
+    "infra/alpha/bootstrap-host.sh",
 )
 
 # Contract files the backend tests read; the rest of docs/ is prose no test reads.

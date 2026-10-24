@@ -8,7 +8,6 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
 from fastapi.responses import FileResponse
 from sqlalchemy import (
-    func,
     union_all,
 )
 from sqlalchemy.orm import Session
@@ -31,7 +30,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
-from app.core.elapsed import elapsed_hours, validate_hour_window
+from app.core.elapsed import validate_hour_window
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
@@ -47,7 +46,6 @@ from app.db.database import (
 )
 from app.models.domain import (
     AuditAction,
-    Measurement,
     ProcessPhase,
     Run,
     RunEvent,
@@ -62,6 +60,7 @@ from app.schemas.series import (
 from app.schemas.runs import (
     MAX_SEED,
     MIN_SEED,
+    RUN_DETAIL_REPRESENTATION,
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
@@ -157,49 +156,6 @@ STRICT_COMPATIBILITY_WARNING_CODES = {
 }
 
 
-def _duration_from_timestamps(start: datetime | None, end: datetime | None) -> float | None:
-    """Hours between a run's absolute start and end, or None when either is missing.
-
-    A negative span means the two columns disagree and is returned as None.
-    """
-    if start is None or end is None:
-        return None
-    hours = elapsed_hours(end, start)
-    return hours if hours >= 0 else None
-
-
-def _measured_durations(db: Session, actor: Principal, run_ids: list) -> dict[str, float]:
-    """Elapsed hours per run, from the extent of its curated `time_hours` axis."""
-    if not run_ids:
-        return {}
-    rows = (
-        scope_workspace_query(
-            db.query(
-                Measurement.run_id,
-                func.min(Measurement.time_hours),
-                func.max(Measurement.time_hours),
-            ),
-            Measurement.workspace_id,
-            actor,
-        )
-        .filter(
-            Measurement.run_id.in_(run_ids),
-            Measurement.quality.in_(DEFAULT_QUALITY_FILTER),
-        )
-        .group_by(Measurement.run_id)
-        .all()
-    )
-    durations: dict[str, float] = {}
-    for run_id, lowest, highest in rows:
-        if lowest is None or highest is None:
-            continue
-        span = float(highest) - float(lowest)
-        # `>`, not `>=`: a single reading has extent zero, which is not a duration.
-        if span > 0:
-            durations[str(run_id)] = span
-    return durations
-
-
 def _run_list_item_from_row(row) -> RunListItem:
     return RunListItem(
         id=str(row.id),
@@ -225,7 +181,7 @@ def _run_list_item_from_row(row) -> RunListItem:
         campaign=row.campaign,
         seed=row.seed,
         tags=row.tags,
-        duration_hours=_duration_from_timestamps(row.run_start_ts_utc, row.run_end_ts_utc),
+        duration_hours=row.duration_hours,
     )
 
 
@@ -269,9 +225,7 @@ def _run_summary_from_model(run: Run) -> RunSummary:
             if isinstance(tags, list) and all(isinstance(tag, str) and len(tag) > 0 for tag in tags)
             else None
         ),
-        # No measurement-extent fallback here; the list route fills it in with one grouped
-        # query for the whole page.
-        duration_hours=_duration_from_timestamps(run.run_start_ts_utc, run.run_end_ts_utc),
+        duration_hours=run.duration_hours,
     )
 
 
@@ -410,21 +364,8 @@ def list_runs(
         )
         phase.annotate(row_count=len(rows))
 
-    with performance_phase("python_transform"):
-        summaries = [_run_list_item_from_row(row) for row in rows]
-    # Only runs without an absolute span, so a workspace with real timestamps never pays
-    # for the measurement scan.
-    without_timestamps = [
-        row.id
-        for row, summary in zip(rows, summaries, strict=True)
-        if summary.duration_hours is None
-    ]
-    with performance_phase("db_fetch"):
-        measured = _measured_durations(db, actor, without_timestamps)
     with performance_phase("python_transform") as phase:
-        for summary in summaries:
-            if summary.duration_hours is None:
-                summary.duration_hours = measured.get(summary.id)
+        summaries = [_run_list_item_from_row(row) for row in rows]
         phase.annotate(output_run_count=len(summaries))
 
     with performance_phase("response_model_validation"):
@@ -741,7 +682,8 @@ def get_run(
 
     catalog_fingerprint = scientific_catalog_fingerprint(db)
     identity = (
-        f"{run.id}:{run.data_revision}:{run.updated_at.isoformat()}:{catalog_fingerprint}"
+        f"{RUN_DETAIL_REPRESENTATION}:{run.id}:{run.data_revision}:"
+        f"{run.updated_at.isoformat()}:{catalog_fingerprint}"
     ).encode()
     etag = f'"{sha256_hex(identity)}"'
     cache_headers = {

@@ -3,7 +3,7 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session, defer
 
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
@@ -27,8 +27,13 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
             unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
             metric = MeasurementType(id=uuid4(), code="migration_metric", name="Migration metric",
                                      default_unit_id=unit.id)
-            run = Run(id=uuid4(), workspace_id=workspace_id, name="Fingerprint migration")
-            db.add_all([metric, run])
+            run_id = db.execute(
+                text("INSERT INTO runs (workspace_id, name) "
+                     "VALUES (:workspace_id, 'Fingerprint migration') RETURNING id"),
+                {"workspace_id": workspace_id},
+            ).scalar_one()
+            run = db.get(Run, run_id, options=[defer(Run.duration_hours)])
+            db.add(metric)
             db.flush()
             for ordinal in range(4):
                 db.add(Measurement(run_id=run.id, workspace_id=workspace_id,
@@ -75,7 +80,6 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     result.result_metadata = {REVIEW_KEY: review}
                 db.add(result)
             db.commit()
-            run_id = run.id
 
         upgraded = _alembic(target, "upgrade", REVISION)
         assert upgraded.returncode == 0, upgraded.stderr

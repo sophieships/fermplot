@@ -90,15 +90,8 @@ export function mergeVisibleSelection(
 
 const NUMERIC_CELL = 'text-right font-variant-numeric tabular-nums';
 
-function buildColumns(options: {
-  density: RunsDensity;
-  onCompareRun: (run: RunView) => void;
-  runColumns: readonly ReturnType<typeof helper.display>[];
-  metricColumns: readonly ReturnType<typeof helper.display>[];
-  narrow: boolean;
-}) {
-  const { density, onCompareRun, runColumns, metricColumns, narrow } = options;
-  const columns = helper.columns([
+function buildOwnColumns(density: RunsDensity, onCompareRun: (run: RunView) => void) {
+  const leading = helper.columns([
     helper.display({
       id: 'select',
       size: 36,
@@ -146,7 +139,8 @@ function buildColumns(options: {
         return status ? <StatusBadge status={status} className="h-5 px-2 py-0" /> : null;
       },
     }),
-    ...runColumns,
+  ]);
+  const timing = helper.columns([
     helper.accessor((row) => row.data?.startTime, {
       id: 'start_time',
       header: 'Started',
@@ -172,41 +166,51 @@ function buildColumns(options: {
         </span>
       ),
     }),
-    ...metricColumns,
-    helper.display({
-      id: 'actions',
-      size: 100,
-      meta: { width: 100, align: 'right' },
-      header: () => <span className="sr-only">Row actions</span>,
-      cell: ({ row }) => {
-        const run = row.original.data;
-        if (!run) return null;
-        return (
-          // hover *and* focus-within, never hover-only: keyboard focus must reveal the actions too.
-          <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
-            <Link
-              href={`/runs/${run.id}`}
-              prefetch={false}
-              onClick={(event) => event.stopPropagation()}
-              className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
-            >
-              Open
-            </Link>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onCompareRun(run);
-              }}
-              className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
-            >
-              Compare
-            </button>
-          </span>
-        );
-      },
-    }),
   ]);
+  const actions = helper.display({
+    id: 'actions',
+    size: 100,
+    meta: { width: 100, align: 'right' },
+    header: () => <span className="sr-only">Row actions</span>,
+    cell: ({ row }) => {
+      const run = row.original.data;
+      if (!run) return null;
+      return (
+        // hover *and* focus-within, never hover-only: keyboard focus must reveal the actions too.
+        <span className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover/row:opacity-100 group-focus-within/row:opacity-100">
+          <Link
+            href={`/runs/${run.id}`}
+            prefetch={false}
+            onClick={(event) => event.stopPropagation()}
+            className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
+          >
+            Open
+          </Link>
+          <button
+            type="button"
+            onClick={(event) => {
+              event.stopPropagation();
+              onCompareRun(run);
+            }}
+            className="text-primary hover:bg-accent focus-visible:ring-ring flex h-[22px] items-center rounded px-1.5 text-xs font-medium outline-none focus-visible:ring-2"
+          >
+            Compare
+          </button>
+        </span>
+      );
+    },
+  });
+  return { leading, timing, actions };
+}
+
+function assembleColumns(options: {
+  own: ReturnType<typeof buildOwnColumns>;
+  runColumns: readonly ReturnType<typeof helper.display>[];
+  metricColumns: readonly ReturnType<typeof helper.display>[];
+  narrow: boolean;
+}) {
+  const { own, runColumns, metricColumns, narrow } = options;
+  const columns = [...own.leading, ...runColumns, ...own.timing, ...metricColumns, own.actions];
   // Dropped, not hidden: a hidden column still adds its min-width to the scroll width.
   return narrow ? columns.filter((column) => column.meta?.droppable !== true) : columns;
 }
@@ -322,9 +326,12 @@ export function RunsTable({
   // vertical scrollbar.
   const cardRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrowContainer(cardRef, NARROW_CONTAINER_WIDTH);
+  // Memoised apart from the summary columns, which change when the summaries load: a new
+  // `cell` function remounts its column and takes keyboard focus off a run link.
+  const own = useMemo(() => buildOwnColumns(density, compareRun), [compareRun, density]);
   const columns = useMemo(
-    () => buildColumns({ density, onCompareRun: compareRun, runColumns, metricColumns, narrow }),
-    [compareRun, density, metricColumns, narrow, runColumns]
+    () => assembleColumns({ own, runColumns, metricColumns, narrow }),
+    [metricColumns, narrow, own, runColumns]
   );
 
   // TanStack's `rowSelection` is the visible page only; the workspace-wide set lives in

@@ -10,6 +10,7 @@
   "origin_kind": "derived",
   "run_start_ts_utc": "2025-11-02T07:15:00Z",
   "run_end_ts_utc": "2025-11-02T12:15:00Z",
+  "duration_hours": 5.0,
   "metadata": null,
   "experiment_id": null,
   "created_at": "2026-09-02T00:00:00Z",

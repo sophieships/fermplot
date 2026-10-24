@@ -437,12 +437,11 @@ describe('clockSpanFallbackNotice', () => {
     );
   });
 
-  it('measures a run from its recorded start and end, not from the requested metric’s points', () => {
-    // Two 48 h runs overlap; their assay points are an hour apart and one point each.
+  it('measures a run by its stored duration, not by the requested metric’s points', () => {
+    // Two 48 h runs; their assay points are an hour apart and one point each.
     const runs = [RUN_A, RUN_B].map((id) => ({
       id,
-      run_start_ts_utc: '2026-01-10T00:00:00Z',
-      run_end_ts_utc: '2026-01-12T00:00:00Z',
+      duration_hours: 48,
     })) as RunComparisonResponse['runs'];
     expect(
       clockSpanFallbackNotice({

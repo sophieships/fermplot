@@ -245,6 +245,7 @@ def run_detail_read(db: Session, run: Run) -> RunDetail:
         origin_kind=run.origin_kind,
         run_start_ts_utc=run.run_start_ts_utc,
         run_end_ts_utc=run.run_end_ts_utc,
+        duration_hours=run.duration_hours,
         metadata=run.run_metadata,
         experiment_id=str(run.experiment_id) if run.experiment_id else None,
         created_at=run.created_at,
