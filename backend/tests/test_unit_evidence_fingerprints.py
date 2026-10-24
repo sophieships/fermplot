@@ -86,3 +86,21 @@ def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres
         db.flush()
         with pytest.raises(ValueError, match="cycle"):
             unit_evidence_fingerprints(db)
+
+
+def test_stale_total_is_a_separate_command_from_the_startup_seed(authored_run):
+    from click.testing import CliRunner
+
+    from app.db.seeds.runner import cli
+
+    with SessionLocal() as db:
+        db.scalar(select(Unit).where(Unit.symbol == "mg/L")).set_conversion_factor(Fraction(1, 100))
+        db.commit()
+
+    seeded = CliRunner().invoke(cli, ["metrics"])
+    counted = CliRunner().invoke(cli, ["stale-count"])
+
+    assert seeded.exit_code == 0, seeded.output
+    assert "stale" not in seeded.output
+    assert counted.exit_code == 0, counted.output
+    assert counted.output.startswith("2 stale normalized rows outside archived workspaces")
