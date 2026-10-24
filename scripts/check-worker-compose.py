@@ -163,6 +163,13 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         if service.get("restart") != "unless-stopped"
     )
     assert not unrestarted, f"{', '.join(unrestarted)} would stay down after a host reboot"
+    unbounded = sorted(
+        name
+        for name, service in config["services"].items()
+        if (logging := service.get("logging") or {}).get("driver") not in ("json-file", "local")
+        or not {"max-size", "max-file"} <= set(logging.get("options") or {})
+    )
+    assert not unbounded, f"{', '.join(unbounded)} would log to the root volume without bound"
     routed = sorted(
         name
         for name in config["services"]["frontend"]["networks"]

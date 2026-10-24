@@ -98,6 +98,10 @@ Already on the box; do not redo:
 `nofail` is required: without it a detached data volume stops the box booting into
 anything reachable over SSH.
 
+Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
+three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`
+reads the rotated files too, and anything older is gone.
+
 The instance, volumes, EIP, security group, role, SES and backup policies and the DNS
 record are Terraform in `infra/alpha/`. State is local and outside the repository at
 `~/.local/state/fermplot-alpha-infra/terraform.tfstate`; losing it orphans the resources.
