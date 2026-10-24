@@ -145,6 +145,25 @@ def value_condition_checks(table: str) -> tuple[CheckConstraint, CheckConstraint
             name=f"chk_{table}_value_condition_numeric",
         ),
     )
+
+
+CURATED_FINITE_VALUE_SQL = (
+    "(value_numeric IS NOT NULL AND value_numeric <> 'NaN'::double precision)"
+)
+
+
+def curated_value_condition_checks() -> tuple[CheckConstraint, CheckConstraint]:
+    """Pair ``finite`` with a finite curated value; NaN is the curated no-reading marker."""
+    return (
+        CheckConstraint(
+            vocabulary_check("value_condition", ValueCondition),
+            name="chk_measurements_value_condition",
+        ),
+        CheckConstraint(
+            f"(value_condition = 'finite') = {CURATED_FINITE_VALUE_SQL}",
+            name="chk_measurements_value_condition_numeric",
+        ),
+    )
 # `incompatible` is a normalized row's record of a conversion that was refused; a mapping
 # never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
 MAPPING_UNIT_RESOLUTION_STATES = tuple(
@@ -946,6 +965,7 @@ class Measurement(Base):
             no_infinity_check("value_numeric", nullable=True),
             name="chk_measurements_value_numeric_not_infinite",
         ),
+        *curated_value_condition_checks(),
         Index(
             "idx_measurements_run_type_time",
             "run_id",
@@ -1061,6 +1081,9 @@ class Measurement(Base):
         UUID(as_uuid=True),
         ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
         nullable=True,
+    )
+    value_condition = Column(
+        String(20), nullable=False, default=ValueCondition.FINITE.value, server_default="finite"
     )
     ingestion_job_id = Column(
         UUID(as_uuid=True),

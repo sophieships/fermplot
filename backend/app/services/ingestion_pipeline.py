@@ -1454,11 +1454,12 @@ class IngestionPipeline:
                     time_source=norm.time_source,
                     timezone=norm.timezone,
                     unit_id=norm.unit_id,
-                    # The curated table stores exactly one value per row; NaN is its
-                    # existing no-reading marker, and the normalized row keeps the condition.
+                    # The curated table stores exactly one value per row, so an unavailable
+                    # observation keeps NaN in the value column beside its condition.
                     value_numeric=norm.value_numeric
                     if norm.value_condition == ValueCondition.FINITE
                     else float("nan"),
+                    value_condition=norm.value_condition,
                     quality=norm.quality,
                     measurement_metadata={
                         "variable_name": mt.code if mt else "",
