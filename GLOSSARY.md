@@ -6,8 +6,18 @@ concept; the synonyms listed under a term are not used in code, copy or document
 ## Workspace
 
 The owner of private product data: runs, studies, artifacts, boards and their evidence.
-A person acts in one workspace at a time. Catalogue entries, roles and settings are not
-owned by a workspace; they are **global**.
+A person or service acts in one workspace at a time. Catalogue entries, roles and settings are not
+owned by a workspace; they are **platform** data, global to every workspace.
+Not: tenant, organization, project.
+
+## Principal, membership and role
+
+A **principal** is whoever acts: a signed-in user, or a service principal that holds an
+API key. The local MCP adapter acts as the user who issued its delegated credential. A
+**membership** admits one principal to one workspace with one **role**: `viewer`,
+`technician`, `scientist` or `admin`. A **platform admin** is a grant outside any
+workspace that allows platform writes.
+Not: account, tenant user.
 
 ## Run
 
@@ -95,19 +105,22 @@ catalogue's **fingerprint**, so a result can be reproduced.
 ## Data revision
 
 A counter on a run that moves only when what a reader of its observations would see has
-changed: a new generation, a curation, a phase or event edit. A reader at one revision
+changed: a new generation, a curation, a phase or event edit, a new time origin. A reader at one revision
 sees one consistent run. Not: version, updated-at, ETag.
 
 ## Command and receipt
 
-A **command** is one requested change to a workspace's data, named by an operation and an
-idempotency key. A **receipt** is the durable record that the command was applied: what it
-produced and the data revision it left. Retrying a command returns its receipt. A command
-that is refused leaves no receipt.
+A **command** is one requested change to a workspace's data, named by an **operation**
+such as `run.archive` and an **idempotency key**, a string the client makes once per
+intended change and sends again on every retry. A **receipt** is the durable record that
+the command was applied: what it produced and the data revision it left. Retrying a
+command returns its receipt. A command that is refused leaves no receipt.
+Not: mutation, request id, transaction.
 
 ## Audit ledger
 
-The append-only, hash-chained record of every command, with what changed before and after.
+The append-only, hash-chained record of every command that changed data, with what
+changed before and after.
 The ledger is evidence; it is not consulted to answer a product read.
 
 ## Artifact, board and report
