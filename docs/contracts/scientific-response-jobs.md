@@ -501,3 +501,15 @@ Each summary member carries `tied`, true when another eligible member of the com
 ranked cohort has the same dense rank and false for unranked objectives. It is computed
 before member paging, so a tie that straddles a page boundary is reported on both pages;
 viewers read the field rather than comparing ranks within a page.
+
+## Ungated curation commands (2026-10-23)
+
+The command executor also runs five curation commands without a capability, because no
+capability gates curation: `curation.mark_invalid`, `curation.mark_suspect`,
+`curation.restore_quality`, `curation.deviation_note` and `curation.edit_value`. Every
+other gate still applies to them: the advisory lock, live workspace authority, receipt
+replay, the command deadline and the final credential check; visibility comes from the
+workspace-scoped lookups inside each handler. The five are named in
+`UNGATED_OPERATIONS` (`app/services/command_receipts.py`) beside the run and sample
+commands and `response_job.cancel`; every operation outside that set still requires a
+capability.

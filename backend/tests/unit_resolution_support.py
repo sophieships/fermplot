@@ -81,10 +81,20 @@ def keyed(headers: dict[str, str]) -> dict[str, str]:
     return {**headers, "Idempotency-Key": str(uuid4())}
 
 
-def authorize_ingest_api_key(monkeypatch, api_key: str) -> None:
+def authorize_ingest_api_key(monkeypatch, api_key: str, *, role: str = "admin") -> None:
     """Accept ``api_key`` on the API and register its ingest principal."""
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key)
+    register_ingest_principal(api_key, role=role)
+
+
+def register_scientist_key(monkeypatch) -> tuple[str, str]:
+    """Register a fresh API key as a scientist in the ingest workspace; return it and its name."""
+    api_key = f"curation-scientist-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, api_key, role="scientist")
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    with SessionLocal() as db:
+        name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
+    return api_key, name
 
 
 def create_run(name: str) -> str:

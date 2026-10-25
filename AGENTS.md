@@ -104,7 +104,7 @@ study and revision names, and timestamp column defaults.
   takes the advisory lock, re-checks live workspace authority and records a receipt;
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
-  `db.commit()` (as in `api/endpoints/curation.py`) is not copied into new code.
+  `db.commit()` (as in `api/endpoints/metric_mappings.py`) is not copied into new code.
   Global writes (settings, units, metrics, users, access requests) go through
   `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
   instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
