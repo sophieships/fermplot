@@ -75,11 +75,11 @@ const TemplatePreviewItemSchema = z
     item_key: z.string(),
     kind: ArtifactKindNameSchema,
     title: z.string(),
-    payload: z.record(z.unknown()).nullable(),
+    payload: z.record(z.string(), z.unknown()).nullable(),
     payload_bytes: z.number().int().positive(),
     definition_hash: DigestSchema.nullable().default(null),
     input_vector_hash: DigestSchema.nullable().default(null),
-    warnings: z.array(z.record(z.unknown())),
+    warnings: z.array(z.record(z.string(), z.unknown())),
     cites: z.array(z.string()),
   })
   .strict();

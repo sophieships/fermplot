@@ -138,7 +138,7 @@ export const BoardReadSchema = z
     record_revision: z.number().int().positive(),
     item_count: z.number().int().min(0).max(BOARD_ITEM_LIMIT),
     template: BoardTemplateProvenanceSchema.nullable(),
-    template_bindings: z.record(z.unknown()).nullable(),
+    template_bindings: z.record(z.string(), z.unknown()).nullable(),
     creator: ArtifactAttributionSchema,
     authorship: AuthorshipSchema,
     created_at: DatetimeSchema,
