@@ -361,7 +361,7 @@ export const KpiPayloadSchema = z
     unit_symbol: z.string().nullable(),
     candidate_count: CountSchema,
     eligible_count: CountSchema,
-    exclusions: z.record(CountSchema),
+    exclusions: z.record(z.string(), CountSchema),
     contributors: z.array(KpiContributorSchema),
   })
   .strict();
@@ -370,7 +370,7 @@ export const KpiPayloadSchema = z
 const ArtifactWarningSchema = z.object({
   code: z.string().min(1),
   message: z.string().min(1),
-  detail: z.record(z.unknown()).nullish(),
+  detail: z.record(z.string(), z.unknown()).nullish(),
 });
 
 const ResolvedCitationSchema = z
@@ -418,8 +418,8 @@ const ArtifactKindReadSchema = z
     renderer_profile: z.string().min(1),
     renderer_build: z.string().min(1),
     supports_async_preparation: z.boolean(),
-    spec_schema: z.record(z.unknown()),
-    payload_schema: z.record(z.unknown()),
+    spec_schema: z.record(z.string(), z.unknown()),
+    payload_schema: z.record(z.string(), z.unknown()),
   })
   .strict();
 
@@ -484,7 +484,7 @@ const ArtifactManifestReadSchema = z
     manifest_kind: z.enum(['series_selection:v1', 'prepared_study:v1', 'citations:v1']),
     schema_version: z.literal(1),
     root_sha256: DigestSchema,
-    selection: z.record(z.unknown()),
+    selection: z.record(z.string(), z.unknown()),
     catalog_fingerprint: DigestSchema.nullable(),
     catalogue_epoch: z.number().int().nullable(),
     discovered_series_count: z.number().int().nullable(),
@@ -506,7 +506,7 @@ export const ArtifactMaterializationReadSchema = z
     id: UuidSchema,
     artifact_id: UuidSchema,
     version_id: UuidSchema,
-    payload: z.record(z.unknown()),
+    payload: z.record(z.string(), z.unknown()),
     payload_bytes: z.number().int().positive(),
     payload_hash: DigestSchema,
     presentation_hash: DigestSchema,
@@ -581,7 +581,7 @@ export const ArtifactPreviewReadSchema = z
     kind: ArtifactKindNameSchema,
     definition_hash: DigestSchema,
     input_vector_hash: DigestSchema,
-    payload: z.record(z.unknown()),
+    payload: z.record(z.string(), z.unknown()),
     payload_bytes: z.number().int().positive(),
     warnings: z.array(ArtifactWarningSchema),
     renderer_profile: z.string().min(1),

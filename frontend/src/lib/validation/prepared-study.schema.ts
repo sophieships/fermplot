@@ -151,7 +151,7 @@ export const RetainedWindowSchema = z
     end_hours: z.number().finite().nullable(),
     event_hours: z.number().finite().nullable(),
     reason: ReasonCodeSchema.nullable(),
-    evidence: z.record(JsonValueSchema),
+    evidence: z.record(z.string(), JsonValueSchema),
   })
   .strict();
 

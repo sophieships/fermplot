@@ -49,7 +49,7 @@ export const SessionCapabilitiesSchema = z
         screening: CapabilityStateSchema,
       })
       .strict(),
-    limits: z.record(CountSchema),
+    limits: z.record(z.string(), CountSchema),
     delegated: DelegatedAuthoritySchema.nullable(),
   })
   .strict();

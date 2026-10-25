@@ -32,7 +32,7 @@ export const ReportExportReadSchema = z
         sha256: DigestSchema,
         filename: z.string(),
         renderer_build: DigestSchema,
-        digests: z.record(z.string()),
+        digests: z.record(z.string(), z.string()),
         created_at: DatetimeSchema,
       })
       .strict()

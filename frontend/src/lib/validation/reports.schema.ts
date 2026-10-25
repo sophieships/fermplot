@@ -132,7 +132,7 @@ const ManifestWarningSchema = z
     code: z.string().min(1).max(64),
     message: z.string().min(1).max(500),
     item_key: z.string().regex(MANIFEST_ITEM_KEY).nullable().default(null),
-    detail: z.record(z.unknown()).default({}),
+    detail: z.record(z.string(), z.unknown()).default({}),
   })
   .strict();
 
@@ -179,7 +179,7 @@ const PublicationItemSchema = z
     payload_hash: DigestSchema,
     presentation_hash: DigestSchema,
     input_vector_hash: DigestSchema,
-    payload: z.record(z.unknown()),
+    payload: z.record(z.string(), z.unknown()),
     warnings: z.array(ManifestWarningSchema).max(64),
     captured_renderer_profile: z.string().min(1).max(32),
     captured_renderer_build: z.string().min(1).max(64),

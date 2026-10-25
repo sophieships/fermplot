@@ -67,7 +67,7 @@ const ScalarSnapshotContextSchema = z
     plan: RetainedPlanIdentitySchema,
     spec: ScientificSpecV1Schema,
     rate: RetainedRateContextSchema.optional(),
-    metric: z.record(JsonValueSchema),
+    metric: z.record(z.string(), JsonValueSchema),
     units: z.array(RetainedUnitSchema),
     acquisition: AcquisitionReadSchema.nullable(),
     acquisition_reason: ReasonCodeSchema.nullable(),
