@@ -16,10 +16,11 @@ from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from pydantic import TypeAdapter, ValidationError
-from sqlalchemy import select, tuple_
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
@@ -44,7 +45,7 @@ from app.schemas.boards import (
     BoardDocument,
 )
 from app.core.digests import ARTIFACT_V1, canonical_bytes
-from app.services.artifacts import decode_cursor, encode_cursor, freshness_of_many
+from app.services.artifacts import freshness_of_many
 from app.services.attribution import artifact_attribution
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
@@ -252,21 +253,16 @@ def read_boards(
     statement = select(Board).where(Board.workspace_id == workspace_id)
     if state is not None:
         statement = statement.where(Board.state == state)
-    if cursor is not None:
-        moment, identity = decode_cursor(scope, cursor)
-        statement = statement.where(tuple_(Board.created_at, Board.id) < tuple_(moment, identity))
-    rows = list(
-        db.scalars(
-            statement.order_by(Board.created_at.desc(), Board.id.desc()).limit(limit + 1)
-        ).all()
+    page, next_cursor = keyset_page(
+        db,
+        statement,
+        scope=scope,
+        cursor=cursor,
+        limit=limit,
+        moment=Board.created_at,
+        identity=Board.id,
     )
-    page, more = rows[:limit], len(rows) > limit
-    return BoardPage(
-        items=[_board_read(row) for row in page],
-        next_cursor=(
-            encode_cursor(scope, page[-1].created_at, page[-1].id) if more and page else None
-        ),
-    )
+    return BoardPage(items=[_board_read(row) for row in page], next_cursor=next_cursor)
 
 
 def _visible_materialization(

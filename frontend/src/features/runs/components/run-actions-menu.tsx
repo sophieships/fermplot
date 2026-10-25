@@ -1,7 +1,6 @@
 'use client';
 
 import { IconArchive, IconDots, IconPencil } from '@tabler/icons-react';
-import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -22,30 +21,21 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { runsAPI } from '@/lib/api/endpoints/runs';
-import { logError } from '@/lib/error-utils';
 import type { RunDetail } from '@/lib/validation/runs.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
-import { invalidateRunListings } from '../lib/run-listings';
-import { ARCHIVE_DENIED, RENAME_DENIED, runWriteErrorMessage } from '../lib/run-write';
+import { useRunCommand } from '../hooks/use-run-command';
+import { ARCHIVE_DENIED, RENAME_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { RunStatus } from '@/lib/run-status';
 
 interface RunActionsMenuProps {
   run: RunDetail;
-  onRunUpdated: (run: RunDetail) => void;
   onArchived: () => void;
   workspaceRole: string | undefined;
 }
 
-export function RunActionsMenu({
-  run,
-  onRunUpdated,
-  onArchived,
-  workspaceRole,
-}: RunActionsMenuProps) {
-  const queryClient = useQueryClient();
-  const { scopeKey } = useCurrentUser();
+export function RunActionsMenu({ run, onArchived, workspaceRole }: RunActionsMenuProps) {
+  const rename = useRunCommand(run.id, RENAME_DENIED);
+  const archive = useRunCommand(run.id, ARCHIVE_DENIED);
   const [menuOpen, setMenuOpen] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [reason, setReason] = useState('');
@@ -54,7 +44,7 @@ export function RunActionsMenu({
   const [name, setName] = useState(run.name);
   const [description, setDescription] = useState(run.description ?? '');
   const [nameError, setNameError] = useState<string | null>(null);
-  const [submitting, setSubmitting] = useState(false);
+  const submitting = rename.busy || archive.busy;
 
   const canRename = permitsWorkspaceWrite(workspaceRole, 'scientist');
   const canArchive =
@@ -65,12 +55,14 @@ export function RunActionsMenu({
     setArchiving(false);
     setReason('');
     setReasonError(null);
+    archive.reset();
   }
 
   function openRename() {
     setName(run.name);
     setDescription(run.description ?? '');
     setNameError(null);
+    rename.reset();
     setRenameOpen(true);
   }
 
@@ -81,23 +73,11 @@ export function RunActionsMenu({
       return;
     }
     setNameError(null);
-    setSubmitting(true);
-    try {
-      // null, not "": the server echoes what it stored and `""` fails RunDetailSchema's `min(1)`.
-      const updated = await runsAPI.update(run.id, {
-        name: trimmed,
-        description: description.trim() || null,
-      });
-      onRunUpdated(updated);
-      invalidateRunListings(queryClient, scopeKey);
-      setRenameOpen(false);
-      toast.success(`Renamed to "${updated.name}".`);
-    } catch (error) {
-      logError(error, { runId: run.id, operation: 'renameRun' });
-      toast.error(runWriteErrorMessage(error, RENAME_DENIED));
-    } finally {
-      setSubmitting(false);
-    }
+    // null, not "": the server stores what it is sent and `""` fails RunDetailSchema's `min(1)`.
+    const receipt = await rename.update({ name: trimmed, description: description.trim() || null });
+    if (!receipt) return;
+    setRenameOpen(false);
+    toast.success(`Renamed to "${trimmed}".`);
   }
 
   async function submitArchive() {
@@ -107,19 +87,11 @@ export function RunActionsMenu({
       return;
     }
     setReasonError(null);
-    setSubmitting(true);
-    try {
-      await runsAPI.archive(run.id, trimmed);
-      invalidateRunListings(queryClient, scopeKey);
-      closeMenu();
-      toast.success(`Archived "${run.name}".`);
-      onArchived();
-    } catch (error) {
-      logError(error, { runId: run.id, operation: 'archiveRun' });
-      toast.error(runWriteErrorMessage(error, ARCHIVE_DENIED));
-    } finally {
-      setSubmitting(false);
-    }
+    const receipt = await archive.archive(trimmed);
+    if (!receipt) return;
+    closeMenu();
+    toast.success(`Archived "${run.name}".`);
+    onArchived();
   }
 
   return (
@@ -175,6 +147,7 @@ export function RunActionsMenu({
                 }}
               />
               {reasonError && <p className="mt-1 text-xs text-destructive">{reasonError}</p>}
+              {archive.error && <p className="mt-1 text-xs text-destructive">{archive.error}</p>}
               <div className="mt-2.5 flex justify-end gap-1.5">
                 <Button variant="ghost" size="sm" onClick={closeMenu} disabled={submitting}>
                   Cancel
@@ -244,6 +217,7 @@ export function RunActionsMenu({
                 onChange={(event) => setDescription(event.target.value)}
               />
             </div>
+            {rename.error && <p className="text-sm text-destructive">{rename.error}</p>}
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setRenameOpen(false)} disabled={submitting}>

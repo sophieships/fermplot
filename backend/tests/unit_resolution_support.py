@@ -55,7 +55,9 @@ def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
     with SessionLocal() as db:
         if db.get(Workspace, INGEST_WORKSPACE_ID) is None:
-            db.add(Workspace(id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests"))
+            db.add(
+                Workspace(id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests")
+            )
         if db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).first() is None:
             principal = ServicePrincipal(
                 id=uuid4(), name=f"ingest-{api_key_hash[:12]}", api_key_hash=api_key_hash
@@ -74,12 +76,17 @@ def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
     return INGEST_WORKSPACE_ID
 
 
+def authorize_ingest_api_key(monkeypatch, api_key: str, *, role: str = "admin") -> None:
+    """Accept ``api_key`` on the API and register its ingest principal."""
+    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
+    register_ingest_principal(api_key, role=role)
+
+
 def register_scientist_key(monkeypatch) -> tuple[str, str]:
     """Register a fresh API key as a scientist in the ingest workspace; return it and its name."""
     api_key = f"curation-scientist-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, api_key, role="scientist")
     api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
-    monkeypatch.setenv("API_KEY_HASH", api_key_hash)
-    register_ingest_principal(api_key, role="scientist")
     with SessionLocal() as db:
         name = db.query(ServicePrincipal.name).filter_by(api_key_hash=api_key_hash).scalar()
     return api_key, name

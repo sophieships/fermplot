@@ -26,7 +26,7 @@ function RunDetailContent() {
   const { principal } = useCurrentUser();
   const workspaceRole = principal?.active_workspace?.role;
 
-  const { run, loading, notFound, error, reload, installRunDetail, refreshData } = useRunDetail(runId);
+  const { run, loading, notFound, error, reload, refreshData } = useRunDetail(runId);
   // Read on every tab, not only Data: the tab strip prints the count.
   const chartEvents = useRunEvents(runId, {
     enabled: run !== null,
@@ -72,12 +72,11 @@ function RunDetailContent() {
       <RunHeader
         run={run}
         workspaceRole={workspaceRole}
-        onRunUpdated={installRunDetail}
         onArchived={() => router.push('/runs')}
       />
 
       {run.status === RunStatus.ARCHIVED && (
-        <ArchivedRunBanner run={run} onRestored={installRunDetail} workspaceRole={workspaceRole} />
+        <ArchivedRunBanner run={run} workspaceRole={workspaceRole} />
       )}
 
       {chartEvents.error && (

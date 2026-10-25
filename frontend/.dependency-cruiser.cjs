@@ -1,4 +1,4 @@
-// Each exception is its own entry so scripts/metrics_ratchet.py counts it.
+// Each exception is its own entry so the depcruise_ignores metric counts it.
 const knownCycles = [
   { pathNot: "^src/components/charts/(event-label-placement|run-event-markers)\\.ts$" },
   {

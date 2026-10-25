@@ -24,7 +24,7 @@ from app.core.auth import (
 from app.core.measurement_identity import measurement_metric_identity
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.main import app
-from app.models.domain import AuditAction, Measurement, Run
+from app.models.domain import Measurement, Run
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.runs import (
     RunComparisonAlignment,
@@ -32,15 +32,11 @@ from app.schemas.runs import (
     RunComparisonSeries,
     RunDataResponse,
     RunDataVariable,
-    RunEventCreate,
-    ProcessPhaseCreate,
-    ProcessPhaseUpdate,
     RunSummary,
     RunUpdate,
 )
-from app.api.endpoints.runs import archive_run, get_run, update_run
+from app.api.endpoints.runs import get_run
 from app.services.run_bounds import InvalidRunFilter
-from app.services.run_data_revisions import RunDataRevision
 from app.services.run_data_revisions import parse_data_revision_wire
 from app.services.retained_measurements import (
     RetainedMeasurementResult,
@@ -2068,124 +2064,6 @@ class TestRunEndpointsWithMocks:
         assert result.total == 2
         assert [e.event_type for e in result.events] == ["inoculation", "feed_start"]
 
-    def test_event_and_phase_mutations_return_exact_revisions(self, monkeypatch):
-        from app.api.endpoints import runs as runs_endpoint
-
-        run = SimpleNamespace(id=uuid4(), workspace_id=uuid4(), data_revision=4)
-        now = datetime.now(timezone.utc)
-
-        class MutationDB:
-            def __init__(self):
-                self.added = []
-                self.commits = 0
-
-            def add(self, value):
-                self.added.append(value)
-
-            def flush(self):
-                for value in self.added:
-                    if value.id is None:
-                        value.id = uuid4()
-                    if value.created_at is None:
-                        value.created_at = now
-                    if getattr(value, "updated_at", None) is None:
-                        value.updated_at = now
-
-            def commit(self):
-                self.commits += 1
-
-        db = MutationDB()
-        bump_calls = []
-
-        def fake_bump(db, *, workspace_id, run_ids):
-            ids = list(run_ids)
-            bump_calls.append((workspace_id, ids))
-            run.data_revision += 1
-            return (
-                RunDataRevision(
-                    run_id=ids[0],
-                    data_revision=run.data_revision,
-                ),
-            )
-
-        monkeypatch.setattr(runs_endpoint, "_get_scoped_run_or_404", lambda *args: run)
-        monkeypatch.setattr(runs_endpoint, "_validate_phase_event", lambda *args: None)
-        monkeypatch.setattr(runs_endpoint, "log_event", lambda *args, **kwargs: True)
-        monkeypatch.setattr(runs_endpoint, "bump_run_data_revisions", fake_bump)
-
-        event = inspect.unwrap(runs_endpoint.create_run_event)(
-            request=make_mock_request(),
-            run_id=str(run.id),
-            event=RunEventCreate(event_type="feed_start"),
-            actor=Principal(
-                id=uuid4(),
-                display_name="tester",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
-        phase = inspect.unwrap(runs_endpoint.create_run_phase)(
-            request=make_mock_request(),
-            run_id=run.id,
-            phase=ProcessPhaseCreate(
-                phase_type="feed",
-                start_time_hours=0,
-                end_time_hours=1,
-                description="same",
-            ),
-            actor=Principal(
-                id=uuid4(),
-                display_name="tester",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
-
-        stored_phase = db.added[-1]
-        monkeypatch.setattr(
-            runs_endpoint,
-            "_get_process_phase_or_404",
-            lambda *args: stored_phase,
-        )
-        identical = inspect.unwrap(runs_endpoint.update_run_phase)(
-            request=make_mock_request(),
-            run_id=run.id,
-            phase_id=stored_phase.id,
-            phase_update=ProcessPhaseUpdate(description="same"),
-            actor=Principal(
-                id=uuid4(),
-                display_name="tester",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
-        changed = inspect.unwrap(runs_endpoint.update_run_phase)(
-            request=make_mock_request(),
-            run_id=run.id,
-            phase_id=stored_phase.id,
-            phase_update=ProcessPhaseUpdate(description="changed"),
-            actor=Principal(
-                id=uuid4(),
-                display_name="tester",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
-
-        assert event.model_dump(mode="json")["data_revision"] == "5"
-        assert phase.model_dump(mode="json")["data_revision"] == "6"
-        assert identical.model_dump(mode="json")["data_revision"] == "6"
-        assert changed.model_dump(mode="json")["data_revision"] == "7"
-        assert bump_calls == [
-            (run.workspace_id, [run.id]),
-            (run.workspace_id, [run.id]),
-            (run.workspace_id, [run.id]),
-        ]
-
 
 RUN_MUTATION_PATH = "/api/runs/{run_id}"
 
@@ -2279,17 +2157,6 @@ def _route_role_dependencies(method):
     }
 
 
-def _patch_run(db, actor, run_id, run_update):
-    handler = inspect.unwrap(update_run)
-    return handler(
-        request=SimpleNamespace(),
-        run_id=str(run_id),
-        run_update=run_update,
-        actor=actor,
-        db=db,
-    )
-
-
 def _read_run(db, actor, run_id):
     handler = inspect.unwrap(get_run)
     return handler(
@@ -2301,203 +2168,8 @@ def _read_run(db, actor, run_id):
     )
 
 
-def _delete_run(db, actor, run_id, reason=None):
-    handler = inspect.unwrap(archive_run)
-    # ``reason`` is passed explicitly even when it is None: unwrapping the route
-    # skips FastAPI's parameter resolution, so relying on the signature default
-    # would hand the handler the ``Query(...)`` object itself and audit it.
-    return handler(
-        request=SimpleNamespace(),
-        run_id=str(run_id),
-        reason=reason,
-        actor=actor,
-        db=db,
-    )
-
-
-
-
 class TestRunRenameAndArchive:
     """Tests for the run rename and archive writers added for #473."""
-
-    def test_rename_applies_fields_and_writes_an_update_audit_row(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        detail = _patch_run(
-            db,
-            _workspace_actor(run.workspace_id, "scientist"),
-            run.id,
-            RunUpdate.model_validate(
-                {"name": "  Fed-batch 12 (corrected)  ", "description": None}
-            ),
-        )
-
-        assert run.name == "Fed-batch 12 (corrected)"
-        assert run.description is None
-        assert run.status == "completed"
-        assert detail.name == "Fed-batch 12 (corrected)"
-        assert detail.id == str(run.id)
-        assert db.committed is True
-        assert db.refreshed == [run]
-
-        (audit,) = db.audit_rows
-        assert audit["action"] == AuditAction.UPDATE
-        assert audit["target_type"] == "run"
-        assert audit["target_id"] == str(run.id)
-        assert audit["workspace_id"] == run.workspace_id
-        assert audit["before_json"] == {
-            "name": "Fed-batch 12",
-            "description": "Original description",
-            "status": "completed",
-            "origin_ts_utc": None,
-            "origin_kind": None,
-        }
-        assert audit["after_json"] == {
-            "name": "Fed-batch 12 (corrected)",
-            "description": None,
-            "status": "completed",
-            "origin_ts_utc": None,
-            "origin_kind": None,
-        }
-
-    def test_rename_leaves_untouched_fields_alone(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        _patch_run(
-            db,
-            _workspace_actor(run.workspace_id, "scientist"),
-            run.id,
-            RunUpdate(name="Renamed"),
-        )
-
-        assert run.description == "Original description"
-
-    def test_patch_restores_an_archived_run(self):
-        run = _stored_run(status="archived")
-        db = FakeRunMutationDB(run)
-
-        detail = _patch_run(
-            db,
-            _workspace_actor(run.workspace_id, "scientist"),
-            run.id,
-            RunUpdate(status="completed"),
-        )
-
-        assert run.status == "completed"
-        assert detail.status == "completed"
-        (audit,) = db.audit_rows
-        assert audit["before_json"]["status"] == "archived"
-        assert audit["after_json"]["status"] == "completed"
-
-    def test_archive_soft_deletes_and_writes_a_delete_audit_row(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        result = _delete_run(
-            db,
-            _workspace_actor(run.workspace_id, "admin"),
-            run.id,
-        )
-
-        assert result is None
-        assert run.status == "archived"
-        assert run.name == "Fed-batch 12"
-        assert db.committed is True
-
-        (audit,) = db.audit_rows
-        assert audit["action"] == AuditAction.DELETE
-        assert audit["target_type"] == "run"
-        assert audit["target_id"] == str(run.id)
-        assert audit["workspace_id"] == run.workspace_id
-        assert audit["before_json"]["status"] == "completed"
-        assert audit["after_json"]["status"] == "archived"
-        assert audit["before_json"]["archive_reason"] is None
-        assert audit["after_json"]["archive_reason"] is None
-
-    def test_archive_records_the_archivers_reason_on_the_audit_event(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        _delete_run(
-            db,
-            _workspace_actor(run.workspace_id, "admin"),
-            run.id,
-            reason="Superseded by re-run",
-        )
-
-        (audit,) = db.audit_rows
-        assert audit["after_json"]["archive_reason"] == "Superseded by re-run"
-        assert audit["before_json"]["archive_reason"] is None
-
-    def test_archive_is_idempotent_without_a_second_audit_row(self):
-        run = _stored_run(status="archived")
-        db = FakeRunMutationDB(run)
-
-        result = _delete_run(
-            db,
-            _workspace_actor(run.workspace_id, "admin"),
-            run.id,
-        )
-
-        assert result is None
-        assert run.status == "archived"
-        assert db.audit_rows == []
-        assert db.committed is False
-
-    @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    def test_a_run_outside_the_workspace_is_a_generic_404_with_no_write(
-        self,
-        mutate,
-    ):
-        db = FakeRunMutationDB(None)
-        actor = _workspace_actor(uuid4(), "admin")
-
-        with pytest.raises(HTTPException) as exc_info:
-            if mutate == "patch":
-                _patch_run(db, actor, uuid4(), RunUpdate(name="Probe"))
-            else:
-                _delete_run(db, actor, uuid4())
-
-        assert exc_info.value.status_code == 404
-        assert exc_info.value.detail == {"code": "not_found"}
-        assert db.audit_rows == []
-        assert db.committed is False
-        assert db.query_object.filter_calls == 2
-
-    def test_a_rename_that_changes_nothing_is_not_audited(self):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-
-        detail = _patch_run(
-            db,
-            _workspace_actor(run.workspace_id, "scientist"),
-            run.id,
-            RunUpdate(name=run.name),
-        )
-
-        assert detail.name == run.name
-        assert db.audit_rows == []
-        assert db.committed is False
-        assert db.flushes == 0
-
-    @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    def test_run_mutations_lock_the_row_they_are_about_to_change(
-        self,
-        mutate,
-    ):
-        run = _stored_run()
-        db = FakeRunMutationDB(run)
-        actor = _workspace_actor(run.workspace_id, "admin")
-
-        if mutate == "patch":
-            _patch_run(db, actor, run.id, RunUpdate(name="Renamed"))
-        else:
-            _delete_run(db, actor, run.id)
-
-        assert db.query_object.locked is True
-
     def test_reading_a_run_takes_no_row_lock(self):
         run = _stored_run()
         db = FakeRunMutationDB(run)
@@ -2505,25 +2177,6 @@ class TestRunRenameAndArchive:
         _read_run(db, _workspace_actor(run.workspace_id, "viewer"), run.id)
 
         assert db.query_object.locked is False
-
-    @pytest.mark.parametrize("mutate", ["patch", "delete"])
-    def test_a_malformed_run_id_is_the_same_generic_404(
-        self,
-        mutate,
-    ):
-        db = FakeRunMutationDB(_stored_run())
-        actor = _workspace_actor(uuid4(), "admin")
-
-        with pytest.raises(HTTPException) as exc_info:
-            if mutate == "patch":
-                _patch_run(db, actor, "not-a-uuid", RunUpdate(name="Probe"))
-            else:
-                _delete_run(db, actor, "not-a-uuid")
-
-        assert exc_info.value.status_code == 404
-        assert exc_info.value.detail == {"code": "not_found"}
-        assert db.audit_rows == []
-        assert db.committed is False
 
     @pytest.mark.parametrize(
         ("method", "denied_role", "allowed_role"),

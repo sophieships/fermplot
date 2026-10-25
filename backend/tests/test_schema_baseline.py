@@ -208,8 +208,7 @@ def test_frozen_baseline_upgrades_to_head_without_losing_its_rows(guarded_databa
                 )
         assert negative_error.value.orig.sqlstate == "23514"
         assert (
-            negative_error.value.orig.diag.constraint_name
-            == "chk_runs_data_revision_nonnegative"
+            negative_error.value.orig.diag.constraint_name == "chk_runs_data_revision_nonnegative"
         )
     finally:
         engine.dispose()
@@ -237,15 +236,23 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
 INFINITY_CONSTRAINED_TABLES = ("measurements", "measurements_normalized", "measurements_raw")
 
 
-def _insert_probe_measurement(connection, workspace_id, type_id, *, time_hours, value):
-    """Insert one curated measurement with time and value as float8 literals, not bound params."""
+def _insert_probe_measurement(
+    connection, workspace_id, type_id, *, time_hours, value, condition=None
+):
+    """Insert one curated measurement with time and value as float8 literals, not bound params.
+
+    ``condition`` names ``value_condition``, a column only the current head has.
+    """
+    columns = "workspace_id, measurement_type_id, time_hours, value_numeric"
+    values = f":workspace_id, :type_id, '{time_hours}'::float8, '{value}'::float8"
+    if condition is not None:
+        columns += ", value_condition"
+        values += f", '{condition}'"
     return connection.execute(
         text(
             f"""
-            INSERT INTO measurements
-                (workspace_id, measurement_type_id, time_hours, value_numeric)
-            VALUES
-                (:workspace_id, :type_id, '{time_hours}'::float8, '{value}'::float8)
+            INSERT INTO measurements ({columns})
+            VALUES ({values})
             RETURNING id
             """
         ),
@@ -339,7 +346,7 @@ def test_infinite_measurements_are_deleted_then_forbidden(guarded_database):
         # run-data selection contract still expects to find stored.
         with engine.begin() as connection:
             _insert_probe_measurement(
-                connection, workspace_id, type_id, time_hours="6.0", value="NaN"
+                connection, workspace_id, type_id, time_hours="6.0", value="NaN", condition="nan"
             )
     finally:
         engine.dispose()
@@ -424,9 +431,7 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
         with engine.connect() as connection:
             kinds = dict(
                 connection.execute(
-                    text(
-                        "SELECT id, source_kind FROM data_sources WHERE id = ANY(:ids)"
-                    ),
+                    text("SELECT id, source_kind FROM data_sources WHERE id = ANY(:ids)"),
                     {"ids": list(sources.values())},
                 ).all()
             )
@@ -438,10 +443,13 @@ def test_source_kind_is_backfilled_from_the_upload_and_then_constrained(guarded_
             defaulted = _insert_source(
                 connection, workspace_id, run_id, name="defaulted-source", file_kind=None
             )
-            assert connection.execute(
-                text("SELECT source_kind FROM data_sources WHERE id = :id"),
-                {"id": defaulted},
-            ).scalar_one() == "timeseries"
+            assert (
+                connection.execute(
+                    text("SELECT source_kind FROM data_sources WHERE id = :id"),
+                    {"id": defaulted},
+                ).scalar_one()
+                == "timeseries"
+            )
 
         with pytest.raises(IntegrityError) as rejected:
             with engine.begin() as connection:

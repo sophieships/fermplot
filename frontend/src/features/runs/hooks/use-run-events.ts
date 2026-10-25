@@ -3,6 +3,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 
 export function useRunEvents(
   runId: string,
@@ -10,7 +11,7 @@ export function useRunEvents(
 ) {
   const { scopeKey } = useCurrentUser();
   return useQuery({
-    queryKey: ['run-events', scopeKey, runId, dataRevision],
+    queryKey: runKeys.events(scopeKey, runId, dataRevision),
     queryFn: async ({ signal }) => (await runsAPI.getEvents(runId, { signal })).events,
     enabled,
   });

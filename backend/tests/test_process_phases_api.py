@@ -1,4 +1,4 @@
-"""Tests for process phase API endpoints and event anchor helpers."""
+"""Process phase commands stage phases and audit without committing; event anchor helpers."""
 
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -10,6 +10,9 @@ from fastapi import HTTPException
 from app.api.endpoints import runs
 from app.models.domain import ProcessPhase, Run, RunEvent
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate
+from app.services import run_commands
+from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
@@ -74,6 +77,16 @@ def _fake_bump(run):
     return bump
 
 
+def _context(run, actor, http_request, path):
+    return CommandContext(
+        receipt_id=uuid4(),
+        workspace_id=run.workspace_id,
+        actor=actor,
+        audit=AuditContext.from_request(http_request(path=path), actor),
+        request=CommandRequest(operation="run.phase", idempotency_key="k" * 8, path={}, body={}),
+    )
+
+
 def _event(run_id, event_type="induction", event_ts_utc=None):
     return SimpleNamespace(
         id=uuid4(),
@@ -89,29 +102,33 @@ def test_create_run_phase_accepts_event_and_time_anchors(monkeypatch, principal_
     start_event = _event(run.id, event_type="feed_start")
     db = FakePhaseDB(run, events=[start_event])
     audit_calls = []
-    monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
-    monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
+    monkeypatch.setattr(
+        run_commands, "stage_required_audit", lambda *args, **kwargs: audit_calls.append(kwargs)
+    )
+    monkeypatch.setattr(run_commands, "bump_run_data_revisions", _fake_bump(run))
+    actor = principal_factory("technician", workspace_id=run.workspace_id)
 
-    result = runs.create_run_phase(
-        request=http_request(path=f"/api/runs/{run.id}/phases"),
-        run_id=run.id,
-        phase=ProcessPhaseCreate(
+    result = run_commands.create_run_phase(
+        db,
+        _context(run, actor, http_request, f"/api/runs/{run.id}/phases"),
+        run.id,
+        ProcessPhaseCreate(
             phase_type="Feed",
             start_event_id=start_event.id,
             start_time_hours=12.0,
             end_time_hours=36.0,
             metadata={"feed": "glucose"},
         ),
-        actor=principal_factory("technician", workspace_id=run.workspace_id),
-        db=db,
     )
 
-    assert result.phase_type == "feed"
-    assert result.start_event_id == start_event.id
-    assert result.start_time_hours == 12.0
-    assert result.phase_metadata == {"feed": "glucose"}
-    assert result.model_dump(mode="json")["data_revision"] == "1"
-    assert db.committed is True
+    (phase,) = db.phases
+    assert phase.phase_type == "feed"
+    assert phase.start_event_id == start_event.id
+    assert phase.start_time_hours == 12.0
+    assert phase.phase_metadata == {"feed": "glucose"}
+    assert (result.status_code, result.result_kind, result.result_id) == (201, "process_phase", phase.id)
+    assert result.record_revision == 1
+    assert db.committed is False
     assert audit_calls[0]["target_type"] == "process_phase"
 
 
@@ -161,16 +178,16 @@ def test_update_run_phase_hides_foreign_event_existence(
         updated_at=now,
     )
     db = FakePhaseDB(run, events=[event] if event_exists else [], phases=[phase])
-    monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: None)
+    monkeypatch.setattr(run_commands, "stage_required_audit", lambda *args, **kwargs: None)
+    actor = principal_factory("technician", workspace_id=run.workspace_id)
 
     with pytest.raises(HTTPException) as exc_info:
-        runs.update_run_phase(
-            request=http_request(path=f"/api/runs/{run.id}/phases/{phase.id}"),
-            run_id=run.id,
-            phase_id=phase.id,
-            phase_update=ProcessPhaseUpdate(start_event_id=event.id),
-            actor=principal_factory("technician", workspace_id=run.workspace_id),
-            db=db,
+        run_commands.update_run_phase(
+            db,
+            _context(run, actor, http_request, f"/api/runs/{run.id}/phases/{phase.id}"),
+            run.id,
+            phase.id,
+            ProcessPhaseUpdate(start_event_id=event.id),
         )
 
     assert exc_info.value.status_code == 422
@@ -192,24 +209,24 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal
     )
     db = FakePhaseDB(run, phases=[phase])
     audit_calls = []
-    monkeypatch.setattr(runs, "log_event", lambda *args, **kwargs: audit_calls.append(kwargs))
-    monkeypatch.setattr(runs, "bump_run_data_revisions", _fake_bump(run))
+    monkeypatch.setattr(
+        run_commands, "stage_required_audit", lambda *args, **kwargs: audit_calls.append(kwargs)
+    )
+    monkeypatch.setattr(run_commands, "bump_run_data_revisions", _fake_bump(run))
+    actor = principal_factory("technician", workspace_id=run.workspace_id)
 
-    result = runs.update_run_phase(
-        request=http_request(path=f"/api/runs/{run.id}/phases/{phase.id}"),
-        run_id=run.id,
-        phase_id=phase.id,
-        phase_update=ProcessPhaseUpdate(
-            description="new note",
-            metadata={"operator": "b"},
-        ),
-        actor=principal_factory("technician", workspace_id=run.workspace_id),
-        db=db,
+    result = run_commands.update_run_phase(
+        db,
+        _context(run, actor, http_request, f"/api/runs/{run.id}/phases/{phase.id}"),
+        run.id,
+        phase.id,
+        ProcessPhaseUpdate(description="new note", metadata={"operator": "b"}),
     )
 
-    assert result.description == "new note"
-    assert result.phase_metadata == {"operator": "b"}
-    assert result.model_dump(mode="json")["data_revision"] == "1"
+    assert phase.description == "new note"
+    assert phase.phase_metadata == {"operator": "b"}
+    assert result.record_revision == 1
+    assert db.committed is False
     assert audit_calls[0]["before"]["description"] == "old note"
     assert audit_calls[0]["after"]["description"] == "new note"
     assert audit_calls[0]["before"]["metadata"] == {"operator": "a"}

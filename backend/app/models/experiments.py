@@ -27,6 +27,7 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.sql import text
 
 from app.models.base import Base
+from app.core.run_status import RunStatus
 from app.models.core import vocabulary_check
 
 
@@ -229,6 +230,7 @@ class Run(Base):
             vocabulary_check("execution_kind", RunExecutionKind),
             name="chk_runs_execution_kind",
         ),
+        CheckConstraint(vocabulary_check("status", RunStatus), name="chk_runs_status"),
         CheckConstraint(
             "(origin_ts_utc IS NULL AND origin_kind IS NULL) OR "
             "(origin_ts_utc IS NOT NULL AND origin_kind IN ('declared', 'derived'))",

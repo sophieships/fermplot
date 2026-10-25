@@ -13,10 +13,11 @@ from pydantic import (
     model_validator,
 )
 
+from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunPatchStatus
 from app.core.timezone import validate_iana_timezone
-from app.schemas.common import Digest
+from app.schemas.common import CommandReceiptRead, Digest
 from app.schemas.metrics import MeasurementCategoryType
 from app.schemas.samples import AssayResultRead, SampleRead
 from app.services.run_data_revisions import DataRevision, RunDataRevision, parse_data_revision_wire
@@ -130,6 +131,18 @@ class RunDetail(BaseModel):
     model_config = {"populate_by_name": True}
 
 
+class RunCommandResultRead(BaseModel):
+    """Reference to a committed run, event or phase and the run's data revision."""
+
+    kind: Literal["run", "run_event", "process_phase"]
+    id: UUID
+    data_revision: DataRevision
+
+
+class RunCommandReceiptRead(CommandReceiptRead[RunCommandResultRead]):
+    """Receipt of a run command, identical on first execution and replay."""
+
+
 class RunUpdate(BaseModel):
     """Request body for the run PATCH route, gated at workspace scientist or above."""
 
@@ -172,13 +185,11 @@ class RunUpdate(BaseModel):
         return self
 
 
-class RunListResponse(BaseModel):
+class RunListResponse(OffsetPage):
     """Paginated list of runs."""
 
+    paging_after = "runs"
     runs: list[RunListItem]
-    total: int
-    limit: int
-    offset: int
 
 
 class RunFacetBucket(BaseModel):
@@ -658,12 +669,6 @@ class RunEventSummary(BaseModel):
     created_by: Optional[str] = None
 
 
-class RunEventMutationResponse(RunEventSummary):
-    """New event paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
-
-
 class RunEventCreate(BaseModel):
     """Schema for creating a new run event."""
 
@@ -710,12 +715,6 @@ class ProcessPhaseRead(BaseModel):
     updated_at: datetime
 
     model_config = {"populate_by_name": True}
-
-
-class ProcessPhaseMutationResponse(ProcessPhaseRead):
-    """Phase mutation paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
 
 
 class ProcessPhaseCreate(BaseModel):

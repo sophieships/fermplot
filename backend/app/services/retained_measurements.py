@@ -318,13 +318,7 @@ def _origin_columns():
 
 
 def _unavailable_expression():
-    return func.coalesce(
-        and_(
-            MeasurementNormalized.value_condition != ValueCondition.FINITE.value,
-            missing_reading_sql(Measurement.value_numeric),
-        ),
-        false(),
-    )
+    return Measurement.value_condition != ValueCondition.FINITE.value
 
 
 def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):

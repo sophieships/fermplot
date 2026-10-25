@@ -6,6 +6,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
 
+from app.core.listing import OffsetPage
 from app.schemas.common import Closed, Revision
 from app.schemas.experiments import _trim
 from app.schemas.prepared_study import PreparedStudy
@@ -127,14 +128,12 @@ class CompletionScalarPinRead(BaseModel):
     input_manifest_id: UUID
 
 
-class CompletionScalarPinPage(BaseModel):
+class CompletionScalarPinPage(OffsetPage):
     """Bounded evidence discovery in stable run and response identity order."""
 
     model_config = ConfigDict(extra="forbid")
+    paging_after = "pins"
     pins: list[CompletionScalarPinRead]
-    total: int
-    limit: int
-    offset: int
 
 
 class CompletionSnapshotDetail(CompletionSnapshotRead):
@@ -145,10 +144,8 @@ class CompletionSnapshotDetail(CompletionSnapshotRead):
     scalar_pins: CompletionScalarPinPage
 
 
-class CompletionSnapshotList(BaseModel):
+class CompletionSnapshotList(OffsetPage):
     """Bounded milestone page ordered by resulting record revision descending."""
 
+    paging_after = "snapshots"
     snapshots: list[CompletionSnapshotRead]
-    total: int
-    limit: int
-    offset: int

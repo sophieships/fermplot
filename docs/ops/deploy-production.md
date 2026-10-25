@@ -96,7 +96,10 @@ Already on the box; do not redo:
 | DNS | `alpha.fermplot.com` A -> `<origin-ip>`, **proxied** (orange cloud), Cloudflare zone `fermplot.com`; `beta.fermplot.com` is a Cloudflare 301 redirect to it |
 
 `nofail` is required: without it a detached data volume stops the box booting into
-anything reachable over SSH.
+anything reachable over SSH. A drop-in from `infra/alpha/bootstrap-host.sh` sets
+`RequiresMountsFor=/srv/fermplot` on `docker.service`, so a boot without the volume
+leaves Docker failed with `Dependency failed` and starts no container. Once the volume
+is attached, `sudo systemctl start docker` mounts it and starts the stack.
 
 Container logs are on the root volume. `docker-compose.prod.yml` caps each service at
 three 10 MB `json-file` files, 210 MB for the seven services; `docker logs <container>`
@@ -266,6 +269,7 @@ rsync -av --relative \
   ./docker/nginx/nginx.conf.template \
   ./docker/nginx/entrypoint.sh \
   ./scripts/ops/pg-backup-to-s3.sh \
+  ./scripts/ops/deploy.sh \
   fermplot-alpha:/srv/fermplot/deploy/
 ```
 
@@ -273,7 +277,8 @@ rsync -av --relative \
 the compose file bind-mounts the two nginx files by relative path, so a flattened copy
 starts an nginx container with no config.
 
-Re-run this after every merge that changes a compose file or the nginx template.
+Re-run this after every merge that changes a compose file, the nginx template or
+`scripts/ops/`.
 
 The compose nginx reads its template only when it starts, and `up -d` does not recreate a
 container whose bind-mounted file changed: after a sync that changed `docker/nginx/*`, run
@@ -642,12 +647,11 @@ cd ~/repos/fermplot-redesign && git checkout main && git pull && make publish-im
 # box
 ssh fermplot-alpha 'cd /srv/fermplot/deploy \
   && sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/" .env.prod \
-  && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull \
-  && docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d'
+  && ./scripts/ops/deploy.sh'
 ```
 
 Then the health checks in (d)(5). Re-run the rsync in (d)(2) if the merge touched
-`docker-compose.*.yml` or `docker/nginx/*`. If it touched
+`docker-compose.*.yml`, `docker/nginx/*` or `scripts/ops/*`. If it touched
 `docker/nginx/app-vhost.example.conf`, also reinstall the host vhost with the commands in
 (f) "Host vhost": the rsync updates only the deploy directory, and the host nginx keeps
 serving the old server block from `/etc/nginx` until it is reinstalled and reloaded.
@@ -701,14 +705,15 @@ then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
 
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
-deploys with the same commands: the backend entrypoint runs `alembic upgrade head`
-against the existing data before the API starts. Before that deploy:
+deploys with the same `scripts/ops/deploy.sh`: when the image's head differs from
+`alembic current` it stops every writer, migrates once and checks the stamp before
+restarting. Before that deploy:
 
 1. Take a backup (i). It is the only reversal of a migration.
 2. Read the revision for anything that locks `measurements` for long: a plain
    `CREATE INDEX` on a populated `measurements` blocks writes for minutes. Build such indexes
    with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
-3. After `up -d`, confirm the stamp and the health checks in (d)(5):
+3. After the deploy, confirm the stamp and the health checks in (d)(5):
 
 ```bash
 ssh fermplot-alpha 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
@@ -1014,6 +1019,5 @@ working. After a restore, ask any tester whose account was lost to request acces
 and approve the new request. For an account that still exists, `/forgot-password` is the
 recovery path for an expired, used, or superseded invite.
 
-Schema changes do not touch accounts: a revision is applied to the existing data by the
-entrypoint's `alembic upgrade head` during a routine deploy (g), never by rebuilding the
-database.
+Schema changes do not touch accounts: a revision is applied to the existing data by
+`alembic upgrade head` during a routine deploy (g), never by rebuilding the database.

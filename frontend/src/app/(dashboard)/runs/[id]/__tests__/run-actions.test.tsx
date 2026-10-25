@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { APIError } from '@/lib/api/errors';
 import type { RequestConfig } from '@/lib/api/types';
-import type { RunDetail } from '@/lib/validation/runs.schema';
+import type { RunDetail, RunReceipt } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
@@ -71,6 +71,23 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
   };
 }
 
+function receipt(operation: RunReceipt['operation']): RunReceipt {
+  return {
+    receipt_id: '11111111-1111-4111-8111-111111111111',
+    operation,
+    idempotency_key: 'ui-test',
+    status_code: 200,
+    committed_at: '2026-08-17T00:00:00Z',
+    result: { kind: 'run', id: runId, data_revision: '0' },
+  };
+}
+
+/** The server applies the body; the page reads the result back after the receipt. */
+async function applyUpdate(_runId: string, body: Partial<RunDetail>): Promise<RunReceipt> {
+  state.get.mockResolvedValue(run({ ...(await state.get(runId)), ...body }));
+  return receipt('run.update');
+}
+
 const experimentRunsKey = ['experiment', 'principal:workspace', 'E1', 'runs', {}];
 const otherWorkspaceRunsKey = ['experiment', 'principal:other', 'E1', 'runs', {}];
 
@@ -110,7 +127,7 @@ beforeEach(() => {
 
 describe('rename from run detail', () => {
   it('submits the trimmed body and shows the new title', async () => {
-    state.update.mockResolvedValue(run({ name: 'Run A renamed' }));
+    state.update.mockImplementation(applyUpdate);
     renderPage();
     const user = await openActionsMenu();
 
@@ -121,16 +138,17 @@ describe('rename from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith(runId, {
-        name: 'Run A renamed',
-        description: 'The first run',
-      })
+      expect(state.update).toHaveBeenCalledWith(
+        runId,
+        { name: 'Run A renamed', description: 'The first run' },
+        expect.stringMatching(/^ui-/)
+      )
     );
     expect(await screen.findByTestId('run-detail-title')).toHaveTextContent('Run A renamed');
   });
 
   it('marks cached run listings in this workspace stale', async () => {
-    state.update.mockResolvedValue(run({ name: 'Run A renamed' }));
+    state.update.mockImplementation(applyUpdate);
     const client = clientWithCachedRunListing();
     renderPage(client);
     const user = await openActionsMenu();
@@ -145,7 +163,7 @@ describe('rename from run detail', () => {
   });
 
   it('clears a description with null rather than an empty string', async () => {
-    state.update.mockResolvedValue(run({ description: null }));
+    state.update.mockImplementation(applyUpdate);
     renderPage();
     const user = await openActionsMenu();
 
@@ -154,7 +172,11 @@ describe('rename from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith(runId, { name: 'Run A', description: null })
+      expect(state.update).toHaveBeenCalledWith(
+        runId,
+        { name: 'Run A', description: null },
+        expect.stringMatching(/^ui-/)
+      )
     );
   });
 
@@ -178,10 +200,14 @@ describe('rename from run detail', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
-    expect(toast.error).not.toHaveBeenCalledWith(
-      'Renaming a run needs the scientist role in this workspace.'
-    );
+    expect(
+      await screen.findByText(
+        'The result could not be confirmed. Retry to recover the same command; it will not be applied twice.'
+      )
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Renaming a run needs the scientist role in this workspace.')
+    ).not.toBeInTheDocument();
   });
 
   it('explains a 403 rather than reporting a generic failure', async () => {
@@ -192,17 +218,15 @@ describe('rename from run detail', () => {
     await user.click(await screen.findByRole('menuitem', { name: 'Rename run' }));
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Renaming a run needs the scientist role in this workspace.'
-      )
-    );
+    expect(
+      await screen.findByText('Renaming a run needs the scientist role in this workspace.')
+    ).toBeInTheDocument();
   });
 });
 
 describe('archive from run detail', () => {
   it('confirms first, then archives with the reason and leaves the run', async () => {
-    state.archive.mockResolvedValue(null);
+    state.archive.mockResolvedValue(receipt('run.archive'));
     renderPage();
     const user = await openArchiveForm();
 
@@ -210,13 +234,13 @@ describe('archive from run detail', () => {
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
     await waitFor(() =>
-      expect(state.archive).toHaveBeenCalledWith(runId, 'Superseded by the _1004 re-run')
+      expect(state.archive).toHaveBeenCalledWith(runId, expect.stringMatching(/^ui-/), 'Superseded by the _1004 re-run')
     );
     expect(navigation.push).toHaveBeenCalledWith('/runs');
   });
 
   it('marks cached run listings stale after archiving', async () => {
-    state.archive.mockResolvedValue(null);
+    state.archive.mockResolvedValue(receipt('run.archive'));
     const client = clientWithCachedRunListing();
     renderPage(client);
     const user = await openArchiveForm();
@@ -235,7 +259,7 @@ describe('archive from run detail', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    await screen.findByText('Archiving a run needs the admin role in this workspace.');
     expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(false);
   });
 
@@ -284,11 +308,9 @@ describe('archive from run detail', () => {
 
     await user.click(screen.getByRole('button', { name: 'Archive run' }));
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Archiving a run needs the admin role in this workspace.'
-      )
-    );
+    expect(
+      await screen.findByText('Archiving a run needs the admin role in this workspace.')
+    ).toBeInTheDocument();
     expect(navigation.push).not.toHaveBeenCalledWith('/runs');
   });
 });
@@ -310,11 +332,9 @@ describe('restore banner', () => {
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
 
-    await waitFor(() =>
-      expect(toast.error).toHaveBeenCalledWith(
-        'Restoring a run needs the scientist role in this workspace.'
-      )
-    );
+    expect(
+      await screen.findByText('Restoring a run needs the scientist role in this workspace.')
+    ).toBeInTheDocument();
     expect(screen.getByTestId('run-archived-banner')).toBeInTheDocument();
     expect(toast.success).not.toHaveBeenCalled();
   });
@@ -333,14 +353,16 @@ describe('restore banner', () => {
 
   it('restores an archived run to completed', async () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
-    state.update.mockResolvedValue(run({ status: RunStatus.COMPLETED }));
+    state.update.mockImplementation(applyUpdate);
     renderPage();
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
     await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
 
-    await waitFor(() => expect(state.update).toHaveBeenCalledWith(runId, { status: 'completed' }));
+    await waitFor(() =>
+      expect(state.update).toHaveBeenCalledWith(runId, { status: 'completed' }, expect.stringMatching(/^ui-/))
+    );
     await waitFor(() =>
       expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument()
     );
@@ -348,7 +370,7 @@ describe('restore banner', () => {
 
   it('marks cached run listings stale after restoring', async () => {
     state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
-    state.update.mockResolvedValue(run({ status: RunStatus.COMPLETED }));
+    state.update.mockImplementation(applyUpdate);
     const client = clientWithCachedRunListing();
     renderPage(client);
     const user = userEvent.setup();

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
 from app.main import app
 from app.models.domain import Measurement, MeasurementType, Run
 
@@ -74,6 +74,9 @@ def _seed_run_data_filter_rows(database_url: str) -> dict[str, str]:
                     quality=quality,
                     value_numeric=value,
                     value_text="missing" if value is None else None,
+                    value_condition=unavailable_condition(
+                        value, "missing" if value is None else None
+                    ),
                 )
                 for index, (name, time_hours, value, quality) in enumerate(rows, start=1)
             )

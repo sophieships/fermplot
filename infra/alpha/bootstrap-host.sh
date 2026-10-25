@@ -9,6 +9,14 @@ volume_id="${1:?usage: bootstrap-host.sh vol-xxxxxxxx}"
 device="/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${volume_id/-/}"
 mount_point=/srv/fermplot
 
+# With nofail, a boot without the volume leaves an empty /srv/fermplot on the root disk
+# where Postgres would initialise a new cluster. Installed before the device wait so a
+# host whose volume never attached is guarded too.
+sudo mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nRequiresMountsFor=%s\n' "$mount_point" \
+  | sudo tee /etc/systemd/system/docker.service.d/require-data-volume.conf >/dev/null
+sudo systemctl daemon-reload
+
 for _ in $(seq 30); do [ -e "$device" ] && break; sleep 2; done
 [ -e "$device" ] || { echo "data volume $volume_id is not attached" >&2; exit 1; }
 

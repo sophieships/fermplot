@@ -84,10 +84,10 @@ def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
     )
 
 
-def _activate_plan(engine, catalogue) -> UUID:
+def _activate_plan(engine, catalogue, **overrides) -> UUID:
     with Session(engine) as db:
         registration, report = register_pilot_plan(
-            db, plan=_plan(db, catalogue), operator="test-operator", activate=True
+            db, plan=_plan(db, catalogue, **overrides), operator="test-operator", activate=True
         )
         assert report["ready"], report["issues"]
         db.commit()

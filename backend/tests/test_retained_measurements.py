@@ -75,6 +75,7 @@ def _measurement(
     ts_utc: datetime | None = None,
 ) -> Measurement:
     measurement_id, time_hours, value, quality = row
+    condition = "nan" if value == "NaN" else "blank" if value is None else None
     if value == "NaN":
         value = float("nan")
     elif value == "Infinity":
@@ -99,6 +100,7 @@ def _measurement(
         quality=quality,
         value_numeric=value,
         value_text="missing" if value is None else None,
+        value_condition=condition,
     )
 
 

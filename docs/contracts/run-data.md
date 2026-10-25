@@ -891,3 +891,20 @@ whose rows it changed. `GET /api/runs`, its `sort=duration_hours`, the
 `POST /api/runs/compare` run summaries, the run detail response and the `run.json`
 member of the run export bundle all read the stored value; no reader computes a
 duration of its own.
+
+## Curated value condition amendment (2026-10-24)
+
+The curated `measurements` row carries `value_condition` as well, copied from its
+normalized row when the pipeline promotes it. The database refuses a `finite` row
+without a finite `value_numeric` and any other condition with one
+(`chk_measurements_value_condition`, `chk_measurements_value_condition_numeric`).
+The unavailable row keeps PostgreSQL NaN in `value_numeric`, so every reader that
+drops NaN is unchanged; the retained-selection ineligibility of an unavailable
+observation is read from the curated condition and no longer needs the normalized
+row to decide it. A curated row is self-describing: nothing about its value has to
+be recovered from its lineage.
+
+Revision `run_slice_20261023_01` adds the column with the default `finite`, copies the
+condition from lineage where it is not `finite`, marks a curated NaN without lineage
+as `nan`, and adds the two checks; the upgrade refuses a database that holds a row the
+checks would reject.

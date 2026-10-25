@@ -2,6 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { unitsAPI } from '@/lib/api/endpoints/units';
+import { unitsKey } from '../lib/query-keys';
 
 const NO_SYMBOLS: ReadonlyMap<string, string> = new Map();
 
@@ -11,10 +12,9 @@ interface UnitCatalogue {
   refetch: () => void;
 }
 
-// No workspace in the key: units are global (`docs/contracts/workspace-ownership.md`).
 export function useUnitCatalogue(): UnitCatalogue {
   const { data, error, refetch } = useQuery({
-    queryKey: ['units'],
+    queryKey: unitsKey(),
     queryFn: () => unitsAPI.list(),
     staleTime: 30 * 60 * 1000,
     select: (units) => new Map(units.map((unit) => [unit.id, unit.symbol])),
