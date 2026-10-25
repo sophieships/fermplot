@@ -7,7 +7,6 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.services.run_data_revisions import DataRevision
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 # The database refuses non-finite measurement numbers; rejecting them here turns
@@ -36,12 +35,6 @@ class SampleRead(BaseModel):
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
     created_at: datetime
     updated_at: datetime
-
-
-class SampleMutationResponse(SampleRead):
-    """New sample paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
 
 
 class SampleCreateRequest(BaseModel):
@@ -130,12 +123,6 @@ class AssayResultRead(BaseModel):
         if (self.canonical_status == "converted") != (self.canonical_value_numeric is not None):
             raise ValueError("canonical_status 'converted' requires a canonical value")
         return self
-
-
-class AssayResultMutationResponse(AssayResultRead):
-    """New assay result paired with the run's resulting data revision."""
-
-    data_revision: DataRevision
 
 
 class AssayResultCreateRequest(BaseModel):

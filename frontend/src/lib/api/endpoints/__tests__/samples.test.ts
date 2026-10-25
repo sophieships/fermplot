@@ -9,6 +9,7 @@ import {
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ValidationError } from '../../errors';
 import { assayResultsAPI, samplesAPI } from '../samples';
+import { commandReceipt } from '@/__tests__/command-receipt';
 
 global.fetch = vi.fn();
 
@@ -75,7 +76,6 @@ const assayResultRead = {
   updated_at: '2026-06-01T00:00:00Z',
 };
 
-
 describe('samplesAPI / assayResultsAPI', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
@@ -101,12 +101,20 @@ describe('samplesAPI / assayResultsAPI', () => {
   });
 
   it('posts a sample create payload to the run samples route', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ ...sampleRead, data_revision: '1' }));
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(commandReceipt('sample.create', 'sample', SAMPLE_ID))
+    );
 
-    await samplesAPI.create(RUN_ID, { sample_code: 'S-001', sample_time_hours: 24 });
+    const answered = await samplesAPI.create(
+      RUN_ID,
+      { sample_code: 'S-001', sample_time_hours: 24 },
+      'sample-key'
+    );
 
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe('http://localhost:3100/api/runs/aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa/samples');
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('sample-key');
+    expect(answered.result).toEqual({ kind: 'sample', id: SAMPLE_ID, data_revision: '1' });
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       sample_code: 'S-001',
@@ -117,18 +125,26 @@ describe('samplesAPI / assayResultsAPI', () => {
   });
 
   it('posts an assay-result create payload to the sample route', async () => {
-    mockFetch.mockResolvedValueOnce(jsonResponse({ ...assayResultRead, data_revision: '2' }));
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse(commandReceipt('assay_result.create', 'assay_result', RESULT_ID))
+    );
 
-    await assayResultsAPI.create(SAMPLE_ID, {
-      measurement_type_code: 'glucose',
-      unit_symbol: 'g/L',
-      value_numeric: 4.2,
-    });
+    const answered = await assayResultsAPI.create(
+      SAMPLE_ID,
+      {
+        measurement_type_code: 'glucose',
+        unit_symbol: 'g/L',
+        value_numeric: 4.2,
+      },
+      'assay-key'
+    );
 
     const [url, init] = mockFetch.mock.calls[0];
     expect(url).toBe(
       'http://localhost:3100/api/samples/bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb/assay-results'
     );
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('assay-key');
+    expect(answered.result.id).toBe(RESULT_ID);
     const body = JSON.parse(init.body as string);
     expect(body).toMatchObject({
       measurement_type_code: 'glucose',
@@ -140,18 +156,22 @@ describe('samplesAPI / assayResultsAPI', () => {
 
   it('validates create payloads before sending them', async () => {
     await expect(
-      assayResultsAPI.create(SAMPLE_ID, {
-        measurement_type_code: 'glucose',
-        unit_symbol: 'g/L',
-        value_numeric: 4.2,
-        value_text: 'also',
-      })
+      assayResultsAPI.create(
+        SAMPLE_ID,
+        {
+          measurement_type_code: 'glucose',
+          unit_symbol: 'g/L',
+          value_numeric: 4.2,
+          value_text: 'also',
+        },
+        'assay-key'
+      )
     ).rejects.toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it('validates sample create payloads before sending them', async () => {
-    await expect(samplesAPI.create(RUN_ID, { sample_code: 'S-001' })).rejects.toThrow(
+    await expect(samplesAPI.create(RUN_ID, { sample_code: 'S-001' }, 'sample-key')).rejects.toThrow(
       ValidationError
     );
     expect(mockFetch).not.toHaveBeenCalled();
@@ -233,7 +253,11 @@ describe('samplesAPI / assayResultsAPI', () => {
 
     const [url] = mockFetch.mock.calls[0];
     expect(requestUrl(url).params).toMatchObject({
-      sample_id: SAMPLE_ID, metric_code: 'glucose', quality: 'suspect', limit: '500', offset: '0',
+      sample_id: SAMPLE_ID,
+      metric_code: 'glucose',
+      quality: 'suspect',
+      limit: '500',
+      offset: '0',
     });
   });
 

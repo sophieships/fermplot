@@ -1,7 +1,7 @@
 'use client';
 
 import { IconDeviceFloppy } from '@tabler/icons-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { MetricPicker } from '@/components/metric-picker';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -14,17 +14,13 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import {
-  type AssayResultCreateRequest,
-  assayResultsAPI,
-  type SampleRead,
-  samplesAPI,
-} from '@/lib/api/endpoints/samples';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { type AssayResultCreateRequest, type SampleRead } from '@/lib/api/endpoints/samples';
+import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatUnitSymbol } from '@/lib/units';
 import type { Quality } from '@/lib/validation/common.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { MetricListItem } from '@/lib/validation/metrics.schema';
+import { useSampleCommand } from '../hooks/use-sample-command';
 import { useUnitCatalogue } from '../hooks/use-unit-symbols';
 
 const QUALITY_OPTIONS: Quality[] = ['good', 'suspect', 'bad'];
@@ -39,6 +35,9 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const command = useSampleCommand(runId);
+  // A sample created here stays known after its assay fails, so the retry does not recreate it.
+  const createdSampleIds = useRef(new Map<string, string>());
 
   const [sampleCode, setSampleCode] = useState('');
   const [sampleTime, setSampleTime] = useState('');
@@ -69,18 +68,22 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     setNote('');
   }
 
-  async function resolveSampleId(): Promise<string> {
+  async function resolveSampleId(): Promise<string | null> {
     const trimmedCode = sampleCode.trim();
-    const existing = existingSamples.find((sample) => sample.sample_code === trimmedCode);
-    if (existing) return existing.id;
+    const existing =
+      existingSamples.find((sample) => sample.sample_code === trimmedCode)?.id ??
+      createdSampleIds.current.get(trimmedCode);
+    if (existing) return existing;
 
-    const created = await samplesAPI.create(runId, {
+    const receipt = await command.createSample({
       sample_code: trimmedCode,
       sample_time_hours: Number(sampleTime),
       time_source: 'manual',
       source_type: 'manual',
     });
-    return created.id;
+    if (!receipt) return null;
+    createdSampleIds.current.set(trimmedCode, receipt.result.id);
+    return receipt.result.id;
   }
 
   async function submit() {
@@ -127,17 +130,15 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
     if (numericDilution !== undefined) payload.dilution_factor = numericDilution;
     if (note.trim()) payload.note = note.trim();
 
+    setSubmitting(true);
+    setError(null);
     try {
-      setSubmitting(true);
-      setError(null);
       const sampleId = await resolveSampleId();
-      const created = await assayResultsAPI.create(sampleId, payload);
+      const receipt = sampleId ? await command.createAssayResult(sampleId, payload) : null;
+      if (!receipt) return;
       resetValueFields();
       setMessage('Assay result saved.');
-      await onCreated(created.data_revision);
-    } catch (err) {
-      logError(err, { runId, operation: 'submitAssay' });
-      setError(getApiErrorMessage(err));
+      await onCreated(receipt.result.data_revision);
     } finally {
       setSubmitting(false);
     }
@@ -272,7 +273,9 @@ export function AssayEntryForm({ runId, existingSamples, onCreated }: AssayEntry
             <IconDeviceFloppy className="mr-2 size-4" />
             Save assay result
           </Button>
-          {error && <p className="text-sm text-destructive">{error}</p>}
+          {(error ?? command.error) && (
+            <p className="text-sm text-destructive">{error ?? command.error}</p>
+          )}
           {message && <p className="text-sm text-muted-foreground">{message}</p>}
         </div>
       </CardContent>

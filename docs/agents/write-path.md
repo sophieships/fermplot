@@ -25,6 +25,10 @@ PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run 
       commit                          the runner is the only committer
 ```
 
+A route reaches the runner through `run_command` in `api/command_routes.py`, which
+parses the path id, names the visibility check and shapes the receipt; the sample and
+assay-result writers (`services/sample_commands.py`) take the same wrapper.
+
 Platform writes (metrics, units, roles, settings) take `run_platform_command` in
 `api/command_routes.py` instead; the rest of the chain is the same shape without a
 workspace.

@@ -61,8 +61,13 @@ def create_sample(
     audit_idempotency_key: str | None = None,
     metadata: dict[str, Any] | None = None,
     operation: str = "create_run_sample",
+    strict: bool | None = None,
 ) -> Sample:
-    """Build, flush, and audit one run-scoped sample without committing."""
+    """Build, flush, and audit one run-scoped sample without committing.
+
+    ``strict`` is passed to the audit write; a command handler sets it so a dropped audit
+    row aborts the command instead of being logged.
+    """
     sample = Sample(
         run_id=run_id,
         data_source_id=data_source_id,
@@ -95,6 +100,7 @@ def create_sample(
         },
         workspace_id=workspace_id,
         idempotency_key=audit_idempotency_key,
+        strict=strict,
     )
     warn_if_audit_not_staged(
         audit_written,
@@ -131,6 +137,7 @@ def create_assay_result(
     acquisition_source_segment: AcquisitionSourceSegment | None = None,
     audit_idempotency_key: str | None = None,
     operation: str = "create_assay_result",
+    strict: bool | None = None,
 ) -> AssayResult:
     """Build, flush, and audit one offline assay result without committing.
 
@@ -211,6 +218,7 @@ def create_assay_result(
         },
         workspace_id=workspace_id,
         idempotency_key=audit_idempotency_key,
+        strict=strict,
     )
     warn_if_audit_not_staged(
         audit_written,

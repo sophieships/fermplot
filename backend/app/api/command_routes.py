@@ -3,6 +3,8 @@
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from dataclasses import dataclass
+from typing import Any
+from uuid import UUID
 
 from fastapi import HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -10,6 +12,7 @@ from fastapi.routing import APIRoute
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
+from app.core.authorization import active_workspace, parse_id_or_not_found
 from app.core.capabilities import PLANNING_LIMITS
 from app.core.commands import apply_receipt_headers, versioned_etag
 from app.kernel.refusals import BatchRefusal, Refusal
@@ -18,6 +21,7 @@ from app.models.domain import CommandReceipt
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.schemas.common import CommandReceiptRead
+from app.schemas.runs import RunCommandReceiptRead, RunCommandResultRead
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import (
     _execute_command,
@@ -175,6 +179,59 @@ def run_scoped_command(
         request=command,
         check_visibility=check_visibility,
         handler=handler,
+    )
+
+
+def run_command(
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    key: str,
+    *,
+    operation: str,
+    target: tuple[str, str | UUID],
+    minimum_role: str,
+    visible: Callable[[Session, UUID, UUID], object],
+    handler: Callable[[CommandContext, UUID], CommandResult],
+    path: dict[str, str] | None = None,
+    body: dict[str, Any] | None = None,
+) -> RunCommandReceiptRead:
+    """Run one run-scoped command from its route and answer the wire receipt.
+
+    ``target`` is the path id the command acts on, named as the receipt's path key.
+    ``visible`` looks the target up inside the runner's lock and raises the generic
+    not-found refusal when the workspace cannot see it. The run-scoped commands carry no
+    capability gate, so each is named in ``UNGATED_OPERATIONS``.
+    """
+    name, raw_id = target
+    scoped_id = parse_id_or_not_found(raw_id)
+    workspace_id = active_workspace(actor).id
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation=operation,
+            idempotency_key=key,
+            path={name: str(scoped_id), **(path or {})},
+            body=body or {},
+        ),
+        handler=lambda context: handler(context, scoped_id),
+        check_visibility=lambda: visible(db, workspace_id, scoped_id),
+        minimum_role=minimum_role,
+        capability=None,
+    )
+    receipt = outcome.receipt
+    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
+    return command_receipt(
+        receipt,
+        RunCommandReceiptRead,
+        result=RunCommandResultRead(
+            kind=receipt.result_kind,
+            id=receipt.result_id,
+            data_revision=receipt.result_record_revision,
+        ),
     )
 
 

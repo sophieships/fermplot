@@ -17,7 +17,7 @@ from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, measurement_ineligibility_reason
 from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest, readiness_counts
-from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
 
@@ -195,15 +195,15 @@ def test_retained_assay_evidence_is_admitted_without_inventing_a_value(historica
 
     run_id, _, plan, _ = historical
     headers = {"X-Api-Key": "test-unit-resolution-key"}
-    sample = client.post(f"/api/runs/{run_id}/samples", headers=headers,
+    sample = client.post(f"/api/runs/{run_id}/samples", headers=keyed(headers),
                          json={"sample_code": "Readiness assay", "sample_time_hours": 1})
     assert sample.status_code == 201, sample.text
     value = {"value_text": "Below detection"} if text_result else {"value_numeric": 1000}
-    result = client.post(f"/api/samples/{sample.json()['id']}/assay-results", headers=headers,
+    result = client.post(f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=keyed(headers),
                          json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", **value})
     assert result.status_code == 201, result.text
     with SessionLocal() as db:
-        assay = db.get(AssayResult, UUID(result.json()["id"]))
+        assay = db.get(AssayResult, UUID(result.json()["result"]["id"]))
         assay.result_metadata = {}
         db.commit()
         batch = _batch(db, historical)
