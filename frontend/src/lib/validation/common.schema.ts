@@ -26,6 +26,27 @@ export const RunDataRevisionSchema = z.object({
 // Require timezone offset to prevent silent failures from mixed timezone/naive datetimes
 export const DatetimeSchema = z.string().datetime({ offset: true });
 
+/** The receipt a workspace command answers: the operation it ran and the record it committed. */
+export function commandReceiptSchema<
+  const Operations extends readonly [string, ...string[]],
+  const Kinds extends readonly [string, ...string[]],
+>(operations: Operations, kinds: Kinds) {
+  return z.object({
+    receipt_id: UuidSchema,
+    operation: z.enum(operations),
+    idempotency_key: z.string().min(1),
+    status_code: z.number().int(),
+    committed_at: DatetimeSchema,
+    result: z
+      .object({
+        kind: z.enum(kinds),
+        id: UuidSchema,
+        data_revision: DataRevisionSchema,
+      })
+      .strict(),
+  });
+}
+
 export const QualitySchema = z.enum(['good', 'suspect', 'bad']);
 
 export type Quality = z.infer<typeof QualitySchema>;

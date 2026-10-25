@@ -3,8 +3,6 @@ import {
   AssayResultCreateRequestSchema,
   type AssayResultListResponse,
   AssayResultListResponseSchema,
-  type AssayResultMutationResponse,
-  AssayResultMutationResponseSchema,
   type AssayResultRead,
   type ParsedAssayResultCreateRequest,
   type ParsedSampleCreateRequest,
@@ -12,18 +10,25 @@ import {
   SampleCreateRequestSchema,
   type SampleListResponse,
   SampleListResponseSchema,
-  type SampleMutationResponse,
-  SampleMutationResponseSchema,
   type SampleRead,
+  type SampleReceipt,
+  SampleReceiptSchema,
 } from '@/lib/validation/samples.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { RequestConfig } from '../types';
 
 export type {
   AssayResultCreateRequest,
   AssayResultRead,
+  SampleCreateRequest,
   SampleRead,
+  SampleReceipt,
 } from '@/lib/validation/samples.schema';
+
+function command(key: string): RequestConfig {
+  return { headers: { 'Idempotency-Key': key }, schema: SampleReceiptSchema };
+}
 
 interface SamplesListParams {
   limit?: number;
@@ -119,16 +124,18 @@ export const samplesAPI = {
       };
     }),
 
-  create: async (runId: string, request: SampleCreateRequest) => {
+  create: async (runId: string, request: SampleCreateRequest, key: string) => {
     let body: ParsedSampleCreateRequest;
     try {
       body = SampleCreateRequestSchema.parse(request);
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<SampleMutationResponse>(`/runs/${encodeURIComponent(runId)}/samples`, body, {
-      schema: SampleMutationResponseSchema,
-    });
+    return apiClient.post<SampleReceipt>(
+      `/runs/${encodeURIComponent(runId)}/samples`,
+      body,
+      command(key)
+    );
   },
 };
 
@@ -156,17 +163,17 @@ export const assayResultsAPI = {
       };
     }),
 
-  create: async (sampleId: string, request: AssayResultCreateRequest) => {
+  create: async (sampleId: string, request: AssayResultCreateRequest, key: string) => {
     let body: ParsedAssayResultCreateRequest;
     try {
       body = AssayResultCreateRequestSchema.parse(request);
     } catch (error) {
       throw new ValidationError('Request validation failed', error);
     }
-    return apiClient.post<AssayResultMutationResponse>(
+    return apiClient.post<SampleReceipt>(
       `/samples/${encodeURIComponent(sampleId)}/assay-results`,
       body,
-      { schema: AssayResultMutationResponseSchema }
+      command(key)
     );
   },
 };

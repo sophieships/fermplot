@@ -9,6 +9,7 @@ import { SampleReadSchema, AssayResultReadSchema } from './samples.schema';
 import { z } from 'zod';
 import { RunStatus } from '@/lib/run-status';
 import {
+  commandReceiptSchema,
   CountSchema,
   DatetimeSchema,
   DataRevisionSchema,
@@ -790,18 +791,5 @@ export type RunEventSummary = z.infer<typeof RunEventSummarySchema>;
 export type RunEventsResponse = z.infer<typeof RunEventsResponseSchema>;
 export type ProcessPhase = z.infer<typeof ProcessPhaseSchema>;
 
-export const RunReceiptSchema = z.object({
-  receipt_id: UuidSchema,
-  operation: z.enum(['run.update', 'run.archive']),
-  idempotency_key: z.string().min(1),
-  status_code: z.number().int(),
-  committed_at: DatetimeSchema,
-  result: z
-    .object({
-      kind: z.literal('run'),
-      id: UuidSchema,
-      data_revision: DataRevisionSchema,
-    })
-    .strict(),
-});
+export const RunReceiptSchema = commandReceiptSchema(['run.update', 'run.archive'], ['run']);
 export type RunReceipt = z.infer<typeof RunReceiptSchema>;

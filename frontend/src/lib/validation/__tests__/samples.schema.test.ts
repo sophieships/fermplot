@@ -6,35 +6,15 @@ import {
 import { describe, expect, it } from 'vitest';
 import {
   AssayResultCreateRequestSchema,
-  AssayResultMutationResponseSchema,
   AssayResultReadSchema,
   SampleCreateRequestSchema,
-  SampleMutationResponseSchema,
+  SampleReceiptSchema,
 } from '../samples.schema';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const METRIC_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const RESULT_ID = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
-
-const sampleRead = {
-  id: SAMPLE_ID,
-  run_id: RUN_ID,
-  data_source_id: null,
-  sample_code: 'S-001',
-  sample_name: null,
-  sample_time_hours: 24,
-  sample_ts_utc: null,
-  sample_ts_raw: null,
-  timezone: null,
-  time_source: 'manual',
-  source_type: 'manual',
-  run_event_id: null,
-  phase_label: null,
-  metadata: null,
-  created_at: '2026-06-01T00:00:00Z',
-  updated_at: '2026-06-01T00:00:00Z',
-};
 
 const assayResultRead = {
   acquisition_id: FIXTURE_ACQUISITION_ID,
@@ -67,14 +47,20 @@ const assayResultRead = {
 };
 
 describe('samples schema round-trip', () => {
-  it('parses mutation-only revision wrappers', () => {
+  it('parses the receipts the sample and assay commands answer', () => {
+    const receipt = {
+      receipt_id: RESULT_ID,
+      operation: 'assay_result.create',
+      idempotency_key: 'key',
+      status_code: 201,
+      committed_at: '2026-06-01T00:00:00Z',
+      result: { kind: 'assay_result', id: RESULT_ID, data_revision: '9' },
+    };
+    expect(SampleReceiptSchema.parse(receipt).result.data_revision).toBe('9');
     expect(
-      SampleMutationResponseSchema.parse({ ...sampleRead, data_revision: '8' }).data_revision
-    ).toBe('8');
-    expect(
-      AssayResultMutationResponseSchema.parse({ ...assayResultRead, data_revision: '9' })
-        .data_revision
-    ).toBe('9');
+      SampleReceiptSchema.safeParse({ ...receipt, result: { ...receipt.result, kind: 'run' } })
+        .success
+    ).toBe(false);
   });
 
   it('rejects an assay result with an unknown quality value', () => {

@@ -42,6 +42,7 @@ vi.mock(
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { assayResultsAPI, samplesAPI } from '@/lib/api/endpoints/samples';
+import { commandReceipt } from '@/__tests__/command-receipt';
 
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 
@@ -466,7 +467,9 @@ describe('AssaysTab', () => {
         },
       ],
     } as never);
-    vi.mocked(assayResultsAPI.create).mockResolvedValue({ id: 'new-result' } as never);
+    vi.mocked(assayResultsAPI.create).mockResolvedValue(
+      commandReceipt('assay_result.create', 'assay_result', 'new-result', '3')
+    );
 
     renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
 
@@ -482,7 +485,8 @@ describe('AssaysTab', () => {
     expect(samplesAPI.create).not.toHaveBeenCalled();
     expect(assayResultsAPI.create).toHaveBeenCalledWith(
       's501',
-      expect.objectContaining({ unit_symbol: 'g/L' })
+      expect.objectContaining({ unit_symbol: 'g/L' }),
+      expect.any(String)
     );
   });
 
@@ -503,11 +507,12 @@ describe('AssaysTab', () => {
         },
       ],
     } as never);
-    vi.mocked(samplesAPI.create).mockResolvedValue({ id: 's-new' } as never);
-    vi.mocked(assayResultsAPI.create).mockResolvedValue({
-      id: 'r-new',
-      data_revision: '11',
-    } as never);
+    vi.mocked(samplesAPI.create).mockResolvedValue(
+      commandReceipt('sample.create', 'sample', 's-new', '10')
+    );
+    vi.mocked(assayResultsAPI.create).mockResolvedValue(
+      commandReceipt('assay_result.create', 'assay_result', 'r-new', '11')
+    );
     vi.mocked(samplesAPI.listAllRun).mockResolvedValueOnce({
       items: samples,
       total: 2,
