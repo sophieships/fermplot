@@ -509,5 +509,6 @@ capability gates curation: `curation.mark_invalid`, `curation.mark_suspect`,
 `curation.restore_quality`, `curation.deviation_note` and `curation.edit_value`. Every
 other gate still applies to them: the advisory lock, live workspace authority, receipt
 replay, the command deadline and the final credential check; visibility comes from the
-workspace-scoped lookups inside each handler. Apart from these five and
-`response_job.cancel`, every operation still requires a capability.
+workspace-scoped lookups inside each handler. The five are named in
+`UNGATED_OPERATIONS` (`app/services/command_receipts.py`) beside the run commands and
+`response_job.cancel`; every operation outside that set still requires a capability.
