@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -15,25 +14,20 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex, short_fingerprint
 from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
-from app.core.delegated_credentials import (
-    InvalidDelegatedCredential,
-    LOCK_TIMEOUT_MS,
-    load_live_credential,
-)
+from app.core.delegated_credentials import LOCK_TIMEOUT_MS
 from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
     resolve_delegated_request,
     selects_delegated_authentication,
 )
-from app.core.rate_limit import _request_budget_key, budget_identity, limiter
-from app.db.seeds.runner import seed_development
+from app.core.rate_limit import _request_budget_key, budget_identity
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
@@ -51,147 +45,36 @@ from app.models.domain import (
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
-    Experiment,
-    MeasurementType,
-    Role,
     Run,
-    Unit,
-    User,
-    WorkspaceMembership,
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services import delegated_credentials as credential_service
-from app.services.audit_context import AuditContext
-from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 
 from tests.database_synchronization import wait_for_blocked_session
-from tests.password_fixtures import suite_password_hash
+from tests.delegated_fixtures import (
+    ADMIN,
+    FIRST_RUN,
+    HUMAN,
+    METRIC,
+    METRIC_CODE,
+    SANDBOX,
+    SCIENTIST,
+    SECOND_RUN,
+    STUDY,
+    TECHNICIAN,
+    VIEWER,
+    _bearer,
+    _mint,
+    _sign_in,
+    delegated as delegated,
+)
 
 
 pytestmark = pytest.mark.integration
 
-SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
-HUMAN = {"X-Workspace-ID": SANDBOX}
-SUITE_PASSWORD = "delegated-suite-password"
-SCIENTIST = "developer@fermplot.local"
-ADMIN = "workspace-administrator@fermplot.local"
-VIEWER = "sandbox-viewer@fermplot.local"
-TECHNICIAN = "sandbox-technician@fermplot.local"
-VIEWER_USER_ID = UUID("00000000-0000-0000-0000-0000000005f1")
-TECHNICIAN_USER_ID = UUID("00000000-0000-0000-0000-0000000005f2")
-FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
-SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
-STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
-METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
-METRIC_CODE = "delegated_probe_metric"
 BODY_MARKER = "probe-body-marker"
 MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
-
-
-def _sign_in(client, email: str) -> None:
-    answered = client.post(
-        "/api/auth/login", json={"email": email, "password": SUITE_PASSWORD}
-    )
-    assert answered.status_code == 200, answered.text
-
-
-def _seed_member(db, *, user_id: UUID, email: str, name: str, role: str, password: str) -> None:
-    role_id = db.query(Role.id).filter(Role.name == role).scalar()
-    db.add(
-        User(id=user_id, email=email, display_name=name, password_hash=password, is_active=True)
-    )
-    db.flush()
-    db.add(
-        WorkspaceMembership(
-            id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
-            user_id=user_id,
-            role_id=role_id,
-            is_active=True,
-        )
-    )
-
-
-@pytest.fixture
-def delegated(guarded_database, monkeypatch):
-    """Seed one sandbox workspace with two runs and yield a signed-in dispatch client."""
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
-    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    # The per-operation probes mint one credential each, well past the minute the auth
-    # limiter counts; this module asserts budget identity rather than live throttling.
-    monkeypatch.setattr(limiter, "enabled", False)
-    engine = create_engine(guarded_database.database_url)
-    with Session(engine) as db:
-        seed_development(db)
-        db.add_all(
-            Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed")
-            for run_id, name in ((FIRST_RUN, "granted run"), (SECOND_RUN, "withheld run"))
-        )
-        db.add(Experiment(id=STUDY, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Probe study"))
-        unit = Unit(id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration")
-        db.add(unit)
-        db.flush()
-        db.add(
-            MeasurementType(
-                id=METRIC,
-                code=METRIC_CODE,
-                name="Delegated probe metric",
-                data_type="numeric",
-                default_unit_id=unit.id,
-                is_active=True,
-                is_reviewed=True,
-                current_version=1,
-            )
-        )
-        password = suite_password_hash(SUITE_PASSWORD)
-        db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": password})
-        _seed_member(
-            db,
-            user_id=VIEWER_USER_ID,
-            email=VIEWER,
-            name="Sandbox Viewer",
-            role="viewer",
-            password=password,
-        )
-        _seed_member(
-            db,
-            user_id=TECHNICIAN_USER_ID,
-            email=TECHNICIAN,
-            name="Sandbox Technician",
-            role="technician",
-            password=password,
-        )
-        db.commit()
-    with TestClient(app) as client:
-        _sign_in(client, SCIENTIST)
-        yield client, engine
-    engine.dispose()
-
-
-def _mint(client, **overrides) -> tuple[str, dict]:
-    body = {
-        "name": "local agent",
-        "scopes": ["data:read"],
-        "role_ceiling": "viewer",
-        "resource_mode": "workspace",
-        **overrides,
-    }
-    response = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": overrides.pop("key", f"mint-{uuid4()}")},
-        json=body,
-    )
-    assert response.status_code == 201, response.text
-    payload = response.json()
-    return payload["secret"], payload
-
-
-def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
-    return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
 
 
 def _series_query() -> dict:
@@ -1124,110 +1007,6 @@ def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
 
     assert repeated.status_code == 304
     assert repeated.headers["Cache-Control"] == "private, no-store"
-
-
-def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
-    client, _ = delegated
-    secret, payload = _mint(client)
-    token_id = payload["credential"]["id"]
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
-
-    first = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
-    second = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
-    after = client.get("/api/runs", headers=_bearer(secret))
-
-    assert first.status_code == 200
-    assert first.json()["status"] == "revoked"
-    assert second.status_code == 200
-    assert second.json()["revoked_at"] == first.json()["revoked_at"]
-    assert after.status_code == 401
-    assert after.json()["detail"] == {"code": "invalid_token"}
-
-
-def test_another_holders_credential_is_hidden_from_revocation(delegated):
-    client, _ = delegated
-    _, payload = _mint(client)
-    _sign_in(client, ADMIN)
-
-    foreign = client.post(
-        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
-    )
-
-    assert foreign.status_code == 404
-    assert foreign.json()["detail"] == {"code": "not_found"}
-
-
-def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
-    client, engine = delegated
-    secret, payload = _mint(client)
-    credential_id = UUID(payload["credential"]["id"])
-    actor = Principal(
-        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
-    )
-    revoked = threading.Event()
-
-    def revoke() -> None:
-        with Session(engine) as db:
-            revoke_credential(
-                db,
-                actor=actor,
-                audit=AuditContext(actor_name="Developer", source="test"),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                credential_id=credential_id,
-            )
-            db.commit()
-        revoked.set()
-
-    with Session(engine) as reader:
-        assert load_live_credential(reader, secret).id == credential_id
-        revoker = threading.Thread(target=revoke)
-        revoker.start()
-        wait_for_blocked_session(reader)
-        blocked_while_read_holds_it = revoked.is_set()
-        with Session(engine) as concurrent:
-            still_live = load_live_credential(concurrent, secret).revoked_at
-        reader.rollback()
-    revoker.join(timeout=10)
-
-    assert blocked_while_read_holds_it is False
-    assert still_live is None
-    assert revoked.is_set()
-    with Session(engine) as db, pytest.raises(InvalidDelegatedCredential):
-        load_live_credential(db, secret)
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 401
-
-
-def _revoker_actor() -> Principal:
-    return Principal(
-        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
-    )
-
-
-def test_a_revocation_gives_up_when_a_read_holds_the_credential_too_long(delegated):
-    client, engine = delegated
-    secret, payload = _mint(client)
-    credential_id = UUID(payload["credential"]["id"])
-    ceiling = LOCK_TIMEOUT_MS / 1000
-
-    with Session(engine) as reader:
-        assert load_live_credential(reader, secret).id == credential_id
-        started = monotonic()
-        with Session(engine) as revoker, pytest.raises(HTTPException) as refused:
-            revoke_credential(
-                revoker,
-                actor=_revoker_actor(),
-                audit=AuditContext(actor_name="Developer", source="test"),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                credential_id=credential_id,
-            )
-        elapsed = monotonic() - started
-        reader.rollback()
-
-    assert refused.value.status_code == 503
-    assert refused.value.detail == {"code": "delegated_authority_busy"}
-    assert refused.value.headers["Retry-After"] == "1"
-    assert ceiling <= elapsed < ceiling * 2
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
 
 
 def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated, caplog):
