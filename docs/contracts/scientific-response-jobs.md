@@ -510,5 +510,6 @@ capability gates curation: `curation.mark_invalid`, `curation.mark_suspect`,
 other gate still applies to them: the advisory lock, live workspace authority, receipt
 replay, the command deadline and the final credential check; visibility comes from the
 workspace-scoped lookups inside each handler. The five are named in
-`UNGATED_OPERATIONS` (`app/services/command_receipts.py`) beside the run commands and
-`response_job.cancel`; every operation outside that set still requires a capability.
+`UNGATED_OPERATIONS` (`app/services/command_receipts.py`) beside the run and sample
+commands and `response_job.cancel`; every operation outside that set still requires a
+capability.
