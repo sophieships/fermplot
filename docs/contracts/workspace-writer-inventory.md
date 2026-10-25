@@ -758,3 +758,34 @@ scoped command runs without one.
 The run lifecycle is four statuses, `draft`, `running`, `completed` and `archived`, and
 the database enforces it (`chk_runs_status`). Archiving stays a status change, as the
 2026-08-17 amendment decided.
+
+## Sample commands on the workspace spine (2026-10-24)
+
+The two sample writers in `app/api/endpoints/samples.py` (`POST /api/runs/{run_id}/samples`,
+`POST /api/samples/{sample_id}/assay-results`) run through `run_scoped_command` with
+their handlers in `app/services/sample_commands.py`, under the operations
+`sample.create` and `assay_result.create`, both named in `UNGATED_OPERATIONS`. The
+routes and the five run writers share one wrapper, `run_command` in
+`app/api/command_routes.py`, which parses the path id, runs the visibility check inside
+the lock (`visible_run`, or `visible_sample` joined through the sample's run, a generic
+`404` otherwise) and shapes the receipt.
+
+Each handler locks the run `FOR UPDATE` first, then stages its rows and a strict audit
+row: a dropped audit row aborts the command instead of being logged, which replaces the
+"audit attempt" the 2026-08-11 table above describes for these two rows. The assay
+handler writes no curated measurement; the curated projection is the scientific worker's.
+It reads the catalogue epoch before resolving the unit and again after the write, and a
+changed epoch raises `CatalogueEpochChanged`, which the shared refusal handler answers
+as `409 scientific_catalogue_changed` with `Retry-After: 1` and no `message`, the same
+answer the ingestion job records. A duplicate sample code is checked under the run lock
+and answers `409 sample_code_exists` with the `sample_code`; the unique constraint
+`uq_samples_run_code` stays the enforcement. An unknown metric code or unit and an
+incompatible unit dimension keep their `422` answers.
+
+Both require `Idempotency-Key` and answer a `RunCommandReceiptRead` whose result names
+the `sample` or `assay_result` created and the run's `data_revision` after the command;
+the sample and assay-result bodies are read back through the `GET` routes. The
+`SampleMutationResponse` and `AssayResultMutationResponse` wire shapes are gone. The
+assay entry form sends both commands through `useSampleCommand`, keeps the id of a
+sample it created so a refused assay retries without recreating it, and invalidates the
+run, its samples, its assay results and the assay count on each receipt.
