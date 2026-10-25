@@ -56,7 +56,7 @@ def test_invalid_manual_input_returns_serializable_422(kind, body, api_client, p
     response = client.post(
         f"/api/{parent}/{uuid4()}/{kind}",
         content=json.dumps(body).replace("Infinity", "1e999"),
-        headers={"content-type": "application/json"},
+        headers={"content-type": "application/json", "Idempotency-Key": "invalid-input"},
     )
     assert response.status_code == 422, response.text
     if kind == "samples" and "sample_time_hours" in body:

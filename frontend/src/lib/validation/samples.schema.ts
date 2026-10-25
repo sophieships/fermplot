@@ -1,6 +1,6 @@
 import { ObservationOriginSchema, SeriesDescriptorSchema } from './series.schema';
 import { z } from 'zod';
-import { CountSchema, DataRevisionSchema, QualitySchema, UuidSchema } from './common.schema';
+import { commandReceiptSchema, CountSchema, QualitySchema, UuidSchema } from './common.schema';
 
 const MetadataSchema = z.record(z.string(), z.unknown());
 const ValueJsonSchema = z.union([MetadataSchema, z.array(z.unknown())]);
@@ -22,10 +22,6 @@ export const SampleReadSchema = z.object({
   metadata: MetadataSchema.nullable().optional(),
   created_at: z.string(),
   updated_at: z.string(),
-});
-
-export const SampleMutationResponseSchema = SampleReadSchema.extend({
-  data_revision: DataRevisionSchema,
 });
 
 export const SampleCreateRequestSchema = z
@@ -88,10 +84,6 @@ export const AssayResultReadSchema = z.object({
   updated_at: z.string(),
 });
 
-export const AssayResultMutationResponseSchema = AssayResultReadSchema.extend({
-  data_revision: DataRevisionSchema,
-});
-
 export const AssayResultCreateRequestSchema = z
   .object({
     measurement_type_code: z.string().min(1),
@@ -137,13 +129,17 @@ export const AssayResultListResponseSchema = z.object({
   next_cursor: UuidSchema.nullable().optional(),
 });
 
+export const SampleReceiptSchema = commandReceiptSchema(
+  ['sample.create', 'assay_result.create'],
+  ['sample', 'assay_result']
+);
+
 export type SampleRead = z.infer<typeof SampleReadSchema>;
-export type SampleMutationResponse = z.infer<typeof SampleMutationResponseSchema>;
+export type SampleReceipt = z.infer<typeof SampleReceiptSchema>;
 export type SampleCreateRequest = z.input<typeof SampleCreateRequestSchema>;
 export type ParsedSampleCreateRequest = z.output<typeof SampleCreateRequestSchema>;
 export type SampleListResponse = z.infer<typeof SampleListResponseSchema>;
 export type AssayResultRead = z.infer<typeof AssayResultReadSchema>;
-export type AssayResultMutationResponse = z.infer<typeof AssayResultMutationResponseSchema>;
 export type AssayResultCreateRequest = z.input<typeof AssayResultCreateRequestSchema>;
 export type ParsedAssayResultCreateRequest = z.output<typeof AssayResultCreateRequestSchema>;
 export type AssayResultListResponse = z.infer<typeof AssayResultListResponseSchema>;

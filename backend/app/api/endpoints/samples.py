@@ -2,10 +2,10 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.exc import IntegrityError
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import run_command
 from app.core.auth import require_auth
 from app.core.authorization import (
     require_workspace_technician,
@@ -13,43 +13,28 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
+from app.core.commands import require_idempotency_key
 from app.core.quality import parse_quality_filter
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import (
-    AssayResult,
-    MeasurementType,
-    Run,
-    Sample,
-    Unit,
-)
+from app.models.domain import AssayResult, MeasurementType, Run, Sample
 from app.schemas.auth import Principal
+from app.schemas.runs import RunCommandReceiptRead
 from app.schemas.samples import (
     AssayResultCreateRequest,
     AssayResultListResponse,
-    AssayResultMutationResponse,
     SampleCreateRequest,
     SampleListResponse,
-    SampleMutationResponse,
     SampleRead,
 )
 from app.services.assay_reads import assay_result_query, assay_result_read, sample_read
-from app.services.audit_context import AuditContext
-from app.services.sample_writes import (
-    create_assay_result as create_assay_result_record,
-    create_sample as create_sample_record,
+from app.services.run_commands import visible_run
+from app.services.sample_commands import (
+    create_assay_result as create_assay_result_command,
+    create_sample as create_sample_command,
+    visible_sample,
 )
-from app.services.scientific_catalog import (
-    CatalogueEpochChanged,
-    read_catalog_epoch,
-    unit_evidence_fingerprints,
-)
-from app.services.unit_resolution import (
-    AssayUnitIncompatibleError,
-    UnitResolver,
-    load_unit_resolver,
-)
-from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.unit_resolution import AssayUnitIncompatibleError
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
@@ -86,42 +71,6 @@ def _get_scoped_sample_or_404(
     if sample is None:
         raise workspace_not_found()
     return sample
-
-
-def _resolve_measurement_type(db: Session, code: str) -> MeasurementType:
-    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
-    if metric is None:
-        raise HTTPException(status_code=422, detail=f"Unknown measurement type code: {code}")
-    return metric
-
-
-def _resolve_unit(
-    db: Session,
-    payload: AssayResultCreateRequest,
-    metric: MeasurementType,
-    resolver: UnitResolver,
-) -> Unit:
-    if payload.unit_id is not None:
-        unit = db.get(Unit, payload.unit_id)
-        supplied = str(payload.unit_id)
-    else:
-        unit = resolver.resolve(payload.unit_symbol).unit
-        supplied = payload.unit_symbol
-    if unit is None:
-        accepted = resolver.accepted_symbols(metric)
-        raise HTTPException(
-            status_code=422,
-            detail={
-                "code": "unknown_unit",
-                "message": (
-                    f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
-                    f"{', '.join(accepted)}"
-                ),
-                "unit": supplied,
-                "accepted_units": accepted,
-            },
-        )
-    return unit
 
 
 def _assay_results_response(
@@ -200,61 +149,34 @@ def list_run_samples(
 
 @router.post(
     "/runs/{run_id}/samples",
-    response_model=SampleMutationResponse,
+    response_model=RunCommandReceiptRead,
     status_code=201,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def create_run_sample(
     request: Request,
+    response: Response,
     run_id: UUID,
     payload: SampleCreateRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Create one sample for a run and record an audit event."""
-    run = _get_scoped_run_or_404(db, run_id, actor)
-
-    ctx = AuditContext.from_request(request, actor)
-    try:
-        sample = create_sample_record(
-            db,
-            ctx=ctx,
-            workspace_id=run.workspace_id,
-            run_id=run_id,
-            sample_code=payload.sample_code,
-            sample_name=payload.sample_name,
-            sample_time_hours=payload.sample_time_hours,
-            sample_ts_utc=payload.sample_ts_utc,
-            sample_ts_raw=payload.sample_ts_raw,
-            timezone=payload.timezone,
-            time_source=payload.time_source,
-            source_type=payload.source_type,
-            phase_label=payload.phase_label,
-            metadata=payload.metadata,
-            operation="create_run_sample",
-        )
-        (revision,) = bump_run_data_revisions(
-            db,
-            workspace_id=run.workspace_id,
-            run_ids=[run.id],
-        )
-        response = SampleMutationResponse(
-            **sample_read(sample).model_dump(by_alias=True),
-            data_revision=revision.data_revision,
-        )
-        db.commit()
-    except IntegrityError as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail=f"Sample code '{payload.sample_code}' already exists for this run",
-        ) from exc
-    except Exception:
-        db.rollback()
-        raise
-
-    return response
+    """Create one sample for a run and answer the command's receipt."""
+    return run_command(
+        request,
+        response,
+        db,
+        actor,
+        key,
+        operation="sample.create",
+        target=("run_id", run_id),
+        minimum_role="technician",
+        visible=visible_run,
+        body=payload.model_dump(mode="json", exclude_unset=True),
+        handler=lambda context, scoped_id: create_sample_command(db, context, scoped_id, payload),
+    )
 
 
 @router.get(
@@ -358,81 +280,39 @@ def list_sample_assay_results(
 
 @router.post(
     "/samples/{sample_id}/assay-results",
-    response_model=AssayResultMutationResponse,
+    response_model=RunCommandReceiptRead,
     status_code=201,
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(WRITE_LIMIT)
 def create_assay_result(
     request: Request,
+    response: Response,
     sample_id: UUID,
     payload: AssayResultCreateRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Create one offline assay result for a sample and record an audit event."""
-    sample = _get_scoped_sample_or_404(db, sample_id, actor)
-    run = _get_scoped_run_or_404(db, sample.run_id, actor)
-    catalogue_epoch = read_catalog_epoch(db)
-    metric = _resolve_measurement_type(db, payload.measurement_type_code)
-    resolver = load_unit_resolver(db)
-    unit = _resolve_unit(db, payload, metric, resolver)
-
-    result_metadata = dict(payload.metadata) if payload.metadata else {}
-    if payload.note:
-        result_metadata["note"] = payload.note
-
-    ctx = AuditContext.from_request(request, actor)
+    """Create one offline assay result for a sample and answer the command's receipt."""
     try:
-        result = create_assay_result_record(
+        return run_command(
+            request,
+            response,
             db,
-            ctx=ctx,
-            workspace_id=run.workspace_id,
-            sample=sample,
-            metric=metric,
-            unit=unit,
-            resolver=resolver,
-            catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
-            measurement_type_version=payload.measurement_type_version,
-            value_numeric=payload.value_numeric,
-            value_text=payload.value_text,
-            value_json=payload.value_json,
-            method=payload.method,
-            preparation=payload.preparation,
-            dilution_factor=payload.dilution_factor,
-            quality=payload.quality,
-            result_metadata=result_metadata or None,
-            operation="create_assay_result",
+            actor,
+            key,
+            operation="assay_result.create",
+            target=("sample_id", sample_id),
+            minimum_role="technician",
+            visible=visible_sample,
+            body=payload.model_dump(mode="json", exclude_unset=True),
+            handler=lambda context, scoped_id: create_assay_result_command(
+                db, context, scoped_id, payload
+            ),
         )
-        if read_catalog_epoch(db) != catalogue_epoch:
-            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
-        (revision,) = bump_run_data_revisions(
-            db,
-            workspace_id=run.workspace_id,
-            run_ids=[run.id],
-        )
-        canonical_unit = (
-            db.get(Unit, result.canonical_unit_id) if result.canonical_unit_id is not None else None
-        )
-        response = AssayResultMutationResponse(
-            **assay_result_read(result, metric, unit, canonical_unit).model_dump(by_alias=True),
-            data_revision=revision.data_revision,
-        )
-        db.commit()
-    except CatalogueEpochChanged as exc:
-        db.rollback()
-        raise HTTPException(
-            status_code=409,
-            detail={"code": "scientific_catalogue_changed", "message": str(exc)},
-        ) from exc
     except AssayUnitIncompatibleError as exc:
-        db.rollback()
         raise HTTPException(
             status_code=422,
             detail={"code": exc.code, "message": str(exc), **exc.context},
         ) from exc
-    except Exception:
-        db.rollback()
-        raise
-
-    return response

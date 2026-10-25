@@ -10,6 +10,7 @@ from app.services.scientific_catalog import CatalogueEpochChanged, unit_evidence
 from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
+    keyed,
     create_run,
     ingest,
     prepare_ingest_env,
@@ -97,10 +98,10 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 8},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    sample_id = sample.json()["id"]
+    sample_id = sample.json()["result"]["id"]
 
     refused = client.post(
         f"/api/samples/{sample_id}/assay-results",
@@ -109,7 +110,7 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
             "unit_symbol": "RPM",
             "value_numeric": 150,
         },
-        headers=headers,
+        headers=keyed(headers),
     )
     assert refused.status_code == 422, refused.text
     assert refused.json()["detail"]["code"] == "assay_unit_incompatible"
@@ -122,11 +123,14 @@ def test_manual_assay_result_refuses_a_wrong_dimension_unit(ingest_env, client):
             "unit_symbol": "mg/L",
             "value_numeric": 1000,
         },
-        headers=headers,
+        headers=keyed(headers),
     )
     assert accepted.status_code == 201, accepted.text
-    assert accepted.json()["canonical_value_numeric"] == 1.0
-    assert accepted.json()["canonical_unit_symbol"] == "g/L"
+    (stored,) = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
+        "assay_results"
+    ]
+    assert stored["canonical_value_numeric"] == 1.0
+    assert stored["canonical_unit_symbol"] == "g/L"
     with SessionLocal() as db:
         assert db.query(AssayResult).filter(AssayResult.run_id == run_id).count() == 1
 
@@ -138,7 +142,7 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
     headers = {"X-Api-Key": ingest_env}
     sample = client.post(
         f"/api/runs/{run_id}/samples",
-        json={"sample_code": "S-1", "sample_time_hours": 8}, headers=headers,
+        json={"sample_code": "S-1", "sample_time_hours": 8}, headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
     payload = {"measurement_type_code": "glucose", "unit_symbol": "mg/L"}
@@ -146,7 +150,7 @@ def test_assay_unit_meaning_is_pinned_separately_from_values(ingest_env, client,
     if change == "bad_quality":
         payload["quality"] = "bad"
     response = client.post(
-        f"/api/samples/{sample.json()['id']}/assay-results", json=payload, headers=headers,
+        f"/api/samples/{sample.json()['result']['id']}/assay-results", json=payload, headers=keyed(headers),
     )
     assert response.status_code == 201, response.text
     with SessionLocal() as db:
@@ -235,10 +239,10 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 0},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    sample_id = sample.json()["id"]
+    sample_id = sample.json()["result"]["id"]
     for value in (
         {"value_numeric": 1.0},
         {"value_numeric": 100.0, "quality": "bad"},
@@ -247,7 +251,7 @@ def test_scientific_overlays_and_export_count_each_assay_origin_once(ingest_env,
         written = client.post(
             f"/api/samples/{sample_id}/assay-results",
             json={"measurement_type_code": "glucose", "unit_symbol": "g/L", **value},
-            headers=headers,
+            headers=keyed(headers),
         )
         assert written.status_code == 201, written.text
     with SessionLocal() as db:
@@ -321,7 +325,7 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 12},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
     for code, symbol, value in (
@@ -330,9 +334,9 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
         ("glucose", "mg/L", 0.5),
     ):
         written = client.post(
-            f"/api/samples/{sample.json()['id']}/assay-results",
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
             json={"measurement_type_code": code, "unit_symbol": symbol, "value_numeric": value},
-            headers=headers,
+            headers=keyed(headers),
         )
         assert written.status_code == 201, written.text
 
@@ -373,13 +377,13 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 4},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
     written = client.post(
-        f"/api/samples/{sample.json()['id']}/assay-results",
+        f"/api/samples/{sample.json()['result']['id']}/assay-results",
         json={"measurement_type_code": "glucose", "unit_symbol": "g/L", "value_numeric": 2.5},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert written.status_code == 201, written.text
 

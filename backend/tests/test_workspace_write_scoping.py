@@ -257,15 +257,15 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
 
             company_sample_response = client.post(
                 f"/api/runs/{company_run_id}/samples",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={"sample_code": "COMPANY-SAMPLE", "sample_time_hours": 1},
             )
             assert company_sample_response.status_code == 201
-            company_sample_id = company_sample_response.json()["id"]
+            company_sample_id = company_sample_response.json()["result"]["id"]
 
             company_assay_response = client.post(
                 f"/api/samples/{company_sample_id}/assay-results",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={
                     "measurement_type_code": "glucose",
                     "unit_symbol": "g/L",
@@ -281,7 +281,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                     "unit_symbol": "g/L",
                     "value_numeric": 99,
                 },
-            )
+                    headers=_keyed(),
+)
             assert hidden_assay.status_code == 404
             assert hidden_assay.json() == {"detail": {"code": "not_found"}}
 
@@ -323,7 +324,8 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.post(
                     f"/api/runs/{company_run_id}/samples",
                     json={"sample_code": "HIDDEN", "sample_time_hours": 1},
-                ),
+                    headers=_keyed(),
+),
                 client.patch(
                     f"/api/runs/{company_run_id}",
                     json={"name": "Hijacked run name"},

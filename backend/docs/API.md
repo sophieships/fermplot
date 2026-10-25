@@ -212,13 +212,17 @@ Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 | `GET` | `/api/runs`, `/api/runs/facets`, `/api/runs/summary` | List with filters and pagination (`flagged=true` keeps runs with a `suspect` or `bad` measurement); facet counts; per-run quality counts, headline trend and metric columns for one page of runs |
 | `POST` | `/api/runs/compare` | Sparse multi-run comparison, `docs/contracts/run-comparison.md` |
 | `GET` | `/api/runs/{run_id}` | Detail |
-| `PATCH` | `/api/runs/{run_id}` | Scientist: `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`) |
-| `DELETE` | `/api/runs/{run_id}` | Admin: sets `status = archived`, `204`, idempotent |
+| `PATCH` | `/api/runs/{run_id}` | Scientist; `Idempotency-Key`; `name`, `description`, `status` (`draft`, `running`, `completed`; never `archived`); 200 receipt |
+| `DELETE` | `/api/runs/{run_id}` | Admin; `Idempotency-Key`; sets `status = archived`, optional `reason` for the audit row; 200 receipt |
 | `GET` | `/api/runs/{run_id}/data` | `docs/contracts/run-data.md`; `max_points` 10–10000 (default 1000), `quality` list |
 | `GET` | `/api/runs/{run_id}/export` | Streamed ZIP, see below |
 | `GET` | `/api/runs/{run_id}/acquisitions` | Recorded acquisitions of one run, metadata only; `source_kind`, `search`, `ids`, `limit` 1–200 (default 50), `offset` |
-| `GET`/`POST` | `/api/runs/{run_id}/events` | Run events; `POST` writes an audit row |
-| `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred |
+| `GET`/`POST` | `/api/runs/{run_id}/events` | Run events; `POST`: technician, `Idempotency-Key`, 201 receipt |
+| `GET`/`POST`/`PUT` | `/api/runs/{run_id}/phases[/{phase_id}]` | Explicit process phases anchored by events, timestamps or relative time; never inferred; `POST` 201 / `PUT` 200 receipt: technician, `Idempotency-Key` |
+
+Run writes answer a run command receipt: `result` names the object written and the run's
+`data_revision` after the command, with `Command-Receipt-ID`, and `Command-Replayed: true` on
+a replay. Read the changed run back through `GET`.
 
 Archived runs are excluded from list and facets unless `status=archived` is requested,
 and stay readable through detail, data, export and comparison; restore one with
@@ -283,6 +287,12 @@ The contract owns file validation, atomic publication, retained evidence and wor
 `measurement_type_id`, `metric_code` and `measurement_type_version`; `measurement_id` is
 set when a result has been materialised into the curated `Measurement` surface. Sample
 phase is the string `phase_label`.
+
+Both `POST` routes take a technician and `Idempotency-Key` and answer `201` with a run
+command receipt naming the `sample` or `assay_result` and the run's `data_revision`; read
+the body back through `GET`. A duplicate sample code in the run is
+`409 sample_code_exists` with the `sample_code`. A catalogue change during an assay write
+is `409 scientific_catalogue_changed` with `Retry-After: 1`.
 
 ### Metrics and units
 

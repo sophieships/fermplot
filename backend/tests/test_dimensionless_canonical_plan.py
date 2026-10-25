@@ -6,7 +6,7 @@ import pytest
 
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
 from app.db.database import SessionLocal
-from tests.unit_resolution_support import create_run, prepare_ingest_env
+from tests.unit_resolution_support import create_run, keyed, prepare_ingest_env
 
 PLAN = Path(__file__).resolve().parents[2] / "docs/ops/canonical-unit-plan-20261014.json"
 
@@ -20,19 +20,21 @@ def _sample_with_assays(client, headers, run_id):
     sample = client.post(
         f"/api/runs/{run_id}/samples",
         json={"sample_code": "S-1", "sample_time_hours": 12},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert sample.status_code == 201, sample.text
-    written = []
     for code, value in (("od_600", 4.2), ("ph", 6.85)):
         response = client.post(
-            f"/api/samples/{sample.json()['id']}/assay-results",
+            f"/api/samples/{sample.json()['result']['id']}/assay-results",
             json={"measurement_type_code": code, "unit_symbol": "1", "value_numeric": value},
-            headers=headers,
+            headers=keyed(headers),
         )
         assert response.status_code == 201, response.text
-        written.append(response.json())
-    return written
+    written = client.get(
+        f"/api/samples/{sample.json()['result']['id']}/assay-results", headers=headers
+    )
+    assert written.status_code == 200, written.text
+    return written.json()["assay_results"]
 
 
 def _science(client, headers, run_id):

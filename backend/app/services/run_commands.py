@@ -38,7 +38,8 @@ def visible_run(db: Session, workspace_id: UUID, run_id: UUID) -> Run:
     return run
 
 
-def _locked_run(db: Session, context: CommandContext, run_id: UUID) -> Run:
+def locked_run(db: Session, context: CommandContext, run_id: UUID) -> Run:
+    """Return the run inside the command's workspace locked ``FOR UPDATE``, or not found."""
     run = (
         db.query(Run)
         .filter(Run.workspace_id == context.workspace_id, Run.id == run_id)
@@ -72,7 +73,7 @@ def update_run(
 
     Archiving is its own command, so no status here can archive.
     """
-    run = _locked_run(db, context, run_id)
+    run = locked_run(db, context, run_id)
     before = run_audit_payload(run)
     updates = update.model_dump(exclude_unset=True)
     declared_origin = updates.pop("origin_ts_utc", None)
@@ -112,7 +113,7 @@ def archive_run(
     db: Session, context: CommandContext, run_id: UUID, reason: str | None
 ) -> CommandResult:
     """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
-    run = _locked_run(db, context, run_id)
+    run = locked_run(db, context, run_id)
     if run.status == ARCHIVED_RUN_STATUS:
         return _run_result(run)
     # `archive_reason` on both sides so before and after have the same shape.
@@ -136,7 +137,7 @@ def create_run_event(
     db: Session, context: CommandContext, run_id: UUID, event: RunEventCreate
 ) -> CommandResult:
     """Record a plotted event on the run and publish a new data revision."""
-    run = _locked_run(db, context, run_id)
+    run = locked_run(db, context, run_id)
     db_event = RunEvent(
         run_id=run.id,
         event_type=event.event_type,
@@ -239,7 +240,7 @@ def create_run_phase(
     db: Session, context: CommandContext, run_id: UUID, phase: ProcessPhaseCreate
 ) -> CommandResult:
     """Create a process phase interval on the run and publish a new data revision."""
-    run = _locked_run(db, context, run_id)
+    run = locked_run(db, context, run_id)
     _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
     _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
     db_phase = ProcessPhase(
@@ -282,7 +283,7 @@ def update_run_phase(
     phase_update: ProcessPhaseUpdate,
 ) -> CommandResult:
     """Update a process phase; the run's revision moves only when a plotted field changed."""
-    run = _locked_run(db, context, run_id)
+    run = locked_run(db, context, run_id)
     phase = process_phase_or_404(db, run.id, phase_id)
     before = phase_audit_payload(phase)
     updates = phase_update.model_dump(exclude_unset=True)

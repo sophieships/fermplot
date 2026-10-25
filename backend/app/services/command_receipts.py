@@ -36,6 +36,8 @@ UNGATED_OPERATIONS = frozenset(
         "run.event.create",
         "run.phase.create",
         "run.phase.update",
+        "sample.create",
+        "assay_result.create",
         "curation.mark_invalid",
         "curation.mark_suspect",
         "curation.restore_quality",
@@ -319,10 +321,11 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run and curation commands of the core product, which
-    no capability switches off, and ``response_job.cancel``, the one control command that
-    stays available while responses are disabled. Each keeps every other gate, including
-    live authority, visibility, receipt replay, precondition and the final credential check.
+    for ``UNGATED_OPERATIONS``: the run, sample and curation commands of the core product,
+    which no capability switches off, and ``response_job.cancel``, the one control command
+    that stays available while responses are disabled. Each keeps every other gate,
+    including live authority, visibility, receipt replay, precondition and the final
+    credential check.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
