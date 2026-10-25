@@ -1,8 +1,7 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from collections.abc import Callable
-from typing import Annotated, Any
+from typing import Annotated
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -21,7 +20,6 @@ from app.services.scientific_catalog import (
     scientific_metric_definitions,
 )
 from app.core.authorization import (
-    active_workspace,
     parse_id_or_not_found,
     require_workspace_admin,
     require_workspace_scientist,
@@ -30,8 +28,8 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.api.command_routes import command_receipt, run_scoped_command
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.api.command_routes import run_command
+from app.core.commands import require_idempotency_key
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import validate_hour_window
 from app.core.performance import performance_phase
@@ -76,7 +74,6 @@ from app.schemas.runs import (
     RunDetail,
     RunEventCreate,
     RunCommandReceiptRead,
-    RunCommandResultRead,
     RunEventsResponse,
     RunFacetBucket,
     RunFacetField,
@@ -96,7 +93,6 @@ from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
@@ -633,50 +629,6 @@ def get_run(
     return run_detail_read(db, run)
 
 
-def _run_command(
-    request: Request,
-    response: Response,
-    db: Session,
-    actor: Principal,
-    key: str,
-    *,
-    operation: str,
-    run_id: str | UUID,
-    minimum_role: str,
-    handler: Callable[[CommandContext, UUID], CommandResult],
-    path: dict[str, str] | None = None,
-    body: dict[str, Any] | None = None,
-) -> RunCommandReceiptRead:
-    scoped_id = parse_id_or_not_found(run_id)
-    workspace_id = active_workspace(actor).id
-    outcome = run_scoped_command(
-        request,
-        db,
-        actor,
-        CommandRequest(
-            operation=operation,
-            idempotency_key=key,
-            path={"run_id": str(scoped_id), **(path or {})},
-            body=body or {},
-        ),
-        handler=lambda context: handler(context, scoped_id),
-        check_visibility=lambda: visible_run(db, workspace_id, scoped_id),
-        minimum_role=minimum_role,
-        capability=None,
-    )
-    receipt = outcome.receipt
-    apply_receipt_headers(response, receipt, replayed=outcome.replayed)
-    return command_receipt(
-        receipt,
-        RunCommandReceiptRead,
-        result=RunCommandResultRead(
-            kind=receipt.result_kind,
-            id=receipt.result_id,
-            data_revision=receipt.result_record_revision,
-        ),
-    )
-
-
 @router.patch(
     "/runs/{run_id}",
     response_model=RunCommandReceiptRead,
@@ -696,11 +648,12 @@ def update_run(
 
     Archiving stays on the admin-gated DELETE, so no status here can archive.
     """
-    return _run_command(
+    return run_command(
         request, response, db, actor, key,
         operation="run.update",
-        run_id=run_id,
+        target=("run_id", run_id),
         minimum_role="scientist",
+        visible=visible_run,
         body=run_update.model_dump(mode="json", exclude_unset=True),
         handler=lambda context, scoped_id: update_run_command(db, context, scoped_id, run_update),
     )
@@ -730,11 +683,12 @@ def archive_run(
     ``reason`` is audit trail only, and optional on the wire so a client that predates
     the field can still archive.
     """
-    return _run_command(
+    return run_command(
         request, response, db, actor, key,
         operation="run.archive",
-        run_id=run_id,
+        target=("run_id", run_id),
         minimum_role="admin",
+        visible=visible_run,
         body={"reason": reason},
         handler=lambda context, scoped_id: archive_run_command(db, context, scoped_id, reason),
     )
@@ -1071,11 +1025,12 @@ def create_run_event(
     db: Session = Depends(get_db),
 ):
     """Create a new event for a run (requires authentication)."""
-    return _run_command(
+    return run_command(
         request, response, db, actor, key,
         operation="run.event.create",
-        run_id=run_id,
+        target=("run_id", run_id),
         minimum_role="technician",
+        visible=visible_run,
         body=event.model_dump(mode="json", exclude_unset=True),
         handler=lambda context, scoped_id: create_run_event_command(db, context, scoped_id, event),
     )
@@ -1129,11 +1084,12 @@ def create_run_phase(
     db: Session = Depends(get_db),
 ):
     """Create a process phase for a run."""
-    return _run_command(
+    return run_command(
         request, response, db, actor, key,
         operation="run.phase.create",
-        run_id=run_id,
+        target=("run_id", run_id),
         minimum_role="technician",
+        visible=visible_run,
         body=phase.model_dump(mode="json", exclude_unset=True),
         handler=lambda context, scoped_id: create_run_phase_command(db, context, scoped_id, phase),
     )
@@ -1156,11 +1112,12 @@ def update_run_phase(
     db: Session = Depends(get_db),
 ):
     """Update a process phase for a run."""
-    return _run_command(
+    return run_command(
         request, response, db, actor, key,
         operation="run.phase.update",
-        run_id=run_id,
+        target=("run_id", run_id),
         minimum_role="technician",
+        visible=visible_run,
         path={"phase_id": str(phase_id)},
         body=phase_update.model_dump(mode="json", exclude_unset=True),
         handler=lambda context, scoped_id: update_run_phase_command(
