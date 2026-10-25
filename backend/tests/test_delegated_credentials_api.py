@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 import pytest
 from fastapi import HTTPException, Request
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex, short_fingerprint
@@ -32,8 +32,7 @@ from app.core.delegated_policy import (
     resolve_delegated_request,
     selects_delegated_authentication,
 )
-from app.core.rate_limit import _request_budget_key, budget_identity, limiter
-from app.db.seeds.runner import seed_development
+from app.core.rate_limit import _request_budget_key, budget_identity
 from app.db.seeds.workspaces import (
     COMPANY_HISTORY_ID,
     DEVELOPER_USER_ID,
@@ -51,13 +50,7 @@ from app.models.domain import (
     DelegatedCredentialRun,
     DelegatedCredentialScope,
     DelegatedCredentialUsage,
-    Experiment,
-    MeasurementType,
-    Role,
     Run,
-    Unit,
-    User,
-    WorkspaceMembership,
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services import delegated_credentials as credential_service
@@ -66,132 +59,29 @@ from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 
 from tests.database_synchronization import wait_for_blocked_session
-from tests.password_fixtures import suite_password_hash
+from tests.delegated_fixtures import (
+    ADMIN,
+    FIRST_RUN,
+    HUMAN,
+    METRIC,
+    METRIC_CODE,
+    SANDBOX,
+    SCIENTIST,
+    SECOND_RUN,
+    STUDY,
+    TECHNICIAN,
+    VIEWER,
+    _bearer,
+    _mint,
+    _sign_in,
+    delegated as delegated,
+)
 
 
 pytestmark = pytest.mark.integration
 
-SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
-HUMAN = {"X-Workspace-ID": SANDBOX}
-SUITE_PASSWORD = "delegated-suite-password"
-SCIENTIST = "developer@fermplot.local"
-ADMIN = "workspace-administrator@fermplot.local"
-VIEWER = "sandbox-viewer@fermplot.local"
-TECHNICIAN = "sandbox-technician@fermplot.local"
-VIEWER_USER_ID = UUID("00000000-0000-0000-0000-0000000005f1")
-TECHNICIAN_USER_ID = UUID("00000000-0000-0000-0000-0000000005f2")
-FIRST_RUN = UUID("00000000-0000-0000-0000-0000000005a1")
-SECOND_RUN = UUID("00000000-0000-0000-0000-0000000005a2")
-STUDY = UUID("00000000-0000-0000-0000-0000000005e1")
-METRIC = UUID("00000000-0000-0000-0000-0000000005c1")
-METRIC_CODE = "delegated_probe_metric"
 BODY_MARKER = "probe-body-marker"
 MALFORMED_BODY = f'{{"name": "{BODY_MARKER}"'
-
-
-def _sign_in(client, email: str) -> None:
-    answered = client.post(
-        "/api/auth/login", json={"email": email, "password": SUITE_PASSWORD}
-    )
-    assert answered.status_code == 200, answered.text
-
-
-def _seed_member(db, *, user_id: UUID, email: str, name: str, role: str, password: str) -> None:
-    role_id = db.query(Role.id).filter(Role.name == role).scalar()
-    db.add(
-        User(id=user_id, email=email, display_name=name, password_hash=password, is_active=True)
-    )
-    db.flush()
-    db.add(
-        WorkspaceMembership(
-            id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
-            user_id=user_id,
-            role_id=role_id,
-            is_active=True,
-        )
-    )
-
-
-@pytest.fixture
-def delegated(guarded_database, monkeypatch):
-    """Seed one sandbox workspace with two runs and yield a signed-in dispatch client."""
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "jwt")
-    monkeypatch.setenv("JWT_SECRET", "delegated-suite-secret-of-sufficient-length")
-    monkeypatch.setenv("FEATURE_AGENT_ACCESS_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "false")
-    # The per-operation probes mint one credential each, well past the minute the auth
-    # limiter counts; this module asserts budget identity rather than live throttling.
-    monkeypatch.setattr(limiter, "enabled", False)
-    engine = create_engine(guarded_database.database_url)
-    with Session(engine) as db:
-        seed_development(db)
-        db.add_all(
-            Run(id=run_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name=name, status="completed")
-            for run_id, name in ((FIRST_RUN, "granted run"), (SECOND_RUN, "withheld run"))
-        )
-        db.add(Experiment(id=STUDY, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Probe study"))
-        unit = Unit(id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration")
-        db.add(unit)
-        db.flush()
-        db.add(
-            MeasurementType(
-                id=METRIC,
-                code=METRIC_CODE,
-                name="Delegated probe metric",
-                data_type="numeric",
-                default_unit_id=unit.id,
-                is_active=True,
-                is_reviewed=True,
-                current_version=1,
-            )
-        )
-        password = suite_password_hash(SUITE_PASSWORD)
-        db.execute(text("UPDATE users SET password_hash = :hash"), {"hash": password})
-        _seed_member(
-            db,
-            user_id=VIEWER_USER_ID,
-            email=VIEWER,
-            name="Sandbox Viewer",
-            role="viewer",
-            password=password,
-        )
-        _seed_member(
-            db,
-            user_id=TECHNICIAN_USER_ID,
-            email=TECHNICIAN,
-            name="Sandbox Technician",
-            role="technician",
-            password=password,
-        )
-        db.commit()
-    with TestClient(app) as client:
-        _sign_in(client, SCIENTIST)
-        yield client, engine
-    engine.dispose()
-
-
-def _mint(client, **overrides) -> tuple[str, dict]:
-    body = {
-        "name": "local agent",
-        "scopes": ["data:read"],
-        "role_ceiling": "viewer",
-        "resource_mode": "workspace",
-        **overrides,
-    }
-    response = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": overrides.pop("key", f"mint-{uuid4()}")},
-        json=body,
-    )
-    assert response.status_code == 201, response.text
-    payload = response.json()
-    return payload["secret"], payload
-
-
-def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
-    return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
 
 
 def _series_query() -> dict:
