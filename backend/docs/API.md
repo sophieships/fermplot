@@ -288,6 +288,12 @@ The contract owns file validation, atomic publication, retained evidence and wor
 set when a result has been materialised into the curated `Measurement` surface. Sample
 phase is the string `phase_label`.
 
+Both `POST` routes take a technician and `Idempotency-Key` and answer `201` with a run
+command receipt naming the `sample` or `assay_result` and the run's `data_revision`; read
+the body back through `GET`. A duplicate sample code in the run is
+`409 sample_code_exists` with the `sample_code`. A catalogue change during an assay write
+is `409 scientific_catalogue_changed` with `Retry-After: 1`.
+
 ### Metrics and units
 
 | Method | Path | Notes |
