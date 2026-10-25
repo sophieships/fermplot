@@ -76,6 +76,11 @@ def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
     return INGEST_WORKSPACE_ID
 
 
+def keyed(headers: dict[str, str]) -> dict[str, str]:
+    """Return ``headers`` with a fresh ``Idempotency-Key`` for one command."""
+    return {**headers, "Idempotency-Key": str(uuid4())}
+
+
 def authorize_ingest_api_key(monkeypatch, api_key: str) -> None:
     """Accept ``api_key`` on the API and register its ingest principal."""
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())

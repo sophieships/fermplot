@@ -1,0 +1,178 @@
+"""Manual sample and assay-result commands, staged for the scoped command runner."""
+
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import MeasurementType, Run, Sample, Unit
+from app.schemas.samples import AssayResultCreateRequest, SampleCreateRequest
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.run_commands import locked_run
+from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.sample_writes import (
+    create_assay_result as write_assay_result,
+    create_sample as write_sample,
+)
+from app.services.scientific_catalog import (
+    CatalogueEpochChanged,
+    read_catalog_epoch,
+    unit_evidence_fingerprints,
+)
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
+
+
+class SampleCodeExists(Refusal):
+    """The run already has a sample with this code."""
+
+    def __init__(self, sample_code: str) -> None:
+        super().__init__(
+            RefusalKind.CONFLICT,
+            "sample_code_exists",
+            message=f"Sample code '{sample_code}' already exists for this run",
+            sample_code=sample_code,
+        )
+
+
+def visible_sample(db: Session, workspace_id: UUID, sample_id: UUID) -> Sample:
+    """Return the sample whose run is inside the workspace, or the generic not-found refusal."""
+    sample = (
+        db.query(Sample)
+        .join(Run, Sample.run_id == Run.id)
+        .filter(Run.workspace_id == workspace_id, Sample.id == sample_id)
+        .first()
+    )
+    if sample is None:
+        raise workspace_not_found()
+    return sample
+
+
+def _created(db: Session, run: Run, kind: str, result_id: UUID) -> CommandResult:
+    (revision,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+    return CommandResult(
+        status_code=201,
+        result_kind=kind,
+        result_id=result_id,
+        record_revision=revision.data_revision,
+        context_revision=None,
+    )
+
+
+def create_sample(
+    db: Session, context: CommandContext, run_id: UUID, payload: SampleCreateRequest
+) -> CommandResult:
+    """Create one manual sample on the locked run and bump the run's data revision.
+
+    Raises:
+        SampleCodeExists: The run already has a sample with this code.
+    """
+    run = locked_run(db, context, run_id)
+    duplicate = (
+        db.query(Sample.id)
+        .filter(Sample.run_id == run.id, Sample.sample_code == payload.sample_code)
+        .first()
+    )
+    if duplicate is not None:
+        raise SampleCodeExists(payload.sample_code)
+    sample = write_sample(
+        db,
+        ctx=context.audit,
+        workspace_id=run.workspace_id,
+        run_id=run.id,
+        sample_code=payload.sample_code,
+        sample_name=payload.sample_name,
+        sample_time_hours=payload.sample_time_hours,
+        sample_ts_utc=payload.sample_ts_utc,
+        sample_ts_raw=payload.sample_ts_raw,
+        timezone=payload.timezone,
+        time_source=payload.time_source,
+        source_type=payload.source_type,
+        phase_label=payload.phase_label,
+        metadata=payload.metadata,
+        operation=context.request.operation,
+        strict=True,
+    )
+    return _created(db, run, "sample", sample.id)
+
+
+def _measurement_type(db: Session, code: str) -> MeasurementType:
+    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
+    if metric is None:
+        raise HTTPException(status_code=422, detail=f"Unknown measurement type code: {code}")
+    return metric
+
+
+def _unit(
+    db: Session,
+    payload: AssayResultCreateRequest,
+    metric: MeasurementType,
+    resolver: UnitResolver,
+) -> Unit:
+    if payload.unit_id is not None:
+        unit = db.get(Unit, payload.unit_id)
+        supplied = str(payload.unit_id)
+    else:
+        unit = resolver.resolve(payload.unit_symbol).unit
+        supplied = payload.unit_symbol
+    if unit is None:
+        accepted = resolver.accepted_symbols(metric)
+        raise HTTPException(
+            status_code=422,
+            detail={
+                "code": "unknown_unit",
+                "message": (
+                    f"Unknown unit {supplied!r}. Units accepted for {metric.name}: "
+                    f"{', '.join(accepted)}"
+                ),
+                "unit": supplied,
+                "accepted_units": accepted,
+            },
+        )
+    return unit
+
+
+def create_assay_result(
+    db: Session, context: CommandContext, sample_id: UUID, payload: AssayResultCreateRequest
+) -> CommandResult:
+    """Create one offline assay result on the sample's locked run and bump its data revision.
+
+    Raises:
+        HTTPException: 422 for an unknown metric code or unit.
+        AssayUnitIncompatibleError: The unit shares no dimension with the analyte's unit.
+        CatalogueEpochChanged: The catalogue changed during conversion; nothing is kept.
+    """
+    sample = visible_sample(db, context.workspace_id, sample_id)
+    run = locked_run(db, context, sample.run_id)
+    catalogue_epoch = read_catalog_epoch(db)
+    metric = _measurement_type(db, payload.measurement_type_code)
+    resolver = load_unit_resolver(db)
+    unit = _unit(db, payload, metric, resolver)
+    result_metadata = dict(payload.metadata) if payload.metadata else {}
+    if payload.note:
+        result_metadata["note"] = payload.note
+    result = write_assay_result(
+        db,
+        ctx=context.audit,
+        workspace_id=run.workspace_id,
+        sample=sample,
+        metric=metric,
+        unit=unit,
+        resolver=resolver,
+        catalogue_fingerprint=unit_evidence_fingerprints(db)[str(metric.id)],
+        measurement_type_version=payload.measurement_type_version,
+        value_numeric=payload.value_numeric,
+        value_text=payload.value_text,
+        value_json=payload.value_json,
+        method=payload.method,
+        preparation=payload.preparation,
+        dilution_factor=payload.dilution_factor,
+        quality=payload.quality,
+        result_metadata=result_metadata or None,
+        operation=context.request.operation,
+        strict=True,
+    )
+    if read_catalog_epoch(db) != catalogue_epoch:
+        raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
+    return _created(db, run, "assay_result", result.id)

@@ -1,0 +1,302 @@
+"""Sample and assay writers under the scoped command runner: keys, receipts, refusals and rows."""
+
+from datetime import datetime, timezone
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import text
+
+from app.db.database import SessionLocal
+from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.models.domain import AssayResult, AuditLog, CommandReceipt, Run, Sample, Workspace
+from app.services import sample_writes
+from tests.unit_resolution_support import create_run, keyed, prepare_ingest_env
+
+pytestmark = [pytest.mark.core, pytest.mark.integration]
+
+
+@pytest.fixture
+def headers(requires_postgres, monkeypatch, tmp_path):
+    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+
+
+def _receipts(operation: str) -> int:
+    with SessionLocal() as db:
+        return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).count()
+
+
+def _revision(run_id: str) -> int:
+    with SessionLocal() as db:
+        return db.get(Run, UUID(run_id)).data_revision
+
+
+def _rows(model, run_id: str) -> int:
+    with SessionLocal() as db:
+        return db.query(model).filter(model.run_id == UUID(run_id)).count()
+
+
+def _audits(target_type: str, workspace_id) -> list[AuditLog]:
+    with SessionLocal() as db:
+        return (
+            db.query(AuditLog)
+            .filter(AuditLog.workspace_id == workspace_id, AuditLog.target_type == target_type)
+            .all()
+        )
+
+
+def _sample(client, headers, run_id: str, code: str = "S-1", **fields) -> str:
+    created = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": code, "sample_time_hours": 8, **fields},
+        headers=keyed(headers),
+    )
+    assert created.status_code == 201, created.text
+    return created.json()["result"]["id"]
+
+
+def test_sample_create_answers_a_receipt_that_replays_and_refuses_a_reused_key(client, headers):
+    run_id = create_run("manual sample")
+    key = keyed(headers)
+    body = {
+        "sample_code": "S-1",
+        "sample_name": "Feed",
+        "sample_time_hours": 8,
+        "phase_label": "feed",
+    }
+    before = _receipts("sample.create")
+
+    first = client.post(f"/api/runs/{run_id}/samples", json=body, headers=key)
+    assert first.status_code == 201, first.text
+    receipt = first.json()
+    assert receipt["operation"] == "sample.create"
+    assert receipt["result"]["kind"] == "sample"
+    assert receipt["result"]["data_revision"] == "1"
+    assert first.headers[RECEIPT_ID_HEADER] == receipt["receipt_id"]
+    assert REPLAYED_HEADER not in first.headers
+    sample = client.get(f"/api/samples/{receipt['result']['id']}", headers=headers).json()
+    assert {k: sample[k] for k in body} == body
+    assert sample["time_source"] == "manual"
+
+    replay = client.post(f"/api/runs/{run_id}/samples", json=body, headers=key)
+    assert replay.status_code == 201, replay.text
+    assert replay.json()["receipt_id"] == receipt["receipt_id"]
+    assert replay.headers[REPLAYED_HEADER] == "true"
+
+    reused = client.post(
+        f"/api/runs/{run_id}/samples", json={**body, "sample_code": "S-2"}, headers=key
+    )
+    assert reused.status_code == 409, reused.text
+    assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
+
+    assert _rows(Sample, run_id) == 1
+    assert _receipts("sample.create") == before + 1
+    assert _revision(run_id) == 1
+    with SessionLocal() as db:
+        workspace_id = db.get(Run, UUID(run_id)).workspace_id
+    (audit,) = [row for row in _audits("sample", workspace_id) if row.target_id == sample["id"]]
+    assert audit.after_json["sample_code"] == "S-1"
+
+
+def test_a_duplicate_sample_code_is_refused_and_writes_nothing(client, headers):
+    run_id = create_run("duplicate code")
+    _sample(client, headers, run_id)
+    before = _receipts("sample.create")
+
+    duplicate = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 9},
+        headers=keyed(headers),
+    )
+
+    assert duplicate.status_code == 409, duplicate.text
+    assert duplicate.json()["detail"] == {
+        "code": "sample_code_exists",
+        "message": "Sample code 'S-1' already exists for this run",
+        "sample_code": "S-1",
+    }
+    assert _rows(Sample, run_id) == 1
+    assert _receipts("sample.create") == before
+    assert _revision(run_id) == 1
+
+
+def test_a_write_without_a_key_changes_nothing(client, headers):
+    run_id = create_run("keyless sample")
+
+    response = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 1},
+        headers=headers,
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "idempotency_key_required"
+    assert _rows(Sample, run_id) == 0
+
+
+def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, headers):
+    run_id = create_run("manual assay")
+    sample_id = _sample(client, headers, run_id)
+
+    created = client.post(
+        f"/api/samples/{sample_id}/assay-results",
+        json={
+            "measurement_type_code": "glucose",
+            "unit_symbol": "mg/L",
+            "value_numeric": 1000,
+            "method": "HPLC",
+            "dilution_factor": 5,
+            "note": "diluted",
+            "metadata": {"instrument": "hplc-01"},
+        },
+        headers=keyed(headers),
+    )
+
+    assert created.status_code == 201, created.text
+    receipt = created.json()
+    assert receipt["operation"] == "assay_result.create"
+    assert receipt["result"]["kind"] == "assay_result"
+    assert receipt["result"]["data_revision"] == "2"
+    (row,) = client.get(f"/api/samples/{sample_id}/assay-results", headers=headers).json()[
+        "assay_results"
+    ]
+    assert row["id"] == receipt["result"]["id"]
+    assert (row["value_numeric"], row["unit_symbol"]) == (1000, "mg/L")
+    assert (row["canonical_value_numeric"], row["canonical_unit_symbol"]) == (1.0, "g/L")
+    assert (row["method"], row["dilution_factor"]) == ("HPLC", 5)
+    assert {key: row["metadata"][key] for key in ("instrument", "note")} == {
+        "instrument": "hplc-01",
+        "note": "diluted",
+    }
+    assert row["observation_origin"]["kind"] == "manual_entry"
+    assert _revision(run_id) == 2
+    with SessionLocal() as db:
+        workspace_id = db.get(Run, UUID(run_id)).workspace_id
+    assert [row.target_id for row in _audits("assay_result", workspace_id)] == [
+        receipt["result"]["id"]
+    ]
+
+
+@pytest.mark.parametrize(
+    "body,status,detail",
+    [
+        (
+            {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1},
+            422,
+            "Unknown measurement type code: nothing",
+        ),
+        (
+            {"measurement_type_code": "glucose", "unit_symbol": "AU", "value_numeric": 1},
+            422,
+            {"code": "unknown_unit", "unit": "AU"},
+        ),
+        (
+            {"measurement_type_code": "glucose", "unit_symbol": "RPM", "value_numeric": 1},
+            422,
+            {"code": "assay_unit_incompatible", "canonical_unit": "g/L"},
+        ),
+    ],
+)
+def test_assay_refusals_write_nothing(client, headers, body, status, detail):
+    run_id = create_run("refused assay")
+    sample_id = _sample(client, headers, run_id)
+    before = _receipts("assay_result.create")
+
+    refused = client.post(
+        f"/api/samples/{sample_id}/assay-results", json=body, headers=keyed(headers)
+    )
+
+    assert refused.status_code == status, refused.text
+    answered = refused.json()["detail"]
+    if isinstance(detail, str):
+        assert answered == detail
+    else:
+        assert {key: answered[key] for key in detail} == detail
+    assert _rows(AssayResult, run_id) == 0
+    assert _receipts("assay_result.create") == before
+    assert _revision(run_id) == 1
+
+
+def test_a_hidden_sample_is_not_found_before_its_body_is_read(client, headers):
+    with SessionLocal() as db:
+        other = Workspace(id=uuid4(), slug=f"other-{uuid4().hex[:8]}", name="Other")
+        db.add(other)
+        db.flush()
+        run = Run(workspace_id=other.id, name="hidden", status="completed", timezone="UTC")
+        db.add(run)
+        db.flush()
+        sample = Sample(id=uuid4(), run_id=run.id, sample_code="S-1", sample_time_hours=1)
+        db.add(sample)
+        db.commit()
+        hidden_id, run_id = sample.id, run.id
+    body = {"measurement_type_code": "nothing", "unit_symbol": "g/L", "value_numeric": 1}
+
+    hidden = client.post(
+        f"/api/samples/{hidden_id}/assay-results", json=body, headers=keyed(headers)
+    )
+    unknown = client.post(
+        f"/api/samples/{uuid4()}/assay-results", json=body, headers=keyed(headers)
+    )
+    hidden_run = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={"sample_code": "S-2", "sample_time_hours": 1},
+        headers=keyed(headers),
+    )
+
+    assert hidden.status_code == unknown.status_code == hidden_run.status_code == 404
+    assert hidden.json() == unknown.json() == hidden_run.json() == {"detail": {"code": "not_found"}}
+    assert _rows(AssayResult, str(run_id)) == 0
+    assert _rows(Sample, str(run_id)) == 1
+
+
+def test_a_catalogue_change_during_the_assay_write_is_refused_and_rolled_back(
+    client, headers, monkeypatch
+):
+    run_id = create_run("catalogue race")
+    sample_id = _sample(client, headers, run_id)
+    original = sample_writes.record_assay_unit_evidence
+
+    def concurrent_catalogue_write(*args, **kwargs):
+        original(*args, **kwargs)
+        with SessionLocal() as writer:
+            writer.execute(text("UPDATE unit_aliases SET alias=alias WHERE false"))
+            writer.commit()
+
+    monkeypatch.setattr(sample_writes, "record_assay_unit_evidence", concurrent_catalogue_write)
+    before = _receipts("assay_result.create")
+
+    refused = client.post(
+        f"/api/samples/{sample_id}/assay-results",
+        json={"measurement_type_code": "glucose", "unit_symbol": "mg/L", "value_numeric": 1},
+        headers=keyed(headers),
+    )
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json() == {"detail": {"code": "scientific_catalogue_changed"}}
+    assert refused.headers["Retry-After"] == "1"
+    assert _rows(AssayResult, run_id) == 0
+    assert _receipts("assay_result.create") == before
+    assert _revision(run_id) == 1
+
+
+def test_timestamp_samples_project_hours_only_when_the_run_has_an_origin(client, headers):
+    run_id = create_run("origin projection")
+    before_origin = _sample(
+        client, headers, run_id, "T-1", sample_time_hours=None, sample_ts_utc="2025-01-01T02:00:00Z"
+    )
+    assert (
+        client.get(f"/api/samples/{before_origin}", headers=headers).json()["sample_time_hours"]
+        is None
+    )
+
+    with SessionLocal() as db:
+        run = db.get(Run, UUID(run_id))
+        run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc)
+        run.origin_kind = "declared"
+        db.commit()
+
+    after_origin = _sample(
+        client, headers, run_id, "T-2", sample_time_hours=None, sample_ts_utc="2025-01-01T02:00:00Z"
+    )
+    assert (
+        client.get(f"/api/samples/{after_origin}", headers=headers).json()["sample_time_hours"] == 2
+    )

@@ -24,7 +24,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
 API_KEY = "run-origin-integration"
 T0 = datetime(2025, 1, 1, 8, tzinfo=UTC)
@@ -462,12 +462,13 @@ def test_first_origin_projects_existing_timestamp_only_sample(
     run_id = _create_run("timestamp sample before origin")
     headers = {"X-Api-Key": API_KEY}
     response = client.post(
-        f"/api/runs/{run_id}/samples", headers=headers,
+        f"/api/runs/{run_id}/samples", headers=keyed(headers),
         json={"sample_code": "timestamp-first", "sample_ts_utc": (T0 + timedelta(hours=2)).isoformat()},
     )
     assert response.status_code == 201, response.text
-    assert response.json()["sample_time_hours"] is None
-    revision = int(response.json()["data_revision"])
+    sample_id = response.json()["result"]["id"]
+    assert client.get(f"/api/samples/{sample_id}", headers=headers).json()["sample_time_hours"] is None
+    revision = int(response.json()["result"]["data_revision"])
     if origin_kind == "derived":
         _upload(client, run_id=run_id, filename="first-origin.csv", content=_timestamp_csv(0))
         _run_next_job()

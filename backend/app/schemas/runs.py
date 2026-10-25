@@ -132,9 +132,9 @@ class RunDetail(BaseModel):
 
 
 class RunCommandResultRead(BaseModel):
-    """Reference to a committed run, event or phase and the run's data revision."""
+    """Reference to the committed run, event, phase, sample or assay result and the revision."""
 
-    kind: Literal["run", "run_event", "process_phase"]
+    kind: Literal["run", "run_event", "process_phase", "sample", "assay_result"]
     id: UUID
     data_revision: DataRevision
 

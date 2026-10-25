@@ -1,8 +1,7 @@
 """Persisted sample and assay reads, writes, scoping, and pagination."""
 
-from datetime import datetime, timezone
 from fractions import Fraction
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, select
@@ -10,7 +9,6 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import (
     AssayResult,
-    AuditLog,
     Measurement,
     MeasurementType,
     Run,
@@ -203,138 +201,3 @@ def test_foreign_and_unknown_objects_return_identical_404(samples):
             missing.text,
         )
         assert hidden.json() == missing.json()
-
-
-def test_manual_writes_commit_values_audit_and_one_revision(samples):
-    client, db, runs, _, _, metrics, units = samples
-    path = f"/api/runs/{runs[0].id}/samples"
-    payload = {
-        "sample_code": "manual",
-        "sample_name": "Feed sample",
-        "sample_time_hours": 8,
-        "phase_label": "feed",
-        "metadata": {"vessel": "A1"},
-    }
-    created = client.post(path, json=payload)
-    assert created.status_code == 201, created.text
-    sample = created.json()
-    assert sample["data_revision"] == "1" and sample["time_source"] == "manual"
-    assert {key: sample[key] for key in payload} == payload
-    duplicate = client.post(path, json=payload)
-    assert duplicate.status_code == 409
-    result_path = f"/api/samples/{sample['id']}/assay-results"
-    for index, unit in enumerate(({"unit_symbol": "g/L"}, {"unit_id": str(units["g/L"].id)}), 2):
-        response = client.post(
-            result_path,
-            json={
-                "measurement_type_code": metrics[0].code,
-                "value_numeric": 4.2,
-                "method": "HPLC",
-                "preparation": "filtered",
-                "dilution_factor": 5,
-                "note": "diluted",
-                "metadata": {"instrument": "hplc-01"},
-                **unit,
-            },
-        )
-        assert response.status_code == 201, response.text
-        body = response.json()
-        assert {
-            key: body[key]
-            for key in (
-                "value_numeric",
-                "method",
-                "preparation",
-                "dilution_factor",
-                "unit_symbol",
-            )
-        } == {
-            "value_numeric": 4.2,
-            "method": "HPLC",
-            "preparation": "filtered",
-            "dilution_factor": 5,
-            "unit_symbol": "g/L",
-        }
-        assert {key: body["metadata"][key] for key in ("instrument", "note")} == {
-            "instrument": "hplc-01",
-            "note": "diluted",
-        }
-        assert body["data_revision"] == str(index)
-    text_result = client.post(
-        result_path,
-        json={
-            "measurement_type_code": metrics[0].code,
-            "unit_symbol": "g/L",
-            "value_text": "below detection limit",
-        },
-    )
-    assert text_result.status_code == 201, text_result.text
-    assert text_result.json()["canonical_status"] == "no_value"
-    for reference in (
-        {"measurement_type_code": "unknown", "unit_symbol": "g/L"},
-        {"measurement_type_code": metrics[0].code, "unit_symbol": "unknown"},
-    ):
-        assert client.post(result_path, json={"value_numeric": 1, **reference}).status_code == 422
-    assert client.post(f"/api/runs/{uuid4()}/samples", json=payload).status_code == 404
-    assert (
-        client.post(
-            f"/api/samples/{uuid4()}/assay-results",
-            json={
-                "measurement_type_code": metrics[0].code,
-                "unit_symbol": "g/L",
-                "value_numeric": 1,
-            },
-        ).status_code
-        == 404
-    )
-    with Session(db.bind) as observed:
-        assert observed.get(Run, runs[0].id).data_revision == 4
-        assert (
-            observed.scalar(select(Sample).where(Sample.id == UUID(sample["id"]))).sample_name
-            == "Feed sample"
-        )
-        assert (
-            observed.query(AssayResult).filter(AssayResult.sample_id == UUID(sample["id"])).count()
-            == 3
-        )
-        audits = observed.scalars(
-            select(AuditLog).where(AuditLog.workspace_id == runs[0].workspace_id)
-        ).all()
-        assert [row.target_type for row in audits].count("sample") == 1
-        assert [row.target_type for row in audits].count("assay_result") == 3
-
-
-def test_an_unknown_unit_names_the_units_the_analyte_accepts(samples):
-    client, _, _, rows, _, metrics, _ = samples
-
-    response = client.post(
-        f"/api/samples/{rows[0].id}/assay-results",
-        json={"measurement_type_code": metrics[0].code, "unit_symbol": "AU", "value_numeric": 1},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["detail"] == {
-        "code": "unknown_unit",
-        "message": "Unknown unit 'AU'. Units accepted for Sample metric 0: g/L, mg/L",
-        "unit": "AU",
-        "accepted_units": ["g/L", "mg/L"],
-    }
-
-
-def test_timestamp_samples_project_only_when_the_run_has_an_origin(samples):
-    client, db, runs, _, _, _, _ = samples
-    for known in (False, True):
-        run = runs[int(known)]
-        run.origin_ts_utc = datetime(2025, 1, 1, tzinfo=timezone.utc) if known else None
-        run.origin_kind = "declared" if known else None
-        db.commit()
-        for suffix in ("", "Z"):
-            response = client.post(
-                f"/api/runs/{run.id}/samples",
-                json={
-                    "sample_code": f"timestamp-{suffix}",
-                    "sample_ts_utc": f"2025-01-01T02:00:00{suffix}",
-                },
-            )
-            assert response.status_code == 201, response.text
-            assert response.json()["sample_time_hours"] == (2 if known else None)

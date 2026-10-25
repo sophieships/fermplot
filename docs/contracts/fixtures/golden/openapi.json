@@ -2598,343 +2598,6 @@
         "title": "AssayResultListResponse",
         "type": "object"
       },
-      "AssayResultMutationResponse": {
-        "description": "New assay result paired with the run's resulting data revision.",
-        "properties": {
-          "acquisition_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquisition Id"
-          },
-          "acquisition_source_segment_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Acquisition Source Segment Id"
-          },
-          "canonical_status": {
-            "enum": [
-              "converted",
-              "no_canonical_unit",
-              "unconvertible",
-              "no_value"
-            ],
-            "title": "Canonical Status",
-            "type": "string"
-          },
-          "canonical_unit_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Canonical Unit Id"
-          },
-          "canonical_unit_symbol": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Canonical Unit Symbol"
-          },
-          "canonical_value_numeric": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Canonical Value Numeric"
-          },
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "data_revision": {
-            "title": "Data Revision",
-            "type": "string"
-          },
-          "data_source_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data Source Id"
-          },
-          "descriptor": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/SeriesDescriptor"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "dilution_factor": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dilution Factor"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "measurement_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
-          "measurement_type_id": {
-            "format": "uuid",
-            "title": "Measurement Type Id",
-            "type": "string"
-          },
-          "measurement_type_version": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Type Version"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metadata"
-          },
-          "method": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Method"
-          },
-          "metric_code": {
-            "minLength": 1,
-            "title": "Metric Code",
-            "type": "string"
-          },
-          "metric_display_name": {
-            "minLength": 1,
-            "title": "Metric Display Name",
-            "type": "string"
-          },
-          "observation_origin": {
-            "anyOf": [
-              {
-                "discriminator": {
-                  "mapping": {
-                    "assay_result": "#/components/schemas/AssayObservationOrigin",
-                    "manual_entry": "#/components/schemas/ManualObservationOrigin",
-                    "source_cell": "#/components/schemas/SourceCellOrigin"
-                  },
-                  "propertyName": "kind"
-                },
-                "oneOf": [
-                  {
-                    "$ref": "#/components/schemas/SourceCellOrigin"
-                  },
-                  {
-                    "$ref": "#/components/schemas/AssayObservationOrigin"
-                  },
-                  {
-                    "$ref": "#/components/schemas/ManualObservationOrigin"
-                  }
-                ]
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Observation Origin"
-          },
-          "preparation": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preparation"
-          },
-          "quality": {
-            "enum": [
-              "good",
-              "suspect",
-              "bad"
-            ],
-            "title": "Quality",
-            "type": "string"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "sample_id": {
-            "format": "uuid",
-            "title": "Sample Id",
-            "type": "string"
-          },
-          "unit_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit Id"
-          },
-          "unit_symbol": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit Symbol"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          },
-          "validation_flags": {
-            "anyOf": [
-              {
-                "items": {
-                  "additionalProperties": true,
-                  "type": "object"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Validation Flags"
-          },
-          "value_json": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "items": {},
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Json"
-          },
-          "value_numeric": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Numeric"
-          },
-          "value_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Text"
-          }
-        },
-        "required": [
-          "id",
-          "sample_id",
-          "run_id",
-          "measurement_type_id",
-          "metric_code",
-          "metric_display_name",
-          "canonical_status",
-          "quality",
-          "created_at",
-          "updated_at",
-          "data_revision"
-        ],
-        "title": "AssayResultMutationResponse",
-        "type": "object"
-      },
       "AssayResultRead": {
         "description": "Offline assay result linked to sample and metric identity.",
         "properties": {
@@ -19650,7 +19313,7 @@
         "type": "object"
       },
       "RunCommandResultRead": {
-        "description": "Reference to a committed run, event or phase and the run's data revision.",
+        "description": "Reference to the committed run, event, phase, sample or assay result and the revision.",
         "properties": {
           "data_revision": {
             "title": "Data Revision",
@@ -19665,7 +19328,9 @@
             "enum": [
               "run",
               "run_event",
-              "process_phase"
+              "process_phase",
+              "sample",
+              "assay_result"
             ],
             "title": "Kind",
             "type": "string"
@@ -22657,170 +22322,6 @@
           "has_more"
         ],
         "title": "SampleListResponse",
-        "type": "object"
-      },
-      "SampleMutationResponse": {
-        "description": "New sample paired with the run's resulting data revision.",
-        "properties": {
-          "created_at": {
-            "format": "date-time",
-            "title": "Created At",
-            "type": "string"
-          },
-          "data_revision": {
-            "title": "Data Revision",
-            "type": "string"
-          },
-          "data_source_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Data Source Id"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Metadata"
-          },
-          "phase_label": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Label"
-          },
-          "run_event_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Event Id"
-          },
-          "run_id": {
-            "format": "uuid",
-            "title": "Run Id",
-            "type": "string"
-          },
-          "sample_code": {
-            "minLength": 1,
-            "title": "Sample Code",
-            "type": "string"
-          },
-          "sample_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sample Name"
-          },
-          "sample_time_hours": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sample Time Hours"
-          },
-          "sample_ts_raw": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sample Ts Raw"
-          },
-          "sample_ts_utc": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Sample Ts Utc"
-          },
-          "source_type": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Source Type"
-          },
-          "time_source": {
-            "minLength": 1,
-            "title": "Time Source",
-            "type": "string"
-          },
-          "timezone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Timezone"
-          },
-          "updated_at": {
-            "format": "date-time",
-            "title": "Updated At",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "run_id",
-          "sample_code",
-          "time_source",
-          "created_at",
-          "updated_at",
-          "data_revision"
-        ],
-        "title": "SampleMutationResponse",
         "type": "object"
       },
       "SampleRead": {
@@ -45083,7 +44584,7 @@
         ]
       },
       "post": {
-        "description": "Create one sample for a run and record an audit event.",
+        "description": "Create one sample for a run and answer the command's receipt.",
         "operationId": "create_run_sample_api_runs__run_id__samples_post",
         "parameters": [
           {
@@ -45143,6 +44644,22 @@
               ],
               "title": "X-Workspace-Id"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -45160,7 +44677,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/SampleMutationResponse"
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
                 }
               }
             },
@@ -45390,7 +44907,7 @@
         ]
       },
       "post": {
-        "description": "Create one offline assay result for a sample and record an audit event.",
+        "description": "Create one offline assay result for a sample and answer the command's receipt.",
         "operationId": "create_assay_result_api_samples__sample_id__assay_results_post",
         "parameters": [
           {
@@ -45450,6 +44967,22 @@
               ],
               "title": "X-Workspace-Id"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "requestBody": {
@@ -45467,7 +45000,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/AssayResultMutationResponse"
+                  "$ref": "#/components/schemas/RunCommandReceiptRead"
                 }
               }
             },

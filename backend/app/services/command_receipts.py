@@ -36,6 +36,8 @@ UNGATED_OPERATIONS = frozenset(
         "run.event.create",
         "run.phase.create",
         "run.phase.update",
+        "sample.create",
+        "assay_result.create",
     }
 )
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
@@ -314,8 +316,8 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run commands of the core product, which no capability
-    switches off, and ``response_job.cancel``, the one control command that stays
+    for ``UNGATED_OPERATIONS``: the run and sample commands of the core product, which no
+    capability switches off, and ``response_job.cancel``, the one control command that stays
     available while responses are disabled. Each keeps every other gate, including live
     authority, visibility, receipt replay, precondition and the final credential check.
 

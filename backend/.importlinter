@@ -101,7 +101,6 @@ ignore_imports =
     app.schemas.response_history -> app.services.scientific_methods
     app.schemas.retained_inputs -> app.services.scientific_methods
     app.schemas.runs -> app.services.run_data_revisions
-    app.schemas.samples -> app.services.run_data_revisions
 
 [importlinter:contract:db-database-http]
 name = db.database never imports fastapi
