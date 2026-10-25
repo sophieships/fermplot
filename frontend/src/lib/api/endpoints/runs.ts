@@ -22,6 +22,8 @@ import {
   RunListResponseSchema,
   type RunSortField,
   type RunSortOrder,
+  type RunReceipt,
+  RunReceiptSchema,
   type RunUpdate,
   RunUpdateSchema,
 } from '@/lib/validation/runs.schema';
@@ -110,6 +112,10 @@ export interface RunDataParams {
   end_hours?: number;
 }
 
+function command(key: string): RequestConfig {
+  return { headers: { 'Idempotency-Key': key }, schema: RunReceiptSchema };
+}
+
 export const runsAPI = {
   list: (params?: RunsListParams, config: RequestConfig = {}) =>
     apiClient.get<RunListResponse>('/runs', {
@@ -196,18 +202,18 @@ export const runsAPI = {
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a
   // synchronous throw past the caller's `catch`.
-  update: async (runId: string, body: RunUpdate, config: RequestConfig = {}) =>
-    apiClient.patch<RunDetail>(
+  update: async (runId: string, body: RunUpdate, key: string) =>
+    apiClient.patch<RunReceipt>(
       `/runs/${encodeURIComponent(runId)}`,
       parseRequest(RunUpdateSchema, body),
-      { ...config, schema: RunDetailSchema }
+      command(key)
     ),
 
-  // Answers 204, so there is no body to validate. `reason` stays optional here because the
-  // route accepts calls without one; requiring it is the form's job.
-  archive: (runId: string, reason?: string, config: RequestConfig = {}) =>
-    apiClient.delete<null>(`/runs/${encodeURIComponent(runId)}`, {
-      ...config,
+  // `reason` stays optional here because the route accepts calls without one; requiring it
+  // is the form's job.
+  archive: (runId: string, key: string, reason?: string) =>
+    apiClient.delete<RunReceipt>(`/runs/${encodeURIComponent(runId)}`, {
+      ...command(key),
       params: reason ? { reason } : undefined,
     }),
 };

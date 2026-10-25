@@ -58,6 +58,14 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 
 const EMPTY_LIST_RESPONSE = { runs: [], total: 0, limit: 50, offset: 0 };
+const archiveReceipt = {
+  receipt_id: '11111111-1111-4111-8111-111111111111',
+  operation: 'run.archive' as const,
+  idempotency_key: 'ui-test',
+  status_code: 200,
+  committed_at: '2026-08-17T00:00:00Z',
+  result: { kind: 'run' as const, id: '22222222-2222-4222-8222-222222222222', data_revision: '0' },
+};
 const EMPTY_SUMMARY_RESPONSE = { sparkline_metric: null, columns: [], runs: [] };
 const EMPTY_FACET_FIELD = { buckets: [], missing_count: 0 };
 const EMPTY_FACETS_RESPONSE = {
@@ -431,7 +439,7 @@ describe('RunsViewContent bulk archive', () => {
   });
 
   it('archives each run and refetches the list and its facets', async () => {
-    vi.mocked(runsAPI.archive).mockResolvedValue(null);
+    vi.mocked(runsAPI.archive).mockResolvedValue(archiveReceipt);
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two']);
     const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
     const facetCallsBefore = vi.mocked(runsAPI.facets).mock.calls.length;
@@ -439,8 +447,18 @@ describe('RunsViewContent bulk archive', () => {
     await user.click(await screen.findByRole('button', { name: 'Archive runs' }));
 
     await waitFor(() => expect(runsAPI.archive).toHaveBeenCalledTimes(2));
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(1, 'run-0', 'Superseded');
-    expect(runsAPI.archive).toHaveBeenNthCalledWith(2, 'run-1', 'Superseded');
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(
+      1,
+      'run-0',
+      expect.stringMatching(/^ui-/),
+      'Superseded'
+    );
+    expect(runsAPI.archive).toHaveBeenNthCalledWith(
+      2,
+      'run-1',
+      expect.stringMatching(/^ui-/),
+      'Superseded'
+    );
     await waitFor(() =>
       expect(vi.mocked(runsAPI.list).mock.calls.length).toBeGreaterThan(listCallsBefore)
     );
@@ -450,9 +468,9 @@ describe('RunsViewContent bulk archive', () => {
 
   it('summarises a partial failure rather than reporting nothing', async () => {
     vi.mocked(runsAPI.archive)
-      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce(archiveReceipt)
       .mockRejectedValueOnce(new Error('boom'))
-      .mockResolvedValueOnce(null);
+      .mockResolvedValueOnce(archiveReceipt);
     const user = await selectAllAndOpenDialog(['Run One', 'Run Two', 'Run Three']);
     const listCallsBefore = vi.mocked(runsAPI.list).mock.calls.length;
 

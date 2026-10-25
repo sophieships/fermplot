@@ -48,6 +48,7 @@ import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement'
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
@@ -203,13 +204,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   // staleTime 0 keeps the read-on-open the tab always had: assay entry and other screens
   // change these rows without invalidating these keys.
   const history = useQuery({
-    queryKey: ['curation-actions', scopeKey, runId, historyOffset],
+    queryKey: runKeys.curationActions(scopeKey, runId, historyOffset),
     queryFn: () =>
       curationAPI.listRunActions(runId, { limit: HISTORY_PAGE_SIZE, offset: historyOffset }),
     staleTime: 0,
   });
   const metricList = useQuery({
-    queryKey: ['curation-metrics', scopeKey, runId],
+    queryKey: runKeys.curationMetrics(scopeKey, runId),
     queryFn: () => curationAPI.listRunCurationMetrics(runId),
     enabled: canCurate,
     staleTime: 0,
@@ -220,7 +221,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     endHours: parseHours(endHours),
   };
   const rows = useQuery({
-    queryKey: ['curation-rows', scopeKey, runId, rowWindow],
+    queryKey: runKeys.curationRows(scopeKey, runId, rowWindow),
     queryFn: async () =>
       (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements.filter(isCuratable),
     enabled: canCurate && metricId !== '',

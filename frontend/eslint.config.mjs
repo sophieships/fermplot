@@ -62,6 +62,21 @@ const eslintConfig = [
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
   },
   {
+    files: ['src/features/runs/**/*.{ts,tsx}'],
+    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...sharedSchemaCopies,
+        {
+          selector: "Property[key.name='queryKey'] > ArrayExpression",
+          message: 'Build the key with runKeys from src/features/runs/lib/query-keys.ts.',
+        },
+      ],
+    },
+  },
+  {
     files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
     rules: {

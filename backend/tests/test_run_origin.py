@@ -206,10 +206,14 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     response = client.patch(
         f"/api/runs/{run_id}",
         json={"origin_ts_utc": declared.isoformat()},
-        headers={"X-Api-Key": API_KEY},
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"declare-{run_id}"},
     )
     assert response.status_code == 200, response.text
-    assert response.json()["origin_kind"] == "declared"
+    assert response.json()["result"] == {
+        "kind": "run",
+        "id": str(run_id),
+        "data_revision": "2",
+    }
     with SessionLocal() as db:
         run = db.get(Run, run_id)
         assert run.data_revision == 2
@@ -437,7 +441,7 @@ def test_a_curated_row_without_lineage_is_left_alone(requires_postgres, client, 
     response = client.patch(
         f"/api/runs/{run_id}",
         json={"origin_ts_utc": datetime(2025, 1, 1, 0, tzinfo=UTC).isoformat()},
-        headers={"X-Api-Key": API_KEY},
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"orphan-{run_id}"},
     )
     assert response.status_code == 200, response.text
 
@@ -469,7 +473,9 @@ def test_first_origin_projects_existing_timestamp_only_sample(
         _run_next_job()
     else:
         declared = client.patch(
-            f"/api/runs/{run_id}", headers=headers, json={"origin_ts_utc": T0.isoformat()},
+            f"/api/runs/{run_id}",
+            headers={**headers, "Idempotency-Key": f"sample-origin-{run_id}"},
+            json={"origin_ts_utc": T0.isoformat()},
         )
         assert declared.status_code == 200, declared.text
     with SessionLocal() as db:
@@ -544,7 +550,7 @@ def _declare_origin(client, run_id: UUID, origin: datetime) -> None:
     response = client.patch(
         f"/api/runs/{run_id}",
         json={"origin_ts_utc": origin.isoformat()},
-        headers={"X-Api-Key": API_KEY},
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"declare-{run_id}-{origin:%s}"},
     )
     assert response.status_code == 200, response.text
 

@@ -28,6 +28,16 @@ from app.schemas.capabilities import CapabilityName
 from app.services.audit_context import AuditContext
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_key
 
+UNGATED_OPERATIONS = frozenset(
+    {
+        "response_job.cancel",
+        "run.update",
+        "run.archive",
+        "run.event.create",
+        "run.phase.create",
+        "run.phase.update",
+    }
+)
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
 _TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
@@ -303,9 +313,10 @@ def _execute_command(
 
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
-    The command is refused while ``capability`` is disabled. A null capability belongs
-    to ``response_job.cancel`` alone, the one control command that stays available while
-    responses are disabled; it keeps every other gate, including live scientist
+    The command is refused while ``capability`` is disabled. A null capability is only
+    for ``UNGATED_OPERATIONS``: the run commands of the core product, which no capability
+    switches off, and ``response_job.cancel``, the one control command that stays
+    available while responses are disabled. Each keeps every other gate, including live
     authority, visibility, receipt replay, precondition and the final credential check.
 
     Raises:
@@ -313,8 +324,8 @@ def _execute_command(
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
         HTTPException: Live authority no longer covers the command (403/404).
     """
-    if capability is None and request.operation != "response_job.cancel":
-        raise ValueError("only response_job.cancel may run without its capability gate")
+    if capability is None and request.operation not in UNGATED_OPERATIONS:
+        raise ValueError(f"{request.operation} must name its capability gate")
     workspace = active_workspace(actor)
     with command_budget(db, request.operation) as deadline:
         db.execute(

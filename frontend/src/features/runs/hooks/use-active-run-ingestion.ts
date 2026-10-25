@@ -7,6 +7,7 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import type { RunIngestionHistoryResponse } from '@/lib/validation/ingestion.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 
 const POLL_MS = 2000;
 
@@ -18,7 +19,7 @@ function activeJob(history: RunIngestionHistoryResponse | undefined) {
 export function useActiveRunIngestion(runId: string, onSettled: () => void) {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
-    queryKey: ['run-ingestions', scopeKey, runId],
+    queryKey: runKeys.ingestions(scopeKey, runId),
     queryFn: ({ signal }) => ingestionsAPI.listForRun(runId, { signal }),
     retry: false,
     refetchInterval: ({ state }) => {

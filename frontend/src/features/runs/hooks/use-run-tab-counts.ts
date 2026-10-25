@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { assayResultsAPI } from '@/lib/api/endpoints/samples';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 
 export interface RunTabCounts {
   assays?: number;
@@ -17,12 +18,12 @@ export function useRunTabCounts(runId: string): RunTabCounts {
   const { scopeKey } = useCurrentUser();
 
   const assays = useQuery({
-    queryKey: ['run-assay-count', scopeKey, runId],
+    queryKey: runKeys.assayCount(scopeKey, runId),
     queryFn: async () => (await assayResultsAPI.listRun(runId, { limit: 1 })).total,
   });
 
   const mappings = useQuery({
-    queryKey: ['run-mapping-count', scopeKey, runId],
+    queryKey: runKeys.mappingCount(scopeKey, runId),
     queryFn: async () => (await metricMappingsAPI.listForRun(runId, { limit: 1 })).total,
   });
 

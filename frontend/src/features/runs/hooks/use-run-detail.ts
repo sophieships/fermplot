@@ -1,11 +1,11 @@
 'use client';
 
-import { useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useMemo, useRef } from 'react';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { isAPIError } from '@/lib/api/errors';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
-import { runDataRunKey } from '@/features/runs/lib/run-data-query';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import { runKeys } from '@/features/runs/lib/query-keys';
 import {
   isNewerDataRevision,
   parseRunDataRevisionMessage,
@@ -15,13 +15,18 @@ import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-export interface UseRunDetailResult {
+/** The cached run record with the ETag its next conditional read presents. */
+interface RunDetailRecord {
+  run: RunDetail;
+  etag: string | null;
+}
+
+interface UseRunDetailResult {
   run: RunDetail | null;
   loading: boolean;
   notFound: boolean;
   error: string | null;
   reload: () => void;
-  installRunDetail: (incoming: RunDetail, etag?: string | null) => void;
   /** Install the exact mutation revision, or conditionally revalidate when absent. */
   refreshData: (dataRevision?: DataRevision, catalogFingerprint?: string) => void;
 }
@@ -29,28 +34,39 @@ export interface UseRunDetailResult {
 export function useRunDetail(runId: string): UseRunDetailResult {
   const { scopeKey } = useCurrentUser();
   const queryClient = useQueryClient();
-  const [run, setRunState] = useState<RunDetail | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [notFound, setNotFound] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [failureRunId, setFailureRunId] = useState<string | null>(null);
-  const requestControllerRef = useRef<AbortController | null>(null);
-  const runRef = useRef<RunDetail | null>(null);
-  const etagRef = useRef<{ runId: string; value: string } | null>(null);
+  const queryKey = useMemo(() => runKeys.detail(scopeKey, runId), [scopeKey, runId]);
   const channelRef = useRef<BroadcastChannel | null>(null);
 
-  const replaceRun = useCallback((nextRun: RunDetail) => {
-    runRef.current = nextRun;
-    setRunState(nextRun);
-  }, []);
+  const query = useQuery({
+    queryKey,
+    queryFn: async ({ signal, client }) => {
+      const cached = client.getQueryData<RunDetailRecord>(queryKey);
+      let result = await runsAPI.getConditional(runId, cached?.etag ?? undefined, { signal });
+      const latest = client.getQueryData<RunDetailRecord>(queryKey);
+      if (result.notModified) {
+        if (latest) return latest;
+        result = await runsAPI.getConditional(runId, undefined, { signal });
+        if (result.notModified) return cached as RunDetailRecord;
+      }
+      // A mutation receipt may have installed a newer revision while this read was in
+      // flight; the older record must not replace it.
+      if (latest && isNewerDataRevision(latest.run.data_revision, result.data.data_revision)) {
+        return latest;
+      }
+      return { run: result.data, etag: result.etag };
+    },
+    staleTime: 0,
+    refetchOnWindowFocus: true,
+    retry: false,
+  });
 
   const discardOlderRunData = useCallback(
     (dataRevision: DataRevision) => {
-      const queryKey = runDataRunKey(scopeKey, runId);
-      void queryClient.cancelQueries({ queryKey }).then(() => {
+      const dataKey = runKeys.dataAll(scopeKey, runId);
+      void queryClient.cancelQueries({ queryKey: dataKey }).then(() => {
         queryClient.removeQueries({
-          queryKey,
-          predicate: (query) => query.queryKey[3] !== dataRevision,
+          queryKey: dataKey,
+          predicate: (candidate) => candidate.queryKey[3] !== dataRevision,
         });
       });
     },
@@ -58,63 +74,18 @@ export function useRunDetail(runId: string): UseRunDetailResult {
   );
 
   const installDataRevision = useCallback(
-    (dataRevision: DataRevision, broadcast = true) => {
-      const current = runRef.current;
-      if (!current || current.id !== runId) return;
-      if (!isNewerDataRevision(dataRevision, current.data_revision)) return;
-      replaceRun({ ...current, data_revision: dataRevision });
+    (dataRevision: DataRevision, broadcast: boolean) => {
+      const current = queryClient.getQueryData<RunDetailRecord>(queryKey);
+      if (!current || !isNewerDataRevision(dataRevision, current.run.data_revision)) return;
+      queryClient.setQueryData<RunDetailRecord>(queryKey, {
+        ...current,
+        run: { ...current.run, data_revision: dataRevision },
+      });
       discardOlderRunData(dataRevision);
-      if (broadcast) {
-        channelRef.current?.postMessage({ scopeKey, runId, dataRevision });
-      }
+      if (broadcast) channelRef.current?.postMessage({ scopeKey, runId, dataRevision });
     },
-    [discardOlderRunData, replaceRun, runId, scopeKey]
+    [discardOlderRunData, queryClient, queryKey, runId, scopeKey]
   );
-
-  const installRunDetail = useCallback((incoming: RunDetail, etag?: string | null) => {
-    const previous = runRef.current;
-    if (previous?.id === incoming.id && isNewerDataRevision(previous.data_revision, incoming.data_revision)) return;
-    if (previous?.id === incoming.id && isNewerDataRevision(incoming.data_revision, previous.data_revision)) discardOlderRunData(incoming.data_revision);
-    replaceRun(incoming);
-    etagRef.current = etag == null ? null : { runId: incoming.id, value: etag };
-  }, [discardOlderRunData, replaceRun]);
-
-  const load = useCallback(
-    async (background = false) => {
-      requestControllerRef.current?.abort();
-      const controller = new AbortController();
-      requestControllerRef.current = controller;
-      const hasCurrentRun = runRef.current?.id === runId;
-      try {
-        if (!background || !hasCurrentRun) setLoading(true);
-        setError(null);
-        setNotFound(false);
-        setFailureRunId(null);
-        const priorEtag = etagRef.current?.runId === runId ? etagRef.current.value : undefined;
-        const result = await runsAPI.getConditional(runId, priorEtag, {
-          signal: controller.signal,
-        });
-        if (controller.signal.aborted || result.notModified) return;
-        installRunDetail(result.data, result.etag);
-      } catch (caught) {
-        if (controller.signal.aborted) return;
-        logError(caught, { runId, operation: background ? 'revalidateRun' : 'fetchRun' });
-        if (!background || !hasCurrentRun) {
-          setFailureRunId(runId);
-          if (isAPIError(caught) && caught.status === 404) setNotFound(true);
-          else setError(getApiErrorMessage(caught));
-        }
-      } finally {
-        if (!controller.signal.aborted && (!background || !hasCurrentRun)) setLoading(false);
-      }
-    },
-    [installRunDetail, runId]
-  );
-
-  useEffect(() => {
-    void load();
-    return () => requestControllerRef.current?.abort();
-  }, [load]);
 
   useEffect(() => {
     if (typeof BroadcastChannel === 'undefined') return;
@@ -131,35 +102,29 @@ export function useRunDetail(runId: string): UseRunDetailResult {
     };
   }, [installDataRevision, runId, scopeKey]);
 
-  useEffect(() => {
-    const revalidate = () => void load(true);
-    window.addEventListener('focus', revalidate);
-    window.addEventListener('online', revalidate);
-    return () => {
-      window.removeEventListener('focus', revalidate);
-      window.removeEventListener('online', revalidate);
-    };
-  }, [load]);
-
   const refreshData = useCallback(
     (dataRevision?: DataRevision, catalogFingerprint?: string) => {
-      if (catalogFingerprint && runRef.current && catalogFingerprint !== runRef.current.catalog_fingerprint) {
-        requestControllerRef.current?.abort();
-        replaceRun({ ...runRef.current, catalog_fingerprint: catalogFingerprint });
+      const current = queryClient.getQueryData<RunDetailRecord>(queryKey);
+      if (catalogFingerprint && current && catalogFingerprint !== current.run.catalog_fingerprint) {
+        void queryClient.cancelQueries({ queryKey });
+        queryClient.setQueryData<RunDetailRecord>(queryKey, {
+          ...current,
+          run: { ...current.run, catalog_fingerprint: catalogFingerprint },
+        });
       }
-      if (dataRevision) installDataRevision(dataRevision);
-      else void load(true);
+      if (dataRevision) installDataRevision(dataRevision, true);
+      else void queryClient.invalidateQueries({ queryKey });
     },
-    [installDataRevision, load, replaceRun]
+    [installDataRevision, queryClient, queryKey]
   );
 
+  const failure = query.data ? null : query.error;
   return {
-    run: run?.id === runId ? run : null,
-    loading,
-    notFound: notFound && failureRunId === runId,
-    error: failureRunId === runId ? error : null,
-    reload: () => void load(),
-    installRunDetail,
+    run: query.data?.run ?? null,
+    loading: query.isPending,
+    notFound: isAPIError(failure) && failure.status === 404,
+    error: failure && !(isAPIError(failure) && failure.status === 404) ? getApiErrorMessage(failure) : null,
+    reload: () => void query.refetch(),
     refreshData,
   };
 }

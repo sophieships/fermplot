@@ -24,6 +24,7 @@ import { formatCount } from '@/lib/format-number';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { runKeys } from '../lib/query-keys';
 
 type Preview = z.infer<typeof UnitReviewPreviewSchema>;
 
@@ -70,7 +71,7 @@ export function UnitlessReviewNotice({
 }) {
   const { principal, scopeKey } = useCurrentUser();
   const { data: reviewable } = useQuery({
-    queryKey: ['unitless-reviewable', scopeKey, runId],
+    queryKey: runKeys.unitlessReviewable(scopeKey, runId),
     queryFn: () => metricMappingsAPI.listUnitlessReviewable(runId),
     select: (result) => new Set(result.metric_ids),
   });

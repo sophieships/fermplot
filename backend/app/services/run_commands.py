@@ -1,0 +1,327 @@
+"""Run lifecycle, event and phase commands, staged for the scoped command runner."""
+
+from datetime import datetime
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy.orm import Session
+
+from app.core.authorization import workspace_not_found
+from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, TargetType
+from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
+from app.services.audit import stage_required_audit
+from app.services.command_receipts import CommandContext, CommandResult
+from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_temporal_boundaries import declare_run_origin
+
+# Fields the server sets in response to a patched one, which the patch schema
+# therefore does not name but the audit snapshot still has to carry.
+RUN_AUDIT_SERVER_FIELDS = ("origin_kind",)
+
+
+def run_audit_payload(run: Run) -> dict:
+    """Return the patchable run fields and derived audit fields."""
+    # Keyed on the patch schema so a newly patchable field cannot fall out of the audit
+    # snapshot, plus the fields the server derives from one.
+    return {
+        field_name: getattr(run, field_name)
+        for field_name in (*RunUpdate.model_fields, *RUN_AUDIT_SERVER_FIELDS)
+    }
+
+
+def visible_run(db: Session, workspace_id: UUID, run_id: UUID) -> Run:
+    """Return the run inside the workspace, or the generic not-found refusal."""
+    run = db.query(Run).filter(Run.workspace_id == workspace_id, Run.id == run_id).first()
+    if run is None:
+        raise workspace_not_found()
+    return run
+
+
+def _locked_run(db: Session, context: CommandContext, run_id: UUID) -> Run:
+    run = (
+        db.query(Run)
+        .filter(Run.workspace_id == context.workspace_id, Run.id == run_id)
+        .with_for_update()
+        .first()
+    )
+    if run is None:
+        raise workspace_not_found()
+    return run
+
+
+def _run_result(run: Run, *, status_code: int = 200) -> CommandResult:
+    return CommandResult(
+        status_code=status_code,
+        result_kind="run",
+        result_id=run.id,
+        record_revision=run.data_revision,
+        context_revision=None,
+    )
+
+
+def _bump(db: Session, run: Run) -> int:
+    (revision,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
+    return revision.data_revision
+
+
+def update_run(
+    db: Session, context: CommandContext, run_id: UUID, update: RunUpdate
+) -> CommandResult:
+    """Edit run details or declare the absolute origin used by elapsed time.
+
+    Archiving is its own command, so no status here can archive.
+    """
+    run = _locked_run(db, context, run_id)
+    before = run_audit_payload(run)
+    updates = update.model_dump(exclude_unset=True)
+    declared_origin = updates.pop("origin_ts_utc", None)
+    origin_result = (
+        None if declared_origin is None else declare_run_origin(db, run, declared_origin)
+    )
+    # Rows can leave their frame without the origin moving, so the revision has to
+    # follow the rows as well as the columns.
+    origin_published = origin_result is not None and (
+        origin_result.changed or origin_result.rows_rebased > 0
+    )
+    for field_name, value in updates.items():
+        setattr(run, field_name, value)
+    after = run_audit_payload(run)
+    if after == before and not origin_published:
+        # No state change, so no audit row: before == after would claim a mutation that
+        # never ran. The receipt alone records that the command was accepted.
+        return _run_result(run)
+    db.flush()
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after=after,
+        workspace_id=run.workspace_id,
+    )
+    if origin_published:
+        _bump(db, run)
+        db.refresh(run)
+    return _run_result(run)
+
+
+def archive_run(
+    db: Session, context: CommandContext, run_id: UUID, reason: str | None
+) -> CommandResult:
+    """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
+    run = _locked_run(db, context, run_id)
+    if run.status == ARCHIVED_RUN_STATUS:
+        return _run_result(run)
+    # `archive_reason` on both sides so before and after have the same shape.
+    before = {**run_audit_payload(run), "archive_reason": None}
+    run.status = ARCHIVED_RUN_STATUS
+    db.flush()
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.DELETE,
+        target_type=TargetType.RUN,
+        target_id=str(run.id),
+        before=before,
+        after={**run_audit_payload(run), "archive_reason": reason},
+        workspace_id=run.workspace_id,
+    )
+    return _run_result(run)
+
+
+def create_run_event(
+    db: Session, context: CommandContext, run_id: UUID, event: RunEventCreate
+) -> CommandResult:
+    """Record a plotted event on the run and publish a new data revision."""
+    run = _locked_run(db, context, run_id)
+    db_event = RunEvent(
+        run_id=run.id,
+        event_type=event.event_type,
+        event_ts_utc=event.event_ts_utc,
+        event_ts_raw=event.event_ts_raw,
+        time_source=event.time_source,
+        timezone=event.timezone,
+        description=event.description,
+        event_metadata=event.metadata,
+        created_by=context.audit.actor_name,
+    )
+    db.add(db_event)
+    db.flush()
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.RUN_EVENT,
+        target_id=str(db_event.id),
+        after={
+            "run_id": str(run.id),
+            "event_type": event.event_type,
+            "event_ts_utc": str(event.event_ts_utc) if event.event_ts_utc else None,
+        },
+        workspace_id=run.workspace_id,
+    )
+    return CommandResult(
+        status_code=201,
+        result_kind="run_event",
+        result_id=db_event.id,
+        record_revision=_bump(db, run),
+        context_revision=None,
+    )
+
+
+def phase_audit_payload(phase: ProcessPhase) -> dict:
+    """Return the plot-visible phase fields the audit snapshot compares."""
+    return {
+        "run_id": str(phase.run_id),
+        "phase_type": phase.phase_type,
+        "start_event_id": str(phase.start_event_id) if phase.start_event_id else None,
+        "end_event_id": str(phase.end_event_id) if phase.end_event_id else None,
+        "start_ts_utc": str(phase.start_ts_utc) if phase.start_ts_utc else None,
+        "end_ts_utc": str(phase.end_ts_utc) if phase.end_ts_utc else None,
+        "start_time_hours": phase.start_time_hours,
+        "end_time_hours": phase.end_time_hours,
+        "description": phase.description,
+        "metadata": phase.phase_metadata,
+    }
+
+
+def process_phase_or_404(db: Session, run_id: UUID, phase_id: UUID) -> ProcessPhase:
+    """Return the phase of this run, or 404."""
+    phase = db.get(ProcessPhase, phase_id)
+    if phase is None or phase.run_id != run_id:
+        raise HTTPException(404, "Process phase not found")
+    return phase
+
+
+def _validate_phase_event(
+    db: Session, run_id: UUID, event_id: UUID | None, field_name: str
+) -> None:
+    if event_id is None:
+        return
+    event = db.query(RunEvent).filter(RunEvent.id == event_id, RunEvent.run_id == run_id).first()
+    if event is None:
+        raise HTTPException(status_code=422, detail=f"{field_name} not found")
+
+
+def _validate_phase_interval(
+    *,
+    start_event_id: UUID | None,
+    start_ts_utc: datetime | None,
+    end_ts_utc: datetime | None,
+    start_time_hours: float | None,
+    end_time_hours: float | None,
+) -> None:
+    if start_event_id is None and start_ts_utc is None and start_time_hours is None:
+        raise HTTPException(
+            status_code=422,
+            detail="process phase requires start_event_id, start_ts_utc, or start_time_hours",
+        )
+    if start_ts_utc is not None and end_ts_utc is not None and end_ts_utc < start_ts_utc:
+        raise HTTPException(
+            status_code=422,
+            detail="end_ts_utc must be greater than or equal to start_ts_utc",
+        )
+    if (
+        start_time_hours is not None
+        and end_time_hours is not None
+        and end_time_hours < start_time_hours
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="end_time_hours must be greater than or equal to start_time_hours",
+        )
+
+
+def create_run_phase(
+    db: Session, context: CommandContext, run_id: UUID, phase: ProcessPhaseCreate
+) -> CommandResult:
+    """Create a process phase interval on the run and publish a new data revision."""
+    run = _locked_run(db, context, run_id)
+    _validate_phase_event(db, run.id, phase.start_event_id, "start_event_id")
+    _validate_phase_event(db, run.id, phase.end_event_id, "end_event_id")
+    db_phase = ProcessPhase(
+        run_id=run.id,
+        phase_type=phase.phase_type,
+        start_event_id=phase.start_event_id,
+        end_event_id=phase.end_event_id,
+        start_ts_utc=phase.start_ts_utc,
+        end_ts_utc=phase.end_ts_utc,
+        start_time_hours=phase.start_time_hours,
+        end_time_hours=phase.end_time_hours,
+        description=phase.description,
+        phase_metadata=phase.metadata,
+    )
+    db.add(db_phase)
+    db.flush()
+    stage_required_audit(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.PROCESS_PHASE,
+        target_id=str(db_phase.id),
+        after=phase_audit_payload(db_phase),
+        workspace_id=run.workspace_id,
+    )
+    return CommandResult(
+        status_code=201,
+        result_kind="process_phase",
+        result_id=db_phase.id,
+        record_revision=_bump(db, run),
+        context_revision=None,
+    )
+
+
+def update_run_phase(
+    db: Session,
+    context: CommandContext,
+    run_id: UUID,
+    phase_id: UUID,
+    phase_update: ProcessPhaseUpdate,
+) -> CommandResult:
+    """Update a process phase; the run's revision moves only when a plotted field changed."""
+    run = _locked_run(db, context, run_id)
+    phase = process_phase_or_404(db, run.id, phase_id)
+    before = phase_audit_payload(phase)
+    updates = phase_update.model_dump(exclude_unset=True)
+    if "metadata" in updates:
+        updates["phase_metadata"] = updates.pop("metadata")
+    if "start_event_id" in updates:
+        _validate_phase_event(db, run.id, updates["start_event_id"], "start_event_id")
+    if "end_event_id" in updates:
+        _validate_phase_event(db, run.id, updates["end_event_id"], "end_event_id")
+    candidate = {
+        "start_event_id": phase.start_event_id,
+        "start_ts_utc": phase.start_ts_utc,
+        "end_ts_utc": phase.end_ts_utc,
+        "start_time_hours": phase.start_time_hours,
+        "end_time_hours": phase.end_time_hours,
+    }
+    candidate.update({key: value for key, value in updates.items() if key in candidate})
+    _validate_phase_interval(**candidate)
+    for field_name, value in updates.items():
+        setattr(phase, field_name, value)
+    db.flush()
+    after = phase_audit_payload(phase)
+    data_revision = run.data_revision
+    if before != after:
+        stage_required_audit(
+            db,
+            ctx=context.audit,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.PROCESS_PHASE,
+            target_id=str(phase.id),
+            before=before,
+            after=after,
+            workspace_id=run.workspace_id,
+        )
+        data_revision = _bump(db, run)
+    return CommandResult(
+        status_code=200,
+        result_kind="process_phase",
+        result_id=phase.id,
+        record_revision=data_revision,
+        context_revision=None,
+    )

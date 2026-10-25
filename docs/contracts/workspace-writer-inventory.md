@@ -731,3 +731,30 @@ exhausted budget rolls back and answers `409 command_busy` with `Retry-After: 1`
 Writers that pass the same serializer run one after the other, so the second re-checks
 authority after the first commits. A writer listed here keeps its admission-time
 `require_platform_admin` gate and bare commit until it moves onto the executor.
+
+## Run commands on the workspace spine (2026-10-24)
+
+The five run writers in `app/api/endpoints/runs.py` (`PATCH /api/runs/{run_id}`,
+`DELETE /api/runs/{run_id}`, `POST /api/runs/{run_id}/events`,
+`POST /api/runs/{run_id}/phases`, `PUT /api/runs/{run_id}/phases/{phase_id}`) run
+through `run_scoped_command` with their handlers in `app/services/run_commands.py`,
+under the operations `run.update`, `run.archive`, `run.event.create`,
+`run.phase.create` and `run.phase.update`. The handlers stage the audit row and bump
+the run's data revision; the runner takes the advisory lock, re-checks live workspace
+authority, checks that the run is visible inside the lock (`visible_run`, a generic
+`404` otherwise), records the receipt and commits. No handler commits.
+
+Every one of the five requires `Idempotency-Key`. A replay answers the committed
+receipt with `Command-Replayed: true`; the same key with a different request is
+`409 idempotency_key_mismatch`. The response body of all five is a
+`RunCommandReceiptRead`: the receipt plus a result naming the `run`, `run_event` or
+`process_phase` it created or changed and the run's `data_revision` after the command.
+`DELETE /api/runs/{run_id}` therefore answers `200` with the receipt, not `204`. A
+rename that changes nothing and an archive of an archived run answer a receipt without
+an audit row. The run operations carry no capability gate; they are named in
+`UNGATED_OPERATIONS` (`app/services/command_receipts.py`), which is the only way a
+scoped command runs without one.
+
+The run lifecycle is four statuses, `draft`, `running`, `completed` and `archived`, and
+the database enforces it (`chk_runs_status`). Archiving stays a status change, as the
+2026-08-17 amendment decided.

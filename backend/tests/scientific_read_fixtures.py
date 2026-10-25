@@ -5,7 +5,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from uuid import uuid4
 
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, inspect, select
 from sqlalchemy.orm import defer, make_transient
 
 from app.db.bulk import insert_models_in_batches
@@ -21,15 +21,16 @@ from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
-def _unavailable_condition(row) -> str | None:
+def unavailable_condition(value_numeric, value_text=None) -> str | None:
+    """Name why a reading has no finite number, or None for a finite one."""
     # A finite row leaves the column to its server default so the fixture still loads at
     # migration revisions before the column exists.
-    if row.value_numeric is None:
-        return "blank" if row.value_text is None else "invalid_lexical"
-    if math.isnan(row.value_numeric):
+    if value_numeric is None:
+        return "blank" if value_text is None else "invalid_lexical"
+    if math.isnan(value_numeric):
         return "nan"
-    if math.isinf(row.value_numeric):
-        return "pos_inf" if row.value_numeric > 0 else "neg_inf"
+    if math.isinf(value_numeric):
+        return "pos_inf" if value_numeric > 0 else "neg_inf"
     return None
 
 
@@ -45,6 +46,7 @@ def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None)
         time_hours=time_hours,
         ts_utc=ts_utc,
         value_numeric=value,
+        value_condition=unavailable_condition(value),
         quality=quality,
     )
 
@@ -61,13 +63,18 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
         Measurement.acquisition_id.is_(None),
         Measurement.measurement_type_id.isnot(None),
     )
-    rows = db.scalars(select(Measurement).where(*unevidenced).order_by(Measurement.id)).all()
+    # Migration tests seed this fixture at revisions before the curated condition exists;
+    # at head the loaded condition must travel with the row into its re-insert. Inspecting
+    # on the session's own connection keeps a caller's table lock from blocking the lookup.
+    columns = {column["name"] for column in inspect(db.connection()).get_columns("measurements")}
+    load = [] if "value_condition" in columns else [defer(Measurement.value_condition)]
+    rows = db.scalars(
+        select(Measurement).where(*unevidenced).options(*load).order_by(Measurement.id)
+    ).all()
     for row in rows:
         db.expunge(row)
         make_transient(row)
-    db.execute(
-        delete(Measurement).where(*unevidenced).execution_options(synchronize_session=False)
-    )
+    db.execute(delete(Measurement).where(*unevidenced).execution_options(synchronize_session=False))
     for row in rows:
         if row.value_json is None:
             del row.value_json
@@ -80,18 +87,22 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
             []
             if new_acquisition
             else db.scalars(
-                select(Measurement).where(
+                select(Measurement)
+                .where(
                     Measurement.run_id == run_id,
                     Measurement.measurement_type_id == _metric_id,
                     Measurement.acquisition_id.isnot(None),
                 )
+                .options(*load)
             ).all()
         )
         if previous:
             assert len({row.acquisition_id for row in previous}) == 1
             segment = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
             source = db.get(
-                DataSource, segment.data_source_id, options=[defer(DataSource.interpretation_options)]
+                DataSource,
+                segment.data_source_id,
+                options=[defer(DataSource.interpretation_options)],
             )
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
@@ -145,7 +156,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     value_numeric=row.value_numeric
                     if row.value_numeric is None or math.isfinite(row.value_numeric)
                     else None,
-                    value_condition=_unavailable_condition(row),
+                    value_condition=unavailable_condition(row.value_numeric, row.value_text),
                     value_raw=row.value_text,
                 )
             )
@@ -172,7 +183,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     if row.value_numeric is None or math.isfinite(row.value_numeric)
                     else None,
                     value_text=row.value_text,
-                    value_condition=_unavailable_condition(row),
+                    value_condition=unavailable_condition(row.value_numeric, row.value_text),
                     quality=row.quality,
                 )
             )

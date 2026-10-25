@@ -6,7 +6,7 @@ import random
 import time
 from uuid import UUID, uuid4
 
-from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
 
 import pytest
 from fastapi.testclient import TestClient
@@ -261,6 +261,7 @@ def _seed_sparkline_rows(
                     time_hours=(len(values) + index) * 0.5,
                     quality="good",
                     value_text=f"text-{index}",
+                    value_condition="invalid_lexical",
                 )
                 for index in range(text_rows)
             )
@@ -274,6 +275,7 @@ def _seed_sparkline_rows(
                     time_hours=(len(values) + text_rows + index) * 0.5,
                     quality="good",
                     value_numeric=float("nan"),
+                    value_condition="nan",
                 )
                 for index in range(nan_rows)
             )
@@ -322,6 +324,7 @@ def _seed_nan_headline_rows(database_url: str) -> tuple[str, str, str]:
                         time_hours=index * 0.5,
                         quality="good",
                         value_numeric=value,
+                        value_condition=unavailable_condition(value),
                     )
                     for index, value in enumerate(values)
                 )

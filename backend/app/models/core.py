@@ -145,6 +145,27 @@ def value_condition_checks(table: str) -> tuple[CheckConstraint, CheckConstraint
             name=f"chk_{table}_value_condition_numeric",
         ),
     )
+
+
+CURATED_FINITE_VALUE_SQL = (
+    "(value_numeric IS NOT NULL AND value_numeric <> 'NaN'::double precision)"
+)
+
+
+def curated_value_condition_checks() -> tuple[CheckConstraint, CheckConstraint]:
+    """Pair ``finite`` with a finite curated value; NaN is the curated no-reading marker."""
+    return (
+        CheckConstraint(
+            vocabulary_check("value_condition", ValueCondition),
+            name="chk_measurements_value_condition",
+        ),
+        CheckConstraint(
+            f"(value_condition = 'finite') = {CURATED_FINITE_VALUE_SQL}",
+            name="chk_measurements_value_condition_numeric",
+        ),
+    )
+
+
 # `incompatible` is a normalized row's record of a conversion that was refused; a mapping
 # never holds it (docs/contracts/metric-identity.md, "Where the state is persisted").
 MAPPING_UNIT_RESOLUTION_STATES = tuple(
@@ -152,9 +173,7 @@ MAPPING_UNIT_RESOLUTION_STATES = tuple(
 )
 
 
-def unit_resolution_check(
-    column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES
-) -> str:
+def unit_resolution_check(column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES) -> str:
     """Build the CHECK expression restricting a column to the given resolution states."""
     allowed = ",".join(f"'{state}'" for state in states)
     return f"{column} IN ({allowed})"
@@ -187,12 +206,15 @@ class ScientificRateUnit(Base):
     """
 
     __tablename__ = "scientific_rate_units"
-    __table_args__ = (CheckConstraint(
-        "numerator_unit_id IS NULL OR numerator_unit_id <> output_unit_id",
-        name="chk_scientific_rate_units_numerator",
-    ),)
-    output_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"),
-                            primary_key=True)
+    __table_args__ = (
+        CheckConstraint(
+            "numerator_unit_id IS NULL OR numerator_unit_id <> output_unit_id",
+            name="chk_scientific_rate_units_numerator",
+        ),
+    )
+    output_unit_id = Column(
+        UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"), primary_key=True
+    )
     numerator_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"))
 
 
@@ -300,14 +322,14 @@ class Unit(Base):
 
     def set_conversion_factor(self, ratio: Fraction | None) -> None:
         """Store an exact factor in its two columns; None clears it."""
-        self.conversion_factor_numerator, self.conversion_factor_denominator = (
-            ratio_to_columns(ratio)
+        self.conversion_factor_numerator, self.conversion_factor_denominator = ratio_to_columns(
+            ratio
         )
 
     def set_conversion_offset(self, ratio: Fraction | None) -> None:
         """Store an exact offset in its two columns; None clears it."""
-        self.conversion_offset_numerator, self.conversion_offset_denominator = (
-            ratio_to_columns(ratio)
+        self.conversion_offset_numerator, self.conversion_offset_denominator = ratio_to_columns(
+            ratio
         )
 
 
@@ -946,6 +968,7 @@ class Measurement(Base):
             no_infinity_check("value_numeric", nullable=True),
             name="chk_measurements_value_numeric_not_infinite",
         ),
+        *curated_value_condition_checks(),
         Index(
             "idx_measurements_run_type_time",
             "run_id",
@@ -1062,6 +1085,7 @@ class Measurement(Base):
         ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
         nullable=True,
     )
+    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
     ingestion_job_id = Column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
@@ -1248,7 +1272,8 @@ class AnalysisRun(Base):
         ForeignKeyConstraint(
             ["input_manifest_id", "workspace_id"],
             ["scientific_input_manifests.id", "scientific_input_manifests.workspace_id"],
-            name="analysis_run_input_manifest_fkey", ondelete="RESTRICT",
+            name="analysis_run_input_manifest_fkey",
+            ondelete="RESTRICT",
         ),
         CheckConstraint(
             "(analysis_type = 'scientific_scalar') = (input_manifest_id IS NOT NULL) "
@@ -1461,9 +1486,7 @@ class AuditLog(Base):
     """
 
     __tablename__ = "audit_logs"
-    __table_args__ = (
-        Index("idx_audit_logs_idempotency_key", "idempotency_key"),
-    )
+    __table_args__ = (Index("idx_audit_logs_idempotency_key", "idempotency_key"),)
 
     id = Column(BigInteger, primary_key=True, autoincrement=True)
     event_time = Column(
@@ -1867,7 +1890,9 @@ class AcquisitionSourceSegment(Base):
     __tablename__ = "acquisition_source_segments"
     __table_args__ = (
         UniqueConstraint(
-            "data_source_id", "channel_kind", "channel_key",
+            "data_source_id",
+            "channel_kind",
+            "channel_key",
             name="uq_acquisition_segments_source_channel",
         ),
         UniqueConstraint("id", "acquisition_id", name="uq_acquisition_segments_id_acquisition"),
@@ -1900,7 +1925,9 @@ class AcquisitionSourceSegment(Base):
         ),
         Index("idx_acquisition_segments_acquisition_id", "acquisition_id"),
         Index(
-            "uq_acquisition_segments_new_channel", "acquisition_id", unique=True,
+            "uq_acquisition_segments_new_channel",
+            "acquisition_id",
+            unique=True,
             postgresql_where=text("mapping_policy = 'new_channel'"),
         ),
         Index("idx_acquisition_segments_workspace_run", "workspace_id", "run_id"),
@@ -1964,8 +1991,7 @@ class IngestionJob(Base):
             name="chk_ingestion_jobs_attempts_nonnegative",
         ),
         CheckConstraint(
-            "status IN ('pending', 'running', 'completed', 'failed', 'superseded',"
-            " 'dead_letter')",
+            "status IN ('pending', 'running', 'completed', 'failed', 'superseded', 'dead_letter')",
             name="chk_ingestion_jobs_status",
         ),
         CheckConstraint(
@@ -1975,8 +2001,7 @@ class IngestionJob(Base):
             name="chk_ingestion_jobs_lease_fields_together",
         ),
         CheckConstraint(
-            "status NOT IN ('completed', 'failed', 'dead_letter')"
-            " OR completed_at IS NOT NULL",
+            "status NOT IN ('completed', 'failed', 'dead_letter') OR completed_at IS NOT NULL",
             name="chk_ingestion_jobs_terminal_completed_at",
         ),
         Index("idx_ingestion_jobs_claim", "status", "available_at", "created_at"),

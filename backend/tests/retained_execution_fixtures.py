@@ -64,6 +64,78 @@ class SyntheticAttemptGuard:
         self.fenced = True
 
 
+def retained_run(db, metric, *, name, experiment_id=None, unit_id=None, hours_offset=None):
+    """Add a declared-origin run with the four readings (1, 3, 8 bad, NaN) retained tests compute over."""
+    run = Run(
+        id=uuid4(),
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        experiment_id=experiment_id,
+        name=name,
+        origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
+        origin_kind="declared",
+    )
+    db.add(run)
+    db.flush()
+    for index, (value, quality) in enumerate(
+        ((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))
+    ):
+        reading = curated_measurement(
+            run,
+            metric,
+            time_hours=float(index),
+            value=value,
+            quality=quality,
+            ts_utc=None
+            if hours_offset is None
+            else run.origin_ts_utc + timedelta(hours=index + hours_offset),
+        )
+        if unit_id is not None:
+            reading.unit_id = unit_id
+        db.add(reading)
+    db.flush()
+    return run
+
+
+def attach_retained_source(db, run, tmp_path):
+    """Give ``run`` a retained source file on disk plus the quota rows a retained computation reserves against."""
+    establish_scientific_read_fixture(db, run_ids=[run.id])
+    source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
+    path = tmp_path / str(source.id) / "input.csv"
+    path.parent.mkdir()
+    path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
+    uploaded = UploadedFile(
+        id=uuid4(),
+        workspace_id=run.workspace_id,
+        filename="input.csv",
+        file_path=f"{source.id}/input.csv",
+        file_size=path.stat().st_size,
+    )
+    db.add(uploaded)
+    db.flush()
+    source.uploaded_file_id = uploaded.id
+    source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    digest = hashlib.sha256(b"Synthetic test quota, not production capacity approval").hexdigest()
+    db.add(
+        RetainedStorageCapacity(
+            id=1,
+            volume_device=tmp_path.stat().st_dev,
+            minimum_free_bytes=0,
+            reserved_bytes=0,
+            measurement_digest=digest,
+        )
+    )
+    db.add(
+        ScientificStorageBudget(
+            workspace_id=run.workspace_id,
+            retained_limit_bytes=64 * 1024**2,
+            accounted_bytes=0,
+            reserved_bytes=0,
+            measurement_digest=digest,
+        )
+    )
+    return path
+
+
 @pytest.fixture
 def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
     monkeypatch.setenv("ENV", "development")
@@ -84,68 +156,13 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
         metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
         metric.is_reviewed = True
         metric.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "g/L"))
-        run = Run(
-            id=uuid4(),
-            workspace_id=DEVELOPMENT_SANDBOX_ID,
+        run = retained_run(
+            db,
+            metric,
             name="Synthetic retained fixture",
-            origin_ts_utc=datetime(2026, 1, 1, tzinfo=timezone.utc),
-            origin_kind="declared",
+            hours_offset=request.param if hasattr(request, "param") else None,
         )
-        db.add(run)
-        db.flush()
-        for index, (value, quality) in enumerate(
-            ((1.0, "good"), (3.0, "good"), (8.0, "bad"), (math.nan, "good"))
-        ):
-            db.add(
-                curated_measurement(
-                    run,
-                    metric,
-                    time_hours=float(index),
-                    value=value,
-                    quality=quality,
-                    ts_utc=(run.origin_ts_utc + timedelta(hours=index + request.param))
-                    if hasattr(request, "param")
-                    else None,
-                )
-            )
-        db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id])
-        source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
-        path = tmp_path / str(source.id) / "input.csv"
-        path.parent.mkdir()
-        path.write_bytes(b"synthetic fixture source: 1,3,8,NaN\n")
-        uploaded = UploadedFile(
-            id=uuid4(),
-            workspace_id=run.workspace_id,
-            filename="input.csv",
-            file_path=f"{source.id}/input.csv",
-            file_size=path.stat().st_size,
-        )
-        db.add(uploaded)
-        db.flush()
-        source.uploaded_file_id = uploaded.id
-        source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
-        measurement = hashlib.sha256(
-            b"Synthetic test quota, not production capacity approval"
-        ).hexdigest()
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=tmp_path.stat().st_dev,
-                minimum_free_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=measurement,
-            )
-        )
-        db.add(
-            ScientificStorageBudget(
-                workspace_id=run.workspace_id,
-                retained_limit_bytes=64 * 1024**2,
-                accounted_bytes=0,
-                reserved_bytes=0,
-                measurement_digest=measurement,
-            )
-        )
+        path = attach_retained_source(db, run, tmp_path)
         db.commit()
         metrics = list(db.scalars(select(MeasurementType)))
         units = list(db.scalars(select(Unit)))

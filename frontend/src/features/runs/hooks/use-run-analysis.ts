@@ -9,6 +9,7 @@ import { DEFAULT_QUALITY_FILTER, qualityParam } from '@/lib/quality';
 import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
 import type { Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { analysisListingKeys, runKeys } from '../lib/query-keys';
 import { countLabel } from '@/lib/count-label';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
@@ -51,7 +52,7 @@ export function useRunAnalysisRuns(
   const { scopeKey } = useCurrentUser();
 
   return useQuery({
-    queryKey: ['analysis', scopeKey, runId, 'runs', { limit, offset }],
+    queryKey: runKeys.analysisRuns(scopeKey, runId, { limit, offset }),
     queryFn: () => analysisAPI.list({ run_id: runId, limit, offset }),
     placeholderData: (previous, previousQuery) =>
       previousQuery?.queryKey[1] === scopeKey && previousQuery.queryKey[2] === runId
@@ -62,7 +63,7 @@ export function useRunAnalysisRuns(
 
 function derivedMetricsQuery(scopeKey: string, runId: string, qualityFilter: string) {
   return {
-    queryKey: ['analysis', scopeKey, runId, 'derived', qualityFilter],
+    queryKey: runKeys.analysisDerived(scopeKey, runId, qualityFilter),
     queryFn: () => analysisAPI.derivedMetrics(runId, { quality: qualityFilter }),
   };
 }
@@ -92,10 +93,11 @@ export function useRunAnalysis(
   const invalidateRunAnalysis = () => {
     // The whole run prefix: the quality selection can change between a write starting and
     // settling.
-    void queryClient.invalidateQueries({ queryKey: ['analysis', scopeKey, runId] });
+    void queryClient.invalidateQueries({ queryKey: runKeys.analysis(scopeKey, runId) });
     // The analytics listings hold the same row and the default staleTime is 5 minutes.
-    void queryClient.invalidateQueries({ queryKey: ['analytics', scopeKey, 'analysis-runs'] });
-    void queryClient.invalidateQueries({ queryKey: ['dashboard', scopeKey, 'analysis-runs'] });
+    for (const queryKey of analysisListingKeys(scopeKey)) {
+      void queryClient.invalidateQueries({ queryKey });
+    }
   };
 
   const onWriteError = (operation: string) => (error: Error) => {

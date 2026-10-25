@@ -6,7 +6,7 @@ import json
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, insert, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
 
@@ -69,9 +69,9 @@ def _seed(engine) -> dict[str, object]:
             ("other_file", "workspace_a", "run_a", "file_a2"),
             ("other_workspace", "workspace_b", "run_b", "file_b"),
         ):
-            db.add(Measurement(id=ids[measurement], workspace_id=ids[workspace],
-                               run_id=ids[run], file_id=ids[file], measurement_type_id=metric,
-                               time_hours=0, value_numeric=1))
+            db.execute(insert(Measurement).values(
+                id=ids[measurement], workspace_id=ids[workspace], run_id=ids[run],
+                file_id=ids[file], measurement_type_id=metric, time_hours=0, value_numeric=1))
         db.commit()
     return ids
 
