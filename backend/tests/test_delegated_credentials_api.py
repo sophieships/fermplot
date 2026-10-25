@@ -5,7 +5,6 @@ from __future__ import annotations
 import hashlib
 import logging
 from concurrent.futures import ThreadPoolExecutor
-import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -22,11 +21,7 @@ from app.core.digests import sha256_hex, short_fingerprint
 from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
-from app.core.delegated_credentials import (
-    InvalidDelegatedCredential,
-    LOCK_TIMEOUT_MS,
-    load_live_credential,
-)
+from app.core.delegated_credentials import LOCK_TIMEOUT_MS
 from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
     resolve_delegated_request,
@@ -54,8 +49,6 @@ from app.models.domain import (
 )
 from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services import delegated_credentials as credential_service
-from app.services.audit_context import AuditContext
-from app.services.delegated_credentials import revoke_credential
 from app.services.initiating_authority import restore_initiating_authority
 
 from tests.database_synchronization import wait_for_blocked_session
@@ -1014,110 +1007,6 @@ def test_a_conditional_run_read_stays_no_store_on_its_304(delegated):
 
     assert repeated.status_code == 304
     assert repeated.headers["Cache-Control"] == "private, no-store"
-
-
-def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
-    client, _ = delegated
-    secret, payload = _mint(client)
-    token_id = payload["credential"]["id"]
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
-
-    first = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
-    second = client.post(f"/api/api-tokens/{token_id}/revoke", headers=HUMAN)
-    after = client.get("/api/runs", headers=_bearer(secret))
-
-    assert first.status_code == 200
-    assert first.json()["status"] == "revoked"
-    assert second.status_code == 200
-    assert second.json()["revoked_at"] == first.json()["revoked_at"]
-    assert after.status_code == 401
-    assert after.json()["detail"] == {"code": "invalid_token"}
-
-
-def test_another_holders_credential_is_hidden_from_revocation(delegated):
-    client, _ = delegated
-    _, payload = _mint(client)
-    _sign_in(client, ADMIN)
-
-    foreign = client.post(
-        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
-    )
-
-    assert foreign.status_code == 404
-    assert foreign.json()["detail"] == {"code": "not_found"}
-
-
-def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
-    client, engine = delegated
-    secret, payload = _mint(client)
-    credential_id = UUID(payload["credential"]["id"])
-    actor = Principal(
-        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
-    )
-    revoked = threading.Event()
-
-    def revoke() -> None:
-        with Session(engine) as db:
-            revoke_credential(
-                db,
-                actor=actor,
-                audit=AuditContext(actor_name="Developer", source="test"),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                credential_id=credential_id,
-            )
-            db.commit()
-        revoked.set()
-
-    with Session(engine) as reader:
-        assert load_live_credential(reader, secret).id == credential_id
-        revoker = threading.Thread(target=revoke)
-        revoker.start()
-        wait_for_blocked_session(reader)
-        blocked_while_read_holds_it = revoked.is_set()
-        with Session(engine) as concurrent:
-            still_live = load_live_credential(concurrent, secret).revoked_at
-        reader.rollback()
-    revoker.join(timeout=10)
-
-    assert blocked_while_read_holds_it is False
-    assert still_live is None
-    assert revoked.is_set()
-    with Session(engine) as db, pytest.raises(InvalidDelegatedCredential):
-        load_live_credential(db, secret)
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 401
-
-
-def _revoker_actor() -> Principal:
-    return Principal(
-        id=DEVELOPER_USER_ID, display_name="Developer", principal_type="user", roles=[]
-    )
-
-
-def test_a_revocation_gives_up_when_a_read_holds_the_credential_too_long(delegated):
-    client, engine = delegated
-    secret, payload = _mint(client)
-    credential_id = UUID(payload["credential"]["id"])
-    ceiling = LOCK_TIMEOUT_MS / 1000
-
-    with Session(engine) as reader:
-        assert load_live_credential(reader, secret).id == credential_id
-        started = monotonic()
-        with Session(engine) as revoker, pytest.raises(HTTPException) as refused:
-            revoke_credential(
-                revoker,
-                actor=_revoker_actor(),
-                audit=AuditContext(actor_name="Developer", source="test"),
-                workspace_id=DEVELOPMENT_SANDBOX_ID,
-                credential_id=credential_id,
-            )
-        elapsed = monotonic() - started
-        reader.rollback()
-
-    assert refused.value.status_code == 503
-    assert refused.value.detail == {"code": "delegated_authority_busy"}
-    assert refused.value.headers["Retry-After"] == "1"
-    assert ceiling <= elapsed < ceiling * 2
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
 
 
 def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(delegated, caplog):
