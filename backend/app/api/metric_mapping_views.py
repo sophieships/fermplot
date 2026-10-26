@@ -7,7 +7,6 @@ from fastapi import HTTPException, status
 from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.core.authorization import scope_workspace_query, workspace_not_found
 from app.models.domain import (
     DataSource,
     MeasurementRaw,
@@ -17,7 +16,6 @@ from app.models.domain import (
     UnitResolutionState,
     UploadedFile,
 )
-from app.schemas.auth import Principal
 from app.schemas.metric_mappings import (
     MappingConfirmationState,
     MappingResolutionMethod,
@@ -30,6 +28,7 @@ from app.schemas.metric_mappings import (
     MetricMappingSourceContext,
     MetricMappingUnitSummary,
 )
+from app.services.metric_mapping_commands import candidate_codes
 
 
 @dataclass(frozen=True)
@@ -78,18 +77,6 @@ def _data_source_summary(
         checksum=data_source.checksum,
         ingested_at=data_source.ingested_at,
     )
-
-
-def candidate_codes(mapping: MetricMapping) -> list[str]:
-    """Return the candidate metric codes a mapping recorded, in order."""
-    raw_candidates = mapping.candidates_json or []
-    codes: list[str] = []
-    for candidate in raw_candidates:
-        if isinstance(candidate, str) and candidate:
-            codes.append(candidate)
-        elif isinstance(candidate, dict) and candidate.get("code"):
-            codes.append(str(candidate["code"]))
-    return codes
 
 
 def _candidate_summaries(
@@ -378,29 +365,6 @@ def list_mappings_for_data_sources(
         offset=offset,
         has_more=offset + len(responses) < total,
     )
-
-
-def get_mapping_or_404(
-    db: Session,
-    mapping_id: UUID,
-    principal: Principal,
-) -> MetricMapping:
-    """Return the mapping when its source is in the caller's workspace, else the generic 404."""
-    mapping = (
-        scope_workspace_query(
-            db.query(MetricMapping).join(
-                DataSource,
-                MetricMapping.data_source_id == DataSource.id,
-            ),
-            DataSource.workspace_id,
-            principal,
-        )
-        .filter(MetricMapping.id == mapping_id)
-        .first()
-    )
-    if mapping is None:
-        raise workspace_not_found()
-    return mapping
 
 
 def build_single_mapping_response(db: Session, mapping: MetricMapping) -> MetricMappingRead:

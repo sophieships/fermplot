@@ -5,18 +5,20 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.db.database import SessionLocal
+from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
 from app.models.domain import (
     AuditLog,
+    CommandReceipt,
     DataSource,
     MeasurementType,
     MetricMapping,
-    Run,
     Unit,
 )
 from tests.unit_resolution_support import (
     authorize_ingest_api_key,
-    create_run,
+    keyed,
     prepare_ingest_env,
+    seed_mapping,
 )
 
 pytestmark = pytest.mark.integration
@@ -37,36 +39,6 @@ def _metric_id(code: str) -> UUID:
 def _unit_id(symbol: str) -> UUID:
     with SessionLocal() as db:
         return db.query(Unit.id).filter(Unit.symbol == symbol).scalar()
-
-
-def _mapping(**fields) -> UUID:
-    run_id = UUID(create_run("mapping writes"))
-    with SessionLocal() as db:
-        source = DataSource(
-            id=uuid4(),
-            workspace_id=db.get(Run, run_id).workspace_id,
-            run_id=run_id,
-            source_type="csv_upload",
-            source_name="mapping.csv",
-        )
-        db.add(source)
-        db.flush()
-        values = {
-            "column_name": "Glucose (g/L)",
-            "measurement_type_id": _metric_id("od_600"),
-            "unit_id": None,
-            "unit_resolution": "absent",
-            "unit_symbol_raw": "g/L",
-            "resolution_method": "fuzzy",
-            "confidence": 60.0,
-            "candidates_json": ["od_600", "glucose"],
-            "is_confirmed": False,
-            **fields,
-        }
-        mapping = MetricMapping(id=uuid4(), data_source_id=source.id, **values)
-        db.add(mapping)
-        db.commit()
-        return mapping.id
 
 
 def _row(mapping_id: UUID) -> dict[str, object]:
@@ -94,6 +66,11 @@ def _audits(mapping_id: UUID) -> list[AuditLog]:
         )
 
 
+def _receipts(operation: str) -> list[CommandReceipt]:
+    with SessionLocal() as db:
+        return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).all()
+
+
 def _patch(client, headers, mapping_id: UUID, body: dict):
     return client.patch(f"/api/metric-mappings/{mapping_id}", json=body, headers=headers)
 
@@ -103,7 +80,7 @@ def _confirm(client, headers, mapping_id: UUID, body: dict | None = None):
 
 
 def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers):
-    mapping_id = _mapping()
+    mapping_id = seed_mapping()
     glucose, grams_per_liter = _metric_id("glucose"), _unit_id("g/L")
 
     response = _patch(
@@ -131,6 +108,13 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
         row["candidates_json"],
         row["is_confirmed"],
     ) == (glucose, grams_per_liter, "resolved", "manual", [], True)
+    (receipt,) = _receipts("metric_mapping.update")
+    assert (receipt.status_code, receipt.result_kind, receipt.result_id) == (
+        200,
+        "metric_mapping",
+        mapping_id,
+    )
+    assert response.headers[RECEIPT_ID_HEADER] == str(receipt.id)
     (audit,) = _audits(mapping_id)
     assert audit.action == "update"
     assert audit.workspace_id == _source_workspace(mapping_id)
@@ -156,7 +140,7 @@ def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers
 
 def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
     grams_per_liter = _unit_id("g/L")
-    mapping_id = _mapping(
+    mapping_id = seed_mapping(
         unit_id=grams_per_liter, unit_resolution="absent_default", unit_symbol_raw=None
     )
 
@@ -173,7 +157,7 @@ def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
 @pytest.mark.parametrize("resolution", ["resolved", "explicit_unresolved"])
 def test_clearing_a_unit_records_that_none_is_supplied(client, headers, resolution):
     unit_id = _unit_id("g/L") if resolution == "resolved" else None
-    mapping_id = _mapping(unit_id=unit_id, unit_resolution=resolution, is_confirmed=True)
+    mapping_id = seed_mapping(unit_id=unit_id, unit_resolution=resolution, is_confirmed=True)
 
     response = _patch(client, headers, mapping_id, {"clear_unit": True})
 
@@ -191,7 +175,7 @@ def test_clearing_a_unit_records_that_none_is_supplied(client, headers, resoluti
 
 def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
     grams_per_liter = _unit_id("g/L")
-    mapping_id = _mapping(
+    mapping_id = seed_mapping(
         unit_id=grams_per_liter,
         unit_resolution="resolved",
         resolution_method="exact",
@@ -213,10 +197,11 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
     assert response.json()["resolution_method"] == "exact"
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
+    assert len(_receipts("metric_mapping.update")) == 1
 
 
 def test_confirm_records_one_review_audit_with_its_note(client, headers):
-    mapping_id = _mapping()
+    mapping_id = seed_mapping()
 
     first = _confirm(client, headers, mapping_id, {"note": "checked against the batch record"})
     second = _confirm(client, headers, mapping_id, {"note": "again"})
@@ -231,6 +216,7 @@ def test_confirm_records_one_review_audit_with_its_note(client, headers):
     assert audit.before_json["is_confirmed"] is False
     assert audit.after_json["is_confirmed"] is True
     assert audit.after_json["note"] == "checked against the batch record"
+    assert len(_receipts("metric_mapping.confirm")) == 2
 
 
 def _inactive_metric() -> str:
@@ -268,7 +254,7 @@ def _inactive_metric() -> str:
     ],
 )
 def test_update_refusals_write_nothing(client, headers, case, detail):
-    mapping_id = _mapping(measurement_type_id=None) if case == "confirm_unresolved" else _mapping()
+    mapping_id = seed_mapping(measurement_type_id=None) if case == "confirm_unresolved" else seed_mapping()
     missing_unit = uuid4()
     body = {
         "unknown_metric": {"measurement_type_code": "no_such_metric"},
@@ -287,10 +273,11 @@ def test_update_refusals_write_nothing(client, headers, case, detail):
     assert response.json()["detail"] == detail
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
+    assert _receipts("metric_mapping.update") == []
 
 
 def test_confirm_of_an_unresolved_mapping_is_refused(client, headers):
-    mapping_id = _mapping(measurement_type_id=None)
+    mapping_id = seed_mapping(measurement_type_id=None)
     before = _row(mapping_id)
 
     response = _confirm(client, headers, mapping_id, {"note": "looks right"})
@@ -299,11 +286,12 @@ def test_confirm_of_an_unresolved_mapping_is_refused(client, headers):
     assert response.json()["detail"] == {"code": "mapping_unresolved", "message": UNRESOLVED}
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
+    assert _receipts("metric_mapping.confirm") == []
 
 
 @pytest.mark.parametrize("write", ["update", "confirm"])
 def test_mapping_writes_below_technician_are_refused(client, headers, monkeypatch, write):
-    mapping_id = _mapping()
+    mapping_id = seed_mapping()
     before = _row(mapping_id)
     viewer = f"mapping-viewer-{uuid4()}"
     authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
@@ -319,3 +307,44 @@ def test_mapping_writes_below_technician_are_refused(client, headers, monkeypatc
     assert response.json()["detail"] == {"code": "workspace_permission_denied"}
     assert _row(mapping_id) == before
     assert _audits(mapping_id) == []
+    assert _receipts(f"metric_mapping.{write}") == []
+
+
+@pytest.mark.parametrize(
+    ("write", "body", "changed"),
+    [
+        ("update", {"measurement_type_code": "glucose"}, {"measurement_type_code": "od_600"}),
+        ("confirm", {"note": "checked"}, {"note": "checked twice"}),
+    ],
+)
+def test_a_repeated_idempotency_key_replays_and_a_reused_one_is_refused(
+    client, headers, write, body, changed
+):
+    mapping_id = seed_mapping()
+    send = _patch if write == "update" else _confirm
+    key = keyed(headers)
+
+    first = send(client, key, mapping_id, body)
+    replay = send(client, key, mapping_id, body)
+    reused = send(client, key, mapping_id, changed)
+
+    assert first.status_code == 200, first.text
+    assert REPLAYED_HEADER not in first.headers
+    assert replay.status_code == 200, replay.text
+    assert replay.headers[REPLAYED_HEADER] == "true"
+    assert replay.headers[RECEIPT_ID_HEADER] == first.headers[RECEIPT_ID_HEADER]
+    assert replay.json() == first.json()
+    assert reused.status_code == 409, reused.text
+    assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
+    assert len(_audits(mapping_id)) == 1
+    assert len(_receipts(f"metric_mapping.{write}")) == 1
+
+
+def test_an_invalid_idempotency_key_is_refused(client, headers):
+    mapping_id = seed_mapping()
+
+    response = _confirm(client, {**headers, "Idempotency-Key": "short"}, mapping_id)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_invalid"}
+    assert _row(mapping_id)["is_confirmed"] is False
