@@ -1,0 +1,321 @@
+"""Metric mapping edit and confirmation through HTTP: bodies, rows and audit."""
+
+from uuid import UUID, uuid4
+
+import pytest
+
+from app.db.database import SessionLocal
+from app.models.domain import (
+    AuditLog,
+    DataSource,
+    MeasurementType,
+    MetricMapping,
+    Run,
+    Unit,
+)
+from tests.unit_resolution_support import (
+    authorize_ingest_api_key,
+    create_run,
+    prepare_ingest_env,
+)
+
+pytestmark = pytest.mark.integration
+
+UNRESOLVED = "Unresolved mappings must be assigned a metric before confirmation"
+
+
+@pytest.fixture
+def headers(requires_postgres, monkeypatch, tmp_path):
+    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+
+
+def _metric_id(code: str) -> UUID:
+    with SessionLocal() as db:
+        return db.query(MeasurementType.id).filter(MeasurementType.code == code).scalar()
+
+
+def _unit_id(symbol: str) -> UUID:
+    with SessionLocal() as db:
+        return db.query(Unit.id).filter(Unit.symbol == symbol).scalar()
+
+
+def _mapping(**fields) -> UUID:
+    run_id = UUID(create_run("mapping writes"))
+    with SessionLocal() as db:
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=db.get(Run, run_id).workspace_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            source_name="mapping.csv",
+        )
+        db.add(source)
+        db.flush()
+        values = {
+            "column_name": "Glucose (g/L)",
+            "measurement_type_id": _metric_id("od_600"),
+            "unit_id": None,
+            "unit_resolution": "absent",
+            "unit_symbol_raw": "g/L",
+            "resolution_method": "fuzzy",
+            "confidence": 60.0,
+            "candidates_json": ["od_600", "glucose"],
+            "is_confirmed": False,
+            **fields,
+        }
+        mapping = MetricMapping(id=uuid4(), data_source_id=source.id, **values)
+        db.add(mapping)
+        db.commit()
+        return mapping.id
+
+
+def _row(mapping_id: UUID) -> dict[str, object]:
+    with SessionLocal() as db:
+        mapping = db.get(MetricMapping, mapping_id)
+        return {
+            column.name: getattr(mapping, column.key)
+            for column in MetricMapping.__table__.columns
+        }
+
+
+def _source_workspace(mapping_id: UUID) -> UUID:
+    with SessionLocal() as db:
+        mapping = db.get(MetricMapping, mapping_id)
+        return db.get(DataSource, mapping.data_source_id).workspace_id
+
+
+def _audits(mapping_id: UUID) -> list[AuditLog]:
+    with SessionLocal() as db:
+        return (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "metric_mapping", AuditLog.target_id == str(mapping_id))
+            .order_by(AuditLog.id)
+            .all()
+        )
+
+
+def _patch(client, headers, mapping_id: UUID, body: dict):
+    return client.patch(f"/api/metric-mappings/{mapping_id}", json=body, headers=headers)
+
+
+def _confirm(client, headers, mapping_id: UUID, body: dict | None = None):
+    return client.post(f"/api/metric-mappings/{mapping_id}/confirm", json=body, headers=headers)
+
+
+def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers):
+    mapping_id = _mapping()
+    glucose, grams_per_liter = _metric_id("glucose"), _unit_id("g/L")
+
+    response = _patch(
+        client,
+        headers,
+        mapping_id,
+        {"measurement_type_code": "glucose", "unit_symbol": "g/L", "candidates": [], "confirm": True},
+    )
+
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert body["id"] == str(mapping_id)
+    assert body["current_metric"]["code"] == "glucose"
+    assert body["unit"]["symbol"] == "g/L"
+    assert body["resolution_method"] == "manual"
+    assert body["unit_resolution"] == "resolved"
+    assert body["is_confirmed"] is True
+    assert body["candidates"] == []
+    row = _row(mapping_id)
+    assert (
+        row["measurement_type_id"],
+        row["unit_id"],
+        row["unit_resolution"],
+        row["resolution_method"],
+        row["candidates_json"],
+        row["is_confirmed"],
+    ) == (glucose, grams_per_liter, "resolved", "manual", [], True)
+    (audit,) = _audits(mapping_id)
+    assert audit.action == "update"
+    assert audit.workspace_id == _source_workspace(mapping_id)
+    assert {
+        key: audit.before_json[key]
+        for key in ("measurement_type_code", "unit_symbol", "resolution_method", "is_confirmed")
+    } == {
+        "measurement_type_code": "od_600",
+        "unit_symbol": None,
+        "resolution_method": "fuzzy",
+        "is_confirmed": False,
+    }
+    assert {
+        key: audit.after_json[key]
+        for key in ("measurement_type_code", "unit_symbol", "resolution_method", "is_confirmed")
+    } == {
+        "measurement_type_code": "glucose",
+        "unit_symbol": "g/L",
+        "resolution_method": "manual",
+        "is_confirmed": True,
+    }
+
+
+def test_naming_the_assumed_default_unit_stops_the_assumption(client, headers):
+    grams_per_liter = _unit_id("g/L")
+    mapping_id = _mapping(
+        unit_id=grams_per_liter, unit_resolution="absent_default", unit_symbol_raw=None
+    )
+
+    response = _patch(client, headers, mapping_id, {"unit_id": str(grams_per_liter)})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["unit_resolution"] == "resolved"
+    assert response.json()["resolution_method"] == "manual"
+    row = _row(mapping_id)
+    assert (row["unit_id"], row["unit_resolution"]) == (grams_per_liter, "resolved")
+    assert [audit.action for audit in _audits(mapping_id)] == ["update"]
+
+
+@pytest.mark.parametrize("resolution", ["resolved", "explicit_unresolved"])
+def test_clearing_a_unit_records_that_none_is_supplied(client, headers, resolution):
+    unit_id = _unit_id("g/L") if resolution == "resolved" else None
+    mapping_id = _mapping(unit_id=unit_id, unit_resolution=resolution, is_confirmed=True)
+
+    response = _patch(client, headers, mapping_id, {"clear_unit": True})
+
+    assert response.status_code == 200, response.text
+    assert response.json()["unit"] is None
+    assert response.json()["unit_resolution"] == "absent"
+    row = _row(mapping_id)
+    assert (row["unit_id"], row["unit_resolution"]) == (None, "absent")
+    (audit,) = _audits(mapping_id)
+    assert (audit.before_json["unit_resolution"], audit.after_json["unit_resolution"]) == (
+        resolution,
+        "absent",
+    )
+
+
+def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
+    grams_per_liter = _unit_id("g/L")
+    mapping_id = _mapping(
+        unit_id=grams_per_liter,
+        unit_resolution="resolved",
+        resolution_method="exact",
+        confidence=100.0,
+        candidates_json=[],
+    )
+    before = _row(mapping_id)
+    first = client.get(f"/api/data-sources/{before['data_source_id']}/metric-mappings", headers=headers)
+
+    response = _patch(
+        client,
+        headers,
+        mapping_id,
+        {"measurement_type_code": "od_600", "unit_symbol": "g/L", "confidence": 100.0, "candidates": []},
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json() == first.json()["mappings"][0]
+    assert response.json()["resolution_method"] == "exact"
+    assert _row(mapping_id) == before
+    assert _audits(mapping_id) == []
+
+
+def test_confirm_records_one_review_audit_with_its_note(client, headers):
+    mapping_id = _mapping()
+
+    first = _confirm(client, headers, mapping_id, {"note": "checked against the batch record"})
+    second = _confirm(client, headers, mapping_id, {"note": "again"})
+
+    assert first.status_code == 200, first.text
+    assert first.json()["is_confirmed"] is True
+    assert second.status_code == 200, second.text
+    assert second.json() == first.json()
+    assert _row(mapping_id)["is_confirmed"] is True
+    (audit,) = _audits(mapping_id)
+    assert audit.action == "review"
+    assert audit.before_json["is_confirmed"] is False
+    assert audit.after_json["is_confirmed"] is True
+    assert audit.after_json["note"] == "checked against the batch record"
+
+
+def _inactive_metric() -> str:
+    with SessionLocal() as db:
+        db.add(
+            MeasurementType(
+                id=uuid4(),
+                code="retired_signal",
+                name="Retired signal",
+                current_version=1,
+                is_active=False,
+            )
+        )
+        db.commit()
+    return "retired_signal"
+
+
+@pytest.mark.parametrize(
+    ("case", "detail"),
+    [
+        (
+            "unknown_metric",
+            {"code": "metric_not_found", "message": "Active metric 'no_such_metric' not found"},
+        ),
+        (
+            "inactive_metric",
+            {"code": "metric_not_found", "message": "Active metric 'retired_signal' not found"},
+        ),
+        ("unknown_unit_id", {"code": "unit_not_found"}),
+        (
+            "unknown_unit_symbol",
+            {"code": "unit_not_found", "message": "Unit 'no-such-unit' not found"},
+        ),
+        ("confirm_unresolved", {"code": "mapping_unresolved", "message": UNRESOLVED}),
+    ],
+)
+def test_update_refusals_write_nothing(client, headers, case, detail):
+    mapping_id = _mapping(measurement_type_id=None) if case == "confirm_unresolved" else _mapping()
+    missing_unit = uuid4()
+    body = {
+        "unknown_metric": {"measurement_type_code": "no_such_metric"},
+        "inactive_metric": {"measurement_type_code": _inactive_metric()},
+        "unknown_unit_id": {"unit_id": str(missing_unit), "confidence": 99.0},
+        "unknown_unit_symbol": {"unit_symbol": "no-such-unit", "candidates": []},
+        "confirm_unresolved": {"unit_symbol": "g/L", "confirm": True},
+    }[case]
+    if case == "unknown_unit_id":
+        detail = {**detail, "message": f"Unit {missing_unit} not found"}
+    before = _row(mapping_id)
+
+    response = _patch(client, headers, mapping_id, body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == detail
+    assert _row(mapping_id) == before
+    assert _audits(mapping_id) == []
+
+
+def test_confirm_of_an_unresolved_mapping_is_refused(client, headers):
+    mapping_id = _mapping(measurement_type_id=None)
+    before = _row(mapping_id)
+
+    response = _confirm(client, headers, mapping_id, {"note": "looks right"})
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "mapping_unresolved", "message": UNRESOLVED}
+    assert _row(mapping_id) == before
+    assert _audits(mapping_id) == []
+
+
+@pytest.mark.parametrize("write", ["update", "confirm"])
+def test_mapping_writes_below_technician_are_refused(client, headers, monkeypatch, write):
+    mapping_id = _mapping()
+    before = _row(mapping_id)
+    viewer = f"mapping-viewer-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
+    viewer_headers = {"X-Api-Key": viewer}
+
+    response = (
+        _patch(client, viewer_headers, mapping_id, {"measurement_type_code": "glucose"})
+        if write == "update"
+        else _confirm(client, viewer_headers, mapping_id)
+    )
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == {"code": "workspace_permission_denied"}
+    assert _row(mapping_id) == before
+    assert _audits(mapping_id) == []
