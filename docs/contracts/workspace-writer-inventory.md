@@ -810,3 +810,23 @@ and confirmation answer `409` with `scientific_catalogue_required`,
 `unitless_review_changed`, and `409 unitless_review_refused` for a readiness refusal
 raised while the batch is applied. An exhausted readiness deadline answers
 `409 command_busy` with `Retry-After: 1`.
+
+## Metric mapping commands on the workspace spine (2026-10-25)
+
+The mapping edit (`PATCH /api/metric-mappings/{mapping_id}`) and mapping confirmation
+(`POST /api/metric-mappings/{mapping_id}/confirm`) run through `run_scoped_command` with
+their handlers in `app/services/metric_mapping_commands.py`, under the operations
+`metric_mapping.update` and `metric_mapping.confirm`, both named in
+`UNGATED_OPERATIONS`. The runner re-checks technician membership inside its lock and
+checks that the mapping's source is in the workspace (a generic `404` otherwise). Each
+handler locks only the mapping row (`FOR UPDATE OF metric_mappings`), stages a strict
+audit row in the command's workspace, and never commits. A lock or statement timeout
+answers `409 command_busy` with `Retry-After: 1`.
+
+Both routes take an optional `Idempotency-Key`. With one, a repeat of the same request
+replays the committed receipt with `Command-Replayed: true` and the same key with a
+different request is `409 idempotency_key_mismatch`. Without one, each request gets its
+own key, so confirmation stays repeatable after a curation reverse unconfirms the
+mapping. The response stays the mapping (`MetricMappingRead`), read after the commit,
+with the receipt named in `Command-Receipt-ID`. An edit that changes nothing and a
+confirmation of a confirmed mapping commit a receipt and no audit row.

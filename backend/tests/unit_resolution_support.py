@@ -182,3 +182,35 @@ def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     prepare_catalog()
     register_ingest_principal(api_key)
     return api_key
+
+
+def seed_mapping(**fields) -> UUID:
+    """Seed one unconfirmed fuzzy mapping of a glucose column to od_600 on a fresh run."""
+    run_id = UUID(create_run("mapping writes"))
+    with SessionLocal() as db:
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=db.get(Run, run_id).workspace_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            source_name="mapping.csv",
+        )
+        db.add(source)
+        db.flush()
+        od_600 = db.query(MeasurementType.id).filter(MeasurementType.code == "od_600").scalar()
+        values = {
+            "column_name": "Glucose (g/L)",
+            "measurement_type_id": od_600,
+            "unit_id": None,
+            "unit_resolution": "absent",
+            "unit_symbol_raw": "g/L",
+            "resolution_method": "fuzzy",
+            "confidence": 60.0,
+            "candidates_json": ["od_600", "glucose"],
+            "is_confirmed": False,
+            **fields,
+        }
+        mapping = MetricMapping(id=uuid4(), data_source_id=source.id, **values)
+        db.add(mapping)
+        db.commit()
+        return mapping.id
