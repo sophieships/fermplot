@@ -9,7 +9,11 @@ from fastapi import Depends
 from sqlalchemy import update
 from sqlalchemy.orm import Session
 
-from app.core.authorization import require_workspace_role, require_workspace_scientist
+from app.core.authorization import (
+    require_workspace_role,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import AuditLog, CommandReceipt, DelegatedCredential, WorkspaceMembership
 from app.schemas.auth import Principal
@@ -17,11 +21,11 @@ from tests.delegated_fixtures import HUMAN, _mint, delegated as delegated
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-_admitted = require_workspace_role("scientist")
 
+def _removing_membership_after_admission(engine, role):
+    admitted = require_workspace_role(role)
 
-def _removing_membership_after_admission(engine):
-    def dependency(actor: Principal = Depends(_admitted)) -> Principal:
+    def dependency(actor: Principal = Depends(admitted)) -> Principal:
         with Session(engine) as db:
             db.execute(
                 update(WorkspaceMembership)
@@ -68,7 +72,10 @@ def test_api_token_write_is_refused_when_membership_is_removed_before_commit(
     before = _committed_state(engine)
 
     api_client(
-        overrides={require_workspace_scientist: _removing_membership_after_admission(engine)},
+        overrides={
+            require_workspace_scientist: _removing_membership_after_admission(engine, "scientist"),
+            require_workspace_viewer: _removing_membership_after_admission(engine, "viewer"),
+        },
         client=client,
     )
     response = client.post(path, headers=headers, json=body)

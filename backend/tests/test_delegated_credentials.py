@@ -16,7 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.api_tokens import require_agent_access
+from app.api.endpoints.api_tokens import require_holder_access, require_minting_access
 from app.core import delegated_policy
 from app.core.delegated_credentials import (
     issue_secret,
@@ -164,7 +164,8 @@ def test_every_credential_management_route_runs_the_agent_access_gate():
     }
 
     for operation in CREDENTIAL_MANAGEMENT:
-        assert require_agent_access in _dependency_calls(routes[operation].dependant), operation
+        calls = _dependency_calls(routes[operation].dependant)
+        assert {require_holder_access, require_minting_access} & calls, operation
 
 
 def test_credential_management_is_unavailable_to_a_scientist_while_agent_access_is_off(

@@ -391,9 +391,9 @@ is `app/core/delegated_policy.py`; operations are default-denied.
 
 | Method | Path | Role and response |
 | --- | --- | --- |
-| `GET` | `/api/api-tokens` | Human scientist session; own active-workspace metadata, page capped at 100 |
+| `GET` | `/api/api-tokens` | Human session, any workspace role; own active-workspace metadata, page capped at 100 |
 | `POST` | `/api/api-tokens` | Human scientist session; `Idempotency-Key`; 201 show-once secret |
-| `POST` | `/api/api-tokens/{id}/revoke` | Human scientist session; idempotent revocation |
+| `POST` | `/api/api-tokens/{id}/revoke` | Human session, any workspace role; own credential; idempotent revocation |
 
 Management requires the default-off `agent_access` capability. A disabled gate returns 404 `capability_unavailable` after authorization.
 Present `Authorization: Bearer fp_…` (or `X-API-Key`) with `X-Workspace-ID`; a delegated

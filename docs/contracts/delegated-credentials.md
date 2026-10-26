@@ -300,3 +300,22 @@ waits for the credential row, and for every other lock it needs, under the comma
 timeout and budget (`COMMAND_LOCK_TIMEOUT_MS`, `COMMAND_STATEMENT_TIMEOUT_MS`). A wait past
 either is `409 command_busy` with `Retry-After: 1`, and nothing is written. Dispatch keeps its
 own ceiling and `503 delegated_authority_busy`.
+
+## Holder floor for listing and revocation (2026-10-25)
+
+This changes the floor in "Who may mint" and in the capability gate amendment for listing
+and revocation only. `GET /api/api-tokens` and `POST /api/api-tokens/{token_id}/revoke`
+admit a human session holding any role in the active workspace, and the revocation command
+runs with the `viewer` floor. Minting keeps the `scientist` floor: a viewer or technician is
+`403 workspace_permission_denied` on `POST /api/api-tokens`. A service key, another
+delegated credential and the development persona are still `403 human_session_required` on
+all three routes.
+
+Both routes act only on the caller's own credentials, so the lower floor exposes or removes
+nothing beyond the caller's own delegation. A holder demoted below scientist keeps a
+credential that works at its clamped ceiling, and can list it and revoke it without asking an
+admin to remove their membership. Another holder's credential stays the generic
+`404 not_found`.
+
+`GET /api/capabilities` lists `agent_access.list` and `agent_access.revoke` with the
+`viewer` floor, and `agent_access.mint` with the `scientist` floor.
