@@ -110,6 +110,14 @@ function startProductionServer(): Promise<ChildProcess> {
   });
 }
 
+function stopServer(server: ChildProcess): void {
+  try {
+    process.kill(-server.pid!, 'SIGTERM');
+  } catch {
+    // The server's process group has already exited.
+  }
+}
+
 function waitForServer(maxAttempts = 15): Promise<void> {
   return new Promise((resolve, reject) => {
     let attempts = 0;
@@ -212,15 +220,7 @@ async function measureCoreWebVitals(): Promise<ProductionMetrics['coreWebVitals'
 
   await browser.close();
 
-  try {
-    process.kill(server.pid!);
-  } catch {
-    try {
-      execSync('pkill -f "next start"');
-    } catch {
-      // Ignore errors
-    }
-  }
+  stopServer(server);
 
   return results;
 }
@@ -305,15 +305,7 @@ async function analyzeNetworkRequests(): Promise<ProductionMetrics['networkAnaly
 
   await browser.close();
 
-  try {
-    process.kill(server.pid!);
-  } catch {
-    try {
-      execSync('pkill -f "next start"');
-    } catch {
-      // Ignore errors
-    }
-  }
+  stopServer(server);
 
   return results;
 }

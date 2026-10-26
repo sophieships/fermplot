@@ -1,6 +1,6 @@
 #!/usr/bin/env tsx
 
-import { type ChildProcess, execSync, spawn } from 'node:child_process';
+import { type ChildProcess, execSync, spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -115,11 +115,13 @@ function checkDevServerRunning(): boolean {
 }
 
 function killDevServer(): void {
-  try {
-    execSync('pkill -f "next dev" || true', { stdio: 'inherit' });
+  const listeners = spawnSync('lsof', ['-ti', 'tcp:3100', '-sTCP:LISTEN'], { encoding: 'utf8' });
+  const pids = (listeners.stdout ?? '').split('\n').filter(Boolean);
+  for (const pid of pids) {
+    process.kill(Number(pid), 'SIGTERM');
+  }
+  if (pids.length > 0) {
     execSync('sleep 2');
-  } catch (_err) {
-    // Ignore errors - the process might not be running
   }
 }
 
