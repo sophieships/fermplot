@@ -9,16 +9,16 @@ const instances = vi.hoisted(() => ({ dispatched: [] as unknown[][] }));
 // maps 10 px to an hour across a 120 px grid from the 54 px y gutter of a 182 px plot, and
 // records the actions it is sent.
 vi.mock('echarts-for-react/lib/core', async () => {
-  const { forwardRef, useImperativeHandle, useState } = await import('react');
+  const { useLayoutEffect, useState } = await import('react');
   return {
-    default: forwardRef(function Chart(_props, ref) {
+    default: function Chart({ onChartReady }: { onChartReady: (chart: unknown) => void }) {
       const [dispatched] = useState(() => {
         const actions: unknown[] = [];
         instances.dispatched.push(actions);
         return actions;
       });
-      useImperativeHandle(ref, () => ({
-        getEchartsInstance: () => ({
+      useLayoutEffect(() => {
+        onChartReady({
           isDisposed: () => false,
           getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
           setOption: () => undefined,
@@ -26,10 +26,10 @@ vi.mock('echarts-for-react/lib/core', async () => {
           containPixel: (_finder: unknown, [x]: number[]) => x >= 54 && x <= 174,
           convertFromPixel: (_finder: unknown, x: number) => (x - 54) / 10,
           convertToPixel: (_finder: unknown, hours: number) => hours * 10 + 54,
-        }),
-      }));
+        });
+      }, [onChartReady, dispatched]);
       return <div />;
-    }),
+    },
   };
 });
 

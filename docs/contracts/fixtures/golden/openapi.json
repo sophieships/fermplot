@@ -27795,7 +27795,7 @@
     },
     "/api/api-tokens/{token_id}/revoke": {
       "post": {
-        "description": "Revoke one of the caller's credentials; repeating the call changes nothing.",
+        "description": "Revoke one of the caller's credentials; a repeat replays the first revocation.",
         "operationId": "revoke_api_token",
         "parameters": [
           {

@@ -280,3 +280,23 @@ Workspace enforcement is no longer a deployment setting: the boundary is always 
 management surface and delegated authentication therefore always run inside it, and the
 `503 delegated_access_unavailable` refusals described above for a deployment with the
 boundary off no longer exist.
+
+## Revocation through the command executor (2026-10-25)
+
+`POST /api/api-tokens/{token_id}/revoke` runs through the shared command executor, as
+minting does, with `agent_access` as its capability and the `scientist` floor. Admission is
+unchanged. Inside the command transaction the executor checks live authority and the flag
+again, then commits the revocation, its audit row and its receipt together; a membership
+removed after admission is the generic `404 not_found` and nothing is written.
+
+The receipt is keyed by the credential id, so the route takes no `Idempotency-Key`. A repeat
+answers `200` with `Command-Replayed: true` and the same summary, read again from the
+credential row under the command budget, and writes no second audit row or receipt. A first
+revocation of a credential that is already revoked is a success: it retains a `200` receipt
+and writes no audit row.
+
+This changes the revocation side of the wait ceiling in "Revocation and expiry". Revocation
+waits for the credential row, and for every other lock it needs, under the command lock
+timeout and budget (`COMMAND_LOCK_TIMEOUT_MS`, `COMMAND_STATEMENT_TIMEOUT_MS`). A wait past
+either is `409 command_busy` with `Retry-After: 1`, and nothing is written. Dispatch keeps its
+own ceiling and `503 delegated_authority_busy`.

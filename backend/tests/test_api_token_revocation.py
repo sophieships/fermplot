@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.core.delegated_credentials import (
@@ -18,7 +18,7 @@ from app.core.delegated_credentials import (
 )
 from app.core.digests import sha256_hex
 from app.main import app
-from app.models.domain import AuditLog, DelegatedCredential
+from app.models.domain import AuditLog, CommandReceipt, DelegatedCredential
 from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import (
     ADMIN,
@@ -56,6 +56,24 @@ def _stored(engine, token_id) -> DelegatedCredential:
         return db.get(DelegatedCredential, UUID(str(token_id)))
 
 
+def _receipts(engine) -> list[CommandReceipt]:
+    with Session(engine) as db:
+        return list(
+            db.scalars(
+                select(CommandReceipt).where(
+                    CommandReceipt.operation == "delegated_credential.revoke"
+                )
+            )
+        )
+
+
+def _unrevoked(client, engine, secret, token_id) -> None:
+    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
+    assert _stored(engine, token_id).revoked_at is None
+    assert _revocations(engine, token_id) == []
+    assert _receipts(engine) == []
+
+
 def test_revocation_revokes_once_and_writes_one_audit_row(delegated):
     client, engine = delegated
     secret, payload = _mint(client)
@@ -65,8 +83,10 @@ def test_revocation_revokes_once_and_writes_one_audit_row(delegated):
     credential = _stored(engine, token_id)
     audited = _revocations(engine, token_id)
     second = _revoke(client, token_id)
+    receipts = _receipts(engine)
 
     assert first.status_code == 200, first.text
+    assert "Command-Replayed" not in first.headers
     assert first.json()["status"] == "revoked"
     assert first.json()["revoked_at"] is not None
     assert first.headers["Cache-Control"] == "private, no-store"
@@ -79,8 +99,15 @@ def test_revocation_revokes_once_and_writes_one_audit_row(delegated):
     assert secret[3:] not in recorded
     assert sha256_hex(secret.encode()) not in recorded
     assert second.status_code == 200, second.text
-    assert second.json()["revoked_at"] == first.json()["revoked_at"]
+    assert second.json() == first.json()
+    assert second.headers["Command-Replayed"] == "true"
+    assert second.headers["Cache-Control"] == "private, no-store"
     assert len(_revocations(engine, token_id)) == 1
+    assert [
+        (str(row.id), row.idempotency_key, row.status_code, str(row.result_id))
+        for row in receipts
+    ] == [(first.headers["Command-Receipt-ID"], token_id, 200, token_id)]
+    assert second.headers["Command-Receipt-ID"] == first.headers["Command-Receipt-ID"]
 
 
 def test_revocation_is_idempotent_and_immediately_denies_the_credential(delegated):
@@ -120,6 +147,7 @@ def test_a_hidden_or_unknown_credential_is_not_found_and_unwritten(delegated):
             )
         )
     assert audited is None
+    assert _receipts(engine) == []
 
 
 def test_a_malformed_token_id_is_refused_privately(delegated):
@@ -149,11 +177,11 @@ def test_a_persona_without_a_session_may_not_revoke(delegated, monkeypatch):
     assert _stored(engine, token_id).revoked_at is None
 
 
-def test_a_revocation_behind_a_held_credential_row_gives_up(delegated):
+def test_a_revocation_behind_a_held_credential_row_gives_up(delegated, monkeypatch):
     client, engine = delegated
     secret, payload = _mint(client)
     token_id = payload["credential"]["id"]
-    ceiling = LOCK_TIMEOUT_MS / 1000
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
 
     with Session(engine) as reader:
         assert str(load_live_credential(reader, secret).id) == token_id
@@ -162,13 +190,61 @@ def test_a_revocation_behind_a_held_credential_row_gives_up(delegated):
         elapsed = monotonic() - started
         reader.rollback()
 
-    assert refused.status_code == 503, refused.text
-    assert refused.json()["detail"] == {"code": "delegated_authority_busy"}
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "command_busy"}
     assert refused.headers["Retry-After"] == "1"
     assert refused.headers["Cache-Control"] == "private, no-store"
-    assert ceiling <= elapsed < ceiling * 2
-    assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200
-    assert _revocations(engine, token_id) == []
+    assert 0.3 <= elapsed < LOCK_TIMEOUT_MS / 1000
+    _unrevoked(client, engine, secret, token_id)
+
+
+def test_revocation_projection_failure_rolls_back(delegated, monkeypatch):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    token_id = payload["credential"]["id"]
+    revoker = TestClient(app, raise_server_exceptions=False)
+    _sign_in(revoker, SCIENTIST)
+
+    def failing_summary(*_):
+        raise RuntimeError("projection failed")
+
+    with monkeypatch.context() as projection:
+        projection.setattr("app.api.endpoints.api_tokens.summarize", failing_summary)
+        failed = _revoke(revoker, token_id)
+
+    assert failed.status_code == 500
+    _unrevoked(client, engine, secret, token_id)
+    assert _revoke(client, token_id).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("lock_ms", "budget_ms"), [("150", "1000"), ("5000", "400")], ids=["lock", "budget"]
+)
+def test_revocation_audit_contention_rolls_back_and_is_retryable(
+    delegated, guarded_database, monkeypatch, lock_ms, budget_ms
+):
+    client, engine = delegated
+    secret, payload = _mint(client)
+    token_id = payload["credential"]["id"]
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with monkeypatch.context() as budget, owner.connect() as blocker:
+            budget.setenv("COMMAND_LOCK_TIMEOUT_MS", lock_ms)
+            budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", budget_ms)
+            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            busy = _revoke(client, token_id)
+            blocker.rollback()
+    finally:
+        owner.dispose()
+
+    assert busy.status_code == 409, busy.text
+    assert busy.json()["detail"] == {"code": "command_busy"}
+    assert busy.headers["Retry-After"] == "1"
+    _unrevoked(client, engine, secret, token_id)
+    retry = _revoke(client, token_id)
+    assert retry.status_code == 200, retry.text
+    assert len(_revocations(engine, token_id)) == 1
+    assert len(_receipts(engine)) == 1
 
 
 def test_revocation_waits_for_a_read_already_holding_the_credential(delegated):
