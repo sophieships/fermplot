@@ -70,7 +70,7 @@ const BlockSummarySchema = z
   .object({
     block_label: z.string().nullable(),
     candidate_count: CountSchema,
-    exclusions: z.record(ExclusionReasonSchema, CountSchema),
+    exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
     statistics: RunStatisticsSchema,
     roles: z.array(RoleStatisticsSchema),
     range_counts: RangeCountsSchema.nullable(),
@@ -144,7 +144,7 @@ const ResponseSummarySchema = z
     output_unit: RetainedUnitSchema.nullable(),
     candidate_count: CountSchema,
     eligible_count: CountSchema,
-    exclusions: z.record(ExclusionReasonSchema, CountSchema),
+    exclusions: z.partialRecord(ExclusionReasonSchema, CountSchema),
     blocks: z.array(BlockSummarySchema),
     factor: FactorSummarySchema.nullable(),
     members: z.array(SummaryMemberSchema),

@@ -13,14 +13,9 @@ import {
 } from './prepared-study.schema';
 import { AcquisitionReadSchema } from './series.schema';
 
-export const RefreshRequestSchema = RecomputeRequestSchema.innerType()
-  .extend({
-    retry_failed: z.boolean().optional(),
-  })
-  .superRefine(({ run_ids, spec_version_ids }, context) => {
-    const parsed = RecomputeRequestSchema.safeParse({ run_ids, spec_version_ids });
-    if (!parsed.success) parsed.error.issues.forEach((issue) => context.addIssue(issue));
-  });
+export const RefreshRequestSchema = RecomputeRequestSchema.safeExtend({
+  retry_failed: z.boolean().optional(),
+});
 export type RefreshRequest = z.infer<typeof RefreshRequestSchema>;
 
 const ResponseHistoryEntrySchema = z
@@ -54,7 +49,7 @@ const ResponseHistoryEntrySchema = z
         output_unit_reason: ReasonCodeSchema.nullable(),
         window: RetainedWindowSchema,
         selected_count: CountSchema.max(25_000_000),
-        resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
+        resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
         run_origin_ts_utc: DatetimeSchema.nullable(),
         run_origin_kind: z.enum(['declared', 'derived']).nullable(),
       })
