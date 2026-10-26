@@ -32,7 +32,6 @@ from app.services.command_receipts import (
     command_budget,
 )
 from app.services.delegated_credentials import (
-    DelegatedCredentialLimitReached,
     create_credential,
     list_credentials,
     revoke_credential,
@@ -44,7 +43,6 @@ router = APIRouter(
 )
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
-CREDENTIAL_LIMIT_DETAIL = {"code": "delegated_credential_limit_reached"}
 MANAGEMENT_ROLE = "scientist"
 REVOKE_OPERATION = "delegated_credential.revoke"
 
@@ -144,26 +142,21 @@ def post_api_token(
             context_revision=None,
         )
 
-    try:
-        outcome = run_scoped_command(
-            request,
-            db,
-            actor,
-            CommandRequest(
-                operation="delegated_credential.create",
-                idempotency_key=key,
-                path={},
-                body=body.model_dump(mode="json"),
-            ),
-            handler=handler,
-            check_visibility=lambda: None,
-            minimum_role=MANAGEMENT_ROLE,
-            capability="agent_access",
-        )
-    except DelegatedCredentialLimitReached as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT, detail=CREDENTIAL_LIMIT_DETAIL
-        ) from exc
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="delegated_credential.create",
+            idempotency_key=key,
+            path={},
+            body=body.model_dump(mode="json"),
+        ),
+        handler=handler,
+        check_visibility=lambda: None,
+        minimum_role=MANAGEMENT_ROLE,
+        capability="agent_access",
+    )
 
     credential = db.get(DelegatedCredential, outcome.receipt.result_id)
     apply_receipt_headers(

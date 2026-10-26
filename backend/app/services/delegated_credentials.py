@@ -16,7 +16,7 @@ from app.core.delegated_credentials import (
     database_now,
     issue_secret,
 )
-from app.kernel.refusals import NotVisible
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     DelegatedCredential,
@@ -39,8 +39,11 @@ REVOKED_BY_HOLDER = "revoked_by_holder"
 ISSUANCE_LOCK = "delegated_credential.issue"
 
 
-class DelegatedCredentialLimitReached(Exception):
+class DelegatedCredentialLimitReached(Refusal):
     """The bearer already holds the maximum active credentials in this workspace."""
+
+    def __init__(self) -> None:
+        super().__init__(RefusalKind.CONFLICT, "delegated_credential_limit_reached")
 
 
 def _status(credential: DelegatedCredential, now: datetime) -> str:
@@ -187,7 +190,7 @@ def create_credential(
         .count()
     )
     if active >= MAXIMUM_ACTIVE_PER_USER_WORKSPACE:
-        raise DelegatedCredentialLimitReached(str(actor.id))
+        raise DelegatedCredentialLimitReached()
 
     run_ids = (
         _resolve_fixed_runs(db, workspace_id, request.run_ids)
