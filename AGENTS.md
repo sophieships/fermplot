@@ -125,3 +125,4 @@ Issues live in this repo's GitHub Issues; `docs/agents/issue-tracker.md` has the
 conventions. Triage labels are `needs-triage`, `needs-info`, `ready-for-agent`,
 `ready-for-human` and `wontfix` (`docs/agents/triage-labels.md`). Domain docs are
 single-context: `GLOSSARY.md` at the root and `docs/adr/` (`docs/agents/domain.md`).
+`docs/architecture.md` is the plain-words overview that names which ADR holds each rule.
