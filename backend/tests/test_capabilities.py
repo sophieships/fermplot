@@ -78,7 +78,8 @@ def test_context_selection_withholds_operations_and_limits(configured, principal
 
 
 @pytest.mark.parametrize("role,operations", [
-    ("technician", []),
+    ("viewer", ["agent_access.list", "agent_access.revoke"]),
+    ("technician", ["agent_access.list", "agent_access.revoke"]),
     ("scientist", ["agent_access.list", "agent_access.mint", "agent_access.revoke"]),
 ])
 def test_agent_access_projects_credential_management_only_once_enabled(

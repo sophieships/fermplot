@@ -71,8 +71,8 @@ ARTIFACT_OPERATIONS = {
 }
 AGENT_ACCESS_OPERATIONS = {
     "agent_access.mint": "scientist",
-    "agent_access.list": "scientist",
-    "agent_access.revoke": "scientist",
+    "agent_access.list": "viewer",
+    "agent_access.revoke": "viewer",
 }
 
 

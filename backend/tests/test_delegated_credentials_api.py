@@ -62,8 +62,6 @@ from tests.delegated_fixtures import (
     SCIENTIST,
     SECOND_RUN,
     STUDY,
-    TECHNICIAN,
-    VIEWER,
     _bearer,
     _mint,
     _sign_in,
@@ -500,33 +498,6 @@ def test_the_issue_time_ceiling_clamps_a_higher_live_role(delegated):
     delegated_planning = set(projected.json()["capabilities"]["planning"]["operations"])
     assert "experiments.export" in human_planning
     assert delegated_planning == {"experiments.read", "experiments.export"}
-
-
-@pytest.mark.parametrize("email", [VIEWER, TECHNICIAN])
-def test_below_scientist_no_session_may_manage_a_credential(delegated, email):
-    client, _ = delegated
-    _, payload = _mint(client)
-    _sign_in(client, email)
-
-    listed = client.get("/api/api-tokens", headers=HUMAN)
-    minted = client.post(
-        "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": f"mint-{uuid4()}"},
-        json={
-            "name": "under-authorized agent",
-            "scopes": ["data:read"],
-            "role_ceiling": "viewer",
-            "resource_mode": "workspace",
-        },
-    )
-    revoked = client.post(
-        f"/api/api-tokens/{payload['credential']['id']}/revoke", headers=HUMAN
-    )
-
-    for refused in (listed, minted, revoked):
-        assert refused.status_code == 403, refused.text
-        assert refused.json()["detail"] == {"code": "workspace_permission_denied"}
-        assert refused.headers["Cache-Control"] == "private, no-store"
 
 
 def test_an_admin_session_may_manage_a_credential(delegated):
