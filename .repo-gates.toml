@@ -8,7 +8,6 @@ version = "0549b2f21ebae488dc25e34815ace5b70a488ec1"
 "backend/app/api/endpoints/artifacts.py" = 24391
 "backend/app/api/endpoints/auth.py" = 31684
 "backend/app/api/endpoints/experiment_responses.py" = 26095
-"backend/app/api/endpoints/metric_mappings.py" = 30516
 "backend/app/api/endpoints/metrics.py" = 25175
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/api/endpoints/upload.py" = 55525
