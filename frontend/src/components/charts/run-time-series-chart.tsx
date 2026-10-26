@@ -128,7 +128,7 @@ export function RunTimeSeriesChart({
     <div ref={containerRef}>
       {option ? (
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
-        // (`lib/core.js:161`), which beats a class on the chart element.
+        // (`lib/core.js`), which beats a class on the chart element.
         <div className={RUN_CHART_HEIGHT_CLASS}>
           <ReactEChartsCore
             echarts={echarts}

@@ -1,0 +1,53 @@
+import { render } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { finishRendering, liveChart } from '@/__tests__/echarts-core-double';
+import type { CohortPanel } from '../lib/compare-cohort';
+import { cohortSample, runAPanel } from './cohort-panel-fixtures';
+
+// The real `echarts-for-react`, which builds a throwaway chart before the one it keeps; only
+// ECharts itself is replaced, since happy-dom cannot paint a canvas.
+vi.mock('echarts/core', async () => {
+  const { echartsCore } = await import('@/__tests__/echarts-core-double');
+  return echartsCore;
+});
+
+import { CompareOverlay } from '../components/compare-overlay';
+
+function twoRunPanel(): CohortPanel {
+  const panel = runAPanel(
+    { code: 'titer', name: 'Titer', unit: 'g/L' },
+    [cohortSample(), cohortSample({ hours: 12, timeHours: 12, value: 2 })],
+    [0, 3]
+  );
+  const [runA] = panel.series;
+  return {
+    ...panel,
+    series: [
+      runA,
+      { ...runA, seriesId: 'titer-b', seriesName: 'run_b', runId: 'run-b', runName: 'run_b', slot: 1 },
+    ],
+  };
+}
+
+function lineOpacity(name: string) {
+  return (liveChart().series(name)?.lineStyle as { opacity?: number } | undefined)?.opacity;
+}
+
+it('fades the runs behind the pinned run once the chart echarts-for-react keeps is ready', async () => {
+  render(
+    <CompareOverlay
+      panels={[twoRunPanel()]}
+      cohortRunCount={2}
+      xDomain={[0, 12]}
+      xMode="relative"
+      clockOriginMs={null}
+      eventBands={[]}
+      slotColor={() => 'rgb(0, 0, 0)'}
+      highlightRunId="run-a"
+    />
+  );
+  await finishRendering();
+
+  expect(lineOpacity('run_b — Titer')).toBe(0.15);
+  expect(lineOpacity('run_a — Titer')).toBe(1);
+});

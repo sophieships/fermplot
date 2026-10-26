@@ -29,20 +29,27 @@ vi.mock('@/providers/auth-provider', () => ({
 // into a live chart through its instance, are what gets asserted.
 const charted = vi.hoisted(() => ({ options: [] as unknown[], patches: [] as unknown[] }));
 vi.mock('echarts-for-react/lib/core', async () => {
-  const { forwardRef, useImperativeHandle } = await import('react');
+  const { useLayoutEffect } = await import('react');
   return {
-    default: forwardRef(function EChartsMock({ option }: { option: unknown }, ref) {
+    default: function EChartsMock({
+      option,
+      onChartReady,
+    }: {
+      option: unknown;
+      onChartReady?: (chart: unknown) => void;
+    }) {
       charted.options.push(option);
-      useImperativeHandle(ref, () => ({
-        getEchartsInstance: () => ({
+      useLayoutEffect(() => {
+        onChartReady?.({
           setOption: (patch: unknown) => charted.patches.push(patch),
           isDisposed: () => false,
           getOption: () => ({ dataZoom: [{ start: 0, end: 100 }] }),
           dispatchAction: () => undefined,
-        }),
-      }));
+          resize: () => undefined,
+        });
+      }, [onChartReady]);
       return <div data-testid="echarts" />;
-    }),
+    },
   };
 });
 
