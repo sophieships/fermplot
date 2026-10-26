@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api.metric_mapping_views import (
@@ -20,6 +20,7 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
     DataSource,
@@ -45,6 +46,12 @@ from app.services.audit_snapshots import mapping_snapshot
 from app.services.unit_resolution import load_unit_resolver
 
 router = APIRouter(dependencies=[Depends(require_auth)])
+
+UNRESOLVED_CONFIRMATION = "Unresolved mappings must be assigned a metric before confirmation"
+
+
+def _invalid(code: str, message: str) -> Refusal:
+    return Refusal(RefusalKind.INVALID, code, text=message, message=message)
 
 
 @router.get(
@@ -167,9 +174,8 @@ def update_metric_mapping(
             .first()
         )
         if metric is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Active metric '{payload.measurement_type_code}' not found",
+            raise _invalid(
+                "metric_not_found", f"Active metric '{payload.measurement_type_code}' not found"
             )
         if mapping.measurement_type_id != metric.id:
             mapping.measurement_type_id = metric.id
@@ -179,20 +185,14 @@ def update_metric_mapping(
     if payload.unit_id is not None:
         unit = db.get(Unit, payload.unit_id)
         if unit is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Unit {payload.unit_id} not found",
-            )
+            raise _invalid("unit_not_found", f"Unit {payload.unit_id} not found")
         unit_changed = _adopt_operator_unit(mapping, unit)
         changed = changed or unit_changed
         identity_changed = identity_changed or unit_changed
     elif payload.unit_symbol is not None:
         unit = load_unit_resolver(db).resolve(payload.unit_symbol).unit
         if unit is None:
-            raise HTTPException(
-                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Unit '{payload.unit_symbol}' not found",
-            )
+            raise _invalid("unit_not_found", f"Unit '{payload.unit_symbol}' not found")
         unit_changed = _adopt_operator_unit(mapping, unit)
         changed = changed or unit_changed
         identity_changed = identity_changed or unit_changed
@@ -222,10 +222,7 @@ def update_metric_mapping(
         mapping.candidates_json = payload.candidates
         changed = True
     if payload.confirm and mapping.measurement_type_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unresolved mappings must be assigned a metric before confirmation",
-        )
+        raise _invalid("mapping_unresolved", UNRESOLVED_CONFIRMATION)
     if payload.confirm and not mapping.is_confirmed:
         mapping.is_confirmed = True
         changed = True
@@ -269,10 +266,7 @@ def confirm_metric_mapping(
     """Confirm a mapping so data-source reprocess preserves it."""
     mapping = get_mapping_or_404(db, mapping_id, actor)
     if mapping.measurement_type_id is None:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Unresolved mappings must be assigned a metric before confirmation",
-        )
+        raise _invalid("mapping_unresolved", UNRESOLVED_CONFIRMATION)
     before = mapping_snapshot(
         mapping,
         metric=db.get(MeasurementType, mapping.measurement_type_id),

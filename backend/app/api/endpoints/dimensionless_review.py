@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Request
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
@@ -15,6 +15,7 @@ from app.core.authorization import (
 )
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.metric_mappings import (
@@ -24,7 +25,9 @@ from app.schemas.metric_mappings import (
     DimensionlessReviewResult,
 )
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import CommandBusyError
 from app.services.dimensionless_review import (
+    UnitlessReviewRefused,
     confirm_dimensionless_review,
     prepare_dimensionless_review,
     unitless_reviewable_metric_ids,
@@ -41,6 +44,12 @@ def _unit_review_run(db: Session, run_id: UUID, principal: Principal) -> Run:
     db.execute(text("SET LOCAL statement_timeout = '20s'"))
     db.execute(text("SET LOCAL lock_timeout = '3s'"))
     return run
+
+
+def _review_refusal(exc: ValueError | TimeoutError) -> Refusal:
+    if isinstance(exc, TimeoutError):
+        return CommandBusyError(str(exc))
+    return UnitlessReviewRefused("unitless_review_refused", str(exc))
 
 
 @router.get(
@@ -69,7 +78,7 @@ def preview_dimensionless_review(
     try:
         _, batch, digest, _, sources = prepare_dimensionless_review(db, run, metric_id)
     except (ValueError, TimeoutError) as exc:
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise _review_refusal(exc) from exc
     return DimensionlessReviewPreview(
         manifest_digest=digest, observation_count=len(batch.observations), sources=sources,
     )
@@ -92,7 +101,7 @@ def post_dimensionless_review(
         )
     except (ValueError, TimeoutError) as exc:
         db.rollback()
-        raise HTTPException(status_code=409, detail=str(exc)) from exc
+        raise _review_refusal(exc) from exc
     db.commit()
     return DimensionlessReviewResult(**{
         key: result[key] for key in ("data_revision", "changed_observations")

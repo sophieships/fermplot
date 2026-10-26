@@ -21,6 +21,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
+import { mappingWriteError } from '../lib/metric-mapping-write';
 
 interface MappingReviewPanelProps {
   runId: string;
@@ -129,7 +130,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
         setMessage(done);
       } catch (err) {
-        setError(getApiErrorMessage(err));
+        setError(mappingWriteError(err));
       } finally {
         setPendingId(null);
       }

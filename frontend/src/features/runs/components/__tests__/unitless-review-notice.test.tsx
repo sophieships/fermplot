@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { APIError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { UnitlessReviewNotice } from '../unitless-review-notice';
@@ -113,6 +114,36 @@ describe('explicit unitless review', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Catalogue review required');
     expect(metricMappingsAPI.confirmUnitless).not.toHaveBeenCalled();
+  });
+
+  it('names a refused confirmation by its code and shows an uncoded reason as sent', async () => {
+    vi.mocked(metricMappingsAPI.confirmUnitless).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', {
+        detail: { code: 'unitless_review_changed', message: 'server wording' },
+      })
+    );
+    render(
+      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
+    );
+    await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm unitless' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The data or catalogue changed. Review the current observations again.'
+    );
+
+    vi.mocked(metricMappingsAPI.confirmUnitless).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', {
+        detail: {
+          code: 'unitless_review_refused',
+          message: 'Drain active source ingestion before applying this batch',
+        },
+      })
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Review pH units' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm unitless' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Drain active source ingestion before applying this batch'
+    );
   });
 
   it('lists a reviewable signal once, outside the generic withheld summary', async () => {

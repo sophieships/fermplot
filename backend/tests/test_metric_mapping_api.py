@@ -581,3 +581,36 @@ def test_metric_mapping_route_registered_with_auth_override(api_client, principa
 
     assert response.status_code == 200
     assert response.json()["mappings"][0]["current_metric"]["code"] == "od_600"
+
+
+@pytest.mark.parametrize(
+    ("path", "body", "detail"),
+    [
+        (
+            "",
+            {"unit_symbol": "no-such-unit"},
+            {"code": "unit_not_found", "message": "Unit 'no-such-unit' not found"},
+        ),
+        (
+            "/confirm",
+            None,
+            {
+                "code": "mapping_unresolved",
+                "message": "Unresolved mappings must be assigned a metric before confirmation",
+            },
+        ),
+    ],
+    ids=["unknown_unit", "unresolved_confirm"],
+)
+def test_mapping_write_refusals_carry_their_code(api_client, principal_factory, path, body, detail):
+    fixture = _mapping_fixture()
+    if path:
+        fixture.mapping.measurement_type_id = None
+    actor = principal_factory("technician", workspace_id=fixture.run.workspace_id)
+    test_client = api_client(principal=actor, authorization=actor, db=fixture.db)
+    url = f"/api/metric-mappings/{fixture.mapping.id}{path}"
+    response = test_client.post(url) if path else test_client.patch(url, json=body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == detail
+    assert fixture.db.commits == 0
