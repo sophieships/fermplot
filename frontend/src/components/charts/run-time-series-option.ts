@@ -53,21 +53,24 @@ export type RunTimeSeriesOption = ComposeOption<
 // Must clear the widest tick label; `AXIS_NAME_ROOM_PX` is sized to hold this plus the glyphs.
 const Y_AXIS_NAME_GAP = 45;
 
-// With `containLabel` the x-axis name's lowest pixel sits `band - 16` above the canvas bottom.
+// The grid holds its tick labels, so the x-axis name's lowest pixel sits `band - 16` above the
+// canvas bottom.
 export const X_AXIS_BAND_PX = 26;
 
-// ECharts pins the slider a fixed 44px above the canvas bottom (30 filler, 7 edge gap,
-// 7 brush handle; `dataZoom/SliderZoomView.js`), so this is absolute px, not a share of
-// the height: a '15%' band drew the axis name inside the slider at 300px tall.
+// ECharts pins the slider a fixed 44px above the canvas bottom (30 filler, the 7px
+// `defaultLocationEdgeGap` it is given, 7 brush handle; `dataZoom/SliderZoomView.js`), so this
+// is absolute px, not a share of the height: a '15%' band drew the axis name inside the slider
+// at 300px tall.
 const ZOOM_SLIDER_BAND_PX = 44;
 
 export const BOTTOM_BAND_PX = X_AXIS_BAND_PX + ZOOM_SLIDER_BAND_PX;
 
-// The toolbox icons end here; event labels go in a strip below them.
+// The toolbox icons end here, with the padding and item gap it is given; event labels go in a
+// strip below them.
 const TOOLBOX_BOTTOM_PX = 42;
 
-// `containLabel` widens the margins by the tick labels, which a pure option cannot measure;
-// the event labels are placed against this usual width.
+// Holding the tick labels widens the margins by their width, which a pure option cannot
+// measure; the event labels are placed against this usual width.
 const Y_TICK_LABEL_ALLOWANCE_PX = 32;
 
 // Canvas width, not viewport: deliberately not `useIsMobile`'s 768.
@@ -363,6 +366,8 @@ export function buildRunTimeSeriesOption(
     toolbox: {
       top: 24,
       right: 0,
+      padding: 5,
+      itemGap: 8,
       feature: {
         dataZoom: { yAxisIndex: 'none' },
         restore: {},
@@ -375,7 +380,8 @@ export function buildRunTimeSeriesOption(
       right: placement.gridRight,
       bottom: drawsZoomSlider ? BOTTOM_BAND_PX : X_AXIS_BAND_PX,
       top: eventSeries ? TOOLBOX_BOTTOM_PX + EVENT_LABEL_STRIP_PX : 50,
-      containLabel: true,
+      outerBoundsMode: 'same',
+      outerBoundsContain: 'axisLabel',
     },
     dataZoom: [
       { type: 'inside', start: 0, end: 100 },
@@ -388,6 +394,7 @@ export function buildRunTimeSeriesOption(
               // The slider's end label sits right of the plot; with no right axis the margin
               // cannot hold it, and the x axis already shows the window while dragging.
               showDetail: multiAxis,
+              defaultLocationEdgeGap: 7,
             },
           ]
         : []),
@@ -400,8 +407,8 @@ export function buildRunTimeSeriesOption(
       nameGap: 30,
       axisLine: { lineStyle: { color: axisColor } },
       splitLine: { lineStyle: { color: gridColor } },
-      // `containLabel` does not reserve a centred last label's overhang, and a fractional
-      // endpoint (`48.123455`) is wider than the 16 px margin a left-only chart has.
+      // A centred fractional endpoint (`48.123455`) is wider than the 16 px margin a left-only
+      // chart has.
       axisLabel: { color: axisColor, alignMaxLabel: 'right' as const },
       nameTextStyle: { color: axisColor },
     },

@@ -522,7 +522,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       right: PANEL_RIGHT_PX,
       top: PANEL_TOP_PX,
       bottom: PANEL_X_AXIS_BAND_PX,
-      containLabel: false,
+      outerBoundsMode: 'none',
     },
     // No content: the grid renders its own hover card in React. No mouse trigger: a linked
     // group re-dispatches the hovered panel's pointer to each panel by that panel's own
@@ -557,6 +557,7 @@ export function buildMetricPanelOption(input: MetricPanelInput): MetricPanelOpti
       name: panelXAxisName(input.xMode, input.clockOriginMs, input.xAxisName),
       nameLocation: 'middle',
       nameGap: X_AXIS_NAME_GAP_PX,
+      nameMoveOverlap: false,
       nameTextStyle: { color: theme.axis, fontSize: AXIS_NAME_SIZE_PX },
       axisLabel: {
         ...labelStyle,

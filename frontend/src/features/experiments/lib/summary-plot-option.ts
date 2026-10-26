@@ -320,6 +320,7 @@ export function summaryPlotOption(
       },
     },
   ];
+  const axisStroke = { lineStyle: { color: theme.axis } };
   return {
     animation: CHART_ANIMATION,
     grid: { left: 66, right: 32, top: 24, bottom: 48 },
@@ -337,19 +338,24 @@ export function summaryPlotOption(
           min: panel.xDomain?.[0],
           max: panel.xDomain?.[1],
           axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
+          axisLine: axisStroke,
+          axisTick: axisStroke,
           splitLine: { show: false },
         }
       : {
           type: 'category',
           data: panel.categories,
           axisLabel: { color: theme.axis, width: 90, overflow: 'truncate' },
-          axisTick: { alignWithLabel: true },
+          axisLine: axisStroke,
+          axisTick: { ...axisStroke, show: true, alignWithLabel: true },
         },
     yAxis: {
       ...baseValueAxis(),
       min: model.yDomain?.[0],
       max: model.yDomain?.[1],
       axisLabel: { color: theme.axis, formatter: formatMeasurementValue },
+      axisLine: axisStroke,
+      axisTick: axisStroke,
       splitLine: { lineStyle: { color: theme.grid } },
     },
     series,

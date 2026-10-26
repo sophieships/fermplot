@@ -41,8 +41,8 @@ export const UNMEASURED_WIDTH_PX = 800;
 
 export const MAX_MARKER_POINTS = 50;
 
-// ECharts' `containLabel` reserves only the tick-label rect, so without this reserve the
-// axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
+// The grid holds only its tick labels (`outerBoundsContain: 'axisLabel'`), so without this
+// reserve the axis names render off-canvas (y1 at x=-17, the outer right name past x=1200).
 export const AXIS_NAME_ROOM_PX = 60;
 
 // With no axis on the right the margin holds no axis name; the last x tick label is
