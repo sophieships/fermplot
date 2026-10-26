@@ -46,18 +46,7 @@ def _committed_state(engine) -> tuple:
         )
 
 
-@pytest.mark.parametrize(
-    "write",
-    [
-        "create",
-        pytest.param(
-            "revoke",
-            marks=pytest.mark.xfail(
-                strict=True, reason="revocation is not on run_scoped_command yet (#1361)"
-            ),
-        ),
-    ],
-)
+@pytest.mark.parametrize("write", ["create", "revoke"])
 def test_api_token_write_is_refused_when_membership_is_removed_before_commit(
     delegated, api_client, write
 ):
