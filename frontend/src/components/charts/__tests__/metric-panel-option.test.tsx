@@ -431,7 +431,7 @@ describe('buildMetricPanelOption', () => {
     expect(option.grid).toMatchObject({
       left: PANEL_Y_GUTTER_PX,
       bottom: PANEL_X_AXIS_BAND_PX,
-      containLabel: false,
+      outerBoundsMode: 'none',
     });
   });
 

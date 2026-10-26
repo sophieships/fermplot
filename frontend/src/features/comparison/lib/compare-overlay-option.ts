@@ -354,7 +354,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       right: rightPx,
       top: OVERLAY_TOP_PX,
       bottom: OVERLAY_X_AXIS_BAND_PX,
-      containLabel: false,
+      outerBoundsMode: 'none',
     },
     tooltip: { trigger: 'axis', showContent: false },
     dataZoom: [
@@ -379,6 +379,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       name: panelXAxisName(input.xMode, input.clockOriginMs, cohortPanelXAxisName(plotted[0])),
       nameLocation: 'middle',
       nameGap: 22,
+      nameMoveOverlap: false,
       nameTextStyle: { color: theme.axis, fontSize: AXIS_NAME_SIZE_PX },
       axisLabel: {
         ...labelStyle,
