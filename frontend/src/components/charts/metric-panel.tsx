@@ -219,8 +219,6 @@ export function MetricPanel({
     [groupId]
   );
 
-  // Refs, so `events` below keeps one identity: `echarts-for-react` disposes and
-  // re-creates the instance when `onEvents` is not deep-equal (`lib/core.js:39-45`).
   const cursorRef = useRef(onCursorChange);
   cursorRef.current = onCursorChange;
   const zoomRef = useRef(onZoomChange);
