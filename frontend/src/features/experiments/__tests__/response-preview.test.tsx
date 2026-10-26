@@ -420,6 +420,13 @@ describe('Response preview result', () => {
     expect(panel).toHaveTextContent('Acquisition not selected2');
   });
 
+  it('accepts sparse resolver exclusions and the seeded sandbox workspace id', () => {
+    const preview = previewOf('value', 1.234, null);
+    preview.snapshot.workspace_id = '00000000-0000-0000-0000-000000000100';
+    preview.snapshot.resolver_exclusions = { acquisition_unresolved: 1 };
+    expect(ResponsePreviewSchema.parse(preview)).toEqual(preview);
+  });
+
   it('names the time interval a windowed evaluation used, not every observation', async () => {
     const preview = previewOf('value', 1.234, null);
     vi.mocked(responsePreviewAPI.preview).mockResolvedValue({

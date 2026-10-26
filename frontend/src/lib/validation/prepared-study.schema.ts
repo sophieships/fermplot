@@ -355,7 +355,7 @@ export const PreparedEvidenceSchema = z
     metric_name: z.string(),
     window: RetainedWindowSchema,
     selected_count: CountSchema.max(25_000_000),
-    resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
+    resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
   })
   .strict();
 

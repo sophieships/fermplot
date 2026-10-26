@@ -1,6 +1,6 @@
 import { z } from 'zod';
 
-export const UuidSchema = z.string().uuid();
+export const UuidSchema = z.guid();
 export const CountSchema = z.number().int().nonnegative();
 export const PageSchema = z.object({
   total: CountSchema,

@@ -483,7 +483,7 @@ describe('RunComparisonRequestSchema', () => {
         series_representation: 'acquisition-v1',
         run_ids: ['run-a'],
       })
-    ).toThrow(/Invalid uuid/);
+    ).toThrow(/Invalid GUID/);
 
     expect(() =>
       RunComparisonRequestSchema.parse({
@@ -491,7 +491,7 @@ describe('RunComparisonRequestSchema', () => {
         run_ids: [runAId],
         quality: ['questionable'],
       })
-    ).toThrow(/Invalid enum value/);
+    ).toThrow(/Invalid option: expected one of/);
   });
 
   it('rejects a thirteenth comparison run', () => {
@@ -502,7 +502,7 @@ describe('RunComparisonRequestSchema', () => {
 
     expect(() =>
       RunComparisonRequestSchema.parse({ series_representation: 'acquisition-v1', run_ids: runIds })
-    ).toThrow(/at most 12/);
+    ).toThrow(/Too big: expected array to have <=12 items/);
   });
 });
 

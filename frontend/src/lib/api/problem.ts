@@ -2,10 +2,7 @@ import { z } from 'zod';
 
 const CodeDetailSchema = z.object({ code: z.string() });
 
-export function problemDetail<S extends z.ZodTypeAny>(
-  body: unknown,
-  schema: S
-): z.output<S> | null {
+export function problemDetail<T>(body: unknown, schema: z.ZodType<T>): T | null {
   const parsed = z.object({ detail: schema }).safeParse(body);
   return parsed.success ? parsed.data.detail : null;
 }

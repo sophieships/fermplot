@@ -8,7 +8,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command
-from app.core.authorization import active_workspace, require_workspace_scientist
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_scientist,
+    require_workspace_viewer,
+)
 from app.core.capabilities import require_capability_enabled
 from app.core.commands import (
     apply_receipt_headers,
@@ -43,58 +47,62 @@ router = APIRouter(
 )
 
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
-MANAGEMENT_ROLE = "scientist"
+MINTING_ROLE = "scientist"
+HOLDER_ROLE = "viewer"
 REVOKE_OPERATION = "delegated_credential.revoke"
 
 
-def require_human_session(
-    actor: Principal = Depends(require_workspace_scientist),
-) -> Principal:
-    """Admit only a signed-in scientist or admin to the credential surface.
-
-    A credential borrows its holder's live membership, so minting one is delegating
-    authority rather than reading it: a viewer or technician cannot, and neither can a
-    principal that presented no session at all — a service key, another delegated
-    credential, or the development persona ``AUTH_MODE=disabled`` resolves.
-
-    Raises:
-        HTTPException: 403 ``human_session_required`` when the caller is not a human
-            session.
-    """
+def _human_agent_access(actor: Principal) -> Principal:
     if actor.principal_type != "user" or actor.credential_type != "session":
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail=HUMAN_SESSION_REQUIRED_DETAIL,
         )
-    return actor
-
-
-def require_agent_access(actor: Principal = Depends(require_human_session)) -> Principal:
-    """Open the credential surface only while the ``agent_access`` capability is on.
-
-    Authorization runs first, as it does for the artifact command routes, so a caller
-    who could never manage credentials is told so before the capability is consulted;
-    listing is gated with minting and revocation because a deployment that has not
-    accepted agent access holds nothing a scientist may act on.
-
-    Raises:
-        HTTPException: 404 ``capability_unavailable`` while the capability is disabled.
-    """
     require_capability_enabled("agent_access")
     return actor
+
+
+def require_minting_access(actor: Principal = Depends(require_workspace_scientist)) -> Principal:
+    """Admit a signed-in scientist or admin to minting while ``agent_access`` is on.
+
+    A credential borrows its holder's live membership, so minting one is delegating
+    authority rather than reading it: a viewer or technician cannot, and neither can a
+    principal that presented no session at all — a service key, another delegated
+    credential, or the development persona ``AUTH_MODE=disabled`` resolves.
+    Authorization runs before the capability, as it does for the artifact command routes.
+
+    Raises:
+        HTTPException: 403 ``human_session_required`` when the caller is not a human
+            session, 404 ``capability_unavailable`` while the capability is disabled.
+    """
+    return _human_agent_access(actor)
+
+
+def require_holder_access(actor: Principal = Depends(require_workspace_viewer)) -> Principal:
+    """Admit any signed-in member to their own credentials while ``agent_access`` is on.
+
+    Listing and revoking only expose or remove the caller's own delegation, so a holder
+    demoted below scientist can still find and end a credential that keeps working at its
+    clamped ceiling.
+
+    Raises:
+        HTTPException: 403 ``human_session_required`` when the caller is not a human
+            session, 404 ``capability_unavailable`` while the capability is disabled.
+    """
+    return _human_agent_access(actor)
 
 
 @router.get(
     "/api-tokens",
     response_model=DelegatedCredentialList,
     operation_id="list_api_tokens",
-    dependencies=[Depends(require_agent_access)],
+    dependencies=[Depends(require_holder_access)],
 )
 @limiter.limit(DATA_LIMIT)
 def get_api_tokens(
     request: Request,
     response: Response,
-    actor: Principal = Depends(require_agent_access),
+    actor: Principal = Depends(require_holder_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialList:
     """List the caller's own credentials in the active workspace, with no secret material."""
@@ -111,7 +119,7 @@ def get_api_tokens(
     response_model=DelegatedCredentialCreated,
     status_code=status.HTTP_201_CREATED,
     operation_id="create_api_token",
-    dependencies=[Depends(require_agent_access)],
+    dependencies=[Depends(require_minting_access)],
 )
 @limiter.limit(AUTH_LIMIT)
 def post_api_token(
@@ -119,7 +127,7 @@ def post_api_token(
     response: Response,
     body: DelegatedCredentialCreate,
     key: str = Depends(require_idempotency_key),
-    actor: Principal = Depends(require_agent_access),
+    actor: Principal = Depends(require_minting_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialCreated:
     """Mint one credential and return its secret once; a replay returns metadata only."""
@@ -154,7 +162,7 @@ def post_api_token(
         ),
         handler=handler,
         check_visibility=lambda: None,
-        minimum_role=MANAGEMENT_ROLE,
+        minimum_role=MINTING_ROLE,
         capability="agent_access",
     )
 
@@ -174,14 +182,14 @@ def post_api_token(
     "/api-tokens/{token_id}/revoke",
     response_model=DelegatedCredentialSummary,
     operation_id="revoke_api_token",
-    dependencies=[Depends(require_agent_access)],
+    dependencies=[Depends(require_holder_access)],
 )
 @limiter.limit(AUTH_LIMIT)
 def post_api_token_revocation(
     request: Request,
     response: Response,
     token_id: UUID,
-    actor: Principal = Depends(require_agent_access),
+    actor: Principal = Depends(require_holder_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialSummary:
     """Revoke one of the caller's credentials; a repeat replays the first revocation."""
@@ -216,7 +224,7 @@ def post_api_token_revocation(
         ),
         handler=handler,
         check_visibility=lambda: None,
-        minimum_role=MANAGEMENT_ROLE,
+        minimum_role=HOLDER_ROLE,
         capability="agent_access",
     )
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
