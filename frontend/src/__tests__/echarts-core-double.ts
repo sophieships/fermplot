@@ -92,27 +92,27 @@ export class ChartDouble {
   }
 }
 
-export const charts = { created: [] as ChartDouble[] };
+const charts = { created: [] as ChartDouble[] };
 const byElement = new Map<Element, ChartDouble>();
 
-export function use() {}
-export function connect() {}
-
-export function init(element: Element): ChartDouble {
-  const chart = new ChartDouble();
-  charts.created.push(chart);
-  byElement.set(element, chart);
-  return chart;
-}
-
-export function getInstanceByDom(element: Element): ChartDouble | undefined {
-  return byElement.get(element);
-}
-
-export function dispose(element: Element) {
-  byElement.get(element)?.dispose();
-  byElement.delete(element);
-}
+/** Stands in for the `echarts/core` module: `vi.mock('echarts/core', ...)` returns it. */
+export const echartsCore = {
+  use() {},
+  connect() {},
+  init(element: Element): ChartDouble {
+    const chart = new ChartDouble();
+    charts.created.push(chart);
+    byElement.set(element, chart);
+    return chart;
+  },
+  getInstanceByDom(element: Element): ChartDouble | undefined {
+    return byElement.get(element);
+  },
+  dispose(element: Element) {
+    byElement.get(element)?.dispose();
+    byElement.delete(element);
+  },
+};
 
 /** The live chart: the last one created and not disposed. */
 export function liveChart(): ChartDouble {

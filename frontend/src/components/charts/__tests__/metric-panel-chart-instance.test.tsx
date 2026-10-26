@@ -4,7 +4,10 @@ import { finishRendering, liveChart } from '@/__tests__/echarts-core-double';
 
 // The real `echarts-for-react`, which builds a throwaway chart before the one it keeps; only
 // ECharts itself is replaced, since happy-dom cannot paint a canvas.
-vi.mock('echarts/core', () => import('@/__tests__/echarts-core-double'));
+vi.mock('echarts/core', async () => {
+  const { echartsCore } = await import('@/__tests__/echarts-core-double');
+  return echartsCore;
+});
 
 import { MetricPanel, type MetricPanelProps } from '../metric-panel';
 

@@ -6,7 +6,10 @@ import { cohortSample, runAPanel } from './cohort-panel-fixtures';
 
 // The real `echarts-for-react`, which builds a throwaway chart before the one it keeps; only
 // ECharts itself is replaced, since happy-dom cannot paint a canvas.
-vi.mock('echarts/core', () => import('@/__tests__/echarts-core-double'));
+vi.mock('echarts/core', async () => {
+  const { echartsCore } = await import('@/__tests__/echarts-core-double');
+  return echartsCore;
+});
 
 import { CompareOverlay } from '../components/compare-overlay';
 
