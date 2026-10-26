@@ -19,11 +19,11 @@ import {
   metricMappingsAPI,
   type UnitReviewPreviewSchema,
 } from '@/lib/api/endpoints/metric-mappings';
-import { getApiErrorMessage } from '@/lib/error-utils';
 import { formatCount } from '@/lib/format-number';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { unitlessReviewError } from '../lib/metric-mapping-write';
 import { runKeys } from '../lib/query-keys';
 
 type Preview = z.infer<typeof UnitReviewPreviewSchema>;
@@ -109,7 +109,7 @@ export function UnitlessReviewNotice({
       const result = await metricMappingsAPI.previewUnitless(runId, metricId);
       setReview({ metricId, name, preview: result });
     } catch (err) {
-      setError(getApiErrorMessage(err));
+      setError(unitlessReviewError(err));
     } finally {
       setPending(false);
     }
@@ -129,7 +129,7 @@ export function UnitlessReviewNotice({
       onReviewed(result.data_revision);
     } catch (err) {
       setReview(null);
-      setError(getApiErrorMessage(err));
+      setError(unitlessReviewError(err));
     } finally {
       setPending(false);
     }

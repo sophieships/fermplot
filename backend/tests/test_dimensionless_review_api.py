@@ -157,12 +157,14 @@ def test_unitless_confirmation_makes_only_reviewed_signal_visible(client, unitle
         observations = db.scalars(select(Measurement).where(Measurement.run_id == run_id)).all()
         assert {row.id: (row.value_numeric, row.quality) for row in observations} == original
         assert sum(REVIEW_KEY in (row.measurement_metadata or {}) for row in observations) == 2
-    assert (
-        client.post(
-            url, json={"manifest_digest": preview.json()["manifest_digest"], "dimensionless": True}
-        ).status_code
-        == 409
+    repeated = client.post(
+        url, json={"manifest_digest": preview.json()["manifest_digest"], "dimensionless": True}
     )
+    assert repeated.status_code == 409
+    assert repeated.json()["detail"] == {
+        "code": "unitless_review_empty",
+        "message": "No observations with missing units remain for this metric.",
+    }
 
 
 @pytest.mark.parametrize("consent", [None, False, "true", 1])
@@ -181,9 +183,16 @@ def test_unitless_review_requires_literal_consent(client, unitless, consent):
 
 
 @pytest.mark.parametrize(
-    "change", ["revision", "catalogue", "raw_generation", "active_ingestion", "digest"]
+    ("change", "code"),
+    [
+        ("revision", "unitless_review_changed"),
+        ("catalogue", "unitless_review_refused"),
+        ("raw_generation", "unitless_evidence_unsupported"),
+        ("active_ingestion", "unitless_review_refused"),
+        ("digest", "unitless_review_changed"),
+    ],
 )
-def test_changed_evidence_cannot_be_confirmed(client, unitless, change):
+def test_changed_evidence_cannot_be_confirmed(client, unitless, change, code):
     run_id, ids, _ = unitless
     url = f"/api/runs/{run_id}/dimensionless-review/{ids['ph']}"
     digest = client.get(url).json()["manifest_digest"]
@@ -207,6 +216,7 @@ def test_changed_evidence_cannot_be_confirmed(client, unitless, change):
         db.commit()
     response = client.post(url, json={"manifest_digest": digest, "dimensionless": True})
     assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == code
     with SessionLocal() as db:
         assert all(
             REVIEW_KEY not in (row.measurement_metadata or {})
@@ -279,9 +289,13 @@ def test_metric_without_catalogue_approval_is_not_offered_and_stays_withheld(
     assert offered.status_code == 200, offered.text
     assert set(offered.json()["metric_ids"]) == {str(ids[code]) for code in approved}
     url = f"/api/runs/{run_id}/dimensionless-review/{ids['od_600']}"
-    assert client.get(url).status_code == 409
+    code = "metric_not_unitless" if approved else "scientific_catalogue_required"
+    refused = client.get(url)
+    assert refused.status_code == 409
+    assert refused.json()["detail"]["code"] == code
     response = client.post(url, json={"manifest_digest": "0" * 64, "dimensionless": True})
     assert response.status_code == 409, response.text
+    assert response.json()["detail"]["code"] == code
     data = client.get(f"/api/runs/{run_id}/data?series_representation=acquisition-v1").json()
     assert "od_600" in {row["variable_name"] for row in data["eligibility_exclusions"]}
     assert _reviews(run_id) == []

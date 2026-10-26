@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import { APIError } from '@/lib/api/errors';
 import type { Metric } from '@/lib/validation/metrics.schema';
 import type { RunEligibilityExclusion } from '@/lib/validation/runs.schema';
 import { UnitlessReviewNotice } from '../unitless-review-notice';
@@ -48,6 +49,16 @@ const preview = {
   sources: ['unitless.csv: pH'],
 };
 
+function renderNotice(onReviewed = vi.fn()) {
+  render(
+    <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={onReviewed} />
+  );
+}
+
+async function openReview() {
+  await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
+}
+
 describe('explicit unitless review', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -65,13 +76,7 @@ describe('explicit unitless review', () => {
 
   it('names the missing signal and requires confirmation after preview', async () => {
     const onReviewed = vi.fn();
-    render(
-      <UnitlessReviewNotice
-        runId={excluded.run_id}
-        exclusions={[excluded]}
-        onReviewed={onReviewed}
-      />
-    );
+    renderNotice(onReviewed);
     expect(await screen.findByText(/pH: 24 observations withheld/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Review pH units' }));
     expect(await screen.findByRole('alertdialog')).toHaveTextContent('Confirm pH is unitless');
@@ -86,19 +91,15 @@ describe('explicit unitless review', () => {
   });
 
   it('cancels without changing evidence', async () => {
-    render(
-      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
+    renderNotice();
+    await openReview();
     await userEvent.click(await screen.findByRole('button', { name: 'Cancel' }));
     expect(metricMappingsAPI.confirmUnitless).not.toHaveBeenCalled();
   });
 
   it('shows withheld signals to a viewer without offering consent', async () => {
     state.role = 'viewer';
-    render(
-      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
-    );
+    renderNotice();
     expect(await screen.findByText(/pH: 24 observations withheld/)).toBeInTheDocument();
     expect(screen.queryByRole('button')).not.toBeInTheDocument();
   });
@@ -107,27 +108,43 @@ describe('explicit unitless review', () => {
     vi.mocked(metricMappingsAPI.previewUnitless).mockRejectedValue(
       new Error('Catalogue review required')
     );
-    render(
-      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
-    );
-    await userEvent.click(await screen.findByRole('button', { name: 'Review pH units' }));
+    renderNotice();
+    await openReview();
     expect(await screen.findByRole('alert')).toHaveTextContent('Catalogue review required');
     expect(metricMappingsAPI.confirmUnitless).not.toHaveBeenCalled();
   });
 
-  it('lists a reviewable signal once, outside the generic withheld summary', async () => {
-    render(
-      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
+  it.each([
+    {
+      detail: { code: 'unitless_review_changed', message: 'server wording' },
+      shown: 'The data or catalogue changed. Review the current observations again.',
+    },
+    {
+      detail: {
+        code: 'unitless_review_refused',
+        message: 'Drain active source ingestion before applying this batch',
+      },
+      shown: 'Drain active source ingestion before applying this batch',
+    },
+  ])('shows a refused confirmation for $detail.code', async ({ detail, shown }) => {
+    vi.mocked(metricMappingsAPI.confirmUnitless).mockRejectedValueOnce(
+      new APIError(409, 'Conflict', { detail })
     );
+    renderNotice();
+    await openReview();
+    await userEvent.click(await screen.findByRole('button', { name: 'Confirm unitless' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(shown);
+  });
+
+  it('lists a reviewable signal once, outside the generic withheld summary', async () => {
+    renderNotice();
     expect(await screen.findByRole('button', { name: 'Review pH units' })).toBeInTheDocument();
     expect(screen.queryByText(/withheld before quality filtering/)).not.toBeInTheDocument();
   });
 
   it('offers no review for a metric the catalogue does not approve as unitless', async () => {
     vi.mocked(metricMappingsAPI.listUnitlessReviewable).mockResolvedValue({ metric_ids: [] });
-    render(
-      <UnitlessReviewNotice runId={excluded.run_id} exclusions={[excluded]} onReviewed={vi.fn()} />
-    );
+    renderNotice();
     await waitFor(() => expect(metricMappingsAPI.listUnitlessReviewable).toHaveBeenCalled());
     expect(
       await screen.findByText(/24 observations withheld before quality filtering/)

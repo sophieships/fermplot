@@ -789,3 +789,24 @@ the sample and assay-result bodies are read back through the `GET` routes. The
 assay entry form sends both commands through `useSampleCommand`, keeps the id of a
 sample it created so a refused assay retries without recreating it, and invalidates the
 run, its samples, its assay results and the assay count on each receipt.
+
+## Metric mapping and unitless review writers (2026-10-25)
+
+This corrects the `app/api/endpoints/metric_mappings.py` row of the HTTP writer table.
+That module writes the mapping edit (`PATCH /api/metric-mappings/{mapping_id}`) and
+mapping confirmation (`POST /api/metric-mappings/{mapping_id}/confirm`); it neither
+remaps nor reprocesses. Both derive the workspace from the mapping's source and require
+technician membership. The workspace-admin unitless confirmation
+(`POST /api/runs/{run_id}/dimensionless-review/{metric_id}`) lives in
+`app/api/endpoints/dimensionless_review.py` and writes unit-review metadata, the run's
+`data_revision` and its audit row through `app/services/dimensionless_review.py`.
+The mapping read models are in `app/api/metric_mapping_views.py`.
+
+Their refusals carry codes, with the former text kept as `message`. The mapping writes
+answer `422 metric_not_found`, `422 unit_not_found` (an unknown unit id or symbol) and
+`422 mapping_unresolved` (confirming a mapping without a metric). The unitless preview
+and confirmation answer `409` with `scientific_catalogue_required`,
+`metric_not_unitless`, `unitless_review_empty`, `unitless_evidence_unsupported` or
+`unitless_review_changed`, and `409 unitless_review_refused` for a readiness refusal
+raised while the batch is applied. An exhausted readiness deadline answers
+`409 command_busy` with `Retry-After: 1`.
