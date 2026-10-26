@@ -218,7 +218,7 @@ def test_the_real_renderer_publishes_a_pdf_that_downloads_byte_identically(expor
     assert stored.sha256 == hashlib.sha256(content).hexdigest()
     assert stored.byte_length == len(content)
     assert stored.media_type == "application/pdf"
-    assert stored.digests["echarts"] == "5.6.0"
+    assert stored.digests["echarts"] == BUILD["echarts"]
     assert stored.digests["browser"].startswith("Chromium ")
     assert stored.digests["renderer"] == BUILD["renderer_sha256"]
     assert stored.digests["image"] == supervisor.renderer_build
