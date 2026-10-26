@@ -75,7 +75,7 @@ const ScalarSnapshotContextSchema = z
     output_unit_reason: ReasonCodeSchema.nullable(),
     window: RetainedWindowSchema,
     selected_count: CountSchema.max(25_000_000),
-    resolver_exclusions: z.record(ResolverReasonSchema, CountSchema),
+    resolver_exclusions: z.partialRecord(ResolverReasonSchema, CountSchema),
     result: RetainedScalarResultSchema,
     runtime_python: z.string(),
     runtime_implementation: z.string(),
