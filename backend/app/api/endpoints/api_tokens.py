@@ -25,8 +25,12 @@ from app.schemas.delegated_credentials import (
     DelegatedCredentialList,
     DelegatedCredentialSummary,
 )
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandRequest, CommandResult
+from app.services.command_receipts import (
+    CommandContext,
+    CommandRequest,
+    CommandResult,
+    command_budget,
+)
 from app.services.delegated_credentials import (
     DelegatedCredentialLimitReached,
     create_credential,
@@ -42,6 +46,7 @@ router = APIRouter(
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 CREDENTIAL_LIMIT_DETAIL = {"code": "delegated_credential_limit_reached"}
 MANAGEMENT_ROLE = "scientist"
+REVOKE_OPERATION = "delegated_credential.revoke"
 
 
 def require_human_session(
@@ -186,15 +191,43 @@ def post_api_token_revocation(
     actor: Principal = Depends(require_agent_access),
     db: Session = Depends(get_db),
 ) -> DelegatedCredentialSummary:
-    """Revoke one of the caller's credentials; repeating the call changes nothing."""
-    credential = revoke_credential(
+    """Revoke one of the caller's credentials; a repeat replays the first revocation."""
+    revoked: dict[str, DelegatedCredentialSummary] = {}
+
+    def handler(context: CommandContext) -> CommandResult:
+        credential = revoke_credential(
+            db,
+            actor=actor,
+            audit=context.audit,
+            workspace_id=context.workspace_id,
+            credential_id=token_id,
+        )
+        revoked["summary"] = summarize(db, credential)
+        return CommandResult(
+            status_code=200,
+            result_kind="delegated_credential",
+            result_id=credential.id,
+            record_revision=None,
+            context_revision=None,
+        )
+
+    outcome = run_scoped_command(
+        request,
         db,
-        actor=actor,
-        audit=AuditContext.from_request(request, actor),
-        workspace_id=active_workspace(actor).id,
-        credential_id=token_id,
+        actor,
+        CommandRequest(
+            operation=REVOKE_OPERATION,
+            idempotency_key=str(token_id),
+            path={"token_id": str(token_id)},
+            body={},
+        ),
+        handler=handler,
+        check_visibility=lambda: None,
+        minimum_role=MANAGEMENT_ROLE,
+        capability="agent_access",
     )
-    summary = summarize(db, credential)
-    db.commit()
-    response.headers.update(NO_STORE)
-    return summary
+    apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
+    if not outcome.replayed:
+        return revoked["summary"]
+    with command_budget(db, REVOKE_OPERATION):
+        return summarize(db, db.get(DelegatedCredential, outcome.receipt.result_id))

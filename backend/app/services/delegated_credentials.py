@@ -6,7 +6,6 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, func, text
-from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex, short_fingerprint
@@ -14,11 +13,10 @@ from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
-    authority_busy_error,
-    bound_credential_session,
     database_now,
     issue_secret,
 )
+from app.kernel.refusals import NotVisible
 from app.models.domain import (
     AuditAction,
     DelegatedCredential,
@@ -243,30 +241,24 @@ def revoke_credential(
     workspace_id: UUID,
     credential_id: UUID,
 ) -> DelegatedCredential:
-    """Revoke the caller's own credential, waiting no longer than the lock ceiling.
+    """Revoke the caller's own credential inside the caller's command transaction.
 
     Raises:
-        HTTPException: 404 when the credential is not the caller's own in this
-            workspace, 503 when a reader held the row past the lock ceiling.
+        NotVisible: The credential is not the caller's own in this workspace.
     """
-    bound_credential_session(db)
-    try:
-        credential = (
-            db.query(DelegatedCredential)
-            .filter(
-                DelegatedCredential.id == credential_id,
-                DelegatedCredential.workspace_id == workspace_id,
-                DelegatedCredential.user_id == actor.id,
-            )
-            .populate_existing()
-            .with_for_update()
-            .first()
+    credential = (
+        db.query(DelegatedCredential)
+        .filter(
+            DelegatedCredential.id == credential_id,
+            DelegatedCredential.workspace_id == workspace_id,
+            DelegatedCredential.user_id == actor.id,
         )
-    except OperationalError:
-        db.rollback()
-        raise authority_busy_error() from None
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
     if credential is None:
-        raise workspace_not_found()
+        raise NotVisible()
     if credential.revoked_at is not None:
         return credential
     before = audit_snapshot(summarize(db, credential))

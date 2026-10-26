@@ -67,9 +67,9 @@ def last_use_interval() -> timedelta:
 def bound_credential_session(db: Session) -> None:
     """Bound the waits this transaction may impose on a credential row.
 
-    Both the guard and the revoke path contend for the same row. Without a ceiling a
-    revocation queues behind whatever holds the share lock for as long as that lasts,
-    and the pool connection queues with it.
+    The guard share-locks the row a revocation takes exclusively. Without a ceiling a
+    request queues behind that revocation for as long as it lasts, and the pool
+    connection queues with it.
     """
     db.execute(text(f"SET LOCAL lock_timeout = '{LOCK_TIMEOUT_MS}ms'"))
     db.execute(text(f"SET LOCAL statement_timeout = '{STATEMENT_TIMEOUT_MS}ms'"))
