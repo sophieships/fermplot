@@ -87,7 +87,6 @@ version = "0549b2f21ebae488dc25e34815ace5b70a488ec1"
 "backend/tests/test_ingestion_worker_lease.py" = 36611
 "backend/tests/test_integration_upload_measurements.py" = 34792
 "backend/tests/test_mcp_workflow.py" = 28140
-"backend/tests/test_metric_mapping_api.py" = 24379
 "backend/tests/test_metrics_api.py" = 32785
 "backend/tests/test_report_publication_api.py" = 30615
 "backend/tests/test_response_containment.py" = 24474
