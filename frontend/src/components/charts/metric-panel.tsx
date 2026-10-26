@@ -12,6 +12,7 @@ import {
 import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
+import type { EChartsInstance } from 'echarts-for-react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
@@ -154,31 +155,36 @@ export function MetricPanel({
     [chart, plotWidthPx, theme]
   );
 
-  const chartRef = useRef<ReactEChartsCore>(null);
+  const [instance, setInstance] = useState<EChartsInstance | null>(null);
+  const fade = useCallback(
+    (target: EChartsInstance) => {
+      if (!dimmedSeriesKeys) return;
+      const faded = buildMetricPanelOption({
+        ...chart,
+        series: chart.series?.map((entry) => ({
+          ...entry,
+          dimmed: dimmedSeriesKeys.has(entry.key),
+        })),
+        theme,
+        plotWidthPx,
+      });
+      target.setOption({ series: faded.series }, { notMerge: false });
+    },
+    [dimmedSeriesKeys, chart, theme, plotWidthPx]
+  );
+  const fadeRef = useRef(fade);
+  fadeRef.current = fade;
   // A layout effect runs after the chart component has applied a rebuilt option in the same
   // commit, so the fade is back before the frame is painted.
   useLayoutEffect(() => {
-    if (!dimmedSeriesKeys) return;
-    const instance = chartRef.current?.getEchartsInstance();
-    if (!instance) return;
-    const faded = buildMetricPanelOption({
-      ...chart,
-      series: chart.series?.map((entry) => ({
-        ...entry,
-        dimmed: dimmedSeriesKeys.has(entry.key),
-      })),
-      theme,
-      plotWidthPx,
-    });
-    instance.setOption({ series: faded.series }, { notMerge: false });
-  }, [option, dimmedSeriesKeys, chart, theme, plotWidthPx]);
+    if (instance) fade(instance);
+  }, [option, fade, instance]);
 
   // A rebuilt option replaces the chart whole (`notMerge`), which resets its zoom. The window is
   // read in the cleanup, before the replacement is applied, and put back after it, so a scale
   // or width change keeps the time window the linked panels still show. A new x domain resets it.
   const savedZoomRef = useRef<SavedZoom | null>(null);
   useLayoutEffect(() => {
-    const instance = chartRef.current?.getEchartsInstance();
     if (!instance) return;
     const saved = savedZoomRef.current;
     if (
@@ -196,15 +202,19 @@ export function MetricPanel({
         ? { start: zoom.start ?? 0, end: zoom.end ?? 100, xDomain: chart.xDomain }
         : null;
     };
-  }, [option, chart.xDomain]);
+  }, [option, chart.xDomain, instance]);
 
   const log = chart.yScale === 'log';
   const omissions = useMemo(() => (log ? metricPanelLogOmissions(chart) : null), [chart, log]);
 
+  // Fades here as well as in the effect: the wrapper paints the chart it keeps before the
+  // re-render `setInstance` schedules.
   const onChartReady = useCallback(
-    (instance: ECharts) => {
-      instance.group = groupId;
+    (ready: EChartsInstance) => {
+      ready.group = groupId;
       echarts.connect(groupId);
+      fadeRef.current(ready);
+      setInstance(ready);
     },
     [groupId]
   );
@@ -230,7 +240,6 @@ export function MetricPanel({
 
   const trackCursor = useCallback(
     (event: React.PointerEvent<HTMLDivElement>) => {
-      const instance = chartRef.current?.getEchartsInstance();
       if (!instance) return;
       const box = event.currentTarget.getBoundingClientRect();
       const point = [event.clientX - box.left, event.clientY - box.top];
@@ -242,16 +251,15 @@ export function MetricPanel({
           : null
       );
     },
-    [chart]
+    [chart, instance]
   );
 
   // After the chart component applies a rebuilt option, which drops the pointer, and before
   // the frame is painted.
   useLayoutEffect(() => {
-    const instance = chartRef.current?.getEchartsInstance();
     if (!instance || instance.isDisposed()) return;
     showPanelCursor(instance, cursorHours);
-  }, [cursorHours, option]);
+  }, [cursorHours, option, instance]);
 
   return (
     <section
@@ -352,7 +360,6 @@ export function MetricPanel({
           onPointerLeave={() => cursorRef.current?.(null)}
         >
           <ReactEChartsCore
-            ref={chartRef}
             echarts={echarts}
             option={option}
             notMerge={true}

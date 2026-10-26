@@ -8,9 +8,9 @@ import {
   MarkLineComponent,
   TooltipComponent,
 } from 'echarts/components';
-import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
+import type { EChartsInstance } from 'echarts-for-react';
 import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
@@ -123,22 +123,28 @@ export function CompareOverlay({
 
   // The highlight merges into the live chart instead of rebuilding `option`, which would
   // reset the zoom. A layout effect, so a rebuilt option is faded again before it is painted.
-  const chartRef = useRef<ReactEChartsCore>(null);
+  const [instance, setInstance] = useState<EChartsInstance | null>(null);
+  const highlight = useCallback(
+    (target: EChartsInstance) => {
+      const faded = buildCompareOverlayOption({
+        panels: chosen,
+        xDomain,
+        xMode,
+        clockOriginMs,
+        eventBands,
+        theme,
+        plotWidthPx,
+        highlightRunId,
+      });
+      target.setOption({ series: faded.series }, { notMerge: false });
+    },
+    [chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]
+  );
+  const highlightRef = useRef(highlight);
+  highlightRef.current = highlight;
   useLayoutEffect(() => {
-    const instance = chartRef.current?.getEchartsInstance();
-    if (!instance) return;
-    const faded = buildCompareOverlayOption({
-      panels: chosen,
-      xDomain,
-      xMode,
-      clockOriginMs,
-      eventBands,
-      theme,
-      plotWidthPx,
-      highlightRunId,
-    });
-    instance.setOption({ series: faded.series }, { notMerge: false });
-  }, [option, chosen, xDomain, xMode, clockOriginMs, eventBands, theme, plotWidthPx, highlightRunId]);
+    if (instance) highlight(instance);
+  }, [option, highlight, instance]);
 
   const cursorRef = useRef(setCursorHours);
   cursorRef.current = setCursorHours;
@@ -153,7 +159,13 @@ export function CompareOverlay({
     []
   );
 
-  const onChartReady = useCallback((instance: ECharts) => instance.resize(), []);
+  // Highlights here as well as in the effect: the wrapper paints the chart it keeps before the
+  // re-render `setInstance` schedules.
+  const onChartReady = useCallback((ready: EChartsInstance) => {
+    ready.resize();
+    highlightRef.current(ready);
+    setInstance(ready);
+  }, []);
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
     const box = containerRef.current?.getBoundingClientRect();
@@ -225,7 +237,6 @@ export function CompareOverlay({
         style={{ height: OVERLAY_CHART_HEIGHT_PX }}
       >
         <ReactEChartsCore
-          ref={chartRef}
           echarts={echarts}
           option={option}
           notMerge={true}

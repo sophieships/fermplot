@@ -12,15 +12,18 @@ const instance = vi.hoisted(() => ({
 // Mocked: happy-dom cannot paint a canvas, and these tests read the panel chrome and the
 // actions the panel dispatches.
 vi.mock('echarts-for-react/lib/core', async () => {
-  const { forwardRef, useImperativeHandle } = await import('react');
+  const { useLayoutEffect } = await import('react');
   return {
-    default: forwardRef(function Chart(
-      { onEvents }: { onEvents: Record<string, (event: unknown) => void> },
-      ref
-    ) {
+    default: function Chart({
+      onEvents,
+      onChartReady,
+    }: {
+      onEvents: Record<string, (event: unknown) => void>;
+      onChartReady: (chart: unknown) => void;
+    }) {
       instance.events = onEvents;
-      useImperativeHandle(ref, () => ({
-        getEchartsInstance: () => ({
+      useLayoutEffect(() => {
+        onChartReady({
           isDisposed: () => false,
           getOption: () => ({ dataZoom: [instance.zoom] }),
           setOption: () => undefined,
@@ -29,10 +32,10 @@ vi.mock('echarts-for-react/lib/core', async () => {
           containPixel: (_finder: unknown, [x]: number[]) => x >= 54 && x <= 174,
           convertFromPixel: (_finder: unknown, x: number) => (x - 54) / 10,
           convertToPixel: (_finder: unknown, hours: number) => hours * 10 + 54,
-        }),
-      }));
+        });
+      }, [onChartReady]);
       return <div data-testid="metric-panel-chart" />;
-    }),
+    },
   };
 });
 
