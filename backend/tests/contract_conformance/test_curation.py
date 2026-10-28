@@ -261,7 +261,7 @@ def test_pin_malformed_body(operation, curation_world):
 
 
 @pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
-    strict=True, reason=("contract-conformance server-error: NUL in metric query; issue TBD"
+    strict=True, reason=("contract-conformance server-error: NUL in metric query; #1686"
                          if "metric-mappings" in path
                          else "#1659: NUL in column query returns 500" if "data-sources" in path
                          else "#1658: NUL fails curation action insertion")
