@@ -22,6 +22,7 @@ from app.schemas.auth import Principal
 from app.schemas.units import UnitChainItem, UnitDetailResponse, UnitResponse, UnitUpdate
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.catalogue_readiness import CatalogueTooLarge, _InvalidChain
 
 logger = logging.getLogger(__name__)
 
@@ -37,7 +38,7 @@ def _build_base_unit_chain(unit: Unit) -> list[UnitChainItem]:
         if current.id in seen:
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail="Unit base chain contains a cycle",
+                detail={"code": "unit_base_chain_cycle"},
             )
         seen.add(current.id)
         chain.append(UnitChainItem.model_validate(current))
@@ -51,6 +52,15 @@ def _serialize_unit_detail(unit: Unit) -> UnitDetailResponse:
         **UnitResponse.model_validate(unit).model_dump(),
         base_unit_chain=_build_base_unit_chain(unit),
     )
+
+
+def _rate_refusal(exc: ValueError) -> dict[str, str]:
+    if isinstance(exc, CatalogueTooLarge):
+        return {"code": "rate_catalogue_too_large"}
+    if isinstance(exc, _InvalidChain):
+        issue = exc.issue
+        return {"code": "unit_chain_invalid", "reason": issue.code, "unit_id": issue.reference}
+    return {"code": "rate_unit_invalid", "message": str(exc)}
 
 
 def _conversion_snapshot(unit: Unit) -> dict[str, str | None]:
@@ -67,7 +77,7 @@ def _get_unit_or_404(unit_id: UUID, db: Session) -> Unit:
     if unit is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Unit '{unit_id}' not found",
+            detail={"code": "unit_not_found"},
         )
     return unit
 
@@ -78,12 +88,16 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
     if base_unit.id == unit.id:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="A unit cannot use itself as its base unit",
+            detail={"code": "unit_base_is_self"},
         )
     if base_unit.unit_type != unit.unit_type:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail=f"Cannot chain unit_type '{unit.unit_type}' to '{base_unit.unit_type}'",
+            detail={
+                "code": "unit_type_mismatch",
+                "unit_type": unit.unit_type,
+                "base_unit_type": base_unit.unit_type,
+            },
         )
 
     current = base_unit
@@ -92,18 +106,18 @@ def _validate_new_base_unit(unit: Unit, base_unit: Unit | None) -> None:
         if current.id in seen:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="Unit base chain contains a cycle",
+                detail={"code": "unit_base_chain_cycle"},
             )
         if current.id == unit.id:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail="base_unit_id would create a cycle",
+                detail={"code": "unit_base_cycle"},
             )
         seen.add(current.id)
         if current.base_unit_id is not None and current.base_unit is None:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-                detail=f"Unit '{current.symbol}' has orphaned base_unit_id reference",
+                detail={"code": "unit_base_orphaned", "symbol": current.symbol},
             )
         current = current.base_unit
 
@@ -159,7 +173,7 @@ def update_unit(
         if base_unit_id is not None and base_unit is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Unit '{base_unit_id}' not found",
+                detail={"code": "base_unit_not_found"},
             )
         _validate_new_base_unit(unit, base_unit)
         unit.base_unit = base_unit
@@ -173,7 +187,7 @@ def update_unit(
     if unit.base_unit_id is not None and unit.conversion_factor_ratio is None:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="conversion_factor is required when base_unit_id is set",
+            detail={"code": "conversion_factor_required"},
         )
 
     try:
@@ -181,7 +195,7 @@ def update_unit(
             validate_rate_units(load_rate_units(db),
                                 {item.id: item for item in db.scalars(select(Unit))})
     except ValueError as exc:
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        raise HTTPException(status_code=422, detail=_rate_refusal(exc)) from exc
     try:
         db.flush()
         log_event(
@@ -199,21 +213,21 @@ def update_unit(
         logger.warning("Integrity error updating unit %s: %s", unit_id, exc)
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
-            detail="Unit update conflicts with existing data",
+            detail={"code": "unit_update_conflict"},
         ) from exc
     except DataError as exc:
         db.rollback()
         logger.warning("Data error updating unit %s: %s", unit_id, exc)
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail="Invalid data for unit update",
+            detail={"code": "unit_update_invalid"},
         ) from exc
     except SQLAlchemyError as exc:
         db.rollback()
         logger.error("Unexpected DB error updating unit %s", unit_id, exc_info=True)
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Failed to persist unit update",
+            detail={"code": "unit_update_failed"},
         ) from exc
     db.refresh(unit)
     return _serialize_unit_detail(unit)

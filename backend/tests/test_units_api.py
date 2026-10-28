@@ -133,12 +133,12 @@ def test_update_unit_updates_conversion_fields(http_request, principal_factory):
 @pytest.mark.parametrize(
     "base,links,cross_type,status,message",
     [
-        ("edited", {}, False, 422, "itself as its base unit"),
-        ("base", {}, True, 422, "Cannot chain unit_type"),
-        ("base", {"base": "edited"}, False, 422, "would create a cycle"),
-        ("base", {"base": "tail", "tail": "base"}, False, 422, "Unit base chain contains a cycle"),
-        ("base", {"base": "missing"}, False, 422, "orphaned base_unit_id reference"),
-        ("missing", {}, False, 404, "not found"),
+        ("edited", {}, False, 422, "unit_base_is_self"),
+        ("base", {}, True, 422, "unit_type_mismatch"),
+        ("base", {"base": "edited"}, False, 422, "unit_base_cycle"),
+        ("base", {"base": "tail", "tail": "base"}, False, 422, "unit_base_chain_cycle"),
+        ("base", {"base": "missing"}, False, 422, "unit_base_orphaned"),
+        ("missing", {}, False, 404, "base_unit_not_found"),
     ],
     ids=["self", "cross-type", "indirect-cycle", "existing-cycle", "orphan", "missing-base"],
 )
@@ -166,7 +166,7 @@ def test_update_unit_rejects_invalid_base_chains(
             db=db,
         )
     assert exc.value.status_code == status
-    assert message in exc.value.detail
+    assert exc.value.detail["code"] == message
     db.commit.assert_not_called()
 
 
@@ -252,7 +252,7 @@ def test_update_unit_requires_factor_when_base_unit_set(http_request, principal_
             db=db,
         )
     assert exc.value.status_code == 422
-    assert "conversion_factor is required" in exc.value.detail
+    assert exc.value.detail == {"code": "conversion_factor_required"}
     db.commit.assert_not_called()
 
 

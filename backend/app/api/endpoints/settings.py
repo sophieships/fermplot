@@ -42,7 +42,7 @@ def get_setting(
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
-        raise HTTPException(404, f"Setting '{key}' not found")
+        raise HTTPException(404, detail={"code": "setting_not_found"})
     return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
 
 
@@ -74,7 +74,7 @@ def update_setting(
     """Update a setting value."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
-        raise HTTPException(404, f"Setting '{key}' not found")
+        raise HTTPException(404, detail={"code": "setting_not_found"})
 
     before = {"value": setting.value}
     setting.value = update.value
