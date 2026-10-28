@@ -1,21 +1,22 @@
-"""Endpoints for metric resolution and management."""
+"""Endpoints that create and edit metric catalog definitions."""
 
 import logging
 import re
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
-from pydantic import ValidationError
-from sqlalchemy import case, cast, exists, func, literal, select
-from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.exc import IntegrityError, OperationalError
+from fastapi import APIRouter, Depends, HTTPException, Request, status
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.endpoints.metric_reads import (
+    build_metric_response,
+    get_metric_by_id_or_404,
+    get_metric_or_404,
+)
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
-from app.core.listing import escape_like
-from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, WRITE_LIMIT, limiter
+from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
     AuditAction,
@@ -26,22 +27,14 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
-    AmbiguousMetricResolution,
     MetricCreate,
-    MetricListItem,
-    MetricListResponse,
-    QualityRuleConfigList,
-    MetricRevisionRead,
-    MetricResolveRequest,
-    MetricResolveResponse,
     MetricResponse,
     MetricUpdate,
+    QualityRuleConfigList,
     SubMetricInput,
-    SubMetricResponse,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.metric_resolver import MetricResolver
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
 
 logger = logging.getLogger(__name__)
@@ -88,28 +81,6 @@ def _generate_code(
     return code
 
 
-def _get_metric_or_404(code: str, db: Session) -> MeasurementType:
-    """Retrieve metric by code or raise 404."""
-    metric = db.query(MeasurementType).filter(MeasurementType.code == code).first()
-    if not metric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Metric with code '{code}' not found",
-        )
-    return metric
-
-
-def _get_metric_by_id_or_404(metric_id: UUID, db: Session) -> MeasurementType:
-    """Retrieve metric by UUID or raise 404."""
-    metric = db.query(MeasurementType).filter(MeasurementType.id == metric_id).first()
-    if not metric:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Metric type with id '{metric_id}' not found",
-        )
-    return metric
-
-
 def _create_revision_from_snapshot(
     db: Session,
     metric: MeasurementType,
@@ -127,33 +98,6 @@ def _create_revision_from_snapshot(
             detail="Concurrent metric update detected; please retry",
         )
     return revision
-
-
-def _fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResponse]:
-    try:
-        rows = (
-            db.query(MetricHierarchy, MeasurementType)
-            .join(MeasurementType, MetricHierarchy.child_metric_id == MeasurementType.id)
-            .filter(MetricHierarchy.parent_metric_id == parent_metric_id)
-            .filter(MeasurementType.is_active.is_(True))
-            .order_by(MetricHierarchy.priority)
-            .all()
-        )
-    except OperationalError as e:
-        logger.error("Database error fetching sub-metrics for %s: %s", parent_metric_id, e)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="Database temporarily unavailable. Please try again.",
-        )
-
-    return [
-        SubMetricResponse(
-            code=child_metric.code,
-            display_name=child_metric.name,
-            priority=link.priority,
-        )
-        for link, child_metric in rows
-    ]
 
 
 def _apply_sub_metrics(
@@ -223,146 +167,6 @@ def _apply_sub_metrics(
         )
 
 
-def _build_metric_response(db: Session, metric: MeasurementType) -> MetricResponse:
-    try:
-        response = MetricResponse.model_validate(metric)
-    except ValidationError as e:
-        logger.error("Validation error building response for metric %s: %s", metric.code, e)
-        raise HTTPException(
-            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to load metric '{metric.code}'. Please contact support.",
-        )
-    response.sub_metrics = _fetch_sub_metrics(db, metric.id)
-    return response
-
-
-def _alternative_name_matches(pattern: str):
-    """Match a metric whose alternative names include the escaped ILIKE pattern."""
-    names = MeasurementType.alternative_names
-    alternative_names = (
-        func.jsonb_array_elements_text(
-            case(
-                (func.jsonb_typeof(names) == "array", names),
-                else_=cast(literal("[]"), JSONB),
-            )
-        )
-        .table_valued("value")
-        .alias("alternative_name")
-    )
-    return exists(
-        select(1)
-        .select_from(alternative_names)
-        .where(alternative_names.c.value.ilike(pattern, escape="\\"))
-    )
-
-
-@router.get(
-    "/metrics",
-    response_model=MetricListResponse,
-    response_model_by_alias=False,
-    dependencies=[Depends(require_auth)],
-)
-@limiter.limit(DATA_LIMIT)
-def list_metrics(
-    request: Request,
-    category: Optional[str] = Query(None, alias="measurement_category"),
-    search: Optional[str] = Query(None),
-    include_inactive: bool = Query(False),
-    include_unreviewed: bool = Query(True),
-    limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
-    db: Session = Depends(get_db),
-):
-    """List active metrics with filtering and pagination."""
-    query = db.query(MeasurementType)
-
-    if not include_inactive:
-        query = query.filter(MeasurementType.is_active.is_(True))
-    if not include_unreviewed:
-        query = query.filter(MeasurementType.is_reviewed.is_(True))
-
-    if category:
-        query = query.filter(MeasurementType.measurement_category == category)
-
-    if search:
-        search_pattern = f"%{escape_like(search)}%"
-        query = query.filter(
-            (MeasurementType.name.ilike(search_pattern, escape="\\"))
-            | (MeasurementType.code.ilike(search_pattern, escape="\\"))
-            | (MeasurementType.description.ilike(search_pattern, escape="\\"))
-            | _alternative_name_matches(search_pattern)
-        )
-
-    total = query.count()
-    items = (
-        query.order_by(MeasurementType.name, MeasurementType.id).offset(offset).limit(limit).all()
-    )
-
-    return MetricListResponse(
-        metrics=[MetricListItem.model_validate(item) for item in items],
-        total=total,
-        limit=limit,
-        offset=offset,
-    )
-
-
-@router.get(
-    "/metrics/{code}",
-    response_model=MetricResponse,
-    response_model_by_alias=False,
-    dependencies=[Depends(require_auth)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_metric(
-    request: Request,
-    code: str,
-    db: Session = Depends(get_db),
-):
-    """Get a single metric by its code."""
-    metric = _get_metric_or_404(code, db)
-    return _build_metric_response(db, metric)
-
-
-@router.get(
-    "/metrics/{code}/history",
-    response_model=list[MetricRevisionRead],
-    dependencies=[Depends(require_auth)],
-)
-@limiter.limit(DATA_LIMIT)
-def get_metric_history(
-    request: Request,
-    code: str,
-    page: int = Query(1, ge=1),
-    page_size: int = Query(20, ge=1, le=100),
-    db: Session = Depends(get_db),
-):
-    """List revision snapshots for a metric in descending version order."""
-    metric = _get_metric_or_404(code, db)
-    offset = (page - 1) * page_size
-    revisions = (
-        db.query(MetricRevision)
-        .filter(MetricRevision.measurement_type_id == metric.id)
-        .order_by(MetricRevision.version.desc())
-        .offset(offset)
-        .limit(page_size)
-        .all()
-    )
-    return [MetricRevisionRead.model_validate(revision) for revision in revisions]
-
-
-@router.get("/metric-types/{metric_id}/quality-rules", response_model=QualityRuleConfigList)
-@limiter.limit(DATA_LIMIT)
-def get_metric_quality_rules(
-    request: Request,
-    metric_id: UUID,
-    actor: Principal = Depends(require_auth),
-    db: Session = Depends(get_db),
-):
-    """Get quality-rule configuration for a metric type."""
-    metric = _get_metric_by_id_or_404(metric_id, db)
-    return QualityRuleConfigList(quality_rules=metric.quality_rules or [])
-
-
 @router.put(
     "/metric-types/{metric_id}/quality-rules",
     response_model=QualityRuleConfigList,
@@ -377,7 +181,7 @@ def update_metric_quality_rules(
     db: Session = Depends(get_db),
 ):
     """Replace quality-rule configuration for a metric type."""
-    metric = _get_metric_by_id_or_404(metric_id, db)
+    metric = get_metric_by_id_or_404(metric_id, db)
     before = metric_snapshot(metric)
     metric.quality_rules = [rule.model_dump() for rule in payload.quality_rules]
     if db.is_modified(metric):
@@ -475,7 +279,7 @@ def create_metric(
     db.commit()
     db.refresh(metric)
 
-    return _build_metric_response(db, metric)
+    return build_metric_response(db, metric)
 
 
 @router.put(
@@ -493,7 +297,7 @@ def update_metric(
     db: Session = Depends(get_db),
 ):
     """Update an existing metric."""
-    metric = _get_metric_or_404(code, db)
+    metric = get_metric_or_404(code, db)
     pre_change_snapshot = metric_snapshot(metric)
 
     update_data = metric_data.model_dump(exclude_unset=True)
@@ -550,7 +354,7 @@ def update_metric(
     db.commit()
     db.refresh(metric)
 
-    return _build_metric_response(db, metric)
+    return build_metric_response(db, metric)
 
 
 @router.delete(
@@ -566,7 +370,7 @@ def delete_metric(
     db: Session = Depends(get_db),
 ):
     """Soft delete a metric by setting is_active=False."""
-    metric = _get_metric_or_404(code, db)
+    metric = get_metric_or_404(code, db)
     pre_change_snapshot = metric_snapshot(metric)
     _create_revision_from_snapshot(
         db, metric, actor, pre_change_snapshot, change_note="Soft-deleted (is_active=False)"
@@ -600,7 +404,7 @@ def review_metric(
     db: Session = Depends(get_db),
 ):
     """Mark an auto-created metric as reviewed."""
-    metric = _get_metric_or_404(code, db)
+    metric = get_metric_or_404(code, db)
     pre_change_snapshot = metric_snapshot(metric)
     _create_revision_from_snapshot(
         db, metric, actor, pre_change_snapshot, change_note="Marked as reviewed"
@@ -618,43 +422,5 @@ def review_metric(
     )
     db.commit()
     db.refresh(metric)
-    return _build_metric_response(db, metric)
+    return build_metric_response(db, metric)
 
-
-@router.post(
-    "/metrics/resolve",
-    response_model=MetricResolveResponse,
-    response_model_by_alias=False,
-    dependencies=[Depends(require_auth)],
-)
-@limiter.limit(QUERY_LIMIT)
-def resolve_metrics(
-    request: Request,
-    resolve_request: MetricResolveRequest,
-    db: Session = Depends(get_db),
-):
-    """Resolve CSV column names to canonical metric definitions."""
-    resolver = MetricResolver(db)
-
-    resolved = {}
-    unresolved = []
-    ambiguous = {}
-
-    for column_name in resolve_request.column_names:
-        result = resolver.resolve(column_name)
-
-        if result.metric is not None:
-            resolved[column_name] = MetricResponse.model_validate(result.metric)
-        elif len(result.candidates) > 1:
-            ambiguous[column_name] = AmbiguousMetricResolution(
-                selected=None,
-                candidates=[MetricResponse.model_validate(c[0]) for c in result.candidates],
-            )
-        else:
-            unresolved.append(column_name)
-
-    return MetricResolveResponse(
-        resolved=resolved,
-        unresolved=unresolved,
-        ambiguous=ambiguous,
-    )

@@ -8,7 +8,6 @@ version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 "backend/app/api/endpoints/artifacts.py" = 24391
 "backend/app/api/endpoints/auth.py" = 31684
 "backend/app/api/endpoints/experiment_responses.py" = 26095
-"backend/app/api/endpoints/metrics.py" = 25175
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
 "backend/app/core/delegated_policy.py" = 25055

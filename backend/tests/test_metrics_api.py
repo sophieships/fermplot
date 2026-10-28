@@ -201,7 +201,7 @@ class TestMetricsEndpointsWithMocks:
             db=mock_db,
             principal=principal_factory(display_name="Test User", principal_type="user", roles=[]),
         )
-        with patch("app.api.endpoints.metrics._fetch_sub_metrics", return_value=[]):
+        with patch("app.api.endpoints.metric_reads.fetch_sub_metrics", return_value=[]):
             list_response = client.get(
                 "/api/metrics",
                 params={"include_inactive": True, "include_unreviewed": True},
@@ -232,7 +232,7 @@ class TestMetricsEndpointsWithMocks:
         assert "current_version" not in detail_body
 
     def test_get_metric_not_found_returns_404(self):
-        from app.api.endpoints.metrics import get_metric
+        from app.api.endpoints.metric_reads import get_metric
         from fastapi import HTTPException
 
         mock_db = MagicMock()
@@ -268,12 +268,12 @@ class TestMetricsEndpointsWithMocks:
         assert message in response.text
 
     def test_resolve_metrics_separates_known_and_unknown_columns(self):
-        from app.api.endpoints.metrics import resolve_metrics
+        from app.api.endpoints.metric_reads import resolve_metrics
         from app.schemas.metrics import MetricResolveRequest
         from app.services.metric_resolver import ResolveResult
 
         metric = self._create_mock_metric("ph_online", "Online pH")
-        with patch("app.api.endpoints.metrics.MetricResolver") as resolver:
+        with patch("app.api.endpoints.metric_reads.MetricResolver") as resolver:
             resolver.return_value.resolve.side_effect = [
                 ResolveResult(metric=metric, confidence=100.0, candidates=[(metric, 100.0)]),
                 ResolveResult(metric=None, confidence=0.0, candidates=[]),

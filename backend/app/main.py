@@ -46,6 +46,7 @@ from app.api.endpoints import (
     response_preview,
     ingestion,
     metric_mappings,
+    metric_reads,
     metrics,
     runs,
     screening_imports,
@@ -265,6 +266,7 @@ app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
+app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])
