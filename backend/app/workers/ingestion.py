@@ -10,7 +10,7 @@ from collections.abc import Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta, timezone
-from typing import Callable, Literal, cast
+from typing import Callable, Literal
 from uuid import UUID, uuid4
 
 import psycopg
@@ -52,12 +52,10 @@ from app.services.audit import log_event
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_errors import (
     CodedCurationError,
-    CurationError,
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
-    SynchronousRemapError,
 )
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -111,6 +109,8 @@ _ATTEMPT_COLUMNS = (
 )
 
 WorkerJobKind = Literal["ingest", "reprocess", "remap_metric", "reverse_remap", "assay"]
+SINGLE_ATTEMPT_KINDS = frozenset({"remap_metric", "reverse_remap"})
+REMAP_FAILED_CODE = "remap_metric_reprocess_failed"
 
 
 class WorkerPayloadError(CodedCurationError):
@@ -207,6 +207,12 @@ def _set_worker_payload(job: IngestionJob, payload: WorkerJobPayload) -> None:
     details = dict(job.step_details or {})
     details["worker"] = payload.as_dict()
     job.step_details = details
+
+
+def single_attempt_job(job: IngestionJob) -> bool:
+    """Return whether the job is a remap or its reversal, which runs once and is never retried."""
+    worker = (job.step_details or {}).get("worker")
+    return isinstance(worker, dict) and worker.get("kind") in SINGLE_ATTEMPT_KINDS
 
 
 def _finish_enqueue(db: Session, job: IngestionJob) -> IngestionJob:
@@ -351,13 +357,14 @@ def enqueue_remap_metric_job(
     selection_query: Mapping[str, object] | None = None,
     workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
-    """Create a pending metric-remap job for worker execution."""
+    """Create a pending single-attempt metric-remap job for worker execution."""
     job = IngestionJob(
         data_source_id=mapping.data_source_id,
         status="pending",
         current_step="queued",
         step_details={},
         actor=actor,
+        max_attempts=1,
     )
     _set_worker_payload(
         job,
@@ -389,7 +396,7 @@ def enqueue_reverse_remap_job(
     reason: str,
     workspace_id: str | UUID | None = None,
 ) -> IngestionJob:
-    """Create a pending remap reversal job for worker execution."""
+    """Create a pending single-attempt remap reversal job for worker execution."""
     data_source_id = (action.audit_target_metadata or {}).get("data_source_id")
     if not data_source_id:
         raise CurationValidationError(f"CurationAction {action.id} does not include data_source_id")
@@ -399,6 +406,7 @@ def enqueue_reverse_remap_job(
         current_step="queued",
         step_details={},
         actor=actor,
+        max_attempts=1,
     )
     _set_worker_payload(
         job,
@@ -735,8 +743,8 @@ class IngestionWorker:
             raise CurationConflictError(
                 f"Ingestion job {job.id} is not in a terminal failure state"
             )
-        if (job.error_detail or {}).get("code") == "remap_metric_reprocess_failed":
-            raise CurationConflictError("Synchronous remap jobs cannot be retried")
+        if single_attempt_job(job) or (job.error_detail or {}).get("code") == REMAP_FAILED_CODE:
+            raise CurationConflictError("Remap jobs cannot be retried")
         job.status = "pending"
         job.current_step = "operator_retry"
         job.job_attempt = 0
@@ -933,46 +941,6 @@ class IngestionWorker:
         finally:
             wakeup.close()
 
-    def run_synchronous_remap(
-        self,
-        job: IngestionJob,
-        *,
-        actor: str,
-        ctx: AuditContext,
-    ) -> CurationAction:
-        """Close an inline remap before reporting failure, including database faults."""
-        remap_error = None
-        try:
-            with self._db.begin_nested():
-                try:
-                    return cast(CurationAction, self.run_job(job, actor=actor, ctx=ctx))
-                except RemapMetricError as exc:
-                    # The handler already rolled back its scientific savepoint;
-                    # retain its failed action in this outer transaction (#652).
-                    remap_error = exc
-        except CurationError:
-            raise
-        except Exception as exc:
-            attempt = max(job.job_attempt or 0, 1)
-            envelope = replace(
-                capture_failure_envelope(job, exc, attempt=attempt),
-                code="remap_metric_reprocess_failed",
-                message=safe_failure_message("remap_metric_reprocess_failed", {}),
-            )
-            job.job_attempt = attempt
-            self._record_failure(job, envelope)
-            log_event(
-                self._db, ctx=ctx, action=AuditAction.UPDATE,
-                target_type=TargetType.INGESTION_JOB, target_id=str(job.id),
-                workspace_id=UUID(_worker_payload(job).workspace_id),
-                after=envelope.as_error_detail(),
-                idempotency_key=f"{job.id}:{attempt}:failed",
-            )
-            logger.exception("Synchronous remap job %s failed", job.id)
-            raise SynchronousRemapError(job.id) from exc
-        assert remap_error is not None
-        raise remap_error
-
     def run_job(
         self,
         job: IngestionJob,
@@ -1026,7 +994,11 @@ class IngestionWorker:
                 pipeline_actor = prepared_destination.context.actor.display_name
                 ctx = prepared_destination.context.audit
             self._validate_job_workspace(job, payload)
-            ctx = ctx or AuditContext.from_worker(worker_actor, job_id=job.id)
+            # A remap's curation action records its requester, not the worker (#1340).
+            ctx = ctx or AuditContext.from_worker(
+                pipeline_actor if payload.kind in SINGLE_ATTEMPT_KINDS else worker_actor,
+                job_id=job.id,
+            )
             pipeline = self._pipeline_cls(
                 self._db,
                 progress=self._attempt_progress(lease) if lease is not None else None,
@@ -1118,6 +1090,7 @@ class IngestionWorker:
                     envelope=envelope,
                     attempt=attempt,
                     lease=lease,
+                    exc=exc,
                 )
             elif not isinstance(exc, SQLAlchemyError):
                 if prepared_destination is not None:
@@ -1469,17 +1442,44 @@ class IngestionWorker:
         envelope: FailureEnvelope,
         attempt: int,
         lease: AttemptLease | None = None,
+        exc: Exception | None = None,
     ) -> None:
-        """Persist one attempt's failure envelope on a session that outlives its rollback."""
+        """Persist one attempt's failure envelope on a session that outlives its rollback.
+
+        A remap that failed inside its scientific savepoint keeps the failed action the
+        handler recorded after that savepoint rolled back, so it is not rolled back here.
+        """
         job_id = job.id
         rollback = getattr(self._db, "rollback", None)
         get = getattr(self._db, "get", None)
         if not callable(rollback) or not callable(get):
             self._record_failure(job, envelope)
             return
-        rollback()
+        single_attempt = single_attempt_job(job)
+        failed_action = exc.action if single_attempt and isinstance(exc, RemapMetricError) else None
+        if failed_action is None:
+            rollback()
+        if single_attempt:
+            envelope = replace(
+                envelope,
+                code=REMAP_FAILED_CODE,
+                message=safe_failure_message(REMAP_FAILED_CODE, {}),
+            )
         if lease is not None:
             job.job_attempt = attempt
+            if failed_action is not None:
+                self._store_curation_action_id(job, failed_action)
+            elif single_attempt:
+                log_event(
+                    self._db,
+                    ctx=AuditContext.from_worker(job.actor, job_id=job.id),
+                    action=AuditAction.UPDATE,
+                    target_type=TargetType.INGESTION_JOB,
+                    target_id=str(job.id),
+                    workspace_id=UUID(job.step_details["worker"]["workspace_id"]),
+                    after=envelope.as_error_detail(),
+                    idempotency_key=f"{job.id}:{attempt}:failed",
+                )
             # Before the fenced write, so a lost lease discards the failure and the
             # upload write with everything else this attempt would have published.
             self._record_failure(job, envelope)

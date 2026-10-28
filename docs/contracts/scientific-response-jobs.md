@@ -541,3 +541,12 @@ Retained manifests record the consumed approval in plan identity schema version 
 manifests retained under version 1, with `dimensionless`, stay readable in history and
 diffs. A changed `absent_unit` changes the plan digest, so retained results report
 `plan_changed` until recomputed.
+
+## No per-observation unitless review (2026-10-28)
+
+The trusted pilot plan is the only place a missing unit is accepted: an approval's
+`absent_unit: adopt_canonical` admits rows whose source gave no unit, behind the mapping
+gate. The workspace-admin review that confirmed such rows one batch at a time is
+removed, and review evidence it wrote earlier no longer admits a row to a response job;
+those rows return after their source is reprocessed under an adopting approval or with a
+unit declared on the column mapping.

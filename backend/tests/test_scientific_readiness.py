@@ -486,12 +486,6 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superse
     ingest(client, "test-unit-resolution-key", "unitless.csv",
            "Time (h),OD 600,pH\n0,0.4,7.0\n1,0.8,6.9\n", str(run_id))
     with SessionLocal() as db:
-        observations = db.scalars(
-            select(Measurement).where(Measurement.run_id == run_id).order_by(Measurement.id)
-        ).all()
-        reviewed = observations[0]
-        reviewed.measurement_metadata = {REVIEW_KEY: {"schema_version": 1, "decision": "safe",
-                                                      "dimensionless": True}}
         for code in ("od_600", "ph"):
             db.query(MeasurementType).filter_by(code=code).one().is_reviewed = True
         db.commit()
@@ -510,9 +504,9 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superse
             })
         plan = PilotCataloguePlan.model_validate_json(json.dumps(payload))
     report = _restamp(workspace_id, plan, apply=True)
-    assert (report["restamped"], report["still_stale"]) == (5, {"unit_evidence_changed": 1})
+    assert (report["restamped"], report["still_stale"]) == (6, {})
     with SessionLocal() as db:
-        assert workspace_has_stale_catalogue(db, workspace_id) is True
+        assert workspace_has_stale_catalogue(db, workspace_id) is False
         reason = measurement_ineligibility_reason(
             Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
         )
