@@ -117,6 +117,9 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
             trigger = any(_has_null_text((case.query or {}).get(field)) for field in DISCOVERY_STRING_FIELDS)
         elif pin["id"] in ("runs-67", "runs-69", "runs-70", "runs-71"):
             trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
+        elif pin["id"] == "runs-74":
+            trigger = (_has_null_text((case.query or {}).get("search"))
+                       and response.headers.get("content-type", "").startswith("text/plain"))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49"):

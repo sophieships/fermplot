@@ -87,10 +87,13 @@ def _known_token_validation(case, response):
 
 
 def _known_user_nul(case, response):
-    if response.status_code != 500 or response.text != "Internal Server Error" or not isinstance(case.body, dict):
+    if (response.status_code != 500 or response.text != "Internal Server Error"
+            or response.headers.get("content-type", "").split(";", 1)[0] != "text/plain"
+            or not isinstance(case.body, dict)):
         return False
     key = f"{case.method.upper()} {case.operation.path}"
-    field = "email" if key == "POST /api/users" else "display_name" if key == "PATCH /api/users/{user_id}" else None
+    field = {"POST /api/users": "email", "PATCH /api/users/{user_id}": "display_name",
+             "POST /api/api-tokens": "name"}.get(key)
     return field is not None and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
 
 
@@ -267,3 +270,12 @@ def test_pin_duplicate_email(access_world):
     check_case(operation.Case(headers=access_world.headers, body={
         "display_name": "0", "email": email, "password": "PublicContractPassword-123!"},
         media_type="application/json"), access_world.client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL credential name; issue TBD")
+def test_pin_token_nul_name(access_world):
+    """Pin a schema-valid credential name containing NUL reaching the database write."""
+    operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
+    check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
+                              body={"name": "\x00", "resource_mode": "workspace", "role_ceiling": "viewer",
+                                    "scopes": ["data:read"]}, media_type="application/json"), access_world.client)

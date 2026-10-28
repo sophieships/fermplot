@@ -1,7 +1,5 @@
 """Golden-contract coverage for the global metric and unit catalogues."""
 
-from uuid import uuid4
-
 import pytest
 from hypothesis import given
 from sqlalchemy.orm import Session
@@ -11,26 +9,13 @@ from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
-    operations,
     operation_key,
     registered,
     settings,
 )
-from tests.factories.platform_admins import create_platform_admin
-from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, _disposable_target, known_conditions
+from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, OPERATIONS, _disposable_target, catalogue_admin_fixture, known_conditions  # noqa: F401
 
 pytestmark = pytest.mark.integration
-OPERATIONS = operations(tag="metrics") + operations(tag="units")
-
-
-@pytest.fixture
-def catalogue_admin(series_study):
-    """Persist the authority used by global catalogue writes."""
-    with Session(series_study.engine) as db:
-        actor = create_platform_admin(db, f"contract-catalogue-{uuid4().hex}")
-        db.commit()
-    return actor
-
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -321,4 +306,14 @@ def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client)
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     check_case(operation.Case(body=b"\x80", media_type="application/json",
                               headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; issue TBD")
+@pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
+def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={field: True},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin), invalid_body=True)
