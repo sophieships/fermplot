@@ -469,6 +469,9 @@ jobs:
       - name: Import contracts
         run: make lint-imports
 
+      - name: Session commits outside the runners
+        run: make lint-session-commits
+
   ci-success:
     name: CI success
     # The sole required status check (ruleset protect_main): the per-area jobs are
