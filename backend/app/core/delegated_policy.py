@@ -410,7 +410,7 @@ def resolve_delegated_request(request: Request) -> Principal:
             )
             raise authority_busy_error() from None
 
-        principal = _resolve_user_principal(authority, user)
+        principal = _resolve_user_principal(authority, user, busy=authority_busy_error)
         principal.credential_type = "delegated"
         principal.delegated = grant
         principal.credential_expires_at = grant.expires_at

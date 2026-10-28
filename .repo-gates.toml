@@ -6,7 +6,6 @@ version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 [file_size.ceilings]
 "Makefile" = 33396
 "backend/app/api/endpoints/artifacts.py" = 24391
-"backend/app/api/endpoints/auth.py" = 31684
 "backend/app/api/endpoints/experiment_responses.py" = 26095
 "backend/app/api/endpoints/runs.py" = 43687
 "backend/app/core/csv_processor.py" = 27380
@@ -71,7 +70,7 @@ version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 "backend/tests/test_artifacts_api.py" = 55989
 "backend/tests/test_assay_ingestion.py" = 31907
 "backend/tests/test_audit.py" = 45146
-"backend/tests/test_auth_api.py" = 47023
+"backend/tests/test_auth_api.py" = 27754
 "backend/tests/test_backfill_corpus_timestamps.py" = 28149
 "backend/tests/test_boards_api.py" = 31361
 "backend/tests/test_corpus_loader.py" = 49461

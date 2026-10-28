@@ -62,6 +62,10 @@ class SessionRevokedError(SessionError):
     """The family was revoked earlier — by logout, a password change, or a detected reuse."""
 
 
+class SessionExpiredError(SessionError):
+    """The refresh token expired while its family's row lock was awaited."""
+
+
 class SessionLifetimeExceededError(SessionError):
     """The family is older than the account's session cap; presenting it revoked it."""
 
@@ -134,6 +138,7 @@ def rotate_session(
 
     Raises:
         SessionUnknownError: If no row matches ``claims.session_id`` and subject.
+        SessionExpiredError: If the token expired before the family's row was locked.
         SessionRevokedError: If the family was already revoked.
         SessionLifetimeExceededError: If the family is older than ``max_age``; the
             family is revoked before this is raised.
@@ -143,6 +148,8 @@ def rotate_session(
     session = _load_session(db, claims.session_id) if claims.session_id else None
     if session is None or session.user_id != claims.subject:
         raise SessionUnknownError(f"Refresh token names unknown session {claims.session_id}")
+    if claims.expired:
+        raise SessionExpiredError(f"Refresh token for session {session.id} expired")
     if session.revoked_at is not None:
         raise SessionRevokedError(
             f"Session {session.id} was revoked ({session.revoked_reason})"

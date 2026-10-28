@@ -26,7 +26,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.services.response_preview import (
     PreviewBusy,
     admit_preview,

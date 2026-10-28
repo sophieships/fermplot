@@ -1113,3 +1113,46 @@ when two admissions race on the active-source index.
 `app/workers/ingestion.py` owns the remap and reversal writes and their one revision
 increment. This replaces the `app/api/endpoints/curation.py` owner of the
 "metric-remap requests and reversal of a remap" row in the 2026-08-29 revision duties.
+
+## Credential writers (2026-10-28)
+
+The public credential writes are global writers outside the workspace spine and the
+platform command rule: `POST /api/auth/login`, `/api/auth/logout`, `/api/auth/refresh`,
+`/api/auth/demo`, `/api/auth/request-access`, `/api/auth/accept-invite` and
+`/api/auth/password-reset`. They take no `X-Workspace-ID`, no `Idempotency-Key` and no
+receipt. `POST /api/auth/forgot-password` writes no row.
+
+Each runs through `run_credential_command` (`app/api/credential_commands.py`), which
+runs the handler in the platform runner's bounded single-commit transaction
+(`execute_bounded_command`) with no authority re-check and commits once. The handler
+re-checks the credential it was given after locking the account: the password or token,
+that the account is active, and that a refresh, invite or reset token has not expired
+while it waited. A lock wait, statement timeout, deadlock or exhausted budget answers
+`503 auth_service_busy` with `Retry-After: 1` and commits nothing; any other database
+error answers `503` and commits nothing. Sign-out clears its cookies and answers `204`
+even when the revocation is busy or fails.
+
+Rows written:
+
+- `user_sessions`: sign-in, demo entry, invite acceptance and password reset open a
+  family; refresh rotates one; sign-out revokes one; invite acceptance and password
+  reset revoke every older family of the account (`password_changed`); a detected
+  reuse, an exceeded session cap or an unsafe demo account revokes on refresh.
+- `users.password_hash`: the sign-in rehash of a superseded hash, invite acceptance
+  and password reset.
+- `access_requests`: one pending row per request for an address with no account and no
+  pending request.
+- `audit_logs`: one identity row, `invite_accepted` or `password_reset`, staged last
+  with `strict=True`, so an audit failure or an `audit_chain_head` timeout rolls the
+  replacement back. Session lifecycle and the sign-in rehash write no audit row.
+
+A refresh refused for reuse, an exceeded session cap or an unsafe demo account commits
+its revocation before it answers `401`; every other refusal commits nothing. The
+response principal and cookie values are read inside the transaction, the
+access-request notification is rendered there and only queued after the commit, and no
+statement runs after it.
+
+Lock order is account, then family: sign-in, demo entry and password replacement lock
+`users` for update, refresh share-locks it, and both take `user_sessions` after. The
+user administration writes take the identity advisory lock and then lock the target
+`users` row for update before any membership or session row.

@@ -42,7 +42,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,
     restore_initiating_authority,

@@ -310,6 +310,8 @@ def _decode_invite(token: str) -> TokenClaims:
 def _validate_invite(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidInviteError("Invite names no active account")
+    if claims.expired:
+        raise InvalidInviteError("Invite expired while it waited for the account")
     if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
