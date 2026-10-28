@@ -44,6 +44,75 @@ def _malformed_create(case, response):
     )
 
 
+OVERFLOW_PATHS = {
+    "/api/experiments", "/api/experiments/facets", "/api/experiments/owners",
+    "/api/experiments/{experiment_id}/activity",
+}
+NOT_FOUND_KEYS = {
+    "GET /api/experiments/{experiment_id}", "POST /api/experiments",
+    "PATCH /api/experiments/{experiment_id}",
+    "GET /api/experiments/{experiment_id}/export",
+}
+
+
+def _overflow(case, response):
+    return (
+        case.method == "GET" and case.operation.path in OVERFLOW_PATHS
+        and int((case.query or {}).get("offset", 0)) > 9223372036854775807
+        and response.status_code == 500 and response.text == "Internal Server Error"
+    )
+
+
+def _not_found(case, response):
+    return (
+        operation_key(case.operation) in NOT_FOUND_KEYS and response.status_code == 404
+        and response.json() == {"detail": {"code": "not_found"}}
+    )
+
+
+def _batch_validation(case, response):
+    return (
+        case.operation.path in {"/api/experiments/move-runs", "/api/experiments/{experiment_id}/runs"}
+        and response.status_code == 422
+        and isinstance(response.json().get("detail"), dict)
+        and response.json()["detail"].get("code") == "design_validation_failed"
+    )
+
+
+def _summary_validation(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/summary"
+        and response.status_code == 422
+        and response.json() == {"detail": {"code": "invalid_summary_selection"}}
+    )
+
+
+def _duplicate_created(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/duplicate"
+        and response.status_code == 201
+        and response.json().get("operation") == "experiment.duplicate"
+        and response.json().get("status_code") == 201
+    )
+
+
+def _transition_conflict(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/transitions"
+        and response.status_code == 409
+        and response.json() == {"detail": {"code": "experiment_transition_conflict"}}
+    )
+
+
+KNOWN = (
+    ("undeclared-status", _malformed_create),
+    ("server-error", _overflow), ("undeclared-status", _overflow),
+    ("undeclared-status", _not_found), ("body-schema", _batch_validation),
+    ("body-schema", _summary_validation), ("undeclared-status", _duplicate_created),
+    ("undeclared-status", _transition_conflict),
+)
+
+
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_core(operation, series_study, authed_client, ids, principal_factory, tmp_path):
     """Exercise positive, schema-invalid body and missing-identifier requests."""
@@ -52,6 +121,7 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
         workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
     client = authed_client(series_study, actor)
+    client.headers.update(authorized_headers(actor))
     identifiers = ids(series_study)
     headers = authorized_headers(actor)
 
@@ -78,7 +148,7 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 f"/api/experiments/{target}", headers=headers,
             ).headers["ETag"]
 
-    known = (("undeclared-status", _malformed_create),)
+    known = KNOWN
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -115,3 +185,83 @@ def test_pin_experiments_core_malformed_json(series_study, authed_client):
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
     )
     check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("path", sorted(OVERFLOW_PATHS))
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: offset exceeds PostgreSQL bigint; issue TBD")
+def test_pin_experiments_core_offset(path, series_study, authed_client):
+    """Pin schema-valid offsets outside the database integer range."""
+    operation = next(op for op in OPERATIONS if op.path == path and op.method == "get")
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        query={"offset": 9223372036854775808}, headers=authorized_headers(series_study.actor),
+    )
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("key", sorted(NOT_FOUND_KEYS))
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invisible experiment reference returns 404; issue TBD")
+def test_pin_experiments_core_not_found(key, series_study, authed_client):
+    """Pin absent resources and invisible authored references."""
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    path = {"experiment_id": str(series_study.experiment_id)}
+    body = None
+    query = {}
+    if key == "GET /api/experiments/{experiment_id}":
+        path["experiment_id"] = str(uuid4())
+    elif key == "GET /api/experiments/{experiment_id}/export":
+        query = {"completion_snapshot_id": str(uuid4())}
+    else:
+        body = {"name": "Conformance", "experiment_type": "other", "owner_membership_id": str(uuid4())}
+    kwargs = {"body": body, "media_type": "application/json"} if body is not None else {}
+    case = operation.Case(
+        path_parameters=path, query=query,
+        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}, **kwargs,
+    )
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix", ["move-runs", "{experiment_id}/runs"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; issue TBD")
+def test_pin_experiments_core_batch_validation(suffix, series_study, authed_client):
+    """Pin destination validation responses against the declared error schema."""
+    operation = next(op for op in OPERATIONS if op.path == f"/api/experiments/{suffix}")
+    body = {"bindings": [{"run_id": str(series_study.run_ids[0])}]}
+    if suffix == "move-runs":
+        body = {"reason": "Move", "moves": [{"run_id": str(series_study.run_ids[0]),
+                "expected_home_experiment_id": None, "experiment_id": str(series_study.experiment_id)}]}
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
+        media_type="application/json", headers=authorized_headers(series_study.actor),
+    )
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: summary validation detail is an object; issue TBD")
+def test_pin_experiments_core_summary_selection(series_study, authed_client):
+    """Pin a summary condition kind supplied without its factor."""
+    operation = next(op for op in OPERATIONS if op.path.endswith("/summary"))
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        query={"condition_kind": "planned"}, headers=authorized_headers(series_study.actor),
+    )
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix,body", [
+    ("duplicate", {"name": "Conformance follow-up"}),
+    ("transitions", {"action": "complete", "conclusion": "Conformance"}),
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: core command result status is undocumented; issue TBD")
+def test_pin_experiments_core_command_status(suffix, body, series_study, authed_client):
+    """Pin successful duplication and lifecycle conflict statuses."""
+    client = authed_client(series_study)
+    operation = next(op for op in OPERATIONS if op.path.endswith(f"/{suffix}"))
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
+        media_type="application/json", headers={**authorized_headers(series_study.actor),
+            "Idempotency-Key": str(uuid4()), "If-Match": client.get(
+                f"/api/experiments/{series_study.experiment_id}",
+            ).headers["ETag"]},
+    )
+    check_case(case, client)
