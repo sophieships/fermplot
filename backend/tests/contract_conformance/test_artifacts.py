@@ -11,6 +11,8 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _markdown_spec,
+    _kpi_spec,
+    _table_spec,
     _timeseries_spec,
     artifact_study,  # noqa: F401
 )
@@ -40,7 +42,7 @@ def preparation_budget(monkeypatch):
 
 
 def _known(case, response, study, identifiers):
-    if response.status_code not in {404, 409, 422}:
+    if response.status_code not in {202, 404, 409, 422}:
         return False
     key = operation_key(case.operation)
     body = response.json()
@@ -64,7 +66,7 @@ def _known(case, response, study, identifiers):
                     return db.get(Artifact, UUID(artifact_id)) is None
         if key in {"POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            if key == "POST /api/artifacts/preview" and isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
+            if key == "POST /api/artifacts/preview" and isinstance(spec, dict) and spec.get("kind") in {"response_table:v1", "kpi:v1"}:
                 query = spec.get("query")
                 if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
                     with Session(study.engine) as db:
@@ -75,6 +77,15 @@ def _known(case, response, study, identifiers):
                     with Session(study.engine) as db:
                         return any(db.get(Run, UUID(run_id)) is None for run_id in query["run_ids"])
         return False
+    if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
+        spec = case.body.get("spec")
+        return case.body.get("preparation") == "async" and isinstance(spec, dict) and spec.get("kind") == "timeseries:v1" and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
+    if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
+        if key == "POST /api/artifacts/{artifact_id}/refresh":
+            return case.body == b"\x00"
+        if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
+            spec = case.body.get("spec")
+            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and spec["query"].get("factor_version_ids") == []
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
@@ -228,3 +239,37 @@ def test_pin_version_kind(artifact_study, authed_client):
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
     case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": _timeseries_spec(artifact_study)}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
     check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async create returns 202; issue TBD")
+def test_pin_async_create(artifact_study, authed_client):
+    """Async series creation returns an accepted receipt outside its declared statuses."""
+    case = schema["/api/artifacts"]["post"].Case(body={"spec": _timeseries_spec(artifact_study), "preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI preview references absent experiment; issue TBD")
+def test_pin_missing_kpi_experiment(artifact_study, authed_client):
+    """A KPI preview resolves experiment visibility before computing its statistic."""
+    spec = _kpi_spec(artifact_study)
+    spec["query"]["experiment_id"] = str(uuid4())
+    case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed refresh body returns object detail; issue TBD")
+def test_pin_refresh_nul(artifact_study, authed_client):
+    """A malformed JSON refresh body returns an object in the validation error detail."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=b"\x00", media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
+    check_case(case, authed_client(artifact_study), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty factor version selection returns object detail; issue TBD")
+def test_pin_version_empty_factors(artifact_study, authed_client):
+    """An invalid empty factor selection returns the artifact validation detail object."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    spec = _table_spec(artifact_study)
+    spec["query"]["factor_version_ids"] = []
+    case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
+    check_case(case, authed_client(artifact_study), invalid_body=True)
