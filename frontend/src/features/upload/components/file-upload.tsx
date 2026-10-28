@@ -7,18 +7,11 @@ import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
-import { isAPIError } from '@/lib/api/errors';
-import { problemCode } from '@/lib/api/problem';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
+import { logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
-import {
-  type FileKind,
-  type FileUploadOutcome,
-  FileUploadOutcomeSchema,
-  type FileUploadResponse,
-} from '@/lib/validation/file-upload.schema';
+import type { FileKind, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
-import { REJECTION_MESSAGES } from '../lib/upload-destination';
+import { usePlainUpload } from '../hooks/use-plain-upload';
 import { useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { DestinationBoundAlert } from './destination-outcome';
 import {
@@ -98,6 +91,8 @@ export default function FileUpload({
   // Null until the header identifies a kind or the person picks one: the kind picks the parser.
   const [fileKind, setFileKind] = useState<FileKind | null>(null);
   const [fileKindInferring, setFileKindInferring] = useState(false);
+  const plainUpload = usePlainUpload();
+  const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
   onUploadCompleteRef.current = onUploadComplete;
@@ -199,6 +194,7 @@ export default function FileUpload({
     const files = Array.from(event.target.files);
     setSelectedFiles((prev) => [...prev, ...files]);
     setUploadMessage(null);
+    dismissUploadFailure();
   }
 
   const handleDrop = useCallback(
@@ -210,8 +206,9 @@ export default function FileUpload({
       const files = Array.from(event.dataTransfer.files);
       setSelectedFiles((prev) => [...prev, ...files]);
       setUploadMessage(null);
+      dismissUploadFailure();
     },
-    [readOnlyReason]
+    [readOnlyReason, dismissUploadFailure]
   );
 
   const handleDragOver = useCallback(
@@ -230,11 +227,6 @@ export default function FileUpload({
   }, []);
 
   async function uploadFile(file: File, fileKind: FileKind): Promise<void> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('timezone', selectedTimezone);
-    formData.append('file_kind', fileKind);
-
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
@@ -243,40 +235,28 @@ export default function FileUpload({
     setJobDetail(null);
     setPollError(null);
 
-    try {
-      const data = await apiClient.upload<FileUploadOutcome>('/upload', formData, {
-        schema: FileUploadOutcomeSchema,
-      });
-      setSelectedFiles([]);
-      if ('data_revision' in data) {
-        setBackendResponse(data);
-        setUploadMessage(null);
-        onUploadCompleteRef.current?.(true, data.filename);
-      } else {
-        acceptedScope.current = scopeKey;
-        setAcceptedUpload({
-          job_id: data.job_id,
-          filename: data.filename,
-          status: data.status,
-          run: data,
-          destination: null,
-          place: null,
-        });
-        setJobDetail(null);
-        setUploadMessage(null);
-        onUploadQueuedRef.current?.(data.filename);
-      }
-    } catch (error: unknown) {
-      logError(error, { operation: 'uploadFile', fileName: file.name });
-      const code = isAPIError(error) && error.status >= 400 && error.status < 500
-        ? problemCode(error.body) : null;
-      const message = code && Object.hasOwn(REJECTION_MESSAGES, code)
-        ? REJECTION_MESSAGES[code] : getApiErrorMessage(error);
-      setUploadMessage(`Failed to upload ${file.name}: ${message}`);
+    const data = await plainUpload.upload(file, fileKind, selectedTimezone);
+    setIsUploading(false);
+    setUploadProgress(100);
+    if (data === null) {
       onUploadComplete?.(false, file.name);
-    } finally {
-      setIsUploading(false);
-      setUploadProgress(100);
+      return;
+    }
+    setSelectedFiles([]);
+    if ('data_revision' in data) {
+      setBackendResponse(data);
+      onUploadCompleteRef.current?.(true, data.filename);
+    } else {
+      acceptedScope.current = scopeKey;
+      setAcceptedUpload({
+        job_id: data.job_id,
+        filename: data.filename,
+        status: data.status,
+        run: data,
+        destination: null,
+        place: null,
+      });
+      onUploadQueuedRef.current?.(data.filename);
     }
   }
 
@@ -615,9 +595,11 @@ export default function FileUpload({
         </Alert>
       )}
 
-      {uploadMessage && (
+      {(uploadMessage ?? plainUpload.error) && (
         <Alert variant={isSuccess ? 'success' : 'error'} className="mt-4 p-3">
-          <AlertDescription className="block text-center">{uploadMessage}</AlertDescription>
+          <AlertDescription className="block text-center">
+            {uploadMessage ?? plainUpload.error}
+          </AlertDescription>
         </Alert>
       )}
     </div>

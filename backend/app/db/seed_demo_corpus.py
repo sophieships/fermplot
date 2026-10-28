@@ -354,8 +354,10 @@ class DemoSeedApi:
             )
         return str(response.json()["status"])
 
-    def declare_origin(self, workspace_id: str, run_id: str, origin: datetime) -> Response:
-        """Declare the absolute time a run's elapsed hours count from."""
+    def declare_origin(
+        self, workspace_id: str, run_id: str, origin: datetime, key: str
+    ) -> Response:
+        """Declare the absolute time a run's elapsed hours count from, under ``key``."""
         return self._transport.send(
             "PATCH",
             self._url(f"/api/runs/{run_id}"),
@@ -363,12 +365,13 @@ class DemoSeedApi:
                 "Accept": "application/json",
                 "Content-Type": "application/json",
                 "X-Workspace-ID": workspace_id,
+                "Idempotency-Key": key,
             },
             body=json.dumps({"origin_ts_utc": origin.isoformat()}).encode("utf-8"),
         )
 
-    def upload(self, workspace_id: str, path: Path) -> Response:
-        """Upload one CSV into a workspace through the public upload endpoint."""
+    def upload(self, workspace_id: str, path: Path, key: str) -> Response:
+        """Upload one CSV into a workspace through the public upload endpoint under ``key``."""
         content_type, body = encode_multipart(path.name, path.read_bytes())
         return self._transport.send(
             "POST",
@@ -377,6 +380,7 @@ class DemoSeedApi:
                 "Accept": "application/json",
                 "Content-Type": content_type,
                 "X-Workspace-ID": workspace_id,
+                "Idempotency-Key": key,
             },
             body=body,
         )
@@ -431,8 +435,9 @@ def _upload_with_retry(
 ) -> UploadOutcome:
     """Upload one file, waiting out the upload rate limit rather than failing on it."""
     name = path.stem
+    key = str(uuid.uuid4())
     for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
-        response = api.upload(workspace_id, path)
+        response = api.upload(workspace_id, path, key)
         if response.status == 429:
             if attempt == MAX_RATE_LIMIT_RETRIES:
                 return UploadOutcome(name, "failed", "rate limited after repeated retries")
@@ -518,7 +523,7 @@ def _anchor(
             outcome.detail += f"  ingestion {status}"
             return
     origin = seed_time - timedelta(hours=run_duration_hours(path))
-    response = api.declare_origin(workspace_id, outcome.run_id, origin)
+    response = api.declare_origin(workspace_id, outcome.run_id, origin, str(uuid.uuid4()))
     if response.status != 200:
         outcome.state = "failed"
         outcome.detail += f"  anchoring refused: HTTP {response.status}: {response.detail()}"

@@ -1041,3 +1041,26 @@ command rule instead of inside the workspace boundary. In place of the boundary 
 hold the live platform-admin grant and the caller's credential to commit, serialize on
 the `metric_catalog` lock, commit once under the command budget and record every change
 in the hash-chained global audit log.
+
+## Plain uploads take the client key (2026-10-28)
+
+This replaces the minted-key paragraph of "Plain uploads on the workspace spine
+(2026-10-28)". `POST /api/upload` requires `Idempotency-Key` with or without a
+destination: absent is `422 idempotency_key_required` and outside the runner's pattern is
+`422 idempotency_key_invalid`, both before the file is staged or capacity reserved, so a
+refused key leaves no file, reservation, row or receipt. The server mints no key.
+
+The receipt's request fingerprint is the target `run_id` and the file's SHA-256, its
+sanitised filename, its `file_kind`, `force_reprocess` and the applied interpretation
+(timezone, timestamp policy, parser version, ambr options and their fingerprint). The
+same key with another file or any of those fields is `409 idempotency_key_mismatch`. A
+repeat with the same request answers `Command-Replayed: true` with the original status
+and the body rebuilt from the rows its receipt names as they now stand; the repeat's
+staged file is removed and its reservation abandoned, so nothing is published twice.
+The receipt names the ingestion job (`ingestion_job`) for a new upload, the job
+(`duplicate_ingestion_job`) for an active or forced duplicate, and the reused data
+source (`data_source`) for a completed duplicate. Every answer, first or replayed,
+carries the receipt headers (`Command-Receipt-ID`, `Cache-Control: private, no-store`).
+Duplicate content under a new key keeps the rules above. The upload form sends its key
+through `useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry,
+and the demo-corpus seeder keeps one key per file across its rate-limit retries.

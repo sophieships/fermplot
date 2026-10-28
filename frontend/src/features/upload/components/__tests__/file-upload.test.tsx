@@ -11,6 +11,7 @@ const ingestionMocks = vi.hoisted(() => ({
   retry: vi.fn(),
 }));
 const inferFileKind = vi.hoisted(() => vi.fn());
+const plainUpload = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/api', () => ({
   apiClient: {
@@ -25,7 +26,7 @@ vi.mock('@/lib/api/endpoints/ingestions', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 
 vi.mock('@/lib/api/endpoints/upload', () => ({
-  uploadAPI: { inferFileKind },
+  uploadAPI: { inferFileKind, plain: plainUpload },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
 
 vi.mock('@/providers/auth-provider', () => ({
@@ -128,7 +129,7 @@ describe('FileUpload durable ingestion progress', () => {
     vi.useFakeTimers();
     vi.clearAllMocks();
     vi.mocked(apiClient.get).mockResolvedValue({ timezone: 'UTC' });
-    vi.mocked(apiClient.upload).mockResolvedValue(accepted);
+    plainUpload.mockResolvedValue(accepted);
     inferFileKind.mockResolvedValue({ file_kind: 'timeseries' });
     ingestionMocks.get.mockResolvedValue(job('pending'));
     ingestionMocks.retry.mockResolvedValue({
@@ -147,7 +148,7 @@ describe('FileUpload durable ingestion progress', () => {
   });
 
   it('explains server storage exhaustion on a plain upload', async () => {
-    vi.mocked(apiClient.upload).mockRejectedValue(new APIError(409, 'Conflict', {
+    plainUpload.mockRejectedValue(new APIError(409, 'Conflict', {
       detail: { code: 'retained_capacity_exhausted' },
     }));
     renderUpload(<FileUpload scopeKey="user:workspace" />);
@@ -164,7 +165,7 @@ describe('FileUpload durable ingestion progress', () => {
     expect(screen.getByText(/safely stored/i)).toBeInTheDocument();
     expect(screen.queryByText('Ingestion complete')).not.toBeInTheDocument();
     expect(screen.queryByText('Upload Analysis Complete')).not.toBeInTheDocument();
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('timeseries');
   });
 
@@ -178,7 +179,7 @@ describe('FileUpload durable ingestion progress', () => {
       'Sample and assay results'
     );
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
   });
 
@@ -194,7 +195,7 @@ describe('FileUpload durable ingestion progress', () => {
 
     fireEvent.change(kind, { target: { value: 'assay' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
   });
 
@@ -289,7 +290,7 @@ describe('FileUpload durable ingestion progress', () => {
 
     expect(screen.queryByText('Upload queued')).not.toBeInTheDocument();
     expect(pollSignal?.aborted).toBe(true);
-    expect(apiClient.upload).toHaveBeenCalledTimes(1);
+    expect(plainUpload).toHaveBeenCalledTimes(1);
   });
 
   it('renders a safe terminal failure and resumes polling after retry', async () => {

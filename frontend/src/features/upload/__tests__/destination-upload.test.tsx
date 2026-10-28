@@ -12,6 +12,7 @@ const mocks = vi.hoisted(() => ({
   ingestionGet: vi.fn(),
   ingestionRetry: vi.fn(),
   toDestination: vi.fn(),
+  plain: vi.fn(),
   inferFileKind: vi.fn(),
   experimentList: vi.fn(),
   experimentGet: vi.fn(),
@@ -28,6 +29,7 @@ vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: {
     limits: vi.fn(),
     toDestination: mocks.toDestination,
+    plain: mocks.plain,
     inferFileKind: mocks.inferFileKind,
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
@@ -41,7 +43,6 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
-import { apiClient } from '@/lib/api';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const experimentId = 'ffffffff-1111-4222-8333-444444444444';
@@ -271,7 +272,7 @@ describe('Upload into a planned unit', () => {
     expect(formData.has('run_id')).toBe(false);
     expect(key).toMatch(/^ui-/);
     expect(etag).toBe(`"experiment:${experimentId}:3"`);
-    expect(apiClient.upload).not.toHaveBeenCalled();
+    expect(mocks.plain).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
     expect(screen.getByTestId('destination-queued')).toHaveTextContent(
       'waiting to be ingested into Reactor A of Glucose feed screen'
@@ -591,7 +592,7 @@ describe('Upload into a planned unit', () => {
   });
 
   it('leaves the ordinary upload untouched when no destination is chosen', async () => {
-    vi.mocked(apiClient.upload).mockResolvedValue({
+    mocks.plain.mockResolvedValue({
       file_id: null,
       data_source_id: '99999999-1111-4222-8333-444444444444',
       run_id: runId,
@@ -615,7 +616,7 @@ describe('Upload into a planned unit', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     });
 
-    const formData = vi.mocked(apiClient.upload).mock.calls[0][1] as FormData;
+    const formData = mocks.plain.mock.calls[0][0] as FormData;
     expect(formData.has('destination')).toBe(false);
     expect(mocks.toDestination).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();

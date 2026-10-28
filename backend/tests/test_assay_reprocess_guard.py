@@ -47,7 +47,7 @@ def _ingest_assay_upload(client, headers, monkeypatch, tmp_path, run_name: str, 
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
         files={"file": ("assay.csv", io.BytesIO(csv.encode()), "text/csv")},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert response.status_code == 202, response.text
     accepted = response.json()
@@ -81,7 +81,7 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
         db.commit()
     if forced:
         response = client.post(
-            "/api/upload", headers=headers,
+            "/api/upload", headers=keyed(headers),
             data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay",
                   "force_reprocess": "true"},
             files={"file": ("assay.csv", io.BytesIO(ASSAY_CSV.encode()), "text/csv")},
@@ -125,7 +125,7 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
         f"S-1,{9 if conflict else 8},Reconciled,do,2,%\n"
     )
     response = client.post(
-        "/api/upload", headers=headers,
+        "/api/upload", headers=keyed(headers),
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
         files={"file": ("second.csv", io.BytesIO(csv.encode()), "text/csv")},
     )
@@ -285,7 +285,7 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
     else:
         csv = header + "S-1,9,2025-01-01T09:00:00Z,glucose,4.2,g/L\n"
         response = client.post(
-            "/api/upload", headers=headers,
+            "/api/upload", headers=keyed(headers),
             data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
             files={"file": ("different-instant.csv", io.BytesIO(csv.encode()), "text/csv")},
         )
@@ -316,7 +316,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
     headers = _api_key(monkeypatch, "legacy-timeseries-assay-key")
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     response = client.post(
-        "/api/upload", headers=headers, data={"timezone": "UTC"},
+        "/api/upload", headers=keyed(headers), data={"timezone": "UTC"},
         files={"file": ("historical.csv", io.BytesIO(
             b"Time (h),Glucose (g/L)\n0,13.0\n2,15.0\n"
         ), "text/csv")},
