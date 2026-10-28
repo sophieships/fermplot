@@ -278,10 +278,10 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     pytest.param("preview-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor sort; #1606")),
     pytest.param("refresh-empty-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty preparation; #1606")),
     pytest.param("version-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: nonempty factors; #1606")),
-    pytest.param("create-table-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: create treatment grouping; issue TBD")),
-    pytest.param("preview-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview nonempty factors; issue TBD")),
-    pytest.param("refresh-zero-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: zero preparation; issue TBD")),
-    pytest.param("version-block-sort-with-response", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing sorts; issue TBD")),
+    pytest.param("create-table-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: create treatment grouping; #1606")),
+    pytest.param("preview-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview nonempty factors; #1606")),
+    pytest.param("refresh-zero-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: zero preparation; #1606")),
+    pytest.param("version-block-sort-with-response", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing sorts; #1606")),
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
