@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
 from app.models.domain import Run
+from app.workers.response_supervisor import _has_null_text
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -108,13 +109,15 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     if pin["status"] == 500:
         if pin["method"] == "DELETE":
             trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["id"] in ("runs-38", "runs-39"):
-            trigger = "\x00" in (case.query or {}).get("anomaly_profile", "")
+        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47"):
+            trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
-        elif pin["id"] == "runs-43":
+        elif pin["id"] in ("runs-43", "runs-49"):
             metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
-            trigger = isinstance(metadata, dict) and any("\x00" in key for key in metadata)
+            trigger = isinstance(metadata, dict) and _has_null_text(metadata)
+        elif pin["id"] == "runs-50":
+            trigger = isinstance(case.body, dict) and "phase_type" in case.body and case.body["phase_type"] is None
         else:
             field = next(key for key, value in pin["body"].items() if isinstance(value, str) and "\x00" in value)
             trigger = isinstance(case.body, dict) and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
