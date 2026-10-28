@@ -23,6 +23,7 @@ EXPORT_INPUTS = (
 # The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
     "Makefile",
+    "make/gates.mk",
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",
