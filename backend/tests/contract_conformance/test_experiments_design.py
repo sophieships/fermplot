@@ -76,10 +76,15 @@ def test_experiments_design(operation, series_study, design_world, ids):
         existing_ids.update(_reference_ids(client.get(
             f"/api/experiments/{experiment_id}/{resource}"
         ).json()))
+    response_ids = set()
+    if operation.path.endswith("/matrix"):
+        responses = client.get(f"/api/experiments/{experiment_id}/responses")
+        assert responses.status_code == 200, responses.text
+        response_ids = {row["id"] for row in responses.json()["responses"]}
     known = (
         ("undeclared-status", lambda case, response: _missing_resource(case, response, existing_ids)),
         ("undeclared-status", lambda case, response: _missing_matrix_reference(
-            case, response, {str(series_study.run_ids[0])},
+            case, response, {str(series_study.run_ids[0])}, response_ids,
         )),
         *KNOWN,
     )
@@ -136,13 +141,16 @@ def _missing_resource(case, response, existing_ids):
     return bool(references - existing_ids)
 
 
-def _missing_matrix_reference(case, response, reference_ids):
+def _missing_matrix_reference(case, response, reference_ids, response_ids):
+    query = case.query or {}
+    missing = set(query.get("reference_run_ids") or []) - reference_ids
+    missing.update(set(query.get("response_ids") or []) - response_ids)
     return (
         case.method == "GET"
         and case.operation.path == "/api/experiments/{experiment_id}/matrix"
         and response.status_code == 404
         and response.json() == {"detail": {"code": "not_found"}}
-        and bool(set((case.query or {}).get("reference_run_ids") or []) - reference_ids)
+        and bool(missing)
     )
 
 
@@ -308,5 +316,14 @@ def test_pin_design_matrix_missing_reference(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "reference_run_ids": ["00000000-0000-0000-0000-000000000001"],
+    })
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix response returns 404; issue TBD")
+def test_pin_design_matrix_missing_response(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
+    case, client = _pin_case(operation, series_study, design_world, query={
+        "response_ids": [str(uuid4())],
     })
     check_case(case, client)
