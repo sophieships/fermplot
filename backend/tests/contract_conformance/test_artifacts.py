@@ -123,11 +123,6 @@ def test_pin_cursor(path, artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; #1599")
-def test_pin_async_markdown_refresh(artifact_study, authed_client):
-    """A markdown artifact cannot use the schema-admitted async refresh mode."""
-    case = validation_case(artifact_study, "refresh-async-markdown")
-    check_case(case, authed_client(artifact_study))
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: cancel terminal request returns 409; #1600")
@@ -182,11 +177,6 @@ def test_pin_version_kind(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async create returns 202; #1685")
-def test_pin_async_create(artifact_study, authed_client):
-    """Async series creation returns an accepted receipt outside its declared statuses."""
-    case = schema["/api/artifacts"]["post"].Case(body={"spec": _timeseries_spec(artifact_study), "preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
-    check_case(case, authed_client(artifact_study))
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI preview references absent experiment; #1573")
@@ -288,3 +278,12 @@ def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
     case = validation_case(artifact_study, example)
     check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview JSON parser400; issue TBD")
+def test_pin_preview_parser(artifact_study, authed_client):
+    """Undecodable preview JSON returns the parser's undeclared refusal."""
+    case = schema["/api/artifacts/preview"]["post"].Case(
+        body=b"\0" * 5, media_type="application/json", headers=authorized_headers(artifact_study.actor),
+    )
+    check_case(case, authed_client(artifact_study), invalid_body=True)

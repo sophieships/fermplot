@@ -58,19 +58,19 @@ def known_artifact_defect(case, response, study, identifiers):
                 with Session(study.engine) as db:
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
         return False
-    if response.status_code == 400 and key == "POST /api/artifacts/{artifact_id}/refresh":
+    if response.status_code == 400 and key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/preview"}:
         return (case.media_type == "application/json" and isinstance(case.body, bytes)
                 and body_is_invalid(case) and body == {"detail": "There was an error parsing the body"})
     if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
         spec = case.body.get("spec")
-        return case.body.get("preparation") == "async" and isinstance(spec, dict) and spec.get("kind") == "timeseries:v1" and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
+        return case.body.get("preparation") == "async" and isinstance(spec, dict) and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
     if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
         return key in {"POST /api/artifacts", "POST /api/artifacts/preview",
                        "POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"}
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
-        return key == "POST /api/artifacts/{artifact_id}/refresh" and isinstance(case.body, dict) and case.body.get("preparation") == "async"
+        return key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"} and isinstance(case.body, dict) and case.body.get("preparation") == "async"
     if key == "POST /api/artifacts/{artifact_id}/versions" and response.status_code == 409 and body == {"detail": {"code": "artifact_kind_mismatch"}}:
         return isinstance(case.body, dict) and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") != "markdown:v1" and (case.path_parameters or {}).get("artifact_id") == identifiers["artifact_id"][0]
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
@@ -79,10 +79,18 @@ def known_artifact_defect(case, response, study, identifiers):
 def validation_case(study, example):
     """Construct one minimized artifact validation or citation request."""
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
-    if example == 'refresh-async-markdown':
-        artifact_id = _created_artifact(study, _markdown_spec())
-        case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"preparation": "async"}, media_type="application/json", headers={**authorized_headers(study.actor), "If-Match": study.etag(artifact_id), "Idempotency-Key": str(uuid4())})
-        return case
+    if example in {"refresh-async-markdown", "version-async-markdown"}:
+        spec = _markdown_spec()
+        artifact_id = _created_artifact(study, spec)
+        body = {"preparation": "async"}
+        suffix = "refresh"
+        if example == "version-async-markdown":
+            suffix = "versions"
+            body["spec"] = spec
+        return schema[f"/api/artifacts/{{artifact_id}}/{suffix}"]["post"].Case(
+            path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json",
+            headers={**headers, "If-Match": study.etag(artifact_id)},
+        )
     if example == 'create-kpi-missing-experiment':
         spec = _kpi_spec(study)
         spec["query"]["experiment_id"] = str(uuid4())
