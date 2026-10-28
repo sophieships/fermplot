@@ -197,11 +197,12 @@ def _unassign_whitespace(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
         and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
+        and response.status_code == 422
         and (not case.body["reason"].strip() or (
             len(case.body["reason"]) > 2000
             and response.json() == {"detail": {"code": "design_validation_failed",
                 "errors": [{"pointer": "/reason", "code": "string_too_long"}], "error_total": 1}}
-        )) and response.status_code == 422
+        ))
         and isinstance(response.json().get("detail"), dict)
         and response.json()["detail"].get("code") == "design_validation_failed"
     )
