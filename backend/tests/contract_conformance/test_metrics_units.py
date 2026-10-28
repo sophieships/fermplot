@@ -316,7 +316,7 @@ def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client)
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric creation malformed JSON 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric creation malformed JSON 400; #1561")
 def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     check_case(operation.Case(body=b"\x80", media_type="application/json",
