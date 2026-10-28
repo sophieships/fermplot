@@ -294,7 +294,7 @@ def test_pin_update_missing_submetric(series_study, catalogue_admin, authed_clie
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric display name contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric display name contains NUL; #1690")
 def test_pin_create_nul_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -304,7 +304,7 @@ def test_pin_create_nul_name(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: submetric lookup code contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: submetric lookup code contains NUL; #1701")
 def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
