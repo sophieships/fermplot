@@ -14,7 +14,7 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
-from tests.screening_fixtures import _culture_csv, _mapping, _preview, _study
+from tests.screening_fixtures import _commit, _culture_csv, _mapping, _preview, _publish, _study
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="screening") + operations(tag="upload")
@@ -41,6 +41,16 @@ def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_sta
     assert preview.status_code == 200, preview.text
     body = preview.json()
     assert body["batch_id"] is not None, body
+    published_experiment_id = _study(series_study.engine, placements=["P1/A01"])
+    published_preview = _preview(
+        client, published_experiment_id, _culture_csv(["A01"]), _mapping(series_study.catalogue)
+    )
+    assert published_preview.status_code == 200, published_preview.text
+    published_body = published_preview.json()
+    accepted = _commit(client, published_body, key=str(uuid4()))
+    assert accepted.status_code == 202, accepted.text
+    outcome = _publish(series_study.engine)
+    assert outcome.state == "published", outcome
     csv_path = write_csv("timestamp,temperature\n2026-01-01T00:00:00Z,25\n")
     for path, kind, media in (
         (Path(csv_path), "timeseries", "text/csv"),
@@ -52,13 +62,14 @@ def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_sta
             data={"file_kind": kind, "timezone": "UTC"},
         )
         assert response.status_code == 202, response.text
-    return client, experiment_id, body
+    return client, experiment_id, body, published_body
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_screening_upload(operation, series_study, screening_world, ids):
-    client, experiment_id, preview = screening_world
-    identifiers = ids(series_study, experiment_id=experiment_id, batch_id=preview["batch_id"])
+    client, experiment_id, preview, published = screening_world
+    batch = published if operation.path.endswith("/result") else preview
+    identifiers = ids(series_study, experiment_id=experiment_id, batch_id=batch["batch_id"])
     headers = authorized_headers(series_study.actor)
 
     def prepare(case, client):
