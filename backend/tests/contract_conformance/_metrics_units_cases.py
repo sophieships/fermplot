@@ -182,4 +182,3 @@ def _disposable_target(study, operation):
         db.add(target)
         db.commit()
         return ("metric_id", str(target.id)) if "metric_id" in operation.path else ("code", target.code)
-
