@@ -241,8 +241,42 @@ PIN_CASES += [
 PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"file_id": str(uuid4())}))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance: response violates golden schema; issue TBD")
-@pytest.mark.parametrize("pin,key,query,body", PIN_CASES, ids=[pin[0] for pin in PIN_CASES])
+PIN_REASONS = {
+    'sample-list-dates': "contract-conformance body-schema: #1628",
+    'sample-dates': "contract-conformance body-schema: #1628",
+    'assay-cursor-error': "contract-conformance body-schema: #1621",
+    'sample-cursor-error': "contract-conformance body-schema: #1627",
+    'assay-quality-error': "contract-conformance body-schema: #1621",
+    'metric-quality-error': "contract-conformance body-schema: #1619",
+    'recompute-quality-error': "contract-conformance body-schema: #1619",
+    'analysis-quality-error': "contract-conformance body-schema: #1619",
+    'assay-metric-error': "contract-conformance body-schema: #1625",
+    'duplicate-sample': "contract-conformance undeclared-status: #1626",
+    'assay-offset-overflow': "contract-conformance server-error: #1622",
+    'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
+    'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
+    'missing-list_run_derived_metrics_api_runs__run_id__derived_metrics_get': "contract-conformance undeclared-status: #1623",
+    'missing-recompute_run_derived_metrics_api_runs__run_id__derived_metrics_recompute_post': "contract-conformance undeclared-status: #1624",
+    'missing-list_run_samples_api_runs__run_id__samples_get': "contract-conformance undeclared-status: #1629",
+    'missing-create_run_sample_api_runs__run_id__samples_post': "contract-conformance undeclared-status: #1632",
+    'missing-get_sample_api_samples__sample_id__get': "contract-conformance undeclared-status: #1630",
+    'missing-list_sample_assay_results_api_samples__sample_id__assay_results_get': "contract-conformance undeclared-status: #1630",
+    'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
+    'missing-analysis-input': "contract-conformance undeclared-status: #1618",
+    'sample-offset-overflow': "contract-conformance server-error: #1633",
+    'analysis-offset-overflow': "contract-conformance server-error: #1634",
+    'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
+    'analysis-parameter-nul': "contract-conformance server-error: #1635",
+    'recompute-parameter-nul': "contract-conformance server-error: #1635",
+    'sample-time-source-length': "contract-conformance server-error: #1636",
+}
+
+
+@pytest.mark.parametrize("pin,key,query,body", [
+    pytest.param(*case, id=case[0],
+                 marks=pytest.mark.xfail(strict=True, reason=PIN_REASONS[case[0]]))
+    for case in PIN_CASES
+])
 def test_pin_samples_analysis(pin, key, query, body, lane_world):
     """Pin one minimized response-contract defect without a broad exclusion."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
