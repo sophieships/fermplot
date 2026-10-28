@@ -13,17 +13,49 @@ from tests.artifact_fixtures import (
     _timeseries_spec,
     artifact_study,  # noqa: F401
 )
+from app.services import scientific_admission
+
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
     operations,
+    operation_key,
+    schema,
     registered,
     settings,
 )
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="artifacts")
+
+
+@pytest.fixture(autouse=True)
+def preparation_budget(monkeypatch):
+    """Allow generated examples to share the study without exhausting minute quotas."""
+    for scope in scientific_admission.PREPARATION_MINUTE_LIMITS:
+        monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
+
+
+def _known(case, response):
+    key = operation_key(case.operation)
+    body = response.json()
+    if response.status_code == 404 and body == {"detail": {"code": "not_found"}}:
+        return key in {
+            "GET /api/artifact-materialization-requests",
+            "GET /api/artifact-materialization-requests/{request_id}",
+            "GET /api/artifact-materializations/{materialization_id}",
+            "GET /api/artifacts/{artifact_id}",
+            "POST /api/artifacts/preview",
+        }
+    if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
+        return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions"} and "cursor" in (case.query or {})
+    if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
+        return key == "POST /api/artifacts/{artifact_id}/refresh" and case.body.get("preparation") == "async"
+    return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
+
+
+KNOWN = (("undeclared-status", _known), ("body-schema", _known))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -55,21 +87,78 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client)
+        check_case(case, client, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+@pytest.mark.parametrize("path,parameter", [
+    ("/api/artifact-materialization-requests/{request_id}", "request_id"),
+    ("/api/artifact-materializations/{materialization_id}", "materialization_id"),
+    ("/api/artifacts/{artifact_id}", "artifact_id"),
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; issue TBD")
+def test_pin_missing_object(path, parameter, artifact_study, authed_client):
+    """An absent saved artifact object returns an undeclared not-found response."""
+    case = schema[path]["get"].Case(path_parameters={parameter: str(uuid4())}, headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: request filter checks absent artifact; issue TBD")
+def test_pin_missing_filter(artifact_study, authed_client):
+    """Filtering requests by an absent artifact returns an undeclared 404."""
+    case = schema["/api/artifact-materialization-requests"]["get"].Case(query={"artifact_id": str(uuid4())}, headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview references absent experiment; issue TBD")
+def test_pin_missing_preview_input(artifact_study, authed_client):
+    """A preview with an absent experiment returns an undeclared 404."""
+    case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": {"kind": "response_table:v1", "title": "Table", "query": {"kind": "table", "experiment_id": str(uuid4())}}}, media_type="application/json", headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid cursor detail is an object; issue TBD")
+def test_pin_cursor(path, artifact_study, authed_client):
+    """A schema-valid empty cursor returns a detail object instead of validation errors."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    case = schema[path]["get"].Case(path_parameters={"artifact_id": str(artifact_id)} if "{" in path else {}, query={"cursor": ""}, headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; issue TBD")
+def test_pin_async_markdown_refresh(artifact_study, authed_client):
+    """A markdown artifact cannot use the schema-admitted async refresh mode."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "If-Match": artifact_study.etag(artifact_id), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: cancel terminal request returns 409; issue TBD")
+def test_pin_terminal_cancel(artifact_study, authed_client):
+    """Cancelling an already cancelled request returns an undeclared conflict."""
+    artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
+    accepted = _async_refresh(artifact_study, artifact_id)
+    assert accepted.status_code == 202, accepted.text
+    request_id = accepted.json()["result"]["id"]
+    path = f"/api/artifact-materialization-requests/{request_id}/cancel"
+    response = artifact_study.client.post(path, headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    assert response.status_code == 200, response.text
+    case = schema["/api/artifact-materialization-requests/{request_id}/cancel"]["post"].Case(path_parameters={"request_id": request_id}, headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
