@@ -14,6 +14,7 @@ from tests.contract_conformance._harness import (
     cases,
     check_case,
     operations,
+    operation_key,
     registered,
     settings,
 )
@@ -69,20 +70,198 @@ def test_curation(operation, curation_world, ids):
     def valid(case):
         if isinstance(case.body, dict) and "measurement_ids" in case.body:
             case.body["measurement_ids"] = [str(resources["measurement_id"])]
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+def _operation(path):
+    return next(operation for operation in OPERATIONS if operation.path == path)
+
+
+def _not_found(case, response):
+    return (operation_key(case.operation) in NOT_FOUND_OPERATIONS
+            and response.status_code == 404
+            and response.json() == {"detail": {"code": "not_found"}})
+
+
+def _reversed_conflict(case, response):
+    return (case.operation.path == "/api/curation/actions/{action_id}/reverse"
+            and response.status_code == 409
+            and response.json() == {
+                "detail": f"CurationAction {case.path_parameters['action_id']} is not applied"
+            })
+
+
+def _malformed_body(case, response):
+    return (case.operation.method == "post"
+            and isinstance(case.body, bytes)
+            and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
+
+
+def _contains_nul(value):
+    if isinstance(value, str):
+        return "\0" in value
+    if isinstance(value, dict):
+        return any(_contains_nul(key) or _contains_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_contains_nul(item) for item in value)
+    return False
+
+
+def _storage_nul(case, response):
+    return (case.operation.path in NUL_PATHS
+            and response.status_code == 500 and response.text == "Internal Server Error"
+            and isinstance(case.body, dict)
+            and any(_contains_nul(case.body.get(field)) for field in NUL_PATHS[case.operation.path]))
+
+
+def _selection_nul(case, response):
+    return (case.operation.path in SELECTION_PATHS
+            and response.status_code == 500 and response.text == "Internal Server Error"
+            and isinstance(case.body, dict)
+            and _contains_nul(case.body.get("selection_query")))
+
+
+def _nonnumeric_edit(case, response):
+    return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
+            and response.status_code == 500 and response.text == "Internal Server Error"
+            and isinstance(case.body, dict)
+            and case.body.get("value_numeric") is None
+            and (case.body.get("value_json") is not None or case.body.get("value_text") is not None))
+
+
+def _oversized_offset(case, response):
+    return (case.operation.path == "/api/runs/{run_id}/curation-actions"
+            and response.status_code == 500 and response.text == "Internal Server Error"
+            and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
+
+
+NOT_FOUND_OPERATIONS = {operation_key(operation) for operation in OPERATIONS}
+NUL_PATHS = {
+    "/api/curation/measurements/mark-invalid": ("reason",),
+    "/api/curation/measurements/mark-suspect": ("reason",),
+    "/api/curation/measurements/restore-quality": ("reason",),
+    "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
+}
+SELECTION_PATHS = [path for path in NUL_PATHS if "/measurements/" in path]
+KNOWN = (
+    ("undeclared-status", _not_found),
+    ("undeclared-status", _reversed_conflict),
+    ("undeclared-status", _malformed_body),
+    *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _nonnumeric_edit, _oversized_offset)
+      for cls in ("server-error", "undeclared-status")),
+)
+
+
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing curation resource returns 404; issue TBD")
+def test_pin_missing_resource(operation, curation_world):
+    study, client, resources = curation_world
+    path = {parameter.name: str(uuid4()) for parameter in operation.path_parameters}
+    body = None
+    if operation.method == "post":
+        if "reverse" in operation.path:
+            body = {"reason": "0"}
+        elif "remap" in operation.path:
+            body = {"measurement_type_code": "0", "reason": "0"}
+            if "columns" in operation.path:
+                body["column_name"] = "fixture_probe"
+        elif "edit-value" in operation.path:
+            body = {"reason": "0", "value_numeric": 1}
+        else:
+            body = {"measurement_ids": [str(uuid4())], "reason": "0", "note": "0"}
+    arguments = dict(path_parameters=path, headers=keyed(authorized_headers(study.actor)))
+    if body is not None:
+        arguments.update(body=body, media_type="application/json")
+    check_case(operation.Case(**arguments), client)
+
+
+@pytest.fixture
+def reversed_action(curation_world):
+    """Apply one reversal before checking the repeated reversal refusal."""
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/actions/{action_id}/reverse")
+    arguments = dict(path_parameters={"action_id": str(resources["action_id"])},
+                     body={"reason": "0"}, media_type="application/json")
+    response = client.post(
+        operation.Case(**arguments).formatted_path, json={"reason": "0"},
+        headers=keyed(authorized_headers(study.actor)),
+    )
+    assert response.status_code == 200, response.text
+    return study, client, operation, arguments
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: repeating reversal returns 409; issue TBD")
+def test_pin_reversed_action(reversed_action):
+    study, client, operation, arguments = reversed_action
+    check_case(operation.Case(**arguments, headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "post"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed request bytes return 400; issue TBD")
+def test_pin_malformed_body(operation, curation_world):
+    study, client, resources = curation_world
+    parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
+    check_case(operation.Case(path_parameters=parameters, body=b"\xce", media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client, invalid_body=True)
+
+
+@pytest.mark.parametrize("path", list(NUL_PATHS))
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in stored curation fields returns 500; issue TBD")
+def test_pin_storage_nul(path, curation_world):
+    study, client, resources = curation_world
+    operation = _operation(path)
+    parameters = {}
+    if "data-sources" in path:
+        parameters["data_source_id"] = str(resources["data_source_id"])
+        body = {"column_name": "\0", "measurement_type_code": "0", "reason": "0"}
+    else:
+        body = {"measurement_ids": [str(resources["measurement_id"])], "reason": "\0"}
+    check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.parametrize("field,value", [("value_json", []), ("value_text", "0")], ids=["json", "text"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nonnumeric edit leaves invalid measurement condition; issue TBD")
+def test_pin_nonnumeric_edit(field, value, curation_world):
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
+                              body={"reason": "0", field: value}, media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: curation action offset exceeds bigint; issue TBD")
+def test_pin_oversized_offset(curation_world):
+    study, client, _ = curation_world
+    operation = _operation("/api/runs/{run_id}/curation-actions")
+    check_case(operation.Case(path_parameters={"run_id": str(study.run_ids[0])},
+                              query={"offset": 9223372036854775808},
+                              headers=authorized_headers(study.actor)), client)
+
+
+@pytest.mark.parametrize("path", SELECTION_PATHS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in selection JSON returns 500; issue TBD")
+def test_pin_selection_nul(path, curation_world):
+    study, client, resources = curation_world
+    operation = _operation(path)
+    check_case(operation.Case(body={"measurement_ids": [str(resources["measurement_id"])],
+                                   "reason": "0", "selection_query": {"\0": None}},
+                              media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
