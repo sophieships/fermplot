@@ -153,10 +153,13 @@ PIN_CASES = [
 ] + [(op, "queued") for op in OPERATIONS if op.definition.raw["operationId"] == "create_report_export"]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance response mismatch; issue TBD")
 @pytest.mark.parametrize("operation,kind", [
-    pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}")
-    for op, kind in PIN_CASES
+    pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}",
+                 marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance response mismatch"))
+    for (op, kind), issue in zip(PIN_CASES, (
+        1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607,
+    ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
     study, client, publication_id, export_id = report_world
