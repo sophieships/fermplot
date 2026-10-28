@@ -86,12 +86,7 @@ def known_artifact_defect(case, response, study, identifiers):
 def validation_case(study, example):
     """Construct one minimized artifact validation or citation request."""
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
-    if example in {"refresh-async-markdown", "version-async-markdown"}:
-        spec = _markdown_spec()
-        artifact_id = _created_artifact(study, spec)
-        body = {"preparation": "async"}
-        suffix = "refresh"
-        if example == "create-markdown-missing-citation":
+    if example == "create-markdown-missing-citation":
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
         return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
@@ -101,7 +96,12 @@ def validation_case(study, example):
         spec = _markdown_spec()
         spec["title"] = "\x00"
         return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers=headers)
-    if example == "version-async-markdown":
+    if example in {"refresh-async-markdown", "version-async-markdown"}:
+        spec = _markdown_spec()
+        artifact_id = _created_artifact(study, spec)
+        body = {"preparation": "async"}
+        suffix = "refresh"
+        if example == "version-async-markdown":
             suffix = "versions"
             body["spec"] = spec
         return schema[f"/api/artifacts/{{artifact_id}}/{suffix}"]["post"].Case(
