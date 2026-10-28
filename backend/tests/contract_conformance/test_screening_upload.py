@@ -156,7 +156,7 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
         invalid()
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping refusal; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping refusal; #1677")
 def test_pin_screening_mapping(screening_world):
     client, experiment_id, _, _ = screening_world
     operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
@@ -170,7 +170,7 @@ def test_pin_screening_mapping(screening_world):
     pytest.param("/result", id="result"),
     pytest.param("/commit", id="commit"),
 ])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing batch; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing batch; #1678")
 def test_pin_screening_missing_batch(upload_environment, suffix):
     operation = next(op for op in OPERATIONS if op.path == f"/api/imports/{{batch_id}}{suffix}")
     kwargs = {"path_parameters": {"batch_id": str(uuid4())}}
@@ -181,7 +181,7 @@ def test_pin_screening_missing_batch(upload_environment, suffix):
     check_case(operation.Case(**kwargs), upload_environment)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: manifest mismatch; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: manifest mismatch; #1679")
 def test_pin_screening_manifest(screening_world):
     client, _, preview, _ = screening_world
     operation = next(op for op in OPERATIONS if op.path.endswith("/commit"))
@@ -193,14 +193,18 @@ def test_pin_screening_manifest(screening_world):
 
 
 @pytest.mark.parametrize("body", [
-    pytest.param({"file": b""}, id="extension"),
-    pytest.param({"file": b"", "destination": "0"}, id="destination"),
-    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
-    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
+    pytest.param({"file": b""}, id="extension", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance undeclared-status: upload extension; #1680")),
+    pytest.param({"file": b"", "destination": "0"}, id="destination", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance body-schema: upload destination; #1681")),
+    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance body-schema: AMBR options on timeseries; #1681")),
+    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance body-schema: AMBR timezone; #1681")),
     pytest.param({"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
-                 id="ambr-options-station"),
+                 id="ambr-options-station", marks=pytest.mark.xfail(
+                     strict=True, reason="contract-conformance body-schema: AMBR station options; #1681")),
 ])
-@pytest.mark.xfail(strict=True, reason="contract-conformance upload refusals: status or body; issue TBD")
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
