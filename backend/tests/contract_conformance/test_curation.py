@@ -190,8 +190,23 @@ KNOWN = (
 )
 
 
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing curation resource returns 404; issue TBD")
+MISSING_ISSUES = {
+    "/api/curation/actions/{action_id}/reverse": 1652,
+    "/api/curation/data-sources/{data_source_id}/columns/remap-metric": 1653,
+    "/api/curation/measurements/deviation-note": 1654,
+    "/api/curation/measurements/mark-invalid": 1654,
+    "/api/curation/measurements/mark-suspect": 1654,
+    "/api/curation/measurements/restore-quality": 1654,
+    "/api/curation/measurements/{measurement_id}/edit-value": 1654,
+    "/api/curation/metric-mappings/{mapping_id}/remap": 1655,
+    "/api/runs/{run_id}/curation-actions": 1656,
+    "/api/runs/{run_id}/curation-metrics": 1638,
+}
+
+
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason=f"#{MISSING_ISSUES[op.path]}: undeclared curation resource 404"
+)) for op in OPERATIONS])
 def test_pin_missing_resource(operation, curation_world):
     study, client, resources = curation_world
     path = {parameter.name: str(uuid4()) for parameter in operation.path_parameters}
@@ -228,14 +243,14 @@ def reversed_action(curation_world):
     return study, client, operation, arguments
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: repeating reversal returns 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1657: repeated reversal returns undeclared 409")
 def test_pin_reversed_action(reversed_action):
     study, client, operation, arguments = reversed_action
     check_case(operation.Case(**arguments, headers=keyed(authorized_headers(study.actor))), client)
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "post"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed request bytes return 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1561: malformed request bytes return undeclared 400")
 def test_pin_malformed_body(operation, curation_world):
     study, client, resources = curation_world
     parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
@@ -243,8 +258,10 @@ def test_pin_malformed_body(operation, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client, invalid_body=True)
 
 
-@pytest.mark.parametrize("path", list(NUL_PATHS))
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in stored curation fields returns 500; issue TBD")
+@pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
+    strict=True, reason=("#1659: NUL in column query returns 500" if "data-sources" in path
+                         else "#1658: NUL fails curation action insertion")
+)) for path in NUL_PATHS])
 def test_pin_storage_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
@@ -262,7 +279,7 @@ def test_pin_storage_nul(path, curation_world):
 
 
 @pytest.mark.parametrize("field,value", [("value_json", []), ("value_text", "0")], ids=["json", "text"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nonnumeric edit leaves invalid measurement condition; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1660: nonnumeric edit violates measurement value condition")
 def test_pin_nonnumeric_edit(field, value, curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
@@ -271,7 +288,7 @@ def test_pin_nonnumeric_edit(field, value, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: curation action offset exceeds bigint; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1661: curation action offset exceeds bigint")
 def test_pin_oversized_offset(curation_world):
     study, client, _ = curation_world
     operation = _operation("/api/runs/{run_id}/curation-actions")
@@ -281,7 +298,7 @@ def test_pin_oversized_offset(curation_world):
 
 
 @pytest.mark.parametrize("path", SELECTION_PATHS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in selection JSON returns 500; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1658: NUL in selection JSON fails curation action insertion")
 def test_pin_selection_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
@@ -291,11 +308,12 @@ def test_pin_selection_nul(path, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.parametrize("path", [
+@pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
+    strict=True, reason=f"#{MISSING_ISSUES[path]}: missing remap target returns undeclared 404"
+)) for path in (
     "/api/curation/metric-mappings/{mapping_id}/remap",
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric",
-])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing remap metric or column returns 404; issue TBD")
+)])
 def test_pin_missing_remap_target(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
