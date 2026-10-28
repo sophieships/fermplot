@@ -92,26 +92,92 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
+    missing_batches = {identifiers.get("batch_id", (None, None))[1]}
+
+    def known_status(case, response):
+        detail = response.json().get("detail")
+        if response.status_code == 404:
+            return (case.path_parameters or {}).get("batch_id") in missing_batches and detail == {"code": "not_found"}
+        if operation.path.endswith("/commit"):
+            return response.status_code == 409 and detail == {"code": "manifest_digest_mismatch"}
+        return operation.path == "/api/upload" and response.status_code == 400 and detail == "Only CSV files are supported"
+
+    def known_body(case, response):
+        detail = response.json().get("detail")
+        if response.status_code != 422 or not isinstance(detail, dict):
+            return False
+        codes = ({"invalid_screening_mapping"} if operation.path.endswith("/imports/preview")
+                 else {"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
+                 if operation.path == "/api/upload" else set())
+        return detail.get("code") in codes
+
+    known = (("undeclared-status", known_status), ("body-schema", known_body))
+
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, known=known, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, known=known, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, known=known, prepare=prepare)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping refusal; issue TBD")
+def test_pin_screening_mapping(screening_world):
+    client, experiment_id, _, _ = screening_world
+    operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
+    check_case(operation.Case(path_parameters={"experiment_id": str(experiment_id)},
+                             body={"file": b"", "mapping": "0"},
+                             media_type="multipart/form-data"), client)
+
+
+@pytest.mark.parametrize("suffix", ["", "/result", "/commit"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing batch; issue TBD")
+def test_pin_screening_missing_batch(upload_environment, suffix):
+    operation = next(op for op in OPERATIONS if op.path == f"/api/imports/{{batch_id}}{suffix}")
+    kwargs = {"path_parameters": {"batch_id": str(uuid4())}}
+    if suffix == "/commit":
+        kwargs.update(body={"expected_context_revision": "0", "expected_record_revision": "0",
+                            "manifest_digest": "0" * 64, "mode": "sample_assay:v1"},
+                      media_type="application/json", headers={"Idempotency-Key": str(uuid4())})
+    check_case(operation.Case(**kwargs), upload_environment)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: manifest mismatch; issue TBD")
+def test_pin_screening_manifest(screening_world):
+    client, _, preview, _ = screening_world
+    operation = next(op for op in OPERATIONS if op.path.endswith("/commit"))
+    check_case(operation.Case(
+        path_parameters={"batch_id": preview["batch_id"]},
+        headers={"Idempotency-Key": str(uuid4())}, media_type="application/json",
+        body={"expected_context_revision": "0", "expected_record_revision": "0",
+              "manifest_digest": "0" * 64, "mode": "sample_assay:v1"}), client)
+
+
+@pytest.mark.parametrize("body", [
+    {"file": b""},
+    {"file": b"", "destination": "0"},
+    {"file": b"", "ambr_options": "0"},
+    {"file": b"", "file_kind": "ambr250_station"},
+    {"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance upload refusals: status or body; issue TBD")
+def test_pin_upload_refusals(upload_environment, body):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload")
+    check_case(operation.Case(body=body, media_type="multipart/form-data"), upload_environment)
