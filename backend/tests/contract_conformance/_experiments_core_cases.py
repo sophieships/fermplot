@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     Experiment, ExperimentCompletionSnapshot, ExperimentDesignUnit, ExperimentReferenceRun,
-    ExperimentResponseDefinition, Run, WorkspaceMembership,
+    ExperimentResponseDefinition, FactorDefinition, Run, WorkspaceMembership,
 )
 from tests.contract_conformance._harness import operation_key
 
@@ -85,7 +85,8 @@ def _not_found(case, response, *, identifiers, engine):
                 return True
             if key.endswith("/duplicate"):
                 return any(absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
-                           for unit_id in (body.get("unit_ids") or []))
+                           for unit_id in [*(body.get("unit_ids") or []),
+                                           *(body.get("sample_role_overrides") or {})])
             return False
         if key == "POST /api/experiments/move-runs":
             return any(
@@ -113,7 +114,10 @@ def _not_found(case, response, *, identifiers, engine):
                 ).first() is None
                 for run_id in (query.get("reference_run_ids") or [])
             ) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
-                     for response_id in (query.get("response_ids") or []))
+                     for response_id in (query.get("response_ids") or [])) or (
+                         query.get("condition_kind") == "planned"
+                         and absent(FactorDefinition, query.get("factor_id"), experiment_id=path.get("experiment_id"))
+                     )
     return False
 
 
@@ -157,14 +161,16 @@ def _transition_conflict(case, response):
 def _storage_nul(case, response):
     return (
         ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
-          and isinstance(case.body, dict) and isinstance(case.body.get("name"), str)
-          and "\x00" in case.body["name"])
+          and isinstance(case.body, dict)
+          and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
+                  for field in ("name", "description")))
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
          or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
-             and isinstance(case.body, dict) and isinstance(case.body.get("description"), str)
-             and "\x00" in case.body["description"])
+             and isinstance(case.body, dict)
+             and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
+                     for field in ("name", "description")))
          or (case.operation.path in {"/api/experiments", "/api/experiments/facets", "/api/experiments/owners"}
              and "\x00" in (case.query or {}).get("search", "")))
         and response.status_code == 500 and response.text == "Internal Server Error"
@@ -191,10 +197,21 @@ def _unassign_whitespace(case, response):
     )
 
 
+
+def _unassign_invalid_json(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
+        and isinstance(case.body, bytes) and response.status_code == 422
+        and response.json() == {"detail": {"code": "design_validation_failed",
+            "errors": [{"pointer": "/0", "code": "json_invalid"}], "error_total": 1}}
+    )
+
+
 KNOWN = (
     ("undeclared-status", _malformed_create),
     ("server-error", _overflow), ("undeclared-status", _overflow),
     ("body-schema", _batch_validation), ("body-schema", _unassign_whitespace),
+    ("body-schema", _unassign_invalid_json),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
     ("server-error", _storage_nul), ("undeclared-status", _storage_nul),

@@ -323,6 +323,11 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
     pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
     pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1578")),
+    pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
@@ -339,6 +344,14 @@ def test_pin_experiments_core_final_branches(candidate, series_study, authed_cli
             {"reason": "\u0085"}, {}),
         "summary-response-missing": ("GET /api/experiments/{experiment_id}/summary", None,
             {"response_ids": [missing]}),
+        "create-description-nul": ("POST /api/experiments",
+            {"name": "0", "experiment_type": "other", "description": "\x00"}, {}),
+        "patch-name-nul": ("PATCH /api/experiments/{experiment_id}", {"name": "\x00"}, {}),
+        "duplicate-override-missing": ("POST /api/experiments/{experiment_id}/duplicate",
+            {"name": "0", "sample_role_overrides": {missing: "blank"}}, {}),
+        "unassign-invalid-json": ("POST /api/experiments/{experiment_id}/runs/{run_id}/unassign", b"\x00", {}),
+        "summary-factor-missing": ("GET /api/experiments/{experiment_id}/summary", None,
+            {"condition_kind": "planned", "factor_id": missing}),
     }
     key, body, query = requests[candidate]
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
