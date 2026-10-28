@@ -9,13 +9,11 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import upload
-from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
-from app.models.domain import DataSource, MeasurementType, MetricMapping, Role, WorkspaceMembership
+from app.models.domain import DataSource, MetricMapping
 from app.workers.ingestion import IngestionWorker
 from tests.contract_conformance._harness import (
     authorized_headers, cases, check_case, operation_key, operations, registered, schema, settings,
 )
-from tests.test_dimensionless_review_api import register_unitless_plan
 from tests.upload_fixtures import _plain_upload, _upload_capacity
 
 pytestmark = pytest.mark.integration
@@ -24,19 +22,9 @@ OPERATIONS = [op for tag in ("metric-mappings", "ingestion", "data", "catalogue"
 
 
 @pytest.fixture
-def ingestion_study(series_study, authed_client, principal_factory, monkeypatch, tmp_path, write_csv):
-    """Upload and ingest a real source under persisted workspace-admin authority."""
+def ingestion_study(series_study, authed_client, monkeypatch, tmp_path, write_csv):
+    """Upload and ingest a real source in the shared study workspace."""
     study = series_study
-    with Session(study.engine) as db:
-        membership = db.get(WorkspaceMembership, membership_id(DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID))
-        membership.role_id = db.scalar(select(Role.id).where(Role.name == "admin"))
-        metric = db.scalar(select(MeasurementType).where(MeasurementType.code == "od_600"))
-        metric.is_reviewed = True
-        db.commit()
-    study.actor = principal_factory(
-        "admin", id=DEVELOPER_USER_ID, principal_type="user", roles=["admin"],
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
-    )
     client = authed_client(study)
     monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
@@ -59,7 +47,6 @@ def ingestion_study(series_study, authed_client, principal_factory, monkeypatch,
         study.file_id = source.uploaded_file_id
         study.job_id = job.id
         study.metric_id = mapping.measurement_type_id
-    register_unitless_plan(("od_600",))
     assert str(study.job_id) == payload["job_id"]
     return study
 
@@ -138,15 +125,31 @@ def _known(identifiers):
         expected = {
             "POST /api/ingestions/{job_id}/retry": "ingestion_not_retryable",
             "POST /api/ingestions/{data_source_id}/reprocess": "ingestion_already_active",
-            "POST /api/runs/{run_id}/dimensionless-review/{metric_id}": "unitless_review_changed",
         }.get(operation_key(case.operation))
         return (expected is not None and response.status_code == 409
                 and response.json().get("detail", {}).get("code") == expected)
+
+    def parser_error(case, response):
+        return (operation_key(case.operation) in {
+            "PATCH /api/metric-mappings/{mapping_id}",
+            "POST /api/metric-mappings/{mapping_id}/confirm",
+        } and isinstance(case.body, bytes)
+            and _invalid_utf8(case.body)
+            and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
+
+    def ingestion_status(case, response):
+        status = (case.query or {}).get("status", [])
+        return (operation_key(case.operation) == "GET /api/ingestions"
+                and any("\x00" in value for value in status)
+                and response.status_code == 500 and response.text == "Internal Server Error")
 
     return (
         ("undeclared-status", missing_resource), ("body-schema", quality_filter),
         ("body-schema", mapping_identity), ("server-error", ingestion_offset),
         ("undeclared-status", ingestion_offset), ("undeclared-status", ingestion_conflict),
+        ("undeclared-status", parser_error), ("server-error", ingestion_status),
+        ("undeclared-status", ingestion_status),
     )
 
 
@@ -159,9 +162,6 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
               "headers": {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}}
     if operation.method == "patch":
         kwargs["body"] = {}
-        kwargs["media_type"] = "application/json"
-    elif "dimensionless-review/{metric_id}" in operation.path and operation.method == "post":
-        kwargs["body"] = {"dimensionless": True, "manifest_digest": "0" * 64}
         kwargs["media_type"] = "application/json"
     check_case(operation.Case(**kwargs), authed_client(study))
 
@@ -205,7 +205,8 @@ def test_pin_ingestion_offset(ingestion_study, authed_client):
 def test_pin_retry_completed(ingestion_study, authed_client):
     study = ingestion_study
     check_case(schema["/api/ingestions/{job_id}/retry"]["post"].Case(
-        path_parameters={"job_id": str(study.job_id)}, headers=authorized_headers(study.actor),
+        path_parameters={"job_id": str(study.job_id)},
+        headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
     ), authed_client(study))
 
 
@@ -223,18 +224,38 @@ def test_pin_reprocess_active(ingestion_study, authed_client):
     client = authed_client(study)
     operation = schema["/api/ingestions/{data_source_id}/reprocess"]["post"]
     case = operation.Case(path_parameters={"data_source_id": str(study.data_source_id)},
-                          headers=authorized_headers(study.actor))
+                          headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
     first = client.request(**case.as_transport_kwargs(base_url="http://testserver"))
     assert first.status_code == 202, first.text
+    case.headers["Idempotency-Key"] = str(uuid4())
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: dimensionless stale manifest 409; issue TBD")
-def test_pin_dimensionless_manifest(ingestion_study, authed_client):
+
+def _invalid_utf8(body):
+    try:
+        body.decode("utf-8")
+    except UnicodeDecodeError:
+        return True
+    return False
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invalid UTF-8 JSON parser 400; issue TBD")
+@pytest.mark.parametrize("operation", [registered(schema[path][method]) for path, method in (
+    ("/api/metric-mappings/{mapping_id}", "patch"),
+    ("/api/metric-mappings/{mapping_id}/confirm", "post"),
+)])
+def test_pin_mapping_utf8(operation, ingestion_study, authed_client):
     study = ingestion_study
-    operation = schema["/api/runs/{run_id}/dimensionless-review/{metric_id}"]["post"]
     check_case(operation.Case(
-        path_parameters={"run_id": str(study.run_id), "metric_id": str(study.metric_id)},
-        body={"dimensionless": True, "manifest_digest": "0" * 64}, media_type="application/json",
-        headers=authorized_headers(study.actor),
+        path_parameters={"mapping_id": str(study.mapping_id)}, body=b"\x80", media_type="application/json",
+        headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())},
+    ), authed_client(study), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL ingestion status reaches Postgres; issue TBD")
+def test_pin_ingestion_status_nul(ingestion_study, authed_client):
+    study = ingestion_study
+    check_case(schema["/api/ingestions"]["get"].Case(
+        query={"status": ["\x00"]}, headers=authorized_headers(study.actor),
     ), authed_client(study))
