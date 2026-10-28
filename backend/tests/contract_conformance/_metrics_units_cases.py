@@ -40,7 +40,7 @@ def _empty_slug(case, response):
 
 def _malformed_json(case, response):
     return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules",
-                                            "PUT /api/units/{unit_id}"}
+                                            "PUT /api/units/{unit_id}", "PUT /api/metrics/{code}"}
             and response.status_code == 400
             and isinstance(case.body, bytes)
             and response.json() == {"detail": "There was an error parsing the body"})
@@ -141,8 +141,8 @@ def known_conditions(series_study, missing_ids):
             return False
         key = operation_key(case.operation)
         if key == "POST /api/metrics":
-            name = case.body.get("display_name")
-            return isinstance(name, str) and "\x00" in name
+            return any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
+                       for field in ("display_name", "assay_type"))
         if key == "PUT /api/metrics/{code}":
             children = case.body.get("sub_metrics")
             return isinstance(children, list) and any(
@@ -160,3 +160,6 @@ def known_conditions(series_study, missing_ids):
                                                  ("body-schema", unknown_submetric),
                                                  ("server-error", nul_catalogue_text),
                                                  ("undeclared-status", nul_catalogue_text))
+
+
+MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}

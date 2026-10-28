@@ -17,7 +17,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.factories.platform_admins import create_platform_admin
-from tests.contract_conformance._metrics_units_cases import known_conditions
+from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, known_conditions
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="metrics") + operations(tag="units")
@@ -96,7 +96,7 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"]
 
 
-MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}
+
 
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
@@ -311,3 +311,22 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     check_case(operation.Case(path_parameters={name: value}, body={"sub_metrics": [{"code": "\x00"}]},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric assay type contains NUL; issue TBD")
+def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_nul_assay_assay_type_0").first() is None
+    check_case(operation.Case(body={"display_name": "Contract NUL assay", "assay_type": "0\x00"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric update malformed JSON 400; issue TBD")
+def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body=b"\x80", media_type="application/json",
+                              headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin), invalid_body=True)
