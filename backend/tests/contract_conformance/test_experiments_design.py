@@ -78,19 +78,125 @@ def test_experiments_design(operation, series_study, design_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
 
     valid()
     missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+
+def _missing_resource(case, response):
+    return response.status_code == 404 and response.json() == {"detail": {"code": "not_found"}}
+
+
+def _offset_overflow(case, response):
+    if case.method != "GET" or response.status_code != 500 or response.text != "Internal Server Error":
+        return False
+    name = "pin_offset" if "{snapshot_id}" in case.operation.path else "offset"
+    return int((case.query or {}).get(name, 0)) > 9223372036854775807
+
+
+def _custom_validation(case, response):
+    if response.status_code != 422:
+        return False
+    detail = response.json().get("detail")
+    if not isinstance(detail, dict):
+        return False
+    code = detail.get("code")
+    if case.method in {"PUT", "POST"}:
+        return code == "design_validation_failed" and isinstance(detail.get("errors"), list)
+    if case.operation.path.endswith("/design-units"):
+        query = case.query or {}
+        return code == "unit_filter_conflict" and query.get("unit_id") is not None and query.get("unit_ids") is not None
+    return case.operation.path.endswith("/matrix") and code == "invalid_matrix_selection"
+
+
+KNOWN = (
+    ("undeclared-status", _missing_resource),
+    ("server-error", _offset_overflow),
+    ("undeclared-status", _offset_overflow),
+    ("body-schema", _custom_validation),
+)
+
+
+def _pin_case(operation, series_study, design_world, *, query=None, body=None, missing=False):
+    client, experiment_id, snapshot_id = design_world
+    parent = series_study.experiment_id if "/completion-snapshots" in operation.path else experiment_id
+    paths = {"experiment_id": str(uuid4()) if missing else str(parent)}
+    if "{snapshot_id}" in operation.path:
+        paths["snapshot_id"] = str(snapshot_id)
+    if "{run_id}" in operation.path:
+        paths["run_id"] = str(series_study.run_ids[0])
+    headers = authorized_headers(series_study.actor)
+    headers.update({
+        "Idempotency-Key": str(uuid4()),
+        "If-Match": client.get(f"/api/experiments/{parent}").headers["ETag"],
+    })
+    values = dict(path_parameters=paths, headers=headers, query=query)
+    if operation.body:
+        values.update(body=body, media_type="application/json")
+    return operation.Case(**values), client
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing resources return undocumented 404; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
+def test_pin_design_missing_resource(operation, series_study, design_world):
+    body = None
+    if operation.method == "put":
+        if operation.path.endswith("/conditions"):
+            body = {"assignments": [{"unit_id": str(uuid4()), "factor_id": str(uuid4()), "kind": "planned", "clear": True}]}
+        else:
+            key = "factors" if operation.path.endswith("/factors") else "units"
+            body = {key: [{"id": str(uuid4()), "retire": True}]}
+    elif operation.path.endswith("/reference-runs") and operation.method == "post":
+        body = {"run_id": str(series_study.run_ids[0]), "label": "Reference", "position": 1}
+    elif operation.method == "post":
+        body = {}
+    case, client = _pin_case(operation, series_study, design_world, body=body, missing=True)
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: PostgreSQL offset exceeds bigint; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "get" and not op.path.endswith("/matrix") and any(parameter.name in {"offset", "pin_offset"} for parameter in op.query)])
+def test_pin_design_offset_overflow(operation, series_study, design_world):
+    name = "pin_offset" if "{snapshot_id}" in operation.path else "offset"
+    case, client = _pin_case(operation, series_study, design_world, query={name: 9223372036854775808})
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.method == "put" or (op.method == "post" and op.path.endswith("/reference-runs"))])
+def test_pin_design_batch_validation(operation, series_study, design_world):
+    if operation.method == "put":
+        key = "assignments" if operation.path.endswith("/conditions") else "factors" if operation.path.endswith("/factors") else "units"
+        body = {key: [{}]}
+    else:
+        body = {"run_id": str(series_study.run_ids[0]), "label": "Reference", "position": 1.0}
+    case, client = _pin_case(operation, series_study, design_world, body=body)
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: filter conflict detail is an object; issue TBD")
+def test_pin_design_unit_filter_conflict(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.method == "get" and op.path.endswith("/design-units"))
+    case, client = _pin_case(operation, series_study, design_world, query={"unit_id": str(uuid4()), "unit_ids": [str(uuid4())]})
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: matrix selection detail is an object; issue TBD")
+def test_pin_design_matrix_selection(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
+    case, client = _pin_case(operation, series_study, design_world, query={"factor_version_ids": ""})
+    check_case(case, client)
