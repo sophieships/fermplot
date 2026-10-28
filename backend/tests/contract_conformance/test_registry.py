@@ -52,7 +52,6 @@ def test_every_operation_has_a_collected_case():
           f"{len(pending)} pending")
 
 
-@pytest.mark.xfail(strict=True, reason="lanes in flight")
 def test_no_operation_is_pending():
     assert not PENDING, f"{len(PENDING)} operations pending lane coverage"
 

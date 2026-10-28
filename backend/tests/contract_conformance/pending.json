@@ -1,15 +1,1 @@
-{
-  "GET /api/artifact-kinds": "artifacts",
-  "GET /api/artifact-materialization-requests": "artifacts",
-  "GET /api/artifact-materialization-requests/{request_id}": "artifacts",
-  "GET /api/artifact-materializations/{materialization_id}": "artifacts",
-  "GET /api/artifacts": "artifacts",
-  "GET /api/artifacts/{artifact_id}": "artifacts",
-  "GET /api/artifacts/{artifact_id}/versions": "artifacts",
-  "POST /api/artifact-materialization-requests/{request_id}/cancel": "artifacts",
-  "POST /api/artifacts": "artifacts",
-  "POST /api/artifacts/preview": "artifacts",
-  "POST /api/artifacts/{artifact_id}/archive": "artifacts",
-  "POST /api/artifacts/{artifact_id}/refresh": "artifacts",
-  "POST /api/artifacts/{artifact_id}/versions": "artifacts"
-}
+{}
