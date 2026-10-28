@@ -78,6 +78,9 @@ def test_experiments_design(operation, series_study, design_world, ids):
         ).json()))
     known = (
         ("undeclared-status", lambda case, response: _missing_resource(case, response, existing_ids)),
+        ("undeclared-status", lambda case, response: _missing_matrix_reference(
+            case, response, {str(series_study.run_ids[0])},
+        )),
         *KNOWN,
     )
 
@@ -131,6 +134,16 @@ def _missing_resource(case, response, existing_ids):
     references.update(_reference_ids(case.query or {}))
     references.update(_reference_ids(case.body))
     return bool(references - existing_ids)
+
+
+def _missing_matrix_reference(case, response, reference_ids):
+    return (
+        case.method == "GET"
+        and case.operation.path == "/api/experiments/{experiment_id}/matrix"
+        and response.status_code == 404
+        and response.json() == {"detail": {"code": "not_found"}}
+        and bool(set((case.query or {}).get("reference_run_ids") or []) - reference_ids)
+    )
 
 
 def _offset_overflow(case, response):
@@ -286,5 +299,14 @@ def test_pin_design_matrix_sort_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "sort_response_id": "00000000-0000-0000-0000-000000000001",
+    })
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix reference returns 404; issue TBD")
+def test_pin_design_matrix_missing_reference(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
+    case, client = _pin_case(operation, series_study, design_world, query={
+        "reference_run_ids": ["00000000-0000-0000-0000-000000000001"],
     })
     check_case(case, client)
