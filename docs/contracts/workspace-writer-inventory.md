@@ -1064,3 +1064,36 @@ carries the receipt headers (`Command-Receipt-ID`, `Cache-Control: private, no-s
 Duplicate content under a new key keeps the rules above. The upload form sends its key
 through `useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry,
 and the demo-corpus seeder keeps one key per file across its rate-limit retries.
+
+## User administration writes are platform commands (2026-10-28)
+
+The five platform-admin writes in `app/api/endpoints/users.py` are global writers on the
+platform command rule, with no receipt: `POST /api/users`, `PATCH /api/users/{user_id}`,
+`POST /api/users/{user_id}/invite`, `POST /api/users/{user_id}/memberships` and
+`DELETE /api/users/{user_id}/memberships/{workspace_id}`. The invite route was missing
+from the 2026-08-22 list.
+
+Each runs through `run_platform_command` with one global identity advisory lock,
+`lock_identity_writes` in `app/services/users.py`, as its serializer. The lock is taken
+before the live platform-admin re-check, so these five writes run one after another and
+two admins deactivating each other cannot deadlock. The re-check share-locks the actor's
+identity, session or API key and admin grant until commit: a deactivated actor or a
+revoked session or key answers `401 credential_revoked`, a removed grant
+`403 platform_admin_required`, and nothing is written. Service principals with the admin
+grant and the development persona under `AUTH_MODE=disabled` may write.
+
+The handler stages the domain rows and one identity audit row with `strict=True`, so an
+audit failure or an `audit_chain_head` timeout rolls the write back whatever
+`AUDIT_STRICT` says. The `PATCH` audit `before` is read from the row after it is locked.
+The response, the log values and the invite email are built inside the transaction;
+only the email delivery is queued after the commit, and no statement runs after it. A
+lock wait, statement timeout or exhausted budget answers `409 command_busy` with
+`Retry-After: 1` and commits nothing.
+
+A write that changes nothing writes no audit row and answers `200` with the account:
+revoking a membership that is already inactive, granting the role an active membership
+already has, or a `PATCH` whose fields already hold the requested values and sets no
+password. A password set and an invite, which always mints a new link, are changes.
+Two concurrent first grants of one membership run one after the other under the lock;
+the second finds the row and answers `200`. A target that no longer exists answers
+`404 user_not_found`, including a `PATCH` whose target is deleted before it is locked.

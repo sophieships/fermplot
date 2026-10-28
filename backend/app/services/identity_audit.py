@@ -54,6 +54,7 @@ def record_user_updated(
     user: User,
     *,
     before: dict[str, Any],
+    strict: bool | None = None,
 ) -> None:
     """Record an administrative change to an account (rename, (de)activation, password)."""
     log_event(
@@ -64,6 +65,7 @@ def record_user_updated(
         target_id=str(user.id),
         before=before,
         after=user_snapshot(user),
+        strict=strict,
     )
 
 
@@ -119,6 +121,7 @@ def record_membership_changed(
     event: str,
     workspace_id: UUID,
     role: str | None,
+    strict: bool | None = None,
 ) -> None:
     """Record a membership_assigned or membership_revoked event; ``role`` is None when revoking."""
     log_event(
@@ -128,6 +131,7 @@ def record_membership_changed(
         target_type=TargetType.USER,
         target_id=str(user.id),
         after={"event": event, "workspace_id": str(workspace_id), "role": role},
+        strict=strict,
     )
 
 

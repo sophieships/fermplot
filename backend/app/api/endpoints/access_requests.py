@@ -47,12 +47,15 @@ from app.services.identity_audit import (
     record_invite_issued,
     record_user_created,
 )
-from app.services.users import DuplicateEmailError, UnknownRoleError, load_user_profile
+from app.services.users import (
+    DuplicateEmailError,
+    UnknownRoleError,
+    load_user_profile,
+    lock_identity_writes,
+)
 
 logger = logging.getLogger(__name__)
 
-# Platform-admin only regardless of the rollout flag, as in users.py: these routes
-# create accounts and can grant platform admin.
 router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
 
@@ -192,7 +195,11 @@ def approve_request(
         return access_request, result, invite
 
     access_request, result, invite = run_platform_command(
-        db, principal, handler=stage, errors=access_request_errors(request_id)
+        db,
+        principal,
+        handler=stage,
+        serializer=lambda: lock_identity_writes(db),
+        errors=access_request_errors(request_id),
     )
     queue_invite_email(background_tasks, result.user, invite)
     logger.info(

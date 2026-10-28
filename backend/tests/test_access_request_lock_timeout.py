@@ -1,7 +1,12 @@
 """An access-request decision is bounded by the command budget and commits nothing when busy."""
 
+from concurrent.futures import ThreadPoolExecutor
+
 import pytest
 from sqlalchemy import create_engine, text
+
+from app.db.database import SessionLocal
+from app.services.users import lock_identity_writes
 
 from tests.factories.access_requests import (
     APPROVE,
@@ -12,7 +17,12 @@ from tests.factories.access_requests import (
     decision_state,
     mail as mail,
 )
-from tests.platform_route_support import BUSY, budget_spent_at_commit, refusal
+from tests.platform_route_support import (
+    BUSY,
+    budget_spent_at_commit,
+    refusal,
+    wait_for_a_lock_waiter,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
 
@@ -65,3 +75,20 @@ def test_decision_budget_expiry_returns_busy_and_rolls_back(admin_client, mail, 
         response = admin_client.post(decision.format(request_id))
 
     _assert_busy_then_retryable(admin_client, response, decision, request_id, before)
+
+
+def test_approval_waits_behind_a_held_identity_lock(admin_client, mail):
+    request_id = commit_access_request()
+    before = decision_state(request_id)
+
+    with SessionLocal() as holder, ThreadPoolExecutor(max_workers=1) as pool:
+        lock_identity_writes(holder)
+        pending = pool.submit(admin_client.post, APPROVE.format(request_id))
+        wait_for_a_lock_waiter()
+        assert decision_state(request_id) == before
+        holder.rollback()
+        response = pending.result(timeout=10)
+
+    assert response.status_code == 200, response.text
+    assert decision_state(request_id).request[0] == "approved"
+    mail.assert_called_once()

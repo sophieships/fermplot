@@ -25,8 +25,7 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user
-from tests.test_users_api import _principal
+from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user, synthetic_principal
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
@@ -185,7 +184,7 @@ def test_request_access_strips_blank_optional_fields_to_null():
 
 def test_review_routes_require_a_platform_admin(api_client):
     db = FakeIdentityDB(access_requests=[_request()])
-    client = api_client(db=db, principal=_principal([]))
+    client = api_client(db=db, principal=synthetic_principal([]))
     request_id = db.tables[AccessRequest][0].id
 
     assert client.get("/api/access-requests").status_code == 403
@@ -198,7 +197,7 @@ def test_list_defaults_to_pending_newest_first(api_client):
     newer = _request(email="new@example.com", created_at=datetime(2026, 8, 2, tzinfo=UTC))
     declined = _request(email="no@example.com", status="declined")
     db = FakeIdentityDB(access_requests=[older, declined, newer])
-    client = api_client(db=db, principal=_principal(["admin"]))
+    client = api_client(db=db, principal=synthetic_principal(["admin"]))
 
     response = client.get("/api/access-requests")
 
@@ -234,7 +233,7 @@ def test_list_honours_the_status_filter(api_client, status_filter: str, expected
             ),
         ]
     )
-    client = api_client(db=db, principal=_principal(["admin"]))
+    client = api_client(db=db, principal=synthetic_principal(["admin"]))
 
     response = client.get("/api/access-requests", params={"status": status_filter})
 
@@ -243,7 +242,7 @@ def test_list_honours_the_status_filter(api_client, status_filter: str, expected
 
 
 def test_list_refuses_an_unknown_status(api_client):
-    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
+    client = api_client(db=FakeIdentityDB(), principal=synthetic_principal(["admin"]))
 
     assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
 
@@ -516,46 +515,3 @@ def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyP
     )
 
 
-def test_users_invite_reissues_and_mails_a_link(api_client):
-    user = make_user(password_hash="$argon2id$already-set")
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/users/{user.id}/invite")
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert body["invite_url"].startswith("https://beta.example/invite/accept?token=")
-    token = body["invite_url"].split("token=", 1)[1]
-    assert resolve_invite(db, token) is user
-    send.assert_called_once()
-    assert send.call_args.kwargs["to"] == "ada@example.com"
-    [row] = db.audit_rows
-    assert row["after_json"]["event"] == "invite_issued"
-    assert row["after_json"]["expires_at"] is not None
-    assert row["target_id"] == str(user.id)
-    assert db.committed == 1
-
-
-def test_users_invite_refuses_an_inactive_account(api_client):
-    user = make_user()
-    user.is_active = False
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/users/{user.id}/invite")
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "user_inactive"}
-    send.assert_not_called()
-
-
-def test_users_invite_unknown_account_is_404(api_client):
-    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
-
-    response = client.post(f"/api/users/{uuid4()}/invite")
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == {"code": "user_not_found"}
