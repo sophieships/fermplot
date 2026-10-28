@@ -255,9 +255,9 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 
 
 PIN_REASONS = {
-    "sample-name-nul": "contract-conformance server-error: issue TBD",
-    "analysis-invalid-utf8": "contract-conformance undeclared-status: issue TBD",
-    "recompute-invalid-utf8": "contract-conformance undeclared-status: issue TBD",
+    "sample-name-nul": "contract-conformance server-error: #1636",
+    "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
+    "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
     'sample-list-dates': "contract-conformance body-schema: #1628",
     'sample-dates': "contract-conformance body-schema: #1628",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
