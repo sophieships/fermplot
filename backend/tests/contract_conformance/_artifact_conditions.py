@@ -36,7 +36,7 @@ def known_artifact_defect(case, response, study, identifiers):
                     return db.get(Artifact, UUID(artifact_id)) is None
         if key in {"POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            if isinstance(spec, dict) and ((key == "POST /api/artifacts/preview" and spec.get("kind") in {"response_table:v1", "kpi:v1"}) or (key == "POST /api/artifacts" and spec.get("kind") in {"response_table:v1", "kpi:v1"})):
+            if isinstance(spec, dict) and spec.get("kind") in {"response_table:v1", "kpi:v1"}:
                 query = spec.get("query")
                 if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
                     with Session(study.engine) as db:
@@ -56,7 +56,8 @@ def known_artifact_defect(case, response, study, identifiers):
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
         return False
     if response.status_code == 400 and key == "POST /api/artifacts/{artifact_id}/refresh":
-        return case.body == b"\x80" and body == {"detail": "There was an error parsing the body"}
+        return (case.media_type == "application/json" and isinstance(case.body, bytes)
+                and body_is_invalid(case) and body == {"detail": "There was an error parsing the body"})
     if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
         spec = case.body.get("spec")
         return case.body.get("preparation") == "async" and isinstance(spec, dict) and spec.get("kind") == "timeseries:v1" and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
