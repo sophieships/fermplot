@@ -27,7 +27,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_SLUG, keyed, register_ingest_principal
 
 QA_SAMPLES = Path(__file__).resolve().parents[1] / "sample-data" / "v2" / "qa"
 API_KEY = "test-metric-catalog-recovery-key"
@@ -44,7 +44,7 @@ def _upload(client, filename: str) -> dict:
         "/api/upload",
         data={"timezone": "UTC"},
         files={"file": (filename, io.BytesIO(content), "text/csv")},
-        headers={"X-Api-Key": API_KEY},
+        headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert response.status_code == 202, response.text
     accepted = response.json()

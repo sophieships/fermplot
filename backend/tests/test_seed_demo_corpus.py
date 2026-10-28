@@ -230,7 +230,7 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(
     tmp_path, capsys, header, wait
 ):
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
-    api, _ = _api(
+    api, transport = _api(
         [
             _json_response(200, {"runs": []}),
             Response(429, {"Retry-After": header}, b'{"detail":"rate limit exceeded"}'),
@@ -244,6 +244,8 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(
     outcomes = seed_uploads(api, WORKSPACE_ID, paths, sleep=slept.append, pace_seconds=0)
 
     assert slept == [wait]
+    first, retried = (sent["headers"] for sent in transport.sent if sent["method"] == "POST")
+    assert first["Idempotency-Key"] == retried["Idempotency-Key"]
     if header == "tomorrow":
         output = capsys.readouterr().out
         assert "tomorrow" in output

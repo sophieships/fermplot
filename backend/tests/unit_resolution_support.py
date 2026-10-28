@@ -209,7 +209,7 @@ def upload(client, api_key, filename, csv_content, run_id, *, file_kind=None):
         "/api/upload",
         data=data,
         files=files,
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 

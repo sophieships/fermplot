@@ -146,7 +146,10 @@ not reachable; ask the container (`docker/README.md`).
 `file_kind`, `ambr_options`) checks the file type, stores the source file under
 `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
-an ingestion job, as one scoped command with a receipt (`uploads.create`). A checksum
+an ingestion job, as one scoped command with a receipt (`uploads.create`). It requires
+`Idempotency-Key`; a repeat answers `Command-Replayed: true` with the same body, rebuilt
+from the rows its receipt names, and the same key with another file or field is
+`409 idempotency_key_mismatch`. A checksum
 already attached to the target run short-circuits with `is_duplicate: true` and the
 existing ids unless `force_reprocess=true`. An upload that cannot lock its run in time
 answers `409 command_busy` with `Retry-After: 1`. Response model

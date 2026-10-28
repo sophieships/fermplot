@@ -19,6 +19,7 @@ from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    keyed,
     prepare_catalog,
     register_ingest_principal,
 )
@@ -66,7 +67,7 @@ def _ingest(client, monkeypatch, content: str) -> dict:
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id},
         files={"file": ("unavailable.csv", io.BytesIO(content.encode("utf-8")), "text/csv")},
-        headers={"X-Api-Key": API_KEY},
+        headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert response.status_code == 202, response.text
     with SessionLocal() as db:

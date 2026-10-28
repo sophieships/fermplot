@@ -82,7 +82,7 @@ def _upload_and_ingest(
                 "text/csv",
             )
         },
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
     assert response.status_code == 202, response.text
     payload = response.json()

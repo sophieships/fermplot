@@ -26,7 +26,8 @@ from app.api.upload_sources import (
     stage_upload_audits,
 )
 from app.core.authorization import active_workspace, workspace_not_found
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.core.commands import apply_receipt_headers
+from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
 from app.services.command_receipts import (
@@ -44,6 +45,8 @@ _SOURCE_KIND_CONFLICT = {
     "code": "source_kind_conflict",
     "message": "An existing source cannot be reinterpreted as another kind.",
 }
+_DUPLICATE_JOB = "duplicate_ingestion_job"
+_DUPLICATE_SOURCE = "data_source"
 
 
 def queue_plain_upload(
@@ -53,6 +56,7 @@ def queue_plain_upload(
     db: Session,
     actor: Principal,
     actor_name: str,
+    idempotency_key: str,
     run_id: uuid.UUID | None,
     staged: StagedUpload,
     timezone: str | None,
@@ -67,7 +71,7 @@ def queue_plain_upload(
     published: list[Path] = []
     command = CommandRequest(
         operation="uploads.create",
-        idempotency_key=str(uuid.uuid4()),
+        idempotency_key=idempotency_key,
         path={"run_id": str(run_id)} if run_id is not None else {},
         body={
             "checksum": checksum,
@@ -94,8 +98,7 @@ def queue_plain_upload(
                 log_message=log_message,
             )
         )
-        response.status_code = status.HTTP_200_OK
-        return CommandResult(200, "data_source", source.id, None, None)
+        return CommandResult(200, _DUPLICATE_SOURCE, source.id, None, None)
 
     def queued_duplicate(source: DataSource, run: Run, job: IngestionJob) -> CommandResult:
         answers.append(
@@ -108,7 +111,7 @@ def queue_plain_upload(
                 is_duplicate=True,
             )
         )
-        return CommandResult(202, "ingestion_job", job.id, None, None)
+        return CommandResult(202, _DUPLICATE_JOB, job.id, None, None)
 
     def reprocess(source: DataSource, run: Run) -> CommandResult:
         logger.info(
@@ -292,7 +295,7 @@ def queue_plain_upload(
         return CommandResult(202, "ingestion_job", job.id, None, None)
 
     try:
-        run_scoped_command(
+        outcome = run_scoped_command(
             request,
             db,
             actor,
@@ -310,4 +313,54 @@ def queue_plain_upload(
             staged.storage_root,
         )
         raise
+    apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
+    if outcome.replayed:
+        return _replayed_answer(db, workspace_id, outcome.receipt, staged, actor_name), None
     return answers[0], published[0] if published else None
+
+
+def _owned[Owned: (DataSource, Run)](
+    db: Session, model: type[Owned], workspace_id: uuid.UUID, object_id: uuid.UUID
+) -> Owned:
+    row = db.get(model, object_id)
+    if row is None or row.workspace_id != workspace_id:
+        raise workspace_not_found()
+    return row
+
+
+def _replayed_answer(
+    db: Session,
+    workspace_id: uuid.UUID,
+    receipt: CommandReceipt,
+    staged: StagedUpload,
+    actor_name: str,
+) -> PlainUploadResponse:
+    """Rebuild a committed upload's answer from the rows its receipt names, as they now stand."""
+    job = None
+    if receipt.result_kind == _DUPLICATE_SOURCE:
+        source = _owned(db, DataSource, workspace_id, receipt.result_id)
+    else:
+        job = db.get(IngestionJob, receipt.result_id)
+        if job is None:
+            raise workspace_not_found()
+        source = _owned(db, DataSource, workspace_id, job.data_source_id)
+    run = _owned(db, Run, workspace_id, source.run_id)
+    if job is None:
+        return duplicate_upload_response(
+            db=db,
+            data_source=source,
+            run=run,
+            checksum=staged.checksum,
+            actor=actor_name,
+            fallback_filename=staged.safe_name,
+            log_message="Replaying duplicate upload for run %s; "
+            "data source %s for checksum %s (actor=%s)",
+        )
+    return accepted_upload_response(
+        data_source=source,
+        run=run,
+        uploaded_file=uploaded_file_for_source(db, source),
+        job=job,
+        fallback_filename=staged.safe_name,
+        is_duplicate=receipt.result_kind == _DUPLICATE_JOB,
+    )

@@ -286,8 +286,7 @@ def upload_file(
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
         raise HTTPException(422, detail={"code": "upload_destination_requires_new_run"})
-    if destination is not None:
-        require_idempotency_key(idempotency_key)
+    key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
 
@@ -387,7 +386,7 @@ def upload_file(
                     db=db,
                     actor=actor,
                     destination=destination,
-                    idempotency_key=idempotency_key,
+                    idempotency_key=key,
                     if_match=if_match,
                     staged=staged,
                     enqueue=enqueue,
@@ -399,6 +398,7 @@ def upload_file(
                     db=db,
                     actor=actor,
                     actor_name=actor_name,
+                    idempotency_key=key,
                     run_id=existing_run.id if existing_run is not None else None,
                     staged=staged,
                     timezone=effective_timezone,

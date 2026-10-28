@@ -367,8 +367,8 @@ class DemoSeedApi:
             body=json.dumps({"origin_ts_utc": origin.isoformat()}).encode("utf-8"),
         )
 
-    def upload(self, workspace_id: str, path: Path) -> Response:
-        """Upload one CSV into a workspace through the public upload endpoint."""
+    def upload(self, workspace_id: str, path: Path, key: str) -> Response:
+        """Upload one CSV into a workspace through the public upload endpoint under ``key``."""
         content_type, body = encode_multipart(path.name, path.read_bytes())
         return self._transport.send(
             "POST",
@@ -377,6 +377,7 @@ class DemoSeedApi:
                 "Accept": "application/json",
                 "Content-Type": content_type,
                 "X-Workspace-ID": workspace_id,
+                "Idempotency-Key": key,
             },
             body=body,
         )
@@ -431,8 +432,9 @@ def _upload_with_retry(
 ) -> UploadOutcome:
     """Upload one file, waiting out the upload rate limit rather than failing on it."""
     name = path.stem
+    key = str(uuid.uuid4())
     for attempt in range(MAX_RATE_LIMIT_RETRIES + 1):
-        response = api.upload(workspace_id, path)
+        response = api.upload(workspace_id, path, key)
         if response.status == 429:
             if attempt == MAX_RATE_LIMIT_RETRIES:
                 return UploadOutcome(name, "failed", "rate limited after repeated retries")
