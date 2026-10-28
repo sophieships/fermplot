@@ -162,7 +162,8 @@ def _nonnumeric_edit(case, response):
     return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
             and response.status_code == 500 and response.text == "Internal Server Error"
             and isinstance(case.body, dict)
-            and not _contains_nul(case.body)
+            and not any(_contains_nul(case.body.get(field))
+                        for field in ("reason", "value_text", "value_json"))
             and case.body.get("value_numeric") is None
             and (case.body.get("value_json") is not None or case.body.get("value_text") is not None))
 
@@ -180,6 +181,7 @@ NUL_PATHS = {
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
     "/api/curation/measurements/deviation-note": ("note",),
     "/api/curation/measurements/{measurement_id}/edit-value": ("value_text",),
+    "/api/curation/metric-mappings/{mapping_id}/remap": ("measurement_type_code",),
 }
 SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("reason",)]
 KNOWN = (
@@ -259,7 +261,9 @@ def test_pin_malformed_body(operation, curation_world):
 
 
 @pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
-    strict=True, reason=("#1659: NUL in column query returns 500" if "data-sources" in path
+    strict=True, reason=("contract-conformance server-error: NUL in metric query; issue TBD"
+                         if "metric-mappings" in path
+                         else "#1659: NUL in column query returns 500" if "data-sources" in path
                          else "#1658: NUL fails curation action insertion")
 )) for path in NUL_PATHS])
 def test_pin_storage_nul(path, curation_world):
@@ -268,6 +272,8 @@ def test_pin_storage_nul(path, curation_world):
     parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
     if "data-sources" in path:
         body = {"column_name": "\0", "measurement_type_code": "0", "reason": "0"}
+    elif "metric-mappings" in path:
+        body = {"measurement_type_code": "\0", "reason": "0"}
     elif "edit-value" in path:
         body = {"reason": "0", "value_text": "\0"}
     elif "deviation-note" in path:
