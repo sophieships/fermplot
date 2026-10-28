@@ -9,7 +9,7 @@ from hypothesis import given, strategies as st
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID, membership_id
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._experiments_core_cases import (
-    KNOWN, _not_found,
+    KNOWN, _not_found, FINAL_BRANCH_REQUESTS,
     MALFORMED_JSON_PINS, OFFSET_PINS, NOT_FOUND_PINS, BATCH_VALIDATION_PINS, COMMAND_STATUS_PINS, STORAGE_NUL_PINS, MALFORMED_COMMANDS_PINS,
 )
 from tests.contract_conformance._harness import (
@@ -322,38 +322,20 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
     pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
     pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
-    pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1578")),
+    pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL description; #1579")),
     pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL name; #1684")),
     pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
     pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
-    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1578")),
+    pytest.param("create-objective-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
-    missing = "00000000-0000-4000-8000-ffffffffffff"
-    requests = {
-        "search-nul": ("GET /api/experiments", None, {"search": "\x00"}),
-        "predecessor-missing": ("POST /api/experiments",
-            {"name": "Conformance", "experiment_type": "other", "predecessor_id": missing}, {}),
-        "description-nul": ("PATCH /api/experiments/{experiment_id}", {"description": "\x00"}, {}),
-        "duplicate-unit-missing": ("POST /api/experiments/{experiment_id}/duplicate",
-            {"name": "Conformance", "unit_ids": [missing]}, {}),
-        "export-unit-missing": ("GET /api/experiments/{experiment_id}/export", None, {"unit_ids": [missing]}),
-        "unassign-whitespace": ("POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
-            {"reason": "\u0085"}, {}),
-        "summary-response-missing": ("GET /api/experiments/{experiment_id}/summary", None,
-            {"response_ids": [missing]}),
-        "create-description-nul": ("POST /api/experiments",
-            {"name": "0", "experiment_type": "other", "description": "\x00"}, {}),
-        "patch-name-nul": ("PATCH /api/experiments/{experiment_id}", {"name": "\x00"}, {}),
-        "duplicate-override-missing": ("POST /api/experiments/{experiment_id}/duplicate",
-            {"name": "0", "sample_role_overrides": {missing: "blank"}}, {}),
-        "unassign-invalid-json": ("POST /api/experiments/{experiment_id}/runs/{run_id}/unassign", b"\x00", {}),
-        "summary-factor-missing": ("GET /api/experiments/{experiment_id}/summary", None,
-            {"condition_kind": "planned", "factor_id": missing}),
-    }
-    key, body, query = requests[candidate]
+    key, body, query = FINAL_BRANCH_REQUESTS[candidate]
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))

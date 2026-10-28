@@ -81,7 +81,9 @@ def _not_found(case, response, *, identifiers, engine):
                    "POST /api/experiments/{experiment_id}/duplicate"}:
             if absent(WorkspaceMembership, body.get("owner_membership_id")):
                 return True
-            if key == "POST /api/experiments" and absent(Experiment, body.get("predecessor_id")):
+            if key in {"POST /api/experiments", "PATCH /api/experiments/{experiment_id}"} and absent(
+                Experiment, body.get("predecessor_id"),
+            ):
                 return True
             if key.endswith("/duplicate"):
                 return any(absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
@@ -113,7 +115,8 @@ def _not_found(case, response, *, identifiers, engine):
                     ExperimentReferenceRun.workspace_id == DEVELOPMENT_SANDBOX_ID,
                 ).first() is None
                 for run_id in (query.get("reference_run_ids") or [])
-            ) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
+            ) or any(absent(Run, run_id, experiment_id=path.get("experiment_id"))
+                     for run_id in (query.get("run_ids") or [])) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
                      for response_id in (query.get("response_ids") or [])) or (
                          query.get("condition_kind") == "planned"
                          and absent(FactorDefinition, query.get("factor_id"), experiment_id=path.get("experiment_id"))
@@ -167,6 +170,9 @@ def _storage_nul(case, response):
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
+         or (operation_key(case.operation) == "POST /api/experiments"
+             and isinstance(case.body, dict) and isinstance(case.body.get("objective"), str)
+             and "\x00" in case.body["objective"])
          or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
              and isinstance(case.body, dict)
              and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
@@ -191,7 +197,11 @@ def _unassign_whitespace(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
         and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
-        and not case.body["reason"].strip() and response.status_code == 422
+        and (not case.body["reason"].strip() or (
+            len(case.body["reason"]) > 2000
+            and response.json() == {"detail": {"code": "design_validation_failed",
+                "errors": [{"pointer": "/reason", "code": "string_too_long"}], "error_total": 1}}
+        )) and response.status_code == 422
         and isinstance(response.json().get("detail"), dict)
         and response.json()["detail"].get("code") == "design_validation_failed"
     )
@@ -247,7 +257,7 @@ NOT_FOUND_PINS = [
     pytest.param('GET /api/experiments/{experiment_id}/export',
                  id='GET /api/experiments/{experiment_id}/export', marks=pytest.mark.xfail(strict=True, reason='#1592')),
     pytest.param('GET /api/experiments/{experiment_id}/summary',
-                 id='GET /api/experiments/{experiment_id}/summary', marks=pytest.mark.xfail(strict=True, reason='#1578')),
+                 id='GET /api/experiments/{experiment_id}/summary', marks=pytest.mark.xfail(strict=True, reason='#1573')),
     pytest.param('PATCH /api/experiments/{experiment_id}',
                  id='PATCH /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1573')),
     pytest.param('POST /api/experiments',
@@ -309,3 +319,7 @@ MALFORMED_COMMANDS_PINS = [
     pytest.param('/api/experiments/{experiment_id}/transitions',
                  id='/api/experiments/{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1561')),
 ]
+
+
+MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
+FINAL_BRANCH_REQUESTS = {'search-nul': ('GET /api/experiments', None, {'search': '\x00'}), 'predecessor-missing': ('POST /api/experiments', {'name': 'Conformance', 'experiment_type': 'other', 'predecessor_id': MISSING_REFERENCE_ID}, {}), 'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}), 'duplicate-unit-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': 'Conformance', 'unit_ids': [MISSING_REFERENCE_ID]}, {}), 'export-unit-missing': ('GET /api/experiments/{experiment_id}/export', None, {'unit_ids': [MISSING_REFERENCE_ID]}), 'unassign-whitespace': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': '\x85'}, {}), 'summary-response-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'response_ids': [MISSING_REFERENCE_ID]}), 'create-description-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'description': '\x00'}, {}), 'patch-name-nul': ('PATCH /api/experiments/{experiment_id}', {'name': '\x00'}, {}), 'duplicate-override-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': '0', 'sample_role_overrides': {MISSING_REFERENCE_ID: 'blank'}}, {}), 'unassign-invalid-json': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'\x00', {}), 'summary-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'condition_kind': 'planned', 'factor_id': MISSING_REFERENCE_ID}), 'create-objective-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'objective': '\x00'}, {}), 'patch-predecessor-missing': ('PATCH /api/experiments/{experiment_id}', {'predecessor_id': MISSING_REFERENCE_ID}, {}), 'unassign-reason-long': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': 'a' * 2001}, {}), 'summary-run-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'run_ids': [MISSING_REFERENCE_ID]})}
