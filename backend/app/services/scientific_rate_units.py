@@ -1,11 +1,13 @@
 """Validate explicit native-hour result relationships without inferring unit symbols."""
 
 from collections.abc import Sequence
+from time import monotonic
 from uuid import UUID
 
 from sqlalchemy import String, cast, func, select, text
 from sqlalchemy.orm import Session
 
+from app.db.transaction_budget import TransactionBudgetExceeded
 from app.models.domain import AuditAction, ScientificRateUnit, TargetType, Unit
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -25,12 +27,18 @@ def load_rate_units(db: Session) -> list[ScientificRateUnit]:
 
 
 def validate_rate_units(relations: Sequence[ScientificRateUnit | RateUnitPin],
-                        units: dict[UUID, Unit]) -> None:
-    """Require existing identity roots and prohibit self-reference and rates of rates."""
+                        units: dict[UUID, Unit], *, deadline: float | None = None) -> None:
+    """Require existing identity roots and prohibit self-reference and rates of rates.
+
+    Raises:
+        TransactionBudgetExceeded: The ``monotonic()`` deadline passed between relations.
+    """
     outputs = {row.output_unit_id for row in relations}
     if len(outputs) != len(relations):
         raise ValueError("Rate output identities must be unique")
     for row in relations:
+        if deadline is not None and monotonic() > deadline:
+            raise TransactionBudgetExceeded()
         output = units.get(row.output_unit_id)
         if output is None or output.base_unit_id is not None:
             raise ValueError("Rate output must be an existing root unit")

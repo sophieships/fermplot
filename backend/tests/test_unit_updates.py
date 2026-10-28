@@ -162,10 +162,7 @@ def test_factor_update_under_a_cycled_ancestor_chain(admin):
 
     assert response.status_code == 500
     assert response.json() == {"detail": {"code": "unit_base_chain_cycle"}}
-    after = unit_state(unit)
-    assert after.columns == (lower, 1, 100, None, None)
-    assert after.audit_rows == 1
-    assert after.epoch == before.epoch + 1
+    assert unit_state(unit) == before
 
 
 def test_dev_persona_can_edit_a_unit(requires_postgres, monkeypatch):
