@@ -1,9 +1,10 @@
 """Artifact requests checked against the committed OpenAPI contract."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
+from sqlalchemy.orm import Session
 
 from tests.artifact_fixtures import (
     _async_refresh,
@@ -14,6 +15,7 @@ from tests.artifact_fixtures import (
     artifact_study,  # noqa: F401
 )
 from app.services import scientific_admission
+from app.models.domain import Artifact, Experiment
 
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -37,27 +39,39 @@ def preparation_budget(monkeypatch):
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
 
 
-def _known(case, response):
+def _known(case, response, study, identifiers):
     if response.status_code not in {404, 409, 422}:
         return False
     key = operation_key(case.operation)
     body = response.json()
     if response.status_code == 404 and body == {"detail": {"code": "not_found"}}:
-        return key in {
-            "GET /api/artifact-materialization-requests",
-            "GET /api/artifact-materialization-requests/{request_id}",
-            "GET /api/artifact-materializations/{materialization_id}",
-            "GET /api/artifacts/{artifact_id}",
-            "POST /api/artifacts/preview",
+        absent_paths = {
+            "GET /api/artifact-materialization-requests/{request_id}": "request_id",
+            "GET /api/artifact-materializations/{materialization_id}": "materialization_id",
+            "GET /api/artifacts/{artifact_id}": "artifact_id",
         }
+        if key in absent_paths:
+            parameter = absent_paths[key]
+            return (case.path_parameters or {}).get(parameter) == identifiers[parameter][1]
+        if key == "GET /api/artifact-materialization-requests":
+            artifact_id = (case.query or {}).get("artifact_id")
+            if artifact_id is not None:
+                with Session(study.engine) as db:
+                    return db.get(Artifact, UUID(artifact_id)) is None
+        if key == "POST /api/artifacts/preview" and isinstance(case.body, dict):
+            spec = case.body.get("spec")
+            if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
+                query = spec.get("query")
+                if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
+                    with Session(study.engine) as db:
+                        return db.get(Experiment, UUID(query["experiment_id"])) is None
+        return False
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
         return key == "POST /api/artifacts/{artifact_id}/refresh" and isinstance(case.body, dict) and case.body.get("preparation") == "async"
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
 
-
-KNOWN = (("undeclared-status", _known), ("body-schema", _known))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -78,6 +92,8 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         request_id=accepted.json()["result"]["id"],
     )
     headers = authorized_headers(study.actor)
+    known = tuple((cls, lambda case, response: _known(case, response, study, identifiers))
+                  for cls in ("undeclared-status", "body-schema"))
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -89,18 +105,18 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=KNOWN)
+        check_case(case, client, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
