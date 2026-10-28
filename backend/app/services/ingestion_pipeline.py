@@ -1026,6 +1026,7 @@ class IngestionPipeline:
 
             method_map = {
                 "resolved": "exact",
+                "fuzzy": "fuzzy",
                 "auto_created": "auto_created",
                 "ambiguous": "fuzzy",
                 "fallback": "fallback",
@@ -1036,7 +1037,7 @@ class IngestionPipeline:
             # Only the resolver may bind a private header to a global metric.
             # A standardized review slug can collide with a global code.
             mt = None
-            if status == "resolved":
+            if status in ("resolved", "fuzzy"):
                 mt = (
                     self._db.query(MeasurementType)
                     .filter(MeasurementType.code == var_name)

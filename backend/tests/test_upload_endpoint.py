@@ -130,6 +130,7 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
     resolutions = {
         "OD 600": ("od600", "resolved", None),
         "X": ("x", "fallback", None),
+        "Glucosee": ("glucose", "fuzzy", ["glucose"]),
     }
     monkeypatch.setattr(
         upload_endpoint.CSVProcessor,
@@ -137,11 +138,14 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
         lambda self, column: resolutions[column],
     )
     status = upload_endpoint._resolve_resolution_status(
-        {"metadata": {"variables": [{"column_name": "OD 600"}, {"column_name": "X"}]}},
+        {"metadata": {"variables": [{"column_name": name} for name in resolutions]}},
         _FakeDB(),
     )
     assert status.resolved == ["OD 600"]
     assert status.fallback == ["X"]
+    assert status.ambiguous["Glucosee"].model_dump() == {
+        "selected": "glucose", "candidates": ["glucose"]
+    }
 
 
 @pytest.mark.parametrize(

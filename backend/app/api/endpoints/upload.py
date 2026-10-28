@@ -463,7 +463,7 @@ def _resolve_resolution_status(pre_result: dict, db: Session) -> ResolutionStatu
             values = resolved_status[resolution]
             if isinstance(values, list):
                 values.append(column_name)
-        elif resolution == "ambiguous" and candidates:
+        elif resolution in {"ambiguous", "fuzzy"} and candidates:
             ambiguous = resolved_status["ambiguous"]
             if isinstance(ambiguous, dict):
                 ambiguous[column_name] = {

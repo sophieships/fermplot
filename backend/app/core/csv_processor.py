@@ -517,7 +517,9 @@ class CSVProcessor:
 
         Returns:
             Tuple of (variable_name, status, candidates) where status is
-            'resolved', 'auto_created', 'ambiguous', 'unresolved', or 'fallback'.
+            'resolved', 'fuzzy', 'auto_created', 'ambiguous', 'unresolved', or 'fallback'.
+            Only an exact catalogue match is 'resolved'; a single candidate above the
+            fuzzy threshold is 'fuzzy' and names its candidates.
         """
         column_name = str(column_name)
         if self.resolver is None or self.db is None:
@@ -530,6 +532,8 @@ class CSVProcessor:
 
         result = self.resolver.resolve(column_name)
 
+        if result.metric is not None and result.confidence < 100.0:
+            return (result.metric.code, "fuzzy", [c[0].code for c in result.candidates])
         if result.metric is not None:
             return (result.metric.code, "resolved", None)
         elif len(result.candidates) > 1:
