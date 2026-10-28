@@ -35,10 +35,12 @@ def known_artifact_defect(case, response, study, identifiers):
             "POST /api/artifacts/{artifact_id}/archive": "artifact_id",
             "POST /api/artifacts/{artifact_id}/refresh": "artifact_id",
             "GET /api/artifacts/{artifact_id}/versions": "artifact_id",
+            "POST /api/artifacts/{artifact_id}/versions": "artifact_id",
         }
         if key in absent_paths:
             parameter = absent_paths[key]
-            return (case.path_parameters or {}).get(parameter) == identifiers[parameter][1]
+            if (case.path_parameters or {}).get(parameter) == identifiers[parameter][1]:
+                return True
         if key == "GET /api/artifact-materialization-requests":
             artifact_id = (case.query or {}).get("artifact_id")
             if artifact_id is not None:
@@ -77,7 +79,7 @@ def known_artifact_defect(case, response, study, identifiers):
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
-        return key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"} and isinstance(case.body, dict) and case.body.get("preparation") == "async"
+        return isinstance(case.body, dict) and case.body.get("preparation") == "async" and (key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/{artifact_id}/versions"} or (key == "POST /api/artifacts" and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") == "markdown:v1"))
     if key == "POST /api/artifacts/{artifact_id}/versions" and response.status_code == 409 and body == {"detail": {"code": "artifact_kind_mismatch"}}:
         return isinstance(case.body, dict) and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") != "markdown:v1" and (case.path_parameters or {}).get("artifact_id") == identifiers["artifact_id"][0]
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
@@ -96,6 +98,8 @@ def validation_case(study, example):
         spec = _markdown_spec()
         spec["title"] = "\x00"
         return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers=headers)
+    if example == "create-async-markdown":
+        return schema["/api/artifacts"]["post"].Case(body={"spec": _markdown_spec(), "preparation": "async"}, media_type="application/json", headers=headers)
     if example in {"refresh-async-markdown", "version-async-markdown"}:
         spec = _markdown_spec()
         artifact_id = _created_artifact(study, spec)
@@ -204,3 +208,11 @@ def validation_case(study, example):
             spec["query"]["sort"] = {"kind": "factor", "factor_version_id": str(uuid4()), "direction": "asc"}
         body = {"spec": spec}
     return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)
+
+
+def missing_artifact_case(method, path, parameter, body, study):
+    """Construct a command request with an absent artifact parent or request target."""
+    arguments = {"path_parameters": {parameter: str(uuid4())}, "headers": {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}}
+    if body is not None:
+        arguments.update(body=body, media_type="application/json")
+    return schema[path][method].Case(**arguments)

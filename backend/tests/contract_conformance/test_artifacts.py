@@ -16,7 +16,7 @@ from tests.artifact_fixtures import (
 )
 from app.services import scientific_admission
 
-from tests.contract_conformance._artifact_conditions import known_artifact_defect, validation_case
+from tests.contract_conformance._artifact_conditions import known_artifact_defect, missing_artifact_case, validation_case
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -144,13 +144,11 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
     pytest.param("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
     pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
     pytest.param("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
-], ids=["cancel", "archive", "refresh", "versions"])
+    pytest.param("post", "/api/artifacts/{artifact_id}/versions", "artifact_id", {"spec": _markdown_spec()}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent version parent; issue TBD")),
+], ids=["cancel", "archive", "refresh", "versions", "create-version"])
 def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
     """An absent artifact command or version-list parent returns an undeclared 404."""
-    arguments = {"path_parameters": {parameter: str(uuid4())}, "headers": {**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())}}
-    if body is not None:
-        arguments.update(body=body, media_type="application/json")
-    check_case(schema[path][method].Case(**arguments), authed_client(artifact_study))
+    check_case(missing_artifact_case(method, path, parameter, body, artifact_study), authed_client(artifact_study))
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: request listing cursor detail is an object; #1598")
