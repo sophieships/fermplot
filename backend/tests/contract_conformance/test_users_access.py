@@ -1,18 +1,18 @@
 """Golden response conformance for accounts, access requests and credentials."""
 
 from types import SimpleNamespace
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
-from app.models.domain import User
+from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership
 from tests.contract_conformance._harness import (
-    authorized_headers, cases, check_case, operations, registered, settings,
+    authorized_headers, body_is_invalid, cases, check_case, operations, registered, settings,
 )
 from tests.factories.platform_admins import create_platform_admin
 
@@ -58,7 +58,7 @@ def access_world(series_study, authed_client, ids, monkeypatch):
         assert response.status_code == 201, response.text
         return response.json()["credential"]["id"]
 
-    return SimpleNamespace(client=client, headers=headers, identifiers=ids(series_study),
+    return SimpleNamespace(client=client, headers=headers, engine=series_study.engine, identifiers=ids(series_study),
                            target_user=target_user, target_request=target_request,
                            target_token=target_token)
 
@@ -95,6 +95,7 @@ def test_users_access(operation, access_world):
     client, headers = access_world.client, access_world.headers
     target_user, target_request = access_world.target_user, access_world.target_request
     target_token = access_world.target_token
+    series_study_engine = access_world.engine
     identifiers = access_world.identifiers
     if "user_id" in {p.name for p in operation.path_parameters}:
         identifiers["user_id"] = (str(target_user()), str(uuid4()))
@@ -103,7 +104,25 @@ def test_users_access(operation, access_world):
     if "token_id" in {p.name for p in operation.path_parameters}:
         identifiers["token_id"] = (str(target_token()), str(uuid4()))
 
+    missing_run_ids = set()
+
+    def token_missing(case, response):
+        return (case.operation.path == "/api/api-tokens" and case.method.upper() == "POST"
+                and response.status_code == 404 and response.json() == {"detail": {"code": "not_found"}}
+                and isinstance(case.body, dict) and case.body.get("resource_mode") == "runs"
+                and bool(set(map(str, case.body.get("run_ids", []))) & missing_run_ids))
+
+    known = (*KNOWN, ("undeclared-status", token_missing))
+
     def prepare(case, client):
+        missing_run_ids.clear()
+        if (case.operation.path == "/api/api-tokens" and case.method.upper() == "POST"
+                and not body_is_invalid(case) and isinstance(case.body, dict)
+                and case.body.get("resource_mode") == "runs"):
+            requested = {UUID(str(value)) for value in case.body.get("run_ids", [])}
+            with Session(series_study_engine) as db:
+                existing = {row.id for row in db.query(Run).filter(Run.id.in_(requested))}
+            missing_run_ids.update(map(str, requested - existing))
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if "user_id" in (case.path_parameters or {}):
             case.path_parameters["user_id"] = str(target_user())
@@ -115,7 +134,7 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
@@ -127,7 +146,7 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
@@ -164,7 +183,7 @@ def test_pin_missing_resource(key, access_world):
     check_case(operation.Case(**kwargs), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1561 contract-conformance undeclared-status: malformed JSON")
 @pytest.mark.parametrize("key", PARSE_KEYS)
 def test_pin_malformed_json(key, access_world):
     """Pin the undocumented parser response on request-body handlers."""
@@ -184,3 +203,13 @@ def test_pin_token_validation(access_world):
     check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
                               body={}, media_type="application/json"), access_world.client,
                invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent fixed run; issue TBD")
+def test_pin_token_missing_run(access_world):
+    """Pin the undocumented response for a requested run absent from the database."""
+    operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
+    check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
+                              body={"name": "0", "resource_mode": "runs", "role_ceiling": "viewer",
+                                    "scopes": ["data:read"], "run_ids": [str(uuid4())]},
+                              media_type="application/json"), access_world.client)
