@@ -198,3 +198,4 @@ it. A freshly seeded catalogue receives the same units from
 keep their evidence, which no longer matches the metric's fingerprint, until their
 source is reprocessed. The new units change the global catalogue digest, so an active
 pilot plan reads as stale and is registered again.
+`RESOLVER_VERSION` is 4 from this amendment.
