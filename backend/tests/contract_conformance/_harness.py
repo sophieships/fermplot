@@ -212,7 +212,10 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
     if invalid_body:
         assert body_is_invalid(case), "Invalid-body pass requires a schema-invalid body"
     kwargs = case.as_transport_kwargs(base_url="http://testserver")
-    response = client.request(**kwargs)
+    request = client.build_request(**kwargs)
+    # Early ASGI refusals may return without consuming a multipart stream.
+    request.read()
+    response = client.send(request)
     EXECUTED[operation_key(case.operation)] += 1
     directory = ROOT / "backend/.contract-conformance"
     directory.mkdir(exist_ok=True)
