@@ -5525,6 +5525,67 @@
         "title": "CurationActionResponse",
         "type": "object"
       },
+      "CurationJobReceiptRead": {
+        "description": "Receipt of a queued remap; ``GET /api/ingestions/{id}`` reports the job it names.",
+        "properties": {
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CurationJobResultRead"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "operation",
+          "idempotency_key",
+          "status_code",
+          "committed_at",
+          "result"
+        ],
+        "title": "CurationJobReceiptRead",
+        "type": "object"
+      },
+      "CurationJobResultRead": {
+        "description": "The single-attempt ingestion job a remap or a remap reversal queued.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "ingestion_job",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "CurationJobResultRead",
+        "type": "object"
+      },
       "CurationMetric": {
         "description": "One metric of a run and how many of its rows a curation write can target.",
         "properties": {
@@ -6567,99 +6628,6 @@
           "note"
         ],
         "title": "DeviationNoteRequest",
-        "type": "object"
-      },
-      "DimensionlessReviewAvailability": {
-        "description": "Metrics the active reviewed catalogue approves as dimensionless.",
-        "properties": {
-          "metric_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Metric Ids",
-            "type": "array"
-          }
-        },
-        "required": [
-          "metric_ids"
-        ],
-        "title": "DimensionlessReviewAvailability",
-        "type": "object"
-      },
-      "DimensionlessReviewConfirm": {
-        "additionalProperties": false,
-        "description": "Explicit unitless consent bound to the server's reviewed manifest.",
-        "properties": {
-          "dimensionless": {
-            "title": "Dimensionless",
-            "type": "boolean"
-          },
-          "manifest_digest": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Manifest Digest",
-            "type": "string"
-          }
-        },
-        "required": [
-          "manifest_digest",
-          "dimensionless"
-        ],
-        "title": "DimensionlessReviewConfirm",
-        "type": "object"
-      },
-      "DimensionlessReviewPreview": {
-        "description": "Identity and size of the exact source-unit batch shown for confirmation.",
-        "properties": {
-          "manifest_digest": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Manifest Digest",
-            "type": "string"
-          },
-          "observation_count": {
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Observation Count",
-            "type": "integer"
-          },
-          "sources": {
-            "items": {
-              "type": "string"
-            },
-            "maxItems": 1000,
-            "minItems": 1,
-            "title": "Sources",
-            "type": "array"
-          }
-        },
-        "required": [
-          "manifest_digest",
-          "observation_count",
-          "sources"
-        ],
-        "title": "DimensionlessReviewPreview",
-        "type": "object"
-      },
-      "DimensionlessReviewResult": {
-        "description": "Published revision after an atomic unit review.",
-        "properties": {
-          "changed_observations": {
-            "maximum": 1000.0,
-            "minimum": 1.0,
-            "title": "Changed Observations",
-            "type": "integer"
-          },
-          "data_revision": {
-            "pattern": "^(0|[1-9][0-9]*)$",
-            "title": "Data Revision",
-            "type": "string"
-          }
-        },
-        "required": [
-          "data_revision",
-          "changed_observations"
-        ],
-        "title": "DimensionlessReviewResult",
         "type": "object"
       },
       "EditValueRequest": {
@@ -9158,6 +9126,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "curation_action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curation Action Id"
           },
           "current_step": {
             "anyOf": [
@@ -27105,7 +27084,7 @@
     },
     "/api/access-requests/{request_id}/approve": {
       "post": {
-        "description": "Create the account, its workspace and any default storage allowance, then email an invite.\n\nThe invite URL is also in the response: the mail hop is best effort.\n\nRaises:\n    HTTPException: 404 ``access_request_not_found``; 409\n        ``access_request_not_pending`` or ``email_already_exists``; 422\n        ``unknown_role`` when the role vocabulary is missing a row.",
+        "description": "Create the account, its workspace and any default storage allowance, then email an invite.\n\nThe invite URL is also in the response: the mail hop is best effort.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone or the decider is not a user; 404\n        ``access_request_not_found``; 409 ``access_request_not_pending``,\n        ``email_already_exists`` or ``access_request_conflict``; 422\n        ``unknown_role`` when the role vocabulary is missing a row.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "approve_request_api_access_requests__request_id__approve_post",
         "parameters": [
           {
@@ -27198,7 +27177,7 @@
     },
     "/api/access-requests/{request_id}/decline": {
       "post": {
-        "description": "Decline a pending request. The requester is not told.\n\nRaises:\n    HTTPException: 404 ``access_request_not_found``; 409\n        ``access_request_not_pending``.",
+        "description": "Decline a pending request. The requester is not told.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone or the decider is not a user; 404\n        ``access_request_not_found``; 409 ``access_request_not_pending``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "decline_request_api_access_requests__request_id__decline_post",
         "parameters": [
           {
@@ -29742,7 +29721,7 @@
     },
     "/api/auth/accept-invite": {
       "post": {
-        "description": "Set the password an invite allows and start a session with it.\n\nRaises:\n    HTTPException: 400 ``invalid_invite`` for a token the account can no\n        longer honour; 422 ``password_policy`` when the chosen password is\n        below the floor; 503 when session sign-in is not configured.",
+        "description": "Set the password an invite allows and start a session with it.\n\nRaises:\n    HTTPException: 400 ``invalid_invite`` for a token the account can no\n        longer honour; 422 ``password_policy`` when the chosen password is\n        below the floor; 503 when session sign-in is not configured or the\n        identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "accept_invite_api_auth_accept_invite_post",
         "requestBody": {
           "content": {
@@ -29804,7 +29783,7 @@
         ]
       },
       "post": {
-        "description": "Start a session for the read-only demo account, without credentials.\n\nRaises:\n    HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the\n        request carries a live session of another account, which a link to ``/demo``\n        must not replace; 503 ``demo_unavailable``, with no cookies, when the account\n        could do more than view one workspace; 503 when session sign-in is not\n        configured or the identity store fails.",
+        "description": "Start a session for the read-only demo account, without credentials.\n\nRaises:\n    HTTPException: 404 when ``DEMO_USER_EMAIL`` is unset; 409 ``signed_in`` when the\n        request carries a live session of another account, which a link to ``/demo``\n        must not replace; 503 ``demo_unavailable``, with no cookies, when the account\n        could do more than view one workspace; 503 when session sign-in is not\n        configured or the identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "start_demo_session_api_auth_demo_post",
         "responses": {
           "200": {
@@ -29913,7 +29892,7 @@
     },
     "/api/auth/login": {
       "post": {
-        "description": "Verify a password and start a cookie session.\n\nRaises:\n    HTTPException: 401 ``invalid_credentials``, identically for a wrong password, an\n        unknown email and a deactivated account, so sign-in cannot enumerate accounts.\n        503 when session sign-in is not configured or the identity store is unreadable.",
+        "description": "Verify a password and start a cookie session.\n\nRaises:\n    HTTPException: 401 ``invalid_credentials``, identically for a wrong password, an\n        unknown email and a deactivated account, so sign-in cannot enumerate accounts.\n        503 when session sign-in is not configured or the identity store is unreadable.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "login_api_auth_login_post",
         "requestBody": {
           "content": {
@@ -30095,7 +30074,7 @@
         ]
       },
       "post": {
-        "description": "Replace the password a reset link allows and start a session with it.\n\nSetting the password retires the link: the token is bound to the old hash.\n\nRaises:\n    HTTPException: 400 ``invalid_password_reset`` for a token the account can no\n        longer honour; 422 ``password_policy`` when the chosen password is below the\n        floor; 503 when session sign-in is not configured.",
+        "description": "Replace the password a reset link allows and start a session with it.\n\nSetting the password retires the link: the token is bound to the old hash.\n\nRaises:\n    HTTPException: 400 ``invalid_password_reset`` for a token the account can no\n        longer honour; 422 ``password_policy`` when the chosen password is below the\n        floor; 503 when session sign-in is not configured or the identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "reset_password_api_auth_password_reset_post",
         "requestBody": {
           "content": {
@@ -30137,7 +30116,7 @@
     },
     "/api/auth/refresh": {
       "post": {
-        "description": "Rotate the session cookies from a valid refresh token.\n\nOnly the family's current refresh token is honoured (#510): a token that was rotated\naway and presented again is a replay, and the whole family is revoked. Every refusal\nis the same opaque 401.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured or the identity store\n        cannot be read.",
+        "description": "Rotate the session cookies from a valid refresh token.\n\nOnly the family's current refresh token is honoured (#510): a token that was rotated\naway and presented again is a replay, and the whole family is revoked. Every refusal\nis the same opaque 401.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured or the identity store\n        cannot be read.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account or family stayed\n        locked too long.",
         "operationId": "refresh_session_api_auth_refresh_post",
         "responses": {
           "200": {
@@ -30159,7 +30138,7 @@
     },
     "/api/auth/request-access": {
       "post": {
-        "description": "Record a sign-up request and tell an administrator about it.\n\nAnswers ``202 received`` for every well-formed body, including an address that\nalready has a request or an account, so the form cannot enumerate accounts.\n\nRaises:\n    HTTPException: 503 if the identity store cannot be written.",
+        "description": "Record a sign-up request and tell an administrator about it.\n\nAnswers ``202 received`` for every well-formed body, including an address that\nalready has a request or an account, so the form cannot enumerate accounts.\n\nRaises:\n    HTTPException: 503 if the identity store cannot be written.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the store stayed locked too long.",
         "operationId": "request_access_api_auth_request_access_post",
         "requestBody": {
           "content": {
@@ -31081,7 +31060,7 @@
     },
     "/api/curation/actions/{action_id}/reverse": {
       "post": {
-        "description": "Reverse a prior correction through CorrectionService.",
+        "description": "Reverse a prior correction, or queue the job that reverses a remap.",
         "operationId": "reverse_curation_action_api_curation_actions__action_id__reverse_post",
         "parameters": [
           {
@@ -31174,7 +31153,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CurationMutationResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CurationJobReceiptRead"
+                    }
+                  ],
+                  "title": "Response Reverse Curation Action Api Curation Actions  Action Id  Reverse Post"
                 }
               }
             },
@@ -31199,7 +31186,7 @@
     },
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": {
       "post": {
-        "description": "Remap the metric mapping for one data-source column.",
+        "description": "Queue the remap of the metric mapping for one data-source column.",
         "operationId": "remap_data_source_column_metric_api_curation_data_sources__data_source_id__columns_remap_metric_post",
         "parameters": [
           {
@@ -31288,11 +31275,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "$ref": "#/components/schemas/CurationJobReceiptRead"
                 }
               }
             },
@@ -31867,7 +31854,7 @@
     },
     "/api/curation/metric-mappings/{mapping_id}/remap": {
       "post": {
-        "description": "Remap one persisted metric mapping through CorrectionService.",
+        "description": "Queue the remap of one persisted metric mapping.",
         "operationId": "remap_metric_mapping_api_curation_metric_mappings__mapping_id__remap_post",
         "parameters": [
           {
@@ -31956,11 +31943,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "$ref": "#/components/schemas/CurationJobReceiptRead"
                 }
               }
             },
@@ -38839,6 +38826,22 @@
               ],
               "title": "X-Workspace-Id"
             }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
           }
         ],
         "responses": {
@@ -39020,6 +39023,22 @@
                 }
               ],
               "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -43446,310 +43465,6 @@
         ]
       }
     },
-    "/api/runs/{run_id}/dimensionless-review": {
-      "get": {
-        "description": "List the metrics whose missing source units an admin may confirm on this run.",
-        "operationId": "list_dimensionless_review_metrics_api_runs__run_id__dimensionless_review_get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DimensionlessReviewAvailability"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "List Dimensionless Review Metrics",
-        "tags": [
-          "metric-mappings"
-        ]
-      }
-    },
-    "/api/runs/{run_id}/dimensionless-review/{metric_id}": {
-      "get": {
-        "description": "Show the bounded source evidence that an admin may explicitly confirm as unitless.",
-        "operationId": "preview_dimensionless_review_api_runs__run_id__dimensionless_review__metric_id__get",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "metric_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Metric Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DimensionlessReviewPreview"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Preview Dimensionless Review",
-        "tags": [
-          "metric-mappings"
-        ]
-      },
-      "post": {
-        "description": "Confirm only the displayed generation, preserving values and quality decisions.",
-        "operationId": "post_dimensionless_review_api_runs__run_id__dimensionless_review__metric_id__post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "run_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Run Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "path",
-            "name": "metric_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Metric Id",
-              "type": "string"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/DimensionlessReviewConfirm"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DimensionlessReviewResult"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Post Dimensionless Review",
-        "tags": [
-          "metric-mappings"
-        ]
-      }
-    },
     "/api/runs/{run_id}/events": {
       "get": {
         "description": "Get all events for a run.",
@@ -46667,7 +46382,7 @@
         ]
       },
       "post": {
-        "description": "Create an account with a password and its platform role grants.\n\nRaises:\n    HTTPException: 409 ``email_already_exists`` when the address is taken;\n        422 ``unknown_role`` when a requested role has no vocabulary row.",
+        "description": "Create an account with a password and its platform role grants.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 409 ``email_already_exists`` when the address\n        is taken; 422 ``unknown_role`` when a requested role has no vocabulary row.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "create_user_account_api_users_post",
         "parameters": [
           {
@@ -46743,7 +46458,7 @@
     },
     "/api/users/{user_id}": {
       "patch": {
-        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 404 ``user_not_found``; 409 ``last_platform_admin`` if\n        deactivation would remove the last active administrator with a password.",
+        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409\n        ``last_platform_admin`` if deactivation would remove the last active\n        administrator with a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "update_user_account_api_users__user_id__patch",
         "parameters": [
           {
@@ -46829,7 +46544,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 404 ``user_not_found``; 409 ``user_inactive``.",
+        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {
@@ -46905,7 +46620,7 @@
     },
     "/api/users/{user_id}/memberships": {
       "post": {
-        "description": "Grant or re-role one workspace membership.\n\nRaises:\n    HTTPException: 404 ``user_not_found`` or ``workspace_not_found``;\n        422 ``unknown_role``.",
+        "description": "Grant or re-role one workspace membership; a grant that changes nothing is not recorded.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``workspace_not_found``; 422 ``unknown_role``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "assign_user_membership_api_users__user_id__memberships_post",
         "parameters": [
           {
@@ -46991,7 +46706,7 @@
     },
     "/api/users/{user_id}/memberships/{workspace_id}": {
       "delete": {
-        "description": "Revoke one workspace membership by deactivating it.\n\nRaises:\n    HTTPException: 404 ``user_not_found`` or ``membership_not_found``.",
+        "description": "Revoke one workspace membership by deactivating it; revoking it again changes nothing.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``membership_not_found``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "revoke_user_membership_api_users__user_id__memberships__workspace_id__delete",
         "parameters": [
           {

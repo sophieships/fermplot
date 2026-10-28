@@ -11,7 +11,7 @@ from app.api.command_routes import run_scoped_command
 from app.api.upload_files import StagedUpload, cleanup_upload_file, publish_staged_upload
 from app.api.upload_sources import create_run_and_datasource
 from app.core.authorization import active_workspace
-from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.commands import apply_receipt_headers
 from app.models.domain import (
     AuditAction,
     IngestionJob,
@@ -39,7 +39,7 @@ def queue_destination_upload(
     db: Session,
     actor: Principal,
     destination: UploadDestination,
-    idempotency_key: str | None,
+    idempotency_key: str,
     if_match: str | None,
     staged: StagedUpload,
     enqueue: Callable[..., IngestionJob],
@@ -51,7 +51,7 @@ def queue_destination_upload(
     safe_name, interpretation = staged.safe_name, staged.interpretation
     command = CommandRequest(
         operation="experiments.upload_destination",
-        idempotency_key=require_idempotency_key(idempotency_key),
+        idempotency_key=idempotency_key,
         path={"destination": destination.model_dump(mode="json")},
         body={
             "checksum": staged.checksum,

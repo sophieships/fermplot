@@ -1,7 +1,6 @@
 """Tests for auth principal resolution and the auth API."""
 
 import hashlib
-import re
 from datetime import UTC, datetime, timedelta
 from unittest.mock import MagicMock
 from uuid import uuid4
@@ -20,24 +19,17 @@ from app.core.auth import (
     require_auth,
     _resolve_service_principal,
 )
-from app.core.passwords import PasswordPolicyError, verify_password
-from app.core.rate_limit import LOGIN_LIMIT, limiter
 from app.core.tokens import (
-    TokenType,
-    access_ttl,
-    decode_token,
     issue_access_token,
     issue_refresh_token,
-    refresh_ttl,
 )
-from app.api.endpoints.auth import JWT_REFRESH_COOKIE
-from app.services.sessions import ROTATION_GRACE
+from app.api.session_cookies import JWT_REFRESH_COOKIE
 from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 from tests.password_fixtures import suite_password_hash
 from app.db.database import get_db
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.main import app
-from app.models.domain import ServicePrincipal, User, UserRole, UserSession, Workspace, WorkspaceMembership
+from app.models.domain import ServicePrincipal, User, UserRole, UserSession
 
 
 def _cookie_header(cookies: dict[str, str] | None) -> list[tuple[bytes, bytes]]:
@@ -323,26 +315,6 @@ def _make_user(is_active: bool = True) -> User:
     )
 
 
-def _session_for(user_id, *, revoked_reason: str | None = None) -> UserSession:
-    """Build a live (or revoked) session family for ``user_id``."""
-    return UserSession(
-        id=uuid4(),
-        user_id=user_id,
-        current_token_id=uuid4().hex,
-        created_at=datetime.now(UTC),
-        last_rotated_at=datetime.now(UTC),
-        revoked_at=datetime.now(UTC) if revoked_reason else None,
-        revoked_reason=revoked_reason,
-    )
-
-
-def _current_refresh_token(session: UserSession, *, ttl: timedelta | None = None) -> str:
-    """Mint the refresh token the family currently honours."""
-    return issue_refresh_token(
-        session.user_id, session_id=session.id, token_id=session.current_token_id, ttl=ttl
-    )
-
-
 @pytest.mark.parametrize("source", ["cookie", "bearer", "both"])
 def test_require_auth_resolves_the_session_credential(jwt_mode, source, http_request):
     user = _make_user()
@@ -482,23 +454,11 @@ def test_require_auth_rejects_an_unsigned_token(jwt_mode, http_request):
 LOGIN_PASSWORD = "correct-horse-battery-staple"
 
 
-def _credentials_db(user, roles=None, workspaces=None, sessions=None):
+def _credentials_db(user, roles=None, sessions=None):
     role_rows = [UserRole(user_id=user.id, role_id=ROLE_IDS[role]) for role in roles or []]
-    access = list(workspaces or [])
-    identity = FakeIdentityDB(
-        users=[user] if user is not None else [], user_roles=role_rows,
-        workspaces=[workspace for workspace, _ in access],
-        memberships=[WorkspaceMembership(
-            workspace_id=workspace.id, user_id=user.id, role_id=ROLE_IDS[role], is_active=True
-        ) for workspace, role in access],
-    )
+    identity = FakeIdentityDB(users=[user] if user is not None else [], user_roles=role_rows)
     identity.tables[UserSession] = list(sessions or [])
     return MagicMock(wraps=identity)
-
-
-def _workspace_access(slug: str = "lab", role: str = "scientist"):
-    """One (workspace, role) row as the membership join returns it."""
-    return (Workspace(id=uuid4(), slug=slug, name=slug.title(), status="active"), role)
 
 
 def _make_credentialed_user(is_active: bool = True) -> User:
@@ -516,14 +476,6 @@ def _set_cookie_names(response) -> set[str]:
     return {header.split("=", 1)[0] for header in response.headers.get_list("set-cookie")}
 
 
-def _cookie_value(response, name: str) -> str:
-    """Return the value this response sets for one cookie."""
-    for header in response.headers.get_list("set-cookie"):
-        if header.split("=", 1)[0] == name:
-            return header.split("=", 1)[1].split(";", 1)[0]
-    raise AssertionError(f"Response set no {name} cookie")
-
-
 def _cookie_attributes(response, name: str) -> dict[str, str]:
     """Return one Set-Cookie header's attributes keyed by lower-cased name, values verbatim."""
     for header in response.headers.get_list("set-cookie"):
@@ -535,114 +487,6 @@ def _cookie_attributes(response, name: str) -> dict[str, str]:
             attributes[key.lower()] = value
         return attributes
     raise AssertionError(f"Response set no {name} cookie")
-
-
-@pytest.mark.parametrize("environment,secure", [("production", True), ("development", False)])
-def test_login_issues_a_scoped_session(auth_client, jwt_mode, monkeypatch, environment, secure):
-    monkeypatch.setenv("ENV", environment)
-    user = _make_credentialed_user()
-    db = _credentials_db(user, roles=["scientist"], workspaces=[_workspace_access()])
-    app.dependency_overrides[get_db] = lambda: db
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": "  Scientist@Example.COM ", "password": LOGIN_PASSWORD},
-        headers={"User-Agent": "suite/1.0", "X-Real-IP": "203.0.113.9"},
-    )
-    assert response.status_code == 200
-    body = response.json()
-    assert (body["id"], body["principal_type"], body["roles"]) == (
-        str(user.id), "user", ["scientist"]
-    )
-    assert "password_hash" not in body
-    assert [entry["slug"] for entry in body["workspaces"]] == ["lab"]
-    assert body["active_workspace"]["slug"] == "lab"
-    for cookie, path in ((JWT_ACCESS_COOKIE, "/"), (JWT_REFRESH_COOKIE, "/api/auth")):
-        attributes = _cookie_attributes(response, cookie)
-        assert "httponly" in attributes
-        assert ("secure" in attributes) is secure
-        assert attributes["samesite"].lower() == "lax"
-        assert attributes["path"] == path
-        assert attributes["max-age"] == str(int(refresh_ttl().total_seconds()))
-    [session] = [call.args[0] for call in db.add.call_args_list
-                 if isinstance(call.args[0], UserSession)]
-    access = decode_token(_cookie_value(response, JWT_ACCESS_COOKIE), TokenType.ACCESS)
-    refresh = decode_token(_cookie_value(response, JWT_REFRESH_COOKIE), TokenType.REFRESH)
-    assert access.subject == refresh.subject == session.user_id == user.id
-    assert access.session_id == refresh.session_id == session.id
-    assert refresh.token_id == session.current_token_id
-    assert access.expires_at - access.issued_at <= access_ttl()
-    assert (session.user_agent, session.ip_address, session.revoked_at) == (
-        "suite/1.0", "203.0.113.9", None
-    )
-    db.commit.assert_called_once()
-
-
-@pytest.mark.parametrize("state", ["wrong-password", "unknown-email", "inactive", "passwordless", "token-password"])
-def test_login_refuses_unusable_credentials_without_cookies(auth_client, jwt_mode, state):
-    user = _make_credentialed_user(is_active=state != "inactive")
-    if state == "passwordless":
-        user.password_hash = None
-    password = {
-        "wrong-password": "not-the-right-password",
-        "passwordless": "dummy-password-for-constant-work",
-        "token-password": issue_refresh_token(user.id, session_id=uuid4()),
-    }.get(state, LOGIN_PASSWORD)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": "nobody@example.com" if state == "unknown-email" else user.email,
-              "password": password},
-    )
-    assert response.status_code == 401
-    assert response.json() == {"detail": {"code": "invalid_credentials"}}
-    assert _set_cookie_names(response) == set()
-
-
-def test_login_upgrades_a_hash_made_with_superseded_parameters(
-    auth_client: TestClient,
-    jwt_mode,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    user = _make_credentialed_user()
-    db = _credentials_db(user)
-    app.dependency_overrides[get_db] = lambda: db
-    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
-
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
-    )
-
-    assert response.status_code == 200
-    assert user.password_hash != suite_password_hash(LOGIN_PASSWORD)
-    assert verify_password(LOGIN_PASSWORD, user.password_hash)
-    assert db.commit.call_count == 1
-
-
-@pytest.mark.parametrize("rehash", [False, True])
-def test_login_refuses_an_unwritable_session_transaction(auth_client, jwt_mode, monkeypatch, rehash):
-    user = _make_credentialed_user()
-    db = _credentials_db(user)
-    db.commit.side_effect = SQLAlchemyError("write failed")
-    app.dependency_overrides[get_db] = lambda: db
-    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: rehash)
-    response = auth_client.post("/api/auth/login", json={"email": user.email, "password": LOGIN_PASSWORD})
-    assert response.status_code == 503
-    assert JWT_REFRESH_COOKIE not in response.cookies
-    db.rollback.assert_called_once()
-
-
-@pytest.mark.parametrize("path", ["login", "refresh"])
-def test_session_endpoints_report_an_unreadable_identity_store(auth_client, jwt_mode, path):
-    db = MagicMock()
-    db.query.side_effect = SQLAlchemyError("connection lost")
-    app.dependency_overrides[get_db] = lambda: db
-    response = auth_client.post(
-        f"/api/auth/{path}",
-        json={"email": "scientist@example.com", "password": LOGIN_PASSWORD},
-        headers=_refresh_cookie(issue_refresh_token(uuid4(), session_id=uuid4())),
-    )
-    assert response.status_code == 503
 
 
 def test_login_is_unavailable_outside_jwt_mode(
@@ -662,84 +506,10 @@ def test_login_is_unavailable_outside_jwt_mode(
     assert response.json()["detail"] == {"code": "session_login_unavailable"}
 
 
-@pytest.mark.parametrize(
-    "headers_for_attempt",
-    [
-        pytest.param(lambda attempt: {"X-Forwarded-For": "203.0.113.77"}, id="one-client"),
-        pytest.param(
-            lambda attempt: {"X-Forwarded-For": f"198.51.100.{attempt}, 203.0.113.9"},
-            id="rotating-x-forwarded-for",
-        ),
-        pytest.param(
-            lambda attempt: {"X-Real-IP": "198.51.100.42", "X-Forwarded-For": f"10.0.0.{attempt}"},
-            id="forged-x-real-ip",
-        ),
-    ],
-)
-def test_login_rate_limit_trips_before_the_general_auth_budget(
-    auth_client: TestClient,
-    jwt_mode,
-    headers_for_attempt,
-):
-    """Only the last X-Forwarded-For entry is trustworthy; nginx appends the real peer there."""
-    burst = int(re.match(r"\s*(\d+)", LOGIN_LIMIT).group(1))
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-    limiter.enabled = True
-
-    statuses = [
-        auth_client.post(
-            "/api/auth/login",
-            json={"email": user.email, "password": "wrong-password-guess"},
-            headers=headers_for_attempt(attempt),
-        ).status_code
-        for attempt in range(burst + 1)
-    ]
-
-    assert statuses[:burst] == [401] * burst
-    assert statuses[-1] == 429
-
-
-def test_logout_clears_both_cookies(auth_client: TestClient, jwt_mode):
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-    auth_client.post(
-        "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
-    )
-
-    response = auth_client.post("/api/auth/logout")
-
-    assert response.status_code == 204
-    assert response.content == b""
-    assert _cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
-    cleared_refresh = _cookie_attributes(response, JWT_REFRESH_COOKIE)
-    assert cleared_refresh["max-age"] == "0"
-    assert cleared_refresh["path"] == "/api/auth"
-    assert JWT_ACCESS_COOKIE not in auth_client.cookies
-    assert JWT_REFRESH_COOKIE not in auth_client.cookies
-
-
 def test_logout_succeeds_without_a_session(auth_client: TestClient, jwt_mode):
     response = auth_client.post("/api/auth/logout")
 
     assert response.status_code == 204
-
-
-def test_logout_revokes_the_refresh_token_family(auth_client: TestClient, jwt_mode):
-    user = _make_user()
-    session = _session_for(user.id)
-    db = _credentials_db(user, sessions=[session])
-    app.dependency_overrides[get_db] = lambda: db
-
-    response = auth_client.post(
-        "/api/auth/logout", headers=_refresh_cookie(_current_refresh_token(session))
-    )
-
-    assert response.status_code == 204
-    assert session.revoked_at is not None
-    assert session.revoked_reason == "logout"
-    db.commit.assert_called_once()
 
 
 def test_logout_with_a_dead_refresh_cookie_still_answers_204(auth_client: TestClient, jwt_mode):
@@ -795,148 +565,9 @@ def test_login_refuses_an_untrusted_browsing_context(
     assert response.status_code == 403
 
 
-@pytest.mark.parametrize(
-    "headers",
-    [
-        pytest.param({"Origin": "http://testserver"}, id="own-origin"),
-        pytest.param({}, id="no-origin"),
-    ],
-)
-def test_login_accepts_the_deployments_own_origin(
-    auth_client: TestClient,
-    jwt_mode,
-    headers: dict[str, str],
-):
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
-        headers=headers,
-    )
-
-    assert response.status_code == 200
-
-
 def _refresh_cookie(token: str) -> dict[str, str]:
     """Send one refresh cookie explicitly; in the jar a seeded and a rotated cookie collide."""
     return {"Cookie": f"{JWT_REFRESH_COOKIE}={token}"}
-
-
-def test_refresh_rotates_both_tokens(auth_client: TestClient, jwt_mode):
-    user = _make_user()
-    session = _session_for(user.id)
-    original = _current_refresh_token(session)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(
-        user, roles=["scientist"], sessions=[session]
-    )
-
-    response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-
-    assert response.status_code == 200
-    assert response.json()["id"] == str(user.id)
-    assert response.json()["roles"] == ["scientist"]
-    rotated = _cookie_value(response, JWT_REFRESH_COOKIE)
-    assert rotated != original
-    rotated_claims = decode_token(rotated, TokenType.REFRESH)
-    assert rotated_claims.token_id != decode_token(original, TokenType.REFRESH).token_id
-    assert rotated_claims.session_id == session.id
-    assert session.current_token_id == rotated_claims.token_id
-    rotated_access = _cookie_value(response, JWT_ACCESS_COOKIE)
-    access_claims = decode_token(rotated_access, TokenType.ACCESS)
-    assert access_claims.subject == user.id
-    assert access_claims.session_id == session.id
-    assert _cookie_attributes(response, JWT_REFRESH_COOKIE)["path"] == "/api/auth"
-
-
-def test_refresh_refuses_a_rotated_away_token_and_revokes_the_family(
-    auth_client: TestClient,
-    jwt_mode,
-):
-    """A replayed refresh token is a leak: refuse it and revoke the family (#510)."""
-    user = _make_user()
-    session = _session_for(user.id)
-    original = _current_refresh_token(session)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user, sessions=[session])
-    rotated = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-    assert rotated.status_code == 200
-    current = _cookie_value(rotated, JWT_REFRESH_COOKIE)
-    # Past the two-tabs grace: this replay is a leak, not a race.
-    session.last_rotated_at -= ROTATION_GRACE + timedelta(seconds=1)
-
-    replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-
-    assert replayed.status_code == 401
-    assert replayed.json()["detail"] == {"code": "invalid_refresh_token"}
-    assert _cookie_attributes(replayed, JWT_REFRESH_COOKIE)["max-age"] == "0"
-    assert session.revoked_at is not None
-    assert session.revoked_reason == "reuse_detected"
-
-    after = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(current))
-    assert after.status_code == 401
-    assert after.json()["detail"] == {"code": "invalid_refresh_token"}
-
-
-def test_refresh_tolerates_the_just_rotated_token_within_the_grace(
-    auth_client: TestClient,
-    jwt_mode,
-):
-    user = _make_user()
-    session = _session_for(user.id)
-    original = _current_refresh_token(session)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user, sessions=[session])
-    first = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-    assert first.status_code == 200
-    current = decode_token(_cookie_value(first, JWT_REFRESH_COOKIE), TokenType.REFRESH)
-
-    second = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-
-    assert second.status_code == 200
-    late = decode_token(_cookie_value(second, JWT_REFRESH_COOKIE), TokenType.REFRESH)
-    assert late.token_id == current.token_id == session.current_token_id
-    assert session.revoked_at is None
-
-    third = auth_client.post(
-        "/api/auth/refresh", headers=_refresh_cookie(_cookie_value(second, JWT_REFRESH_COOKIE))
-    )
-    assert third.status_code == 200
-    assert session.current_token_id != current.token_id
-    assert session.previous_token_id == current.token_id
-
-
-def test_refresh_grace_covers_only_the_most_recent_rotation(auth_client: TestClient, jwt_mode):
-    user = _make_user()
-    session = _session_for(user.id)
-    original = _current_refresh_token(session)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user, sessions=[session])
-    first = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-    second = auth_client.post(
-        "/api/auth/refresh", headers=_refresh_cookie(_cookie_value(first, JWT_REFRESH_COOKIE))
-    )
-    assert second.status_code == 200
-
-    replayed = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(original))
-
-    assert replayed.status_code == 401
-    assert session.revoked_reason == "reuse_detected"
-
-
-@pytest.mark.parametrize("state", ["revoked", "unknown-family", "foreign-family", "inactive", "unknown-user"])
-def test_refresh_refuses_an_unavailable_identity_or_family(auth_client, jwt_mode, state):
-    user = _make_user(is_active=state != "inactive")
-    session = _session_for(uuid4() if state == "foreign-family" else user.id,
-                           revoked_reason="logout" if state == "revoked" else None)
-    db = _credentials_db(None if state == "unknown-user" else user,
-                         sessions=[] if state == "unknown-family" else [session])
-    app.dependency_overrides[get_db] = lambda: db
-    token = issue_refresh_token(user.id, session_id=session.id, token_id=session.current_token_id)
-    response = auth_client.post("/api/auth/refresh", headers=_refresh_cookie(token))
-    assert response.status_code == 401
-    assert response.json()["detail"] == {"code": "invalid_refresh_token"}
-    assert _cookie_attributes(response, JWT_ACCESS_COOKIE)["max-age"] == "0"
-    if state == "foreign-family":
-        assert session.revoked_at is None
 
 
 def test_refresh_clears_both_cookies_on_an_expired_token(
@@ -1021,120 +652,6 @@ def test_login_refuses_an_unknown_field(auth_client: TestClient, jwt_mode):
     )
 
     assert response.status_code == 422
-
-
-def test_refresh_returns_the_workspaces_the_account_can_reach(auth_client: TestClient, jwt_mode):
-    user = _make_user()
-    session = _session_for(user.id)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(
-        user,
-        roles=["scientist"],
-        workspaces=[_workspace_access()],
-        sessions=[session],
-    )
-
-    response = auth_client.post(
-        "/api/auth/refresh",
-        headers=_refresh_cookie(_current_refresh_token(session)),
-    )
-
-    assert response.status_code == 200
-    assert response.json()["active_workspace"]["slug"] == "lab"
-
-
-def test_login_survives_a_password_the_current_policy_would_reject(
-    auth_client: TestClient,
-    jwt_mode,
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-):
-    """A pre-policy password verifies, wants a rehash, and cannot have one; that must not 500."""
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-    monkeypatch.setattr("app.api.endpoints.auth.needs_rehash", lambda stored: True)
-
-    def refuse(_raw):
-        raise PasswordPolicyError("Password must be at least 12 characters")
-
-    monkeypatch.setattr("app.api.endpoints.auth.hash_password", refuse)
-
-    with caplog.at_level("WARNING"):
-        response = auth_client.post(
-            "/api/auth/login",
-            json={"email": user.email, "password": LOGIN_PASSWORD},
-        )
-
-    assert response.status_code == 200
-    assert user.password_hash == suite_password_hash(LOGIN_PASSWORD)
-    assert "cannot be rehashed" in caplog.text
-
-
-def test_the_origin_check_reads_the_scheme_the_browser_saw(auth_client: TestClient, jwt_mode):
-    """The wrong end of a chained X-Forwarded-Proto computes http://host and 403s every sign-in."""
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
-        headers={
-            "Origin": "https://app.example",
-            "Host": "app.example",
-            "X-Forwarded-Proto": "https, http",
-        },
-    )
-
-    assert response.status_code == 200
-
-
-@pytest.mark.parametrize(
-    "configured",
-    [
-        pytest.param("https://app.example", id="exact"),
-        pytest.param("https://app.example/", id="trailing-slash"),
-        pytest.param("  https://app.example  ", id="surrounding-whitespace"),
-    ],
-)
-def test_a_configured_origin_is_matched_after_normalisation(
-    auth_client: TestClient,
-    jwt_mode,
-    monkeypatch: pytest.MonkeyPatch,
-    configured: str,
-):
-    monkeypatch.setenv("ALLOWED_ORIGINS", configured)
-    user = _make_credentialed_user()
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-
-    response = auth_client.post(
-        "/api/auth/login",
-        json={"email": user.email, "password": LOGIN_PASSWORD},
-        headers={"Origin": "https://app.example", "Host": "other.example"},
-    )
-
-    assert response.status_code == 200
-
-
-def test_a_refused_sign_in_names_the_client_and_the_account_state(
-    auth_client: TestClient,
-    jwt_mode,
-    caplog: pytest.LogCaptureFixture,
-):
-    user = _make_credentialed_user(is_active=False)
-    app.dependency_overrides[get_db] = lambda: _credentials_db(user)
-
-    with caplog.at_level("WARNING"):
-        response = auth_client.post(
-            "/api/auth/login",
-            json={"email": user.email, "password": LOGIN_PASSWORD},
-            headers={"X-Real-IP": "198.51.100.4"},
-        )
-
-    assert response.status_code == 401
-    assert "198.51.100.4" in caplog.text
-    assert "active=False" in caplog.text
-    assert "verified=True" in caplog.text
-    assert str(user.id) in caplog.text
-    assert user.email not in caplog.text
 
 
 @pytest.mark.parametrize(

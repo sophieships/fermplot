@@ -1,7 +1,6 @@
 """A setting update is bounded by the command budget and serialized on its own row."""
 
 from concurrent.futures import ThreadPoolExecutor
-from time import monotonic, sleep
 
 import pytest
 from sqlalchemy import create_engine, select, text
@@ -15,16 +14,13 @@ from tests.platform_route_support import (
     budget_spent_after,
     budget_spent_at_commit,
     refusal,
+    wait_for_a_lock_waiter,
 )
 
 pytestmark = pytest.mark.integration
 
 _TIMEZONE = "/api/settings/default_timezone"
 _HOLD_ROW = "SELECT 1 FROM system_settings WHERE key = 'default_timezone' FOR UPDATE"
-_LOCK_WAITER = text(
-    "SELECT EXISTS (SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) "
-    "WHERE NOT granted AND datname = current_database())"
-)
 
 
 @pytest.fixture
@@ -96,7 +92,7 @@ def test_setting_update_waiting_on_a_concurrent_write_records_that_write_as_befo
         blocker.get(SystemSetting, "default_timezone").value = "America/New_York"
         blocker.flush()
         pending = pool.submit(admin_client.put, _TIMEZONE, json={"value": "Europe/Berlin"})
-        _wait_for_a_lock_waiter()
+        wait_for_a_lock_waiter()
         blocker.commit()
         response = pending.result(timeout=10)
 
@@ -105,12 +101,3 @@ def test_setting_update_waiting_on_a_concurrent_write_records_that_write_as_befo
     assert row.before_json == {"value": "America/New_York"}
     assert row.after_json == {"value": "Europe/Berlin"}
 
-
-def _wait_for_a_lock_waiter() -> None:
-    give_up = monotonic() + 10
-    while True:
-        with SessionLocal() as probe:
-            if probe.execute(_LOCK_WAITER).scalar_one():
-                return
-        assert monotonic() < give_up, "the update never waited on the held row"
-        sleep(0.01)

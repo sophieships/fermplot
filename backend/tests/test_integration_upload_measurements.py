@@ -16,7 +16,7 @@ from app.db.seeds.runner import seed_metrics
 from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
 
 def _post_upload(
@@ -41,7 +41,7 @@ def _post_upload(
         "/api/upload",
         data=data,
         files=files,
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 
