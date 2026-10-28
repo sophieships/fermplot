@@ -180,7 +180,7 @@ NUL_PATHS = {
     "/api/curation/measurements/restore-quality": ("reason",),
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
     "/api/curation/measurements/deviation-note": ("note",),
-    "/api/curation/measurements/{measurement_id}/edit-value": ("value_text",),
+    "/api/curation/measurements/{measurement_id}/edit-value": ("value_text", "reason"),
     "/api/curation/metric-mappings/{mapping_id}/remap": ("measurement_type_code",),
 }
 SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("reason",)]
@@ -281,6 +281,15 @@ def test_pin_storage_nul(path, curation_world):
     else:
         body = {"measurement_ids": [str(resources["measurement_id"])], "reason": "\0"}
     check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL edit reason; issue TBD")
+def test_pin_edit_reason_nul(curation_world):
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
+                              body={"reason": "\0", "value_json": []}, media_type="application/json",
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
