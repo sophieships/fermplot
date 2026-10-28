@@ -109,7 +109,7 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     if pin["status"] == 500:
         if pin["method"] == "DELETE":
             trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52", "runs-56", "runs-57", "runs-61", "runs-62"):
+        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52", "runs-56", "runs-57", "runs-61", "runs-62", "runs-64", "runs-65"):
             trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
@@ -128,6 +128,10 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
 
     body = response.json()
     expected = pin["response"]
+    if pin["failure_class"] == "accepts-invalid":
+        return (case.body == pin["body"] and body.get("operation") == "run.phase.update"
+                and body.get("status_code") == 200
+                and body.get("result", {}).get("kind") == "process_phase")
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
     if pin["status"] == 400:
@@ -147,7 +151,7 @@ def _known(identifiers, acquisition_ids):
         ))
         for pin in PINS
         for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
-                    ("body-schema",) if pin["status"] == 422 else ("undeclared-status",))
+                    (pin["failure_class"],))
     )
 
 
@@ -188,4 +192,4 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
             body = base64.b64decode(body["data"])
         kwargs.update(body=body, media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    check_case(case, client)
+    check_case(case, client, invalid_body=pin["failure_class"] == "accepts-invalid")
