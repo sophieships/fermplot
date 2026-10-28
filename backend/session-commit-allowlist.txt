@@ -1,21 +1,14 @@
 # One line per commit outside the runners; scripts/check_session_commits.py enforces it.
 # Delete a line when its commit moves onto a runner; adding one needs `ratchet-loosen`.
-
-# backend/app/api
 backend/app/api/admission.py::PreparationSlot.release
 backend/app/api/admission.py::admitted_preparation
 backend/app/api/endpoints/response_preview.py::_admit
 backend/app/api/endpoints/response_preview.py::_cancel
 backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/endpoints/response_preview.py::_release
-# #1358
 backend/app/api/endpoints/screening_imports.py::post_preview
 backend/app/api/upload_files.py::cleanup_upload_file
-
-# backend/app/core
 backend/app/core/mail.py::send_email
-
-# backend/app/db
 backend/app/db/backfill_corpus_timestamps.py::backfill_workspace_corpus_timestamps
 backend/app/db/bootstrap_admin.py::bootstrap_admin
 backend/app/db/corpus/loader.py::_adopt_retained_source
@@ -42,15 +35,11 @@ backend/app/db/scientific_readiness.py::restamp_workspace
 backend/app/db/scientific_readiness.py::write_inventory
 backend/app/db/seeds/runner.py::seed_development
 backend/app/db/seeds/runner.py::seed_metrics
-
-# backend/app/services
 backend/app/services/analysis_results.py::AnalysisService._persist
 backend/app/services/attempt_lease.py::AttemptProgress.record
 backend/app/services/derived_metrics.py::DerivedMetricService.materialize_analysis_run
 backend/app/services/derived_metrics.py::DerivedMetricService.recompute_run
 backend/app/services/retained_storage.py::storage_transaction
-
-# backend/app/workers
 backend/app/workers/artifact_control.py::claim_next_request
 backend/app/workers/artifact_control.py::heartbeat_attempt
 backend/app/workers/artifact_control.py::publish_materialization
