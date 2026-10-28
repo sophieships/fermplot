@@ -105,6 +105,7 @@ def _apply_sub_metrics(
     parent_metric: MeasurementType,
     sub_metrics: list[SubMetricInput],
 ) -> None:
+    parent_code = parent_metric.code
     codes = [sub_metric.code for sub_metric in sub_metrics]
     if len(codes) != len(set(codes)):
         raise HTTPException(
@@ -112,7 +113,7 @@ def _apply_sub_metrics(
             detail="Sub-metric codes must be unique.",
         )
 
-    if parent_metric.code in codes:
+    if parent_code in codes:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="A metric cannot be its own sub-metric.",
@@ -158,7 +159,7 @@ def _apply_sub_metrics(
     except IntegrityError as e:
         logger.error(
             "Integrity error updating sub-metrics for %s: %s",
-            parent_metric.code,
+            parent_code,
             e,
         )
         raise HTTPException(
@@ -301,7 +302,8 @@ def update_metric(
     pre_change_snapshot = metric_snapshot(metric)
 
     update_data = metric_data.model_dump(exclude_unset=True)
-    sub_metrics = update_data.pop("sub_metrics", None)
+    update_data.pop("sub_metrics", None)
+    sub_metrics = metric_data.sub_metrics
 
     PROTECTED_FIELDS = frozenset({"code", "is_active", "data_type", "created_at", "updated_at"})
     # is_reviewed is excluded from MetricUpdate — managed via the /review endpoint

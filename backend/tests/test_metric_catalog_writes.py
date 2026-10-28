@@ -84,6 +84,9 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
          (422, "Unknown or inactive sub-metric codes: cw_off")),
         ("put", "/api/metrics/cw_existing", {"default_unit_id": str(UNKNOWN)},
          (409, "Concurrent metric update detected; please retry")),
+        ("put", "/api/metrics/cw_existing",
+         {"default_unit_id": str(UNKNOWN), "sub_metrics": [{"code": "cw_child"}]},
+         (409, "Failed to update sub-metrics. Please refresh and try again.")),
         ("put", "/api/metrics/cw_none", {"display_name": "X"},
          (404, "Metric with code 'cw_none' not found")),
         ("delete", "/api/metrics/cw_none", None, (404, "Metric with code 'cw_none' not found")),
@@ -93,14 +96,15 @@ def test_create_stores_qualifiers_and_sub_metrics_without_a_revision(client):
     ],
     ids=[
         "duplicate", "empty_slug", "create_unknown_unit", "self_sub_metric", "unknown_sub_metric",
-        "inactive_sub_metric", "update_unknown_unit", "update_unknown",
-        "delete_unknown", "review_unknown", "quality_rules_unknown",
+        "inactive_sub_metric", "update_unknown_unit", "update_unknown_unit_with_sub_metrics",
+        "update_unknown", "delete_unknown", "review_unknown", "quality_rules_unknown",
     ],
 )
 def test_refused_metric_write_leaves_catalog_epoch_revisions_and_audit_unchanged(
     client, method, path, payload, expected
 ):
     create_metric("cw_existing")
+    create_metric("cw_child")
     create_metric("cw_off", is_active=False)
     before = catalog_state()
 
@@ -158,24 +162,43 @@ def test_update_without_changes_and_identical_quality_rules_write_nothing(client
     assert catalog_state() == before
 
 
-@pytest.mark.parametrize(
-    "payload",
-    [{}, {"default_unit_id": str(UNKNOWN)}],
-    ids=["stored_set", "unknown_unit"],
-)
-def test_update_with_sub_metrics_fails_and_writes_nothing(admin, api_client, payload):
+def test_update_replaces_sub_metrics(client):
     parent = create_metric("cw_parent")
     link_sub_metric(parent, create_metric("cw_child"), 1)
-    before = catalog_state()
-    client = api_client(principal=admin, raise_server_exceptions=False)
+    create_metric("cw_other")
 
     response = client.put(
         "/api/metrics/cw_parent",
-        json={**payload, "sub_metrics": [{"code": "cw_child", "priority": 1}]},
+        json={"sub_metrics": [{"code": "cw_other", "priority": 2}, {"code": "cw_child", "priority": 1}]},
     )
 
-    assert response.status_code == 500
-    assert catalog_state() == before
+    assert response.status_code == 200, response.text
+    assert [(item["code"], item["priority"]) for item in response.json()["sub_metrics"]] == [
+        ("cw_child", 1), ("cw_other", 2)
+    ]
+    after = catalog_state()
+    assert [revision.version for revision in after.revisions] == [1]
+    _audit(after, "update")
+
+
+def test_update_resending_the_stored_sub_metrics(client):
+    parent = create_metric("cw_parent")
+    link_sub_metric(parent, create_metric("cw_child"), 1)
+    before = catalog_state()
+
+    response = client.put(
+        "/api/metrics/cw_parent", json={"sub_metrics": [{"code": "cw_child", "priority": 1}]}
+    )
+
+    assert response.status_code == 200, response.text
+    assert response.json()["sub_metrics"] == [
+        {"code": "cw_child", "display_name": "Cw Child", "priority": 1}
+    ]
+    after = catalog_state()
+    assert after.links == before.links
+    assert response.json()["version"] == 2
+    assert [revision.version for revision in after.revisions] == [1]
+    _audit(after, "update")
 
 
 def test_delete_soft_deletes_and_a_repeat_answers_no_content(client):
