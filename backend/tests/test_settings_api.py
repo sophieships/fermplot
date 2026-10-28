@@ -72,14 +72,31 @@ def test_update_setting_round_trips_each_json_type(admin_client, value):
     assert _stored() == value
 
 
-def test_repeated_identical_update_appends_one_audit_row_each(admin_client):
-    for _ in range(2):
-        response = admin_client.put(_TIMEZONE, json={"value": "Asia/Tokyo"})
+def _updated_at():
+    with SessionLocal() as db:
+        return db.get(SystemSetting, "default_timezone").updated_at
+
+
+def test_repeated_identical_update_writes_nothing(admin_client):
+    first = admin_client.put(_TIMEZONE, json={"value": "Asia/Tokyo"})
+    updated_at = _updated_at()
+    second = admin_client.put(_TIMEZONE, json={"value": "Asia/Tokyo"})
+
+    assert first.status_code == second.status_code == 200
+    assert second.json() == first.json()
+    assert _updated_at() == updated_at
+    (row,) = _setting_audit_rows()
+    assert row.before_json == {"value": "UTC"}
+
+
+def test_update_to_an_equal_value_of_another_json_type_is_a_change(admin_client):
+    for value in (1, True, 1.0):
+        response = admin_client.put(_TIMEZONE, json={"value": value})
         assert response.status_code == 200, response.text
 
-    first, second = _setting_audit_rows()
-    assert first.before_json == {"value": "UTC"}
-    assert second.before_json == second.after_json == {"value": "Asia/Tokyo"}
+    assert [row.after_json for row in _setting_audit_rows()] == [
+        {"value": 1}, {"value": True}, {"value": 1.0}
+    ]
 
 
 @pytest.mark.parametrize("method", ["get", "put"])

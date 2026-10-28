@@ -906,8 +906,9 @@ replaces, so the audit row's `before` is the value it overwrote; a unit edit tak
 audit failure or an `audit_chain_head` timeout rolls the change back whatever
 `AUDIT_STRICT` says, and both build the response before the commit. Unit rate validation
 checks the command deadline between relations and answers `409 command_busy` when it has
-passed. A repeated identical request still writes an audit row with equal `before` and
-`after`. Refusals carry codes: `setting_not_found`; `unit_not_found`,
+passed. A request that changes nothing issues no `UPDATE`, writes no audit row and, for a
+unit, leaves the catalogue epoch alone, and answers `200` with the current state
+(ADR-0009). Refusals carry codes: `setting_not_found`; `unit_not_found`,
 `base_unit_not_found`, `unit_base_is_self`, `unit_type_mismatch`, `unit_base_cycle`,
 `unit_base_chain_cycle`, `conversion_factor_required`, `unit_chain_invalid`,
 `rate_unit_invalid`, `rate_catalogue_too_large` and `unit_update_conflict`.

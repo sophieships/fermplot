@@ -205,6 +205,9 @@ def _stage_unit_update(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail={"code": "conversion_factor_required"},
         )
+    after = _conversion_snapshot(unit)
+    if after == before:
+        return _serialize_unit_detail(unit)
 
     try:
         with db.no_autoflush:
@@ -223,7 +226,7 @@ def _stage_unit_update(
         target_type=TargetType.UNIT,
         target_id=str(unit.id),
         before=before,
-        after=_conversion_snapshot(unit),
+        after=after,
         strict=True,
     )
     db.refresh(unit)

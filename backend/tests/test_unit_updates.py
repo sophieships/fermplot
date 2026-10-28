@@ -132,7 +132,7 @@ def test_update_unknown_unit_is_404(admin):
     assert _audit_rows(unknown) == []
 
 
-def test_repeated_identical_unit_update(admin):
+def test_repeated_identical_unit_update_writes_nothing(admin):
     root = create_unit("e-g")
     unit = create_unit("e-mg", base=root, factor=Fraction(1, 1000))
     body = {"conversion_factor": "1/100"}
@@ -143,12 +143,9 @@ def test_repeated_identical_unit_update(admin):
     after_second = unit_state(unit)
 
     assert first.status_code == second.status_code == 200
-    assert after_second.epoch == after_first.epoch
-    assert after_second.updated_at == after_first.updated_at
-    assert after_second.columns == after_first.columns
-    rows = _audit_rows(unit)
-    assert len(rows) == 2
-    assert rows[1].before_json == rows[1].after_json
+    assert second.json() == first.json()
+    assert after_second == after_first
+    assert after_second.audit_rows == 1
 
 
 def test_factor_update_under_a_cycled_ancestor_chain(admin):
