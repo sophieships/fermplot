@@ -293,7 +293,7 @@ def test_pin_unknown_template_slot(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: duplicate query quality422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: duplicate query quality422; #1606")
 def test_pin_duplicate_query_quality(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "series", "run_ids": [str(series_study.run_ids[0])],
                                "series_representation": "acquisition-v1", "quality": ["bad", "bad"]},
