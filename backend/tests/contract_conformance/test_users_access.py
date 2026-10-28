@@ -63,7 +63,11 @@ def access_world(series_study, authed_client, ids, monkeypatch):
                            target_token=target_token)
 
 
-def _known_missing(case, response):
+def _known_missing(case, response, identifiers):
+    parameter = next((name for name in ("user_id", "request_id", "token_id")
+                      if name in (case.path_parameters or {})), None)
+    if parameter is None or case.path_parameters[parameter] != identifiers[parameter][1]:
+        return False
     return f"{case.method.upper()} {case.operation.path}" in MISSING_KEYS and response.status_code == 404 and response.json() in (
         {"detail": {"code": "user_not_found"}},
         {"detail": {"code": "access_request_not_found"}},
@@ -81,7 +85,7 @@ def _known_token_validation(case, response):
         "detail": {"code": "invalid_credential_request"}}
 
 
-KNOWN = (("undeclared-status", _known_missing), ("undeclared-status", _known_parse),
+KNOWN = (("undeclared-status", _known_parse),
          ("body-schema", _known_token_validation))
 
 
@@ -116,7 +120,9 @@ def test_users_access(operation, access_world):
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=KNOWN)
+        check_case(case, client, known=(*KNOWN, (
+            "undeclared-status", lambda candidate, response: _known_missing(candidate, response, identifiers)
+        )))
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
@@ -166,7 +172,8 @@ def test_pin_malformed_json(key, access_world):
     paths = {p.name: str(access_world.target_request() if p.name == "request_id" else
                           access_world.target_user()) for p in operation.path_parameters}
     check_case(operation.Case(path_parameters=paths, headers=access_world.headers,
-                              body=b"\x00", media_type="application/json"), access_world.client,
+                              body=(b"\xe3\xb1\xa4\x94\x80" if key.endswith("/memberships") else
+                                    b"\xa0\xa5\x0b\x01\x10\x1c\xf7\x7d\x0a\x76"), media_type="application/json"), access_world.client,
                invalid_body=True)
 
 
