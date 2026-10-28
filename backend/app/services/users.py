@@ -162,18 +162,6 @@ def load_user_profile(db: Session, user: User) -> UserProfile:
     return _profiles(db, [user])[0]
 
 
-def get_user(db: Session, user_id: UUID) -> User:
-    """Load one account.
-
-    Raises:
-        UserNotFoundError: If no account has that ID.
-    """
-    user = db.get(User, user_id)
-    if user is None:
-        raise UserNotFoundError(f"No user {user_id}")
-    return user
-
-
 def lock_user(db: Session, user_id: UUID) -> User | None:
     """Freshly load and lock an account until the caller ends its transaction.
 
@@ -186,6 +174,18 @@ def lock_user(db: Session, user_id: UUID) -> User | None:
         .with_for_update()
         .first()
     )
+
+
+def lock_existing_user(db: Session, user_id: UUID) -> User:
+    """Lock one account as ``lock_user`` does.
+
+    Raises:
+        UserNotFoundError: If no account has that ID.
+    """
+    user = lock_user(db, user_id)
+    if user is None:
+        raise UserNotFoundError(f"No user {user_id}")
+    return user
 
 
 def _address_taken(db: Session, email: str) -> bool:
@@ -259,9 +259,7 @@ def update_user(
             .with_for_update()
             .one()
         )
-    user = lock_user(db, user_id)
-    if user is None:
-        raise UserNotFoundError(f"No user {user_id}")
+    user = lock_existing_user(db, user_id)
     before = user_snapshot(user)
     if is_active is False and user.is_active and user.password_hash is not None:
         admin_ids = {

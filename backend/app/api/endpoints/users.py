@@ -51,11 +51,10 @@ from app.services.users import (
     WorkspaceNotFoundError,
     assign_membership,
     create_user,
-    get_user,
     list_user_profiles,
     load_user_profile,
+    lock_existing_user,
     lock_identity_writes,
-    lock_user,
     revoke_membership,
     update_user,
 )
@@ -249,9 +248,7 @@ def invite_user(
     ctx = AuditContext.from_request(request, principal)
 
     def stage(deadline: float) -> tuple[InviteIssued, InviteEmail]:
-        user = lock_user(db, user_id)
-        if user is None:
-            raise UserNotFoundError(f"No user {user_id}")
+        user = lock_existing_user(db, user_id)
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
@@ -286,7 +283,7 @@ def assign_user_membership(
     ctx = AuditContext.from_request(request, principal)
 
     def stage(deadline: float) -> UserRead:
-        user = get_user(db, user_id)
+        user = lock_existing_user(db, user_id)
         if assign_membership(db, user, workspace_id=payload.workspace_id, role_name=payload.role):
             record_membership_changed(
                 db,
@@ -324,7 +321,7 @@ def revoke_user_membership(
     ctx = AuditContext.from_request(request, principal)
 
     def stage(deadline: float) -> UserRead:
-        user = get_user(db, user_id)
+        user = lock_existing_user(db, user_id)
         if revoke_membership(db, user, workspace_id=workspace_id):
             record_membership_changed(
                 db,

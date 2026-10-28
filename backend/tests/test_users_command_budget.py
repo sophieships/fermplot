@@ -65,6 +65,21 @@ def test_user_admin_write_waiting_on_the_audit_head_is_busy_and_commits_nothing(
     mail.assert_not_called()
 
 
+@pytest.mark.parametrize("write", ["update", "invite", "grant", "revoke"])
+def test_user_admin_write_waits_for_the_target_account_lock(admin_client, mail, monkeypatch, write):
+    monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
+    targets = commit_targets()
+    before = identity_state()
+
+    with SessionLocal() as holder:
+        holder.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": targets.user})
+        response = WRITES[write](admin_client, targets)
+        holder.rollback()
+
+    _busy_and_unchanged(response, before)
+    mail.assert_not_called()
+
+
 def test_user_admin_write_statement_timeout_commits_nothing(admin_client, monkeypatch):
     monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "300")
     original = users_endpoint.load_user_profile
