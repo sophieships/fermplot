@@ -1,0 +1,187 @@
+"""Generate golden-contract cases and record only the six conformance defect classes."""
+
+import json
+import os
+from datetime import datetime, timezone
+import re
+from collections import Counter
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+import schemathesis
+from hypothesis import HealthCheck, assume, settings as hypothesis_settings
+from hypothesis import strategies as st
+from schemathesis import checks
+from schemathesis.generation import GenerationMode
+from schemathesis.generation.meta import ParameterLocation
+from schemathesis.specs.openapi import checks as openapi_checks
+
+ROOT = Path(__file__).resolve().parents[3]
+GOLDEN = ROOT / "docs/contracts/fixtures/golden/openapi.json"
+DOCUMENT = json.loads(GOLDEN.read_text())
+schema = schemathesis.openapi.from_path(GOLDEN)
+settings = hypothesis_settings(
+    deadline=None,
+    max_examples=int(os.environ.get("CONTRACT_EXAMPLES", "25")),
+    suppress_health_check=[HealthCheck.too_slow, HealthCheck.data_too_large],
+    derandomize=True,
+)
+EXECUTED = Counter()
+REPRO_COUNTS = Counter()
+RUN_ID = os.environ.setdefault("CONTRACT_RUN_ID", datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%f"))
+CHECKS = (
+    ("server-error", checks.not_a_server_error),
+    ("undeclared-status", openapi_checks.status_code_conformance),
+    ("content-type", openapi_checks.content_type_conformance),
+    ("body-schema", openapi_checks.response_schema_conformance),
+    ("header-schema", openapi_checks.response_headers_conformance),
+)
+SECRET = re.compile(r"authorization|cookie|token|password|secret|api[-_]?key", re.I)
+
+
+def operations(*, tag=None):
+    return [
+        result.ok()
+        for result in schema.get_all_operations()
+        if tag is None or tag in result.ok().definition.raw.get("tags", [])
+    ]
+
+
+def operation_key(operation):
+    return f"{operation.method.upper()} {operation.path}"
+
+
+def registered(operation, *, marks=()):
+    return pytest.param(operation, id=operation_key(operation), marks=marks)
+
+
+def authed_client(api_client, study, principal=None):
+    return api_client(principal=principal or study.actor, raise_server_exceptions=False)
+
+
+def identifier_choices(study, **extra):
+    existing = {
+        "experiment_id": study.experiment_id,
+        "run_id": study.run_ids[0],
+        "user_id": study.actor.id,
+        "workspace_id": study.actor.workspace_id,
+        **study.catalogue,
+        **extra,
+    }
+    for name in ("artifact_id", "board_id", "response_id", "report_id", "ingestion_id"):
+        value = getattr(study, name, None)
+        if value is not None:
+            existing[name] = value
+    return {name: (str(value), str(uuid4())) for name, value in existing.items()}
+
+
+@st.composite
+def cases(draw, operation, ids=None, *, missing=False, invalid_body=False):
+    path_parameters = {}
+    for parameter in operation.path_parameters:
+        if ids and parameter.name in ids:
+            path_parameters[parameter.name] = ids[parameter.name][int(missing)]
+    if missing:
+        unmapped = {parameter.name for parameter in operation.path_parameters} - path_parameters.keys()
+        assert not unmapped, f"Missing real/missing identifier pairs for: {sorted(unmapped)}"
+    positive = draw(operation.as_strategy(path_parameters=path_parameters or None))
+    if not invalid_body:
+        return positive
+    negative = draw(
+        operation.as_strategy(
+            generation_mode=GenerationMode.NEGATIVE,
+            path_parameters=positive.path_parameters or {},
+            query=positive.query or {},
+            headers=positive.headers or {},
+            cookies=positive.cookies or {},
+        ).filter(lambda case: case.meta.is_negative_at(ParameterLocation.BODY))
+    )
+    assume(body_is_invalid(negative))
+    positive.body = negative.body
+    positive.media_type = negative.media_type
+    return positive
+
+
+def body_is_invalid(case):
+    return any(body.media_type == case.media_type and not body.is_valid(case.body)
+               for body in case.operation.body)
+
+
+def _redact(value):
+    if isinstance(value, dict):
+        return {key: "<redacted>" if SECRET.search(str(key)) else _redact(item)
+                for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_redact(item) for item in value]
+    if isinstance(value, bytes):
+        return value.decode("utf-8", errors="replace")
+    return value
+
+
+def record_failure(op, request, response, cls):
+    key = operation_key(op)
+    REPRO_COUNTS[key] += 1
+    directory = ROOT / "backend/.contract-conformance"
+    directory.mkdir(exist_ok=True)
+    name = re.sub(r"[^a-zA-Z0-9_-]", "_", op.definition.raw["operationId"])
+    output = directory / f"{name}-{REPRO_COUNTS[key]}.json"
+    try:
+        response_body = response.json()
+    except ValueError:
+        response_body = response.text
+    payload = {
+        "method": request.method,
+        "path": request.url.path,
+        "query": dict(request.url.params),
+        "headers": dict(request.headers),
+        "body": request.content,
+        "status": response.status_code,
+        "response_headers": dict(response.headers),
+        "response_body": response_body,
+        "class": cls,
+    }
+    body = payload["body"]
+    if body:
+        try:
+            payload["body"] = json.loads(body)
+        except ValueError:
+            payload["body"] = "<non-JSON body redacted>"
+    output.write_text(json.dumps(_redact(payload), indent=2, default=str) + "\n")
+    return output
+
+
+def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
+    if prepare is not None:
+        prepare(case, client)
+    if invalid_body:
+        assert body_is_invalid(case), "Invalid-body pass requires a schema-invalid body"
+    kwargs = case.as_transport_kwargs(base_url="http://testserver")
+    response = client.request(**kwargs)
+    EXECUTED[operation_key(case.operation)] += 1
+    directory = ROOT / "backend/.contract-conformance"
+    directory.mkdir(exist_ok=True)
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    (directory / f"counts-{RUN_ID}-{worker}.json").write_text(
+        json.dumps({"run": RUN_ID, "worker": worker, "requests": dict(EXECUTED)}, indent=2) + "\n"
+    )
+    failures = []
+    for cls, check in CHECKS:
+        try:
+            case.validate_response(response, checks=[check])
+        except AssertionError as error:
+            failures.append((cls, str(error)))
+    definition = case.operation.responses.find_by_status_code(response.status_code)
+    if definition is not None:
+        missing = [name for name in definition.headers if name not in response.headers]
+        if missing:
+            failures.append(("header-schema", f"Missing declared response headers: {missing}"))
+    if invalid_body and 200 <= response.status_code < 300:
+        failures.append(("accepts-invalid", "Schema-invalid request body accepted with 2xx"))
+    failures = [(cls, message) for cls, message in failures
+                if not any(expected == cls and predicate(case, response)
+                           for expected, predicate in known)]
+    for cls, _ in failures:
+        record_failure(case.operation, response.request, response, cls)
+    assert not failures, "\n".join(f"{cls}: {message}" for cls, message in failures)
+    return response

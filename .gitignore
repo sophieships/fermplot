@@ -98,3 +98,5 @@ frontend/scripts/performance/results/
 # Scientific comparison artifacts and candidate expectations
 .scientific-regression/
 .scientific-regression-candidates/
+
+backend/.contract-conformance/

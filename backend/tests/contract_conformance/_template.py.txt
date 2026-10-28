@@ -1,0 +1,60 @@
+"""Golden-contract coverage for a lane; remove its entries from pending.json."""
+
+import pytest
+from hypothesis import given
+from uuid import uuid4
+
+from tests.artifact_fixtures import build_study
+
+from tests.contract_conformance._harness import (
+    cases, check_case, operations, registered, settings,
+)
+
+pytestmark = pytest.mark.integration
+OPERATIONS = operations(tag="runs")
+
+
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
+def test_lane(operation, series_study, authed_client, ids, tmp_path):
+    client = authed_client(series_study)
+    identifiers = ids(series_study)
+    def prepare(case, client):
+        if case.method == "DELETE":
+            target = build_study(client, series_study.engine, series_study.actor,
+                                 series_study.catalogue, tmp_path)
+            case.path_parameters["run_id"] = str(target.run_ids[0])
+        case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
+        if any(header.name.lower() == "if-match" for header in operation.headers):
+            path = case.formatted_path
+            case.headers["If-Match"] = client.get(path).headers["ETag"]
+
+    @settings
+    @given(case=cases(operation, identifiers))
+    def valid(case):
+        check_case(case, client, prepare=prepare)
+
+    @settings
+    @given(case=cases(operation, identifiers, missing=True))
+    def missing(case):
+        check_case(case, client)
+
+    @settings
+    @given(case=cases(operation, identifiers, invalid_body=True))
+    def invalid(case):
+        check_case(case, client, invalid_body=True, prepare=prepare)
+
+    valid()
+    if operation.path_parameters:
+        missing()
+    if any(body.is_negatable for body in operation.body):
+        invalid()
+
+
+# For confirmed findings, pass known=(("<class>", precise_predicate),) to
+# check_case in the broad test; the predicate matches only the pinned request
+# and response condition. Other defect classes and examples still fail.
+@pytest.mark.xfail(strict=True, reason="#<issue>")
+def test_pin_finding(series_study, authed_client):
+    operation = OPERATIONS[0]
+    case = operation.Case(path_parameters={"run_id": str(series_study.run_ids[0])})
+    check_case(case, authed_client(series_study))
