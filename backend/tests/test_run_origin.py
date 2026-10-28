@@ -53,7 +53,7 @@ def _upload(client, *, run_id: UUID, filename: str, content: str) -> dict:
         "/api/upload",
         data={"run_id": str(run_id), "timezone": "UTC"},
         files={"file": (filename, io.BytesIO(content.encode()), "text/csv")},
-        headers={"X-Api-Key": API_KEY},
+        headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert response.status_code == 202, response.text
     return response.json()

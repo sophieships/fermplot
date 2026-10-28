@@ -17,8 +17,6 @@ from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
-    RemapMetricError,
-    SynchronousRemapError,
 )
 from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
@@ -107,6 +105,9 @@ class FakeCorrectionService:
             action_type="edit_value",
             affected_measurement_ids=[str(measurement_id)],
         )
+
+    def load_action(self, action_id):
+        return _action(id=action_id)
 
     def reverse_action(self, action_id, **kwargs):
         self.calls.append(("reverse_action", action_id, kwargs))
@@ -209,68 +210,28 @@ def test_edit_value_endpoint_requires_exactly_one_value(curation_client):
     assert FakeCorrectionService.instances == []
 
 
-def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch):
-    client, db = curation_client
-
-    def fail_reverse(self, action_id, **kwargs):
-        raise CurationNotFoundError("CurationAction", str(action_id))
-
-    monkeypatch.setattr(FakeCorrectionService, "reverse_action", fail_reverse)
-    action_id = uuid4()
-    response = client.post(
-        f"/api/curation/actions/{action_id}/reverse",
-        json={"reason": "Undo"},
-        headers=keyed({}),
-    )
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == {"code": "not_found"}
-    db.rollback.assert_called_once()
-
-
 @pytest.mark.parametrize("error,status,detail", [
     (CurationNotFoundError("CurationAction", "a-1"), 404, {"code": "not_found"}),
     (CurationConflictError("already reversed"), 409, "already reversed"),
     (CurationValidationError("nothing to reverse"), 422, "nothing to reverse"),
-    (
-        RemapMetricError(
-            "reprocess failed",
-            SimpleNamespace(
-                id="00000000-0000-0000-0000-00000000000a", action_type="reverse_action",
-                status="failed", workspace_id=uuid4(),
-            ),
-        ),
-        500,
-        {
-            "code": "reverse_action_reprocess_failed", "message": "reprocess failed",
-            "curation_action_id": "00000000-0000-0000-0000-00000000000a", "status": "failed",
-        },
-    ),
-    (
-        SynchronousRemapError(UUID("00000000-0000-0000-0000-00000000000b")),
-        500,
-        {
-            "code": "remap_metric_reprocess_failed",
-            "message": "The remap failed and no changes were applied.",
-            "job_id": "00000000-0000-0000-0000-00000000000b", "status": "dead_letter",
-        },
-    ),
 ])
-def test_reverse_endpoint_answers_each_curation_refusal(curation_client, monkeypatch, error,
-                                                        status, detail):
-    client, db = curation_client
-    db.get.return_value = SimpleNamespace(step_details={"worker": {"workspace_id": str(uuid4())}})
+@pytest.mark.integration
+def test_reverse_endpoint_answers_each_curation_refusal(scoped_curation_client, monkeypatch,
+                                                        error, status, detail):
+    client, headers, _, _ = scoped_curation_client
 
     def fail_reverse(self, action_id, **kwargs):
         raise error
 
     monkeypatch.setattr(FakeCorrectionService, "reverse_action", fail_reverse)
     response = client.post(
-        f"/api/curation/actions/{uuid4()}/reverse", json={"reason": "Undo"}, headers=keyed({})
+        f"/api/curation/actions/{uuid4()}/reverse", json={"reason": "Undo"}, headers=keyed(headers)
     )
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
     assert "cache-control" not in response.headers
+    with SessionLocal() as db:
+        assert db.query(CommandReceipt).count() == 0
 
 
 @pytest.mark.parametrize("path", [

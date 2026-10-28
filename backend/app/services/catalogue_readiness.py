@@ -192,8 +192,6 @@ def validate_pilot_catalogue(
                     "The current canonical target differs from the approval",
                 )
             )
-        if approved.dimensionless:
-            continue
         required = set(approved.source_unit_ids) | {approved.canonical_unit_id}
         invalid = False
         for unit_id in sorted(required, key=str):

@@ -73,6 +73,11 @@ class TokenClaims:
     password_fingerprint: str | None = None
     session_id: UUID | None = None
 
+    @property
+    def expired(self) -> bool:
+        """Return whether the token has expired since it was decoded."""
+        return self.expires_at <= datetime.now(UTC)
+
 
 def _secret() -> str:
     """Return the signing secret.

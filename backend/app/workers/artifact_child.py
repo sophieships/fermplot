@@ -31,7 +31,7 @@ from sqlalchemy.orm import Session
 from app.db.database import ScientificReadUnavailable, scientific_read_session
 from app.kernel.refusals import NotVisible
 from app.services.artifact_kinds import prepare_artifact
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.scientific_queries import QueryRefused
 from app.workers.artifact_control import (

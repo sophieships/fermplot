@@ -57,6 +57,10 @@ class AccessRequestNotPendingError(UserServiceError):
     """Raised when a decision is attempted on a request already decided."""
 
 
+class AccessRequestConflictError(UserServiceError):
+    """Raised when approval lost a concurrent create of the same address or slug."""
+
+
 class InvalidInviteError(Exception):
     """Raised for every invite the account can no longer honour: expired, used, unknown."""
 
@@ -306,6 +310,8 @@ def _decode_invite(token: str) -> TokenClaims:
 def _validate_invite(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidInviteError("Invite names no active account")
+    if claims.expired:
+        raise InvalidInviteError("Invite expired while it waited for the account")
     if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
