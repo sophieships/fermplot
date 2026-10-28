@@ -54,7 +54,8 @@ def _missing_query_resource(case, response, study):
 def _body_parser(case, response):
     return ((case.method, case.operation.path) in {
                 ("PUT", "/api/settings/{key}"), ("POST", "/api/templates/{key}/instantiate"),
-                ("POST", "/api/templates/{key}/preview")}
+                ("POST", "/api/templates/{key}/preview"), ("POST", "/api/scientific-queries"),
+                ("POST", "/api/scientific-queries/estimate")}
             and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
 
