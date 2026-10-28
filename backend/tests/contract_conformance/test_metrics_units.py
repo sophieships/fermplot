@@ -12,6 +12,7 @@ from tests.contract_conformance._harness import (
     cases,
     check_case,
     operations,
+    operation_key,
     registered,
     settings,
 )
@@ -34,7 +35,7 @@ def _disposable_target(study, operation):
     """Create a catalogue row independent of the study's scientific references."""
     with Session(study.engine) as db:
         if operation.path.startswith("/api/units/"):
-            target = Unit(id=uuid4(), symbol=f"cc-{uuid4().hex}", name="Contract unit",
+            target = Unit(id=uuid4(), symbol=f"cc-{uuid4().hex[:16]}", name="Contract unit",
                           unit_type="concentration")
             db.add(target)
             db.commit()
@@ -64,20 +65,125 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client)
+        check_case(case, client, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
 
     valid()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
+
+
+def _missing_catalogue(case, response):
+    if response.status_code != 404:
+        return False
+    detail = response.json().get("detail")
+    if case.operation.path == "/api/metric-types/selected":
+        return detail == {"code": "metric_not_found"}
+    if case.operation.path.startswith("/api/units/"):
+        return detail == {"code": "unit_not_found"}
+    if "metric_id" in (case.path_parameters or {}):
+        return detail == f"Metric type with id '{case.path_parameters['metric_id']}' not found"
+    if "code" in (case.path_parameters or {}):
+        return detail == f"Metric with code '{case.path_parameters['code']}' not found"
+    return False
+
+
+def _pagination_overflow(case, response):
+    if response.status_code != 500 or response.text != "Internal Server Error":
+        return False
+    query = case.query or {}
+    if operation_key(case.operation) == "GET /api/metrics":
+        return int(query.get("offset", 0)) > 9223372036854775807
+    if operation_key(case.operation) == "GET /api/metrics/{code}/history":
+        return (int(query.get("page", 1)) - 1) * int(query.get("page_size", 20)) > 9223372036854775807
+    return False
+
+
+def _empty_slug(case, response):
+    return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 400
+            and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
+
+
+def _malformed_json(case, response):
+    return (bool(case.operation.body) and response.status_code == 400
+            and isinstance(case.body, bytes)
+            and response.json() == {"detail": "There was an error parsing the body"})
+
+
+def _nullable_names(case, response):
+    return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 500
+            and isinstance(case.body, dict) and "alternative_names" in case.body
+            and case.body["alternative_names"] is None
+            and response.headers.get("content-type", "").startswith("application/json")
+            and response.json() == {"detail": f"Failed to load metric '{case.path_parameters['code']}'. Please contact support."})
+
+
+KNOWN = (("undeclared-status", _missing_catalogue),
+         ("server-error", _pagination_overflow), ("undeclared-status", _pagination_overflow),
+         ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json),
+         ("server-error", _nullable_names), ("undeclared-status", _nullable_names))
+
+
+MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"]
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing catalogue resource 404; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
+def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
+    parameters = {parameter.name: "contract_nonexistent_metric" if parameter.name == "code"
+                  else "00000000-0000-0000-0000-000000000001" for parameter in operation.path_parameters}
+    kwargs = {"path_parameters": parameters, "headers": authorized_headers(catalogue_admin)}
+    if operation.path == "/api/metric-types/selected":
+        kwargs["query"] = {"ids": ["00000000-0000-0000-0000-000000000001"]}
+    if operation.method.upper() == "PUT":
+        kwargs.update(body={"quality_rules": []} if "metric-types" in operation.path
+                      else {"conversion_offset": 0} if "units" in operation.path else {},
+                      media_type="application/json")
+    check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: pagination exceeds bigint; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
+                                       if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}])
+def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authed_client):
+    kwargs = {"headers": authorized_headers(catalogue_admin)}
+    if operation.path.endswith("history"):
+        kwargs.update(path_parameters={"code": "synthetic_artifact_titer"}, query={"page": 461168601842738792})
+    else:
+        kwargs["query"] = {"offset": 9223372036854775808}
+    check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: empty metric slug 400; issue TBD")
+def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
+                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; issue TBD")
+def test_pin_malformed_json(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics/resolve")
+    check_case(operation.Case(body=b"\x00" * 5, media_type="application/json",
+                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
+               invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nullable alternative names cannot serialize; issue TBD")
+def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
