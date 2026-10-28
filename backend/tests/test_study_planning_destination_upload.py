@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 import pytest
 
+from app.api import upload_commands, upload_files
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
@@ -76,7 +77,7 @@ def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tm
     if sync == "file":
         monkeypatch.setattr(os, "fsync", fail_sync)
     else:
-        monkeypatch.setattr(upload, "fsync_directory", fail_sync)
+        monkeypatch.setattr(upload_files, "fsync_directory", fail_sync)
     if route == "destination":
         response = _destination_upload(client, experiment_id, unit_id)
     else:
@@ -372,7 +373,7 @@ def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_
     if outcome == "bookkeeping_failed":
         def fail_accounting(*args, **kwargs):
             raise RuntimeError("accounting unavailable")
-        monkeypatch.setattr(upload, "finish_retained_upload", fail_accounting)
+        monkeypatch.setattr(upload_files, "finish_retained_upload", fail_accounting)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     queued = _destination_upload(client, experiment_id, unit_id, key="capacity-upload", etag=etag)
     if outcome == "exhausted":
@@ -479,7 +480,7 @@ def test_reconciler_publishes_an_upload_whose_finish_failed(
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(
-            upload, "finish_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
+            upload_files, "finish_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
         )
         if route == "destination":
             response = _destination_upload(client, experiment_id, unit_id, content=PLAIN_CSV)
@@ -520,7 +521,7 @@ def test_reconciler_removes_the_file_of_an_upload_that_died_after_publishing_it(
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
-        patch.setattr(upload, "_cleanup_upload_file", Mock())
+        patch.setattr(upload_commands, "cleanup_upload_file", Mock())
         patch.setattr(upload, "abandon_retained_upload", Mock())
         response = _plain_upload(client)
     assert response.status_code == 500, response.text

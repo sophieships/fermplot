@@ -11,7 +11,9 @@ from fastapi import HTTPException, Response
 from sqlalchemy.exc import IntegrityError
 from starlette.datastructures import Headers, UploadFile
 
+from app.api import upload_files, upload_responses, upload_sources
 from app.api.endpoints import upload as upload_endpoint
+from app.core.csv_processor import CSVProcessor
 from app.models.domain import Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import ResolutionStatus
@@ -32,9 +34,8 @@ def _upload(content: bytes, filename: str = "data.csv") -> UploadFile:
 
 def _prepare(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
-    monkeypatch.setattr(upload_endpoint, "_validate_mime_type", lambda file: None)
+    monkeypatch.setattr(upload_endpoint, "validate_mime_type", lambda file, allowed: None)
     monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
-    monkeypatch.setattr(upload_endpoint, "log_event", lambda *args, **kwargs: True)
     monkeypatch.setattr(upload_endpoint, "reserve_retained_upload", lambda *args, **kwargs: None)
 
 
@@ -69,7 +70,9 @@ def _call_upload(
 def test_stream_upload_to_disk_writes_checksum():
     content = b"Time (h),OD 600\n0,0.1\n1,0.5\n"
     destination = io.BytesIO()
-    checksum = upload_endpoint._stream_upload_to_disk(_upload(content), destination)
+    checksum = upload_files.stream_upload_to_disk(
+        _upload(content), destination, max_bytes=upload_endpoint.MAX_FILE_SIZE
+    )
     assert checksum == hashlib.sha256(content).hexdigest()
     assert destination.getvalue() == content
 
@@ -83,7 +86,7 @@ def test_build_time_ranges_uses_parse_metadata():
             ]
         }
     }
-    assert upload_endpoint._build_time_ranges(result) == {
+    assert upload_responses._build_time_ranges(result) == {
         "OD 600": [0.0, 24.0],
         "pH": [1.0, 20.0],
     }
@@ -96,11 +99,11 @@ def test_resolve_resolution_status_uses_preparsed_columns(monkeypatch):
         "Glucosee": ("glucose", "fuzzy", ["glucose"]),
     }
     monkeypatch.setattr(
-        upload_endpoint.CSVProcessor,
+        CSVProcessor,
         "resolve_variable",
         lambda self, column: resolutions[column],
     )
-    status = upload_endpoint._resolve_resolution_status(
+    status = upload_responses._resolve_resolution_status(
         {"metadata": {"variables": [{"column_name": name} for name in resolutions]}},
         _LOOKUP_DB,
     )
@@ -124,11 +127,11 @@ def test_is_duplicate_checksum_integrity_error(constraint, message, expected):
     if constraint:
         original.diag = SimpleNamespace(constraint_name=constraint)
     error = IntegrityError("insert", {}, original)
-    assert upload_endpoint._is_duplicate_checksum_integrity_error(error) is expected
+    assert upload_sources.is_duplicate_checksum_integrity_error(error) is expected
 
 
 def test_load_response_data_defaults_none_metadata():
-    rows, columns, ranges, resolution = upload_endpoint._load_response_data(
+    rows, columns, ranges, resolution = upload_responses._load_response_data(
         None, None, _LOOKUP_DB
     )
     assert (rows, columns, ranges) == (0, [], {})
@@ -174,10 +177,9 @@ def test_upload_maps_actor_resolution_error_to_http(monkeypatch, tmp_path, princ
     assert list(tmp_path.rglob("*")) == []
 
 
-def test_upload_stream_ceiling_applies_without_size_hint(monkeypatch):
-    monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 4)
+def test_upload_stream_ceiling_applies_without_size_hint():
     destination = io.BytesIO()
     with pytest.raises(HTTPException) as failure:
-        upload_endpoint._stream_upload_to_disk(_upload(b"12345"), destination)
+        upload_files.stream_upload_to_disk(_upload(b"12345"), destination, max_bytes=4)
     assert failure.value.status_code == 413
     assert destination.getvalue() == b""
