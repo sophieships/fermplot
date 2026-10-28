@@ -1,18 +1,17 @@
 """Golden-contract coverage for settings, templates and administrative queries."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from hypothesis import given
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Experiment, Role, Run, WorkspaceMembership
+from app.models.domain import Role, WorkspaceMembership
 from app.services import scientific_admission
 
 from tests.contract_conformance._harness import (
     authorized_headers,
-    body_is_invalid,
     cases,
     check_case,
     operation_key,
@@ -21,7 +20,12 @@ from tests.contract_conformance._harness import (
     schema,
     settings,
 )
-from tests.contract_conformance._misc_cases import _query_validation, _template_slots
+from tests.contract_conformance._misc_cases import (
+    _body_parser,
+    _missing_query_resource,
+    _query_validation,
+    _template_slots,
+)
 from tests.factories.platform_admins import commit_platform_admin
 
 pytestmark = pytest.mark.integration
@@ -86,29 +90,9 @@ def _setting_nul(case, response):
             and response.status_code == 500)
 
 
-def _missing_query_resource(case, response, study):
-    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
-            or response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
-            or not isinstance(case.body, dict)):
-        return False
-    with Session(study.engine) as db:
-        if "experiment_id" in case.body:
-            return db.get(Experiment, UUID(case.body["experiment_id"])) is None
-        if case.body.get("kind") == "series":
-            return any(db.get(Run, UUID(run_id)) is None for run_id in case.body["run_ids"])
-    return False
-
-
 def _audit_target_nul(case, response):
     return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
             and _has_nul((case.query or {}).get("target_id")) and response.status_code == 500)
-
-
-def _body_parser(case, response):
-    return ((case.method, case.operation.path) in {
-                ("PUT", "/api/settings/{key}"), ("POST", "/api/templates/{key}/instantiate")}
-            and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
-            and response.json() == {"detail": "There was an error parsing the body"})
 
 
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
@@ -357,4 +341,29 @@ def test_pin_template_missing_bindings(suffix, series_study, authed_client):
     case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body={},
                           media_type="application/json", headers={**authorized_headers(series_study.actor),
                                                                   "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor filter without condition kind; issue TBD")
+def test_pin_query_factor_filter(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
+                               "value_filter": {"kind": "factor", "factor_version_id": str(uuid4()),
+                                                "operator": "eq", "value": ".0"}},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix,body", [
+    pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; issue TBD")),
+    pytest.param("preview", b"\x80", id="malformed-preview",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; issue TBD")),
+])
+def test_pin_template_binding_and_parser(suffix, body, series_study, authed_client):
+    case = schema[f"/api/templates/{{key}}/{suffix}"]["post"].Case(
+        path_parameters={"key": "run-comparison:v1"}, body=body, media_type="application/json",
+        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())})
     check_case(case, authed_client(series_study), invalid_body=True)

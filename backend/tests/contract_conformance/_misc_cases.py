@@ -1,6 +1,11 @@
 """Request conditions for confirmed scientific-query and template refusals."""
 
 from urllib.parse import unquote
+from uuid import UUID
+
+from sqlalchemy.orm import Session
+
+from app.models.domain import Experiment, Run
 
 from tests.contract_conformance._harness import body_is_invalid
 
@@ -15,6 +20,10 @@ def _template_slots(case, response):
             or (isinstance(case.body, dict) and "bindings" not in case.body)):
         return detail == {"code": "invalid_template_request"}
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
+        if (case.operation.path == "/api/templates/{key}/instantiate"
+                and case.body["bindings"].get("response_id") == ""
+                and detail == {"code": "invalid_template_request"}):
+            return True
         run_ids = case.body["bindings"].get("run_ids")
         if (isinstance(run_ids, list) and len(run_ids) == 1
                 and detail == {"code": "template_slot_too_small", "slot": "run_ids", "allowed": 2}):
@@ -35,7 +44,9 @@ def _query_validation(case, response):
         return False
     if case.body.get("kind") == "table":
         return (((isinstance(case.body.get("factor_version_ids"), list)
-                  or case.body.get("group_by") == "treatment")
+                  or case.body.get("group_by") == "treatment"
+                  or (isinstance(case.body.get("value_filter"), dict)
+                      and case.body["value_filter"].get("kind") == "factor"))
                  and case.body.get("condition_kind") is None)
                 or (isinstance(case.body.get("sort"), dict)
                     and case.body.get("sort_response_id") is not None))
@@ -44,3 +55,23 @@ def _query_validation(case, response):
             and all(isinstance(value, str) for value in quality)
             and len(quality) != len(set(quality)))
 
+
+def _missing_query_resource(case, response, study):
+    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
+            or response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
+            or not isinstance(case.body, dict)):
+        return False
+    with Session(study.engine) as db:
+        if "experiment_id" in case.body:
+            return db.get(Experiment, UUID(case.body["experiment_id"])) is None
+        if case.body.get("kind") == "series":
+            return any(db.get(Run, UUID(run_id)) is None for run_id in case.body["run_ids"])
+    return False
+
+
+def _body_parser(case, response):
+    return ((case.method, case.operation.path) in {
+                ("PUT", "/api/settings/{key}"), ("POST", "/api/templates/{key}/instantiate"),
+                ("POST", "/api/templates/{key}/preview")}
+            and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
