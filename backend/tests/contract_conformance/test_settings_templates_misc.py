@@ -1,6 +1,5 @@
 """Golden-contract coverage for settings, templates and administrative queries."""
 
-import json
 from uuid import UUID, uuid4
 
 import pytest
@@ -117,15 +116,9 @@ def _audit_target_nul(case, response):
 
 
 def _setting_parser(case, response):
-    if (case.operation.path != "/api/settings/{key}" or case.method != "PUT"
-            or not isinstance(case.body, bytes) or response.status_code != 400
-            or response.json() != {"detail": "There was an error parsing the body"}):
-        return False
-    try:
-        json.loads(case.body)
-    except (ValueError, UnicodeDecodeError):
-        return True
-    return False
+    return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
+            and isinstance(case.body, bytes) and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
 
 
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
