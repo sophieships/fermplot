@@ -895,3 +895,19 @@ Instead the route runs **preparation control transactions**, in
 
 Membership lost while the child runs answers the same generic `404 {"code":
 "not_found"}` as membership lost at admission or release.
+
+## Settings and unit edits are platform commands (2026-10-27)
+
+`PUT /api/settings/{key}` and `PUT /api/units/{unit_id}` run on the platform command
+rule. Each passes no serializer and serializes on its own lock inside the handler: a
+setting update locks its `system_settings` row `FOR UPDATE` before reading the value it
+replaces, so the audit row's `before` is the value it overwrote; a unit edit takes
+`lock_rate_catalogue_write` first. Both stage their audit row with `strict=True`, so an
+audit failure or an `audit_chain_head` timeout rolls the change back whatever
+`AUDIT_STRICT` says, and both build the response before the commit. Unit rate validation
+checks the command deadline between relations and answers `409 command_busy` when it has
+passed. A repeated identical request still writes an audit row with equal `before` and
+`after`. Refusals carry codes: `setting_not_found`; `unit_not_found`,
+`base_unit_not_found`, `unit_base_is_self`, `unit_type_mismatch`, `unit_base_cycle`,
+`unit_base_chain_cycle`, `conversion_factor_required`, `unit_chain_invalid`,
+`rate_unit_invalid`, `rate_catalogue_too_large` and `unit_update_conflict`.
