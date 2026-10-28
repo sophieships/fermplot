@@ -341,6 +341,20 @@ def test_historical_metric_version_disagreement_remains_excluded(historical):
         assert db.get(Measurement, ids[0]).measurement_metadata[REVIEW_KEY]["decision"] == "withheld"
 
 
+
+def test_an_unconfirmed_mapping_is_repaired_by_reprocess_not_admitted_by_review(historical):
+    _, _, _, ids = historical
+    with SessionLocal() as db:
+        normalized = db.get(MeasurementNormalized, db.get(Measurement, ids[0]).normalized_measurement_id)
+        normalized.norm_metadata = {
+            **normalized.norm_metadata, EVIDENCE_KEY: {"schema_version": 1, "mapping_confirmed": False},
+        }
+        db.commit()
+        row = next(row for row in _batch(db, historical).observations if row.observation_id == ids[0])
+        assert (row.status, row.action, row.reason) == (
+            "repairable", "reprocess", "verified_source_reprocess_required",
+        )
+
 SUPERSEDED_GLOBAL_DIGEST = "77ee26e3" + "0" * 56
 
 
