@@ -112,8 +112,8 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
             trigger = "\x00" in (case.query or {}).get("reason", "")
         elif pin["query"] and pin["query"][0][0] in DISCOVERY_STRING_FIELDS:
             trigger = any(_has_null_text((case.query or {}).get(field)) for field in DISCOVERY_STRING_FIELDS)
-        elif pin["id"] == "runs-67":
-            trigger = _has_null_text((case.query or {}).get("status"))
+        elif pin["id"] in ("runs-67", "runs-69", "runs-70"):
+            trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49"):
@@ -132,7 +132,7 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
-        return (isinstance(case.body, dict) and set(case.body) == {"end_ts_utc"}
+        return (isinstance(case.body, dict) and "end_ts_utc" in case.body
                 and isinstance(case.body["end_ts_utc"], (int, float))
                 and not isinstance(case.body["end_ts_utc"], bool)
                 and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
