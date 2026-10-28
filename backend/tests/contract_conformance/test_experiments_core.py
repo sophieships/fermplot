@@ -72,7 +72,8 @@ def _not_found(case, response):
 
 def _batch_validation(case, response):
     return (
-        case.operation.path in {"/api/experiments/move-runs", "/api/experiments/{experiment_id}/runs"}
+        case.operation.path in {"/api/experiments/move-runs", "/api/experiments/{experiment_id}/runs",
+                                   "/api/experiments/{experiment_id}/duplicate"}
         and response.status_code == 422
         and isinstance(response.json().get("detail"), dict)
         and response.json()["detail"].get("code") == "design_validation_failed"
@@ -104,12 +105,22 @@ def _transition_conflict(case, response):
     )
 
 
+
+def _duplicate_nul(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/duplicate"
+        and isinstance(case.body, dict) and "\x00" in case.body.get("name", "")
+        and response.status_code == 500 and response.text == "Internal Server Error"
+    )
+
+
 KNOWN = (
     ("undeclared-status", _malformed_create),
     ("server-error", _overflow), ("undeclared-status", _overflow),
     ("undeclared-status", _not_found), ("body-schema", _batch_validation),
     ("body-schema", _summary_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
+    ("server-error", _duplicate_nul), ("undeclared-status", _duplicate_nul),
 )
 
 
@@ -213,15 +224,22 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         query = {"completion_snapshot_id": str(uuid4())}
     else:
         body = {"name": "Conformance", "experiment_type": "other", "owner_membership_id": str(uuid4())}
+    client = authed_client(series_study)
+    headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}
+    if key.startswith("PATCH"):
+        headers["If-Match"] = client.get(
+            f"/api/experiments/{series_study.experiment_id}",
+            headers=authorized_headers(series_study.actor),
+        ).headers["ETag"]
     kwargs = {"body": body, "media_type": "application/json"} if body is not None else {}
     case = operation.Case(
         path_parameters=path, query=query,
-        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}, **kwargs,
+        headers=headers, **kwargs,
     )
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize("suffix", ["move-runs", "{experiment_id}/runs"])
+@pytest.mark.parametrize("suffix", ["move-runs", "{experiment_id}/runs", "{experiment_id}/duplicate"])
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; issue TBD")
 def test_pin_experiments_core_batch_validation(suffix, series_study, authed_client):
     """Pin destination validation responses against the declared error schema."""
@@ -230,9 +248,17 @@ def test_pin_experiments_core_batch_validation(suffix, series_study, authed_clie
     if suffix == "move-runs":
         body = {"reason": "Move", "moves": [{"run_id": str(series_study.run_ids[0]),
                 "expected_home_experiment_id": None, "experiment_id": str(series_study.experiment_id)}]}
+    if suffix.endswith("duplicate"):
+        body = {"name": " "}
+    client = authed_client(series_study)
+    headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}
+    headers["If-Match"] = client.get(
+        f"/api/experiments/{series_study.experiment_id}",
+        headers=authorized_headers(series_study.actor),
+    ).headers["ETag"]
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
-        media_type="application/json", headers=authorized_headers(series_study.actor),
+        media_type="application/json", headers=headers,
     )
     check_case(case, authed_client(series_study))
 
@@ -256,6 +282,7 @@ def test_pin_experiments_core_summary_selection(series_study, authed_client):
 def test_pin_experiments_core_command_status(suffix, body, series_study, authed_client):
     """Pin successful duplication and lifecycle conflict statuses."""
     client = authed_client(series_study)
+    client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith(f"/{suffix}"))
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
@@ -263,5 +290,20 @@ def test_pin_experiments_core_command_status(suffix, body, series_study, authed_
             "Idempotency-Key": str(uuid4()), "If-Match": client.get(
                 f"/api/experiments/{series_study.experiment_id}",
             ).headers["ETag"]},
+    )
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: duplicate name contains NUL; issue TBD")
+def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
+    """Pin a schema-valid name PostgreSQL cannot store."""
+    client = authed_client(series_study)
+    client.headers.update(authorized_headers(series_study.actor))
+    operation = next(op for op in OPERATIONS if op.path.endswith("/duplicate"))
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        body={"name": "a\x00"}, media_type="application/json",
+        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
+                 "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
     )
     check_case(case, client)
