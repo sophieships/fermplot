@@ -98,6 +98,7 @@ def record_invite_accepted(db: Session, ctx: AuditContext, user: User) -> None:
         target_type=TargetType.USER,
         target_id=str(user.id),
         after={"event": "invite_accepted", **user_snapshot(user)},
+        strict=True,
     )
 
 
@@ -110,6 +111,7 @@ def record_password_reset(db: Session, ctx: AuditContext, user: User) -> None:
         target_type=TargetType.USER,
         target_id=str(user.id),
         after={"event": "password_reset", **user_snapshot(user)},
+        strict=True,
     )
 
 

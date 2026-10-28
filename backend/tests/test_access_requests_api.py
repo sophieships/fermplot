@@ -6,16 +6,11 @@ from uuid import uuid4
 
 import pytest
 
-from app.api.session_cookies import JWT_REFRESH_COOKIE
-from app.core.auth import JWT_ACCESS_COOKIE
-from app.core.passwords import verify_password
-from app.core.tokens import TokenType, decode_token, issue_access_token, issue_invite_token
+from app.core.tokens import issue_access_token, issue_invite_token
 from app.models.domain import (
     AccessRequest,
     User,
-    UserSession,
     Workspace,
-    WorkspaceMembership,
 )
 from app.services.access_requests import (
     AccessRequestNotPendingError,
@@ -25,7 +20,7 @@ from app.services.access_requests import (
     resolve_invite,
     submit_access_request,
 )
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user, synthetic_principal
+from tests.identity_doubles import FakeIdentityDB, make_user, synthetic_principal
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
@@ -53,96 +48,6 @@ def _request(
 
 def _workspace(slug: str, name: str | None = None) -> Workspace:
     return Workspace(id=uuid4(), slug=slug, name=name or slug.title(), status="active")
-
-
-def test_request_access_records_a_row_and_notifies_the_administrator(api_client):
-    db = FakeIdentityDB()
-    client = api_client(db=db)
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(
-            "/api/auth/request-access",
-            json={
-                "email": "  Ada@Example.COM ",
-                "display_name": " Ada Lovelace ",
-                "organization": "Analytical Engines",
-                "reason": "Evaluating for our lab",
-            },
-        )
-
-    assert response.status_code == 202
-    assert response.json() == {"status": "received"}
-    assert db.committed == 1
-    [row] = db.tables[AccessRequest]
-    assert row.email == "ada@example.com"
-    assert row.display_name == "Ada Lovelace"
-    assert row.status == "pending"
-    assert row.created_at is not None
-    send.assert_called_once()
-    kwargs = send.call_args.kwargs
-    assert kwargs["to"] == "admin@example.com"
-    assert "Ada Lovelace" in kwargs["subject"]
-    assert "https://beta.example/admin/access-requests" in kwargs["text"]
-
-
-def test_request_access_for_a_pending_address_is_a_silent_no_op(api_client):
-    existing = _request()
-    db = FakeIdentityDB(access_requests=[existing])
-    client = api_client(db=db)
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(
-            "/api/auth/request-access",
-            json={"email": "ada@example.com", "display_name": "Ada"},
-        )
-
-    assert response.status_code == 202
-    assert db.tables[AccessRequest] == [existing]
-    send.assert_not_called()
-
-
-def test_request_access_for_an_existing_account_is_a_silent_no_op(api_client):
-    db = FakeIdentityDB(users=[make_user()])
-    client = api_client(db=db)
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(
-            "/api/auth/request-access",
-            json={"email": "ada@example.com", "display_name": "Ada"},
-        )
-
-    assert response.status_code == 202
-    assert db.tables[AccessRequest] == []
-    send.assert_not_called()
-
-
-def test_request_access_after_a_decline_opens_a_new_request(api_client):
-    db = FakeIdentityDB(access_requests=[_request(status="declined")])
-    client = api_client(db=db)
-
-    with patch(SENT, return_value=True):
-        response = client.post(
-            "/api/auth/request-access",
-            json={"email": "ada@example.com", "display_name": "Ada"},
-        )
-
-    assert response.status_code == 202
-    assert [row.status for row in db.tables[AccessRequest]] == ["declined", "pending"]
-
-
-def test_request_access_survives_a_failed_notification(api_client):
-    db = FakeIdentityDB()
-    client = api_client(db=db)
-
-    # send_email never raises itself; breaking that contract proves the request was recorded first.
-    with patch(SENT, return_value=False):
-        response = client.post(
-            "/api/auth/request-access",
-            json={"email": "ada@example.com", "display_name": "Ada"},
-        )
-
-    assert response.status_code == 202
-    assert len(db.tables[AccessRequest]) == 1
 
 
 @pytest.mark.parametrize(
@@ -389,114 +294,6 @@ def test_get_invite_refuses_a_bad_token(api_client):
 
     assert response.status_code == 400
     assert response.json()["detail"] == {"code": "invalid_invite"}
-
-
-def test_accept_invite_sets_the_password_and_signs_in(api_client):
-    user = make_user()
-    workspace = _workspace("lab")
-    db = FakeIdentityDB(
-        users=[user],
-        workspaces=[workspace],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=ROLE_IDS["admin"],
-                is_active=True,
-            )
-        ],
-    )
-    client = api_client(db=db)
-    invite = issue_invite(user)
-
-    response = client.post(
-        "/api/auth/accept-invite",
-        json={"token": invite.token, "password": PASSWORD},
-    )
-
-    assert response.status_code == 200, response.text
-    assert verify_password(PASSWORD, user.password_hash)
-    assert db.committed == 1
-    [row] = db.audit_rows
-    assert row["actor"] == "Ada Lovelace"
-    assert (row["action"], row["target_type"], row["target_id"]) == (
-        "update",
-        "user",
-        str(user.id),
-    )
-    assert row["after_json"]["event"] == "invite_accepted"
-    assert row["after_json"]["password_set"] is True
-    body = response.json()
-    assert body["id"] == str(user.id)
-    assert body["email"] == "ada@example.com"
-    assert body["active_workspace"]["slug"] == "lab"
-    assert JWT_ACCESS_COOKIE in response.cookies
-    assert JWT_REFRESH_COOKIE in response.cookies
-
-    second = client.post(
-        "/api/auth/accept-invite",
-        json={"token": invite.token, "password": PASSWORD},
-    )
-    assert second.status_code == 400
-    assert second.json()["detail"] == {"code": "invalid_invite"}
-
-
-def test_accept_invite_starts_a_session_and_closes_any_older_one(api_client):
-    user = make_user()
-    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
-    db = FakeIdentityDB(users=[user])
-    db.tables[UserSession] = [stale]
-    client = api_client(db=db)
-    invite = issue_invite(user)
-
-    response = client.post(
-        "/api/auth/accept-invite",
-        json={"token": invite.token, "password": PASSWORD},
-    )
-
-    assert response.status_code == 200, response.text
-    assert stale.revoked_reason == "password_changed"
-    live = [s for s in db.tables[UserSession] if s.revoked_at is None]
-    [session] = live
-    assert session.user_id == user.id
-    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
-    assert claims.session_id == session.id
-    assert claims.token_id == session.current_token_id
-
-
-def test_accept_invite_refuses_a_weak_password_and_keeps_the_invite_usable(api_client):
-    user = make_user()
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db)
-    invite = issue_invite(user)
-
-    response = client.post(
-        "/api/auth/accept-invite",
-        json={"token": invite.token, "password": "short"},
-    )
-
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "password_policy"
-    assert user.password_hash is None
-    assert db.committed == 0
-    assert client.get("/api/auth/invite", params={"token": invite.token}).status_code == 200
-
-
-def test_accept_invite_refuses_a_used_token(api_client):
-    user = make_user(password_hash="$argon2id$already-set")
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db)
-    stale = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT)
-
-    response = client.post(
-        "/api/auth/accept-invite",
-        json={"token": stale, "password": PASSWORD},
-    )
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == {"code": "invalid_invite"}
-    assert user.password_hash == "$argon2id$already-set"
 
 
 def test_invite_routes_need_session_mode(api_client, monkeypatch: pytest.MonkeyPatch):

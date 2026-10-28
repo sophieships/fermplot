@@ -12,7 +12,7 @@ from uuid import UUID
 import pytest
 from fastapi.testclient import TestClient
 from passlib.hash import argon2
-from sqlalchemy import event, select, text
+from sqlalchemy import create_engine, event, select, text
 
 from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
@@ -119,6 +119,7 @@ class CredentialState:
 
     identity: IdentityState
     access_requests: frozenset
+    current_tokens: frozenset
 
 
 def credential_state() -> CredentialState:
@@ -127,7 +128,10 @@ def credential_state() -> CredentialState:
         requests = frozenset(
             db.execute(select(AccessRequest.id, AccessRequest.email, AccessRequest.status)).all()
         )
-    return CredentialState(identity=identity_state(), access_requests=requests)
+        tokens = frozenset(db.execute(select(UserSession.id, UserSession.current_token_id)).all())
+    return CredentialState(
+        identity=identity_state(), access_requests=requests, current_tokens=tokens
+    )
 
 
 def families(user_id: UUID) -> list[UserSession]:
@@ -178,6 +182,35 @@ def refresh_with(client: TestClient, token: str):
     client.cookies.clear()
     client.cookies.set(JWT_REFRESH_COOKIE, token)
     return client.post(REFRESH)
+
+
+def sign_in(client: TestClient, email: str = "ada@example.com", password: str = PASSWORD):
+    """Post a password sign-in."""
+    return client.post(LOGIN, json={"email": email, "password": password})
+
+
+def prepared_request(client: TestClient, route: str, user_id: UUID) -> Callable[[], object]:
+    """Do whatever ``route`` needs first and return the request that writes."""
+    if route == "login":
+        return lambda: sign_in(client)
+    if route == "demo":
+        return lambda: client.post(DEMO)
+    if route == "request_access":
+        return lambda: client.post(
+            REQUEST_ACCESS, json={"email": "grace@example.com", "display_name": "Grace Hopper"}
+        )
+    if route in {"refresh", "logout"}:
+        token = assert_session_cookies(sign_in(client))
+        return (lambda: refresh_with(client, token)) if route == "refresh" else (
+            lambda: client.post(LOGOUT)
+        )
+    token = recovery_token(route, user_id)
+    return lambda: redeem(client, route, token)
+
+
+def no_new_session(response) -> bool:
+    """Return whether the response set no session cookie, only cleared ones."""
+    return all(header.split(";")[0].endswith('=""') for header in cookie_headers(response).values())
 
 
 def coded(response) -> tuple[int, str]:
@@ -245,8 +278,7 @@ _LOCKING = re.compile(r"\bFOR (UPDATE|SHARE|NO KEY UPDATE|KEY SHARE)\b")
 
 
 @contextmanager
-def before_first_lock(step: Callable[[], None]) -> Iterator[None]:
-    """Run ``step`` once, just before the first row-locking statement the app sends."""
+def _on_first_lock(moment: str, step: Callable[[], None]) -> Iterator[None]:
     fired = []
 
     def on_statement(conn, cursor, statement, *args) -> None:
@@ -254,9 +286,60 @@ def before_first_lock(step: Callable[[], None]) -> Iterator[None]:
             fired.append(statement)
             step()
 
-    event.listen(engine, "before_cursor_execute", on_statement)
+    event.listen(engine, moment, on_statement)
     try:
         yield
     finally:
-        event.remove(engine, "before_cursor_execute", on_statement)
+        event.remove(engine, moment, on_statement)
     assert fired, "the route took no row lock"
+
+
+def before_first_lock(step: Callable[[], None]):
+    """Run ``step`` once, just before the first row-locking statement the app sends."""
+    return _on_first_lock("before_cursor_execute", step)
+
+
+def after_first_lock(step: Callable[[], None]):
+    """Run ``step`` once, just after the first row-locking statement the app sends."""
+    return _on_first_lock("after_cursor_execute", step)
+
+
+@contextmanager
+def rejecting_inserts(guarded_database, table: str) -> Iterator[None]:
+    """Make every insert into ``table`` fail with an ordinary database error."""
+    owner = create_engine(guarded_database.migration_database_url)
+    with owner.begin() as connection:
+        connection.execute(
+            text(f"""
+            CREATE FUNCTION reject_credential_insert() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN RAISE EXCEPTION 'forced credential failure'; END $$;
+            CREATE TRIGGER reject_credential_insert BEFORE INSERT ON {table}
+            FOR EACH ROW EXECUTE FUNCTION reject_credential_insert();
+        """)
+        )
+    try:
+        yield
+    finally:
+        with owner.begin() as connection:
+            connection.execute(
+                text(
+                    f"DROP TRIGGER reject_credential_insert ON {table}; "
+                    "DROP FUNCTION reject_credential_insert()"
+                )
+            )
+        owner.dispose()
+
+
+@contextmanager
+def audit_head_held(guarded_database) -> Iterator[None]:
+    """Hold the audit chain head every audit writer locks, as its owner role."""
+    owner = create_engine(guarded_database.migration_database_url)
+    try:
+        with owner.connect() as blocker:
+            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            try:
+                yield
+            finally:
+                blocker.rollback()
+    finally:
+        owner.dispose()

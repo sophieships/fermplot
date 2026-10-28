@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import timedelta
-from time import sleep
 from uuid import uuid4
 
 import pytest
@@ -11,16 +10,16 @@ from sqlalchemy import select, update
 
 from app.core.clock import utc_now
 from app.core.passwords import verify_password
-from app.core.tokens import issue_refresh_token
+from app.core.digests import short_fingerprint
+from app.core.tokens import issue_invite_token, issue_password_reset_token, issue_refresh_token
 from app.db.database import SessionLocal
-from app.models.domain import AccessRequest, User, UserSession
+from app.models.domain import AccessRequest, AuditLog, User, UserSession
 from app.services.sessions import ROTATION_GRACE
-from tests.factories.access_requests import commit_access_request, mail as mail
+from tests.factories.access_requests import commit_access_request, commit_workspace, mail as mail
 from tests.factories.credentials import (
     EACH_RECOVERY,
     INVALID_CREDENTIALS,
     INVALID_REFRESH,
-    LOGIN,
     LOGOUT,
     PASSWORD,
     RECOVERY,
@@ -35,28 +34,22 @@ from tests.factories.credentials import (
     credential_state,
     demo_account as demo_account,
     families,
-    held_until_released,
     live_families,
-    lock_user_row,
     recovery_token,
     redeem,
     refresh_with,
-    release_once_waited,
+    sign_in,
     store_hash,
     stored_hash,
     superseded_hash,
 )
-from tests.factories.users import commit_session, login_mode as login_mode
+from tests.factories.users import commit_membership, commit_session, login_mode as login_mode
 
 pytestmark = pytest.mark.integration
 
 
-def _login(client, email: str = "ada@example.com", password: str = PASSWORD):
-    return client.post(LOGIN, json={"email": email, "password": password})
-
-
 def _signed_in(client) -> str:
-    response = _login(client)
+    response = sign_in(client)
     assert response.status_code == 200, response.text
     return assert_session_cookies(response)
 
@@ -75,7 +68,7 @@ def _age_family(family_id, *, rotated: timedelta | None = None, created: timedel
 def test_login_opens_one_family_and_sets_scoped_cookies(credential_client):
     user_id = account()
 
-    response = _login(credential_client)
+    response = sign_in(credential_client)
 
     assert response.status_code == 200, response.text
     assert response.json()["email"] == "ada@example.com"
@@ -94,7 +87,7 @@ def test_login_refusals_write_nothing(credential_client, case):
     email = "nobody@example.com" if case == "unknown_email" else "ada@example.com"
     password = "not-the-suite-password" if case == "wrong_password" else PASSWORD
 
-    response = _login(credential_client, email, password)
+    response = sign_in(credential_client, email, password)
 
     assert coded(response) == INVALID_CREDENTIALS
     assert cookie_headers(response) == {}
@@ -106,7 +99,7 @@ def test_login_rehash_replaces_a_superseded_hash(credential_client):
     old = superseded_hash(PASSWORD)
     store_hash(user_id, old)
 
-    assert _login(credential_client).status_code == 200
+    assert sign_in(credential_client).status_code == 200
 
     assert stored_hash(user_id) != old
     assert verify_password(PASSWORD, stored_hash(user_id))
@@ -118,7 +111,7 @@ def test_login_keeps_a_legacy_short_password_hash(credential_client):
     old = superseded_hash("short-pw")
     store_hash(user_id, old)
 
-    response = _login(credential_client, password="short-pw")
+    response = sign_in(credential_client, password="short-pw")
 
     assert response.status_code == 200, response.text
     assert stored_hash(user_id) == old
@@ -209,16 +202,17 @@ def test_refresh_past_the_lifetime_cap_commits_the_revocation(credential_client,
 def test_refresh_of_an_inactive_account_with_a_live_family(credential_client):
     user_id = account()
     token = _signed_in(credential_client)
-    [family] = families(user_id)
     with SessionLocal() as db:
         db.execute(update(User).where(User.id == user_id).values(is_active=False))
         db.commit()
+    before = credential_state()
+    [family] = families(user_id)
 
     response = refresh_with(credential_client, token)
 
     assert coded(response) == INVALID_REFRESH
-    [rotated] = families(user_id)
-    assert rotated.previous_token_id == family.current_token_id
+    assert credential_state() == before
+    assert [row.current_token_id for row in families(user_id)] == [family.current_token_id]
 
 
 def test_refresh_of_a_foreign_family_leaves_it_live(credential_client):
@@ -227,9 +221,7 @@ def test_refresh_of_a_foreign_family_leaves_it_live(credential_client):
     _signed_in(credential_client)
     [family] = families(victim)
     before = credential_state()
-    forged = issue_refresh_token(
-        intruder, session_id=family.id, token_id=family.current_token_id
-    )
+    forged = issue_refresh_token(intruder, session_id=family.id, token_id=family.current_token_id)
 
     response = refresh_with(credential_client, forged)
 
@@ -250,18 +242,6 @@ def test_refresh_of_an_unknown_family_writes_nothing(credential_client):
     assert credential_state() == before
 
 
-def test_login_waits_for_a_held_account_lock(credential_client):
-    user_id = account()
-
-    with held_until_released(lambda db: lock_user_row(db, user_id)) as release:
-        watcher = release_once_waited(release, after=lambda: sleep(0.3))
-        response = _login(credential_client)
-        watcher.join(10)
-
-    assert response.status_code == 200, response.text
-    assert len(live_families(user_id)) == 1
-
-
 def _request_access(client, email: str = "grace@example.com"):
     return client.post(REQUEST_ACCESS, json={"email": email, "display_name": "Grace Hopper"})
 
@@ -274,12 +254,28 @@ def _requests() -> list[tuple[str, str]]:
         return [tuple(row) for row in rows]
 
 
-def test_request_access_records_one_pending_row(credential_client, mail):
+def test_request_access_records_one_pending_row(credential_client, mail, monkeypatch):
+    monkeypatch.setenv("ACCESS_REQUEST_NOTIFY_TO", "admin@example.com")
+
+    response = credential_client.post(
+        REQUEST_ACCESS, json={"email": "  Grace@Example.COM ", "display_name": " Grace Hopper "}
+    )
+
+    assert response.json() == {"status": "received"}
+    assert _requests() == [("grace@example.com", "pending")]
+    notification = mail.call_args.kwargs
+    assert notification["to"] == "admin@example.com"
+    assert "Grace Hopper" in notification["subject"]
+    assert "https://beta.example/admin/access-requests" in notification["text"]
+
+
+def test_request_access_survives_a_failed_notification(credential_client, mail):
+    mail.return_value = False
+
     response = _request_access(credential_client)
 
-    assert response.status_code == 202, response.text
+    assert response.status_code == 202
     assert _requests() == [("grace@example.com", "pending")]
-    assert mail.call_count == 1
 
 
 @pytest.mark.parametrize("holder", ["pending_request", "account"])
@@ -303,19 +299,26 @@ def test_request_access_after_a_decline_opens_a_new_request(credential_client, m
     response = _request_access(credential_client)
 
     assert response.status_code == 202
-    assert sorted(_requests()) == [("grace@example.com", "declined"), ("grace@example.com", "pending")]
+    assert sorted(_requests()) == [
+        ("grace@example.com", "declined"),
+        ("grace@example.com", "pending"),
+    ]
 
 
 @EACH_RECOVERY
 def test_recovery_replaces_the_password_and_revokes_older_families(credential_client, kind):
     user_id = account()
+    commit_membership(user_id, commit_workspace("lab", "Lab"), "scientist")
     older = commit_session(user_id)
     token = recovery_token(kind, user_id)
 
     response = redeem(credential_client, kind, token)
 
     assert response.status_code == 200, response.text
-    assert response.json()["email"] == "ada@example.com"
+    assert (response.json()["email"], response.json()["active_workspace"]["slug"]) == (
+        "ada@example.com",
+        "lab",
+    )
     assert_session_cookies(response)
     assert verify_password(REPLACEMENT, stored_hash(user_id))
     reasons = {family.id: family.revoked_reason for family in families(user_id)}
@@ -363,3 +366,25 @@ def test_credential_replacement_commits_with_exactly_one_identity_audit_row(
     assert redeem(credential_client, kind, token).status_code == 200
 
     assert audit_events(user_id) == [RECOVERY[kind].event]
+    with SessionLocal() as db:
+        row = db.scalars(select(AuditLog).where(AuditLog.target_id == str(user_id))).one()
+    assert (row.actor, row.action, row.target_type) == ("Ada Lovelace", "update", "user")
+    assert row.after_json["password_set"] is True
+    assert "password_hash" not in row.after_json
+
+
+@EACH_RECOVERY
+def test_recovery_expired_token_is_refused(credential_client, kind):
+    user_id = account()
+    issue = {"invite": issue_invite_token, "password_reset": issue_password_reset_token}[kind]
+    token = issue(
+        user_id,
+        password_fingerprint=short_fingerprint(stored_hash(user_id).encode()),
+        ttl=timedelta(seconds=-1),
+    )
+    before = credential_state()
+
+    response = redeem(credential_client, kind, token)
+
+    assert coded(response) == (400, RECOVERY[kind].refusal)
+    assert credential_state() == before

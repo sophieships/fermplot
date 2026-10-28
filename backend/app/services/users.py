@@ -176,6 +176,20 @@ def lock_user(db: Session, user_id: UUID) -> User | None:
     )
 
 
+def share_lock_user(db: Session, user_id: UUID) -> User | None:
+    """Freshly load an account and hold it against change until the transaction ends.
+
+    Readers share the lock, so concurrent refreshes of one account do not queue.
+    """
+    return (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update(read=True)
+        .first()
+    )
+
+
 def lock_existing_user(db: Session, user_id: UUID) -> User:
     """Lock one account as ``lock_user`` does.
 

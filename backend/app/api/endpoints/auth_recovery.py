@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 
 from fastapi import (
     APIRouter,
@@ -14,22 +15,19 @@ from fastapi import (
     Response,
     status,
 )
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.api.credential_commands import run_credential_command
 from app.api.session_cookies import (
     INVALID_INVITE_DETAIL,
     INVALID_PASSWORD_RESET_DETAIL,
+    SignedIn,
     find_user_by_email,
+    publish_session,
     require_session_mode,
-    set_session_cookies,
+    signed_in,
 )
 from app.core import mail
-from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL
-from app.core.auth import (
-    _resolve_user_principal,
-    resolve_workspace_context,
-)
 from app.core.demo_access import is_demo_address
 from app.core.passwords import PasswordPolicyError, hash_password
 from app.core.rate_limit import (
@@ -41,7 +39,7 @@ from app.core.rate_limit import (
     limiter,
 )
 from app.db.database import get_db
-from app.models.domain import TargetType
+from app.models.domain import TargetType, User
 from app.schemas.access_requests import (
     AcceptInviteRequest,
     AccessRequestReceived,
@@ -99,8 +97,10 @@ def request_access(
 
     Raises:
         HTTPException: 503 if the identity store cannot be written.
+        AuthServiceBusy: 503 ``auth_service_busy`` when the store stayed locked too long.
     """
-    try:
+
+    def record() -> tuple[str, tuple[str, str]] | None:
         access_request = submit_access_request(
             db,
             email=payload.email,
@@ -108,37 +108,60 @@ def request_access(
             organization=payload.organization,
             reason=payload.reason,
         )
-        db.commit()
-    except SQLAlchemyError:
-        db.rollback()
-        logger.exception("Failed to record an access request")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
-
-    if access_request is not None:
-        # Rendered now, with plain values: the task runs after this session is closed and
-        # must not read the ORM row then.
-        subject, text = mail.access_request_notification(
+        if access_request is None:
+            return None
+        notification = mail.access_request_notification(
             display_name=access_request.display_name,
             email=access_request.email,
             organization=access_request.organization,
             reason=access_request.reason,
             requested_at=access_request.created_at,
         )
+        return str(access_request.id), notification
+
+    recorded = run_credential_command(db, record)
+    if recorded is not None:
+        request_id, (subject, text) = recorded
         background_tasks.add_task(
             mail.send_email,
             to=mail.access_request_notify_to(),
             subject=subject,
             text=text,
             target_type=TargetType.ACCESS_REQUEST,
-            target_id=str(access_request.id),
+            target_id=request_id,
         )
-        logger.info(
-            "Recorded access request %s from %s", access_request.id, _get_client_ip(request)
-        )
+        logger.info("Recorded access request %s from %s", request_id, _get_client_ip(request))
     return AccessRequestReceived()
+
+
+def _replace_password(
+    db: Session,
+    request: Request,
+    user: User,
+    password: str,
+    record: Callable[[Session, AuditContext, User], None],
+) -> SignedIn:
+    """Stage a new password, end every older session and open one under the new password.
+
+    The audit row is staged last: it locks the audit chain head every audit writer shares.
+
+    Raises:
+        HTTPException: 422 ``password_policy`` when the password is below the floor.
+    """
+    try:
+        user.password_hash = hash_password(password)
+    except PasswordPolicyError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "password_policy", "message": str(exc)},
+        ) from None
+    # A new password ends every session opened under the old one, including one a leaked
+    # earlier link started.
+    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+    session, refresh_token = start_session(db, user, request=request)
+    replaced = signed_in(db, user, session.id, refresh_token)
+    record(db, AuditContext.from_request(request, user), user)
+    return replaced
 
 
 @router.get("/auth/invite", response_model=InvitePreview)
@@ -182,35 +205,28 @@ def accept_invite(
     Raises:
         HTTPException: 400 ``invalid_invite`` for a token the account can no
             longer honour; 422 ``password_policy`` when the chosen password is
-            below the floor; 503 when session sign-in is not configured.
+            below the floor; 503 when session sign-in is not configured or the
+            identity store fails.
+        AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
     require_session_mode()
-    try:
-        user = redeem_invite(db, payload.token)
-    except InvalidInviteError as exc:
-        logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=INVALID_INVITE_DETAIL,
-        ) from None
-    try:
-        user.password_hash = hash_password(payload.password)
-    except PasswordPolicyError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "password_policy", "message": str(exc)},
-        ) from None
-    record_invite_accepted(db, AuditContext.from_request(request, user), user)
-    # A new password ends every session opened under the old one, including one a leaked
-    # earlier invite token started.
-    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
-    session, refresh_token = start_session(db, user, request=request)
-    db.commit()
 
-    principal = _resolve_user_principal(db, user)
-    set_session_cookies(response, user.id, refresh_token, session_id=session.id)
-    logger.info("Accepted invite and signed in user %s (session %s)", user.id, session.id)
-    return resolve_workspace_context(db, principal, None)
+    def accept() -> SignedIn:
+        try:
+            user = redeem_invite(db, payload.token)
+        except InvalidInviteError as exc:
+            logger.warning("Invite refused from %s (%s)", _get_client_ip(request), exc)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=INVALID_INVITE_DETAIL,
+            ) from None
+        return _replace_password(db, request, user, payload.password, record_invite_accepted)
+
+    session = run_credential_command(db, accept)
+    logger.info(
+        "Accepted invite and signed in user %s (session %s)", session.user_id, session.session_id
+    )
+    return publish_session(response, session)
 
 
 @router.post(
@@ -264,9 +280,7 @@ def forgot_password(
         target_type=TargetType.USER,
         target_id=str(user.id),
     )
-    logger.info(
-        "Password reset link issued for user %s from %s", user.id, _get_client_ip(request)
-    )
+    logger.info("Password reset link issued for user %s from %s", user.id, _get_client_ip(request))
     return ForgotPasswordReceived()
 
 
@@ -313,31 +327,26 @@ def reset_password(
     Raises:
         HTTPException: 400 ``invalid_password_reset`` for a token the account can no
             longer honour; 422 ``password_policy`` when the chosen password is below the
-            floor; 503 when session sign-in is not configured.
+            floor; 503 when session sign-in is not configured or the identity store fails.
+        AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
     require_session_mode()
-    try:
-        user = redeem_password_reset(db, payload.token)
-    except InvalidPasswordResetError as exc:
-        logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail=INVALID_PASSWORD_RESET_DETAIL,
-        ) from None
-    try:
-        user.password_hash = hash_password(payload.password)
-    except PasswordPolicyError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "password_policy", "message": str(exc)},
-        ) from None
-    record_password_reset(db, AuditContext.from_request(request, user), user)
-    # A reset ends every session opened under the old password.
-    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
-    session, refresh_token = start_session(db, user, request=request)
-    db.commit()
 
-    principal = _resolve_user_principal(db, user)
-    set_session_cookies(response, user.id, refresh_token, session_id=session.id)
-    logger.info("Reset the password and signed in user %s (session %s)", user.id, session.id)
-    return resolve_workspace_context(db, principal, None)
+    def reset() -> SignedIn:
+        try:
+            user = redeem_password_reset(db, payload.token)
+        except InvalidPasswordResetError as exc:
+            logger.warning("Password reset refused from %s (%s)", _get_client_ip(request), exc)
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=INVALID_PASSWORD_RESET_DETAIL,
+            ) from None
+        return _replace_password(db, request, user, payload.password, record_password_reset)
+
+    session = run_credential_command(db, reset)
+    logger.info(
+        "Reset the password and signed in user %s (session %s)",
+        session.user_id,
+        session.session_id,
+    )
+    return publish_session(response, session)

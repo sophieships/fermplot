@@ -3,16 +3,25 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException, Response, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 
-from app.core.auth import JWT_ACCESS_COOKIE, JWT_CHALLENGE, AuthMode, get_auth_mode
+from app.core.auth import (
+    JWT_ACCESS_COOKIE,
+    JWT_CHALLENGE,
+    AuthMode,
+    _resolve_user_principal,
+    get_auth_mode,
+    resolve_workspace_context,
+)
 from app.core.identity_reads import identity_read
 from app.core.tokens import access_ttl, issue_access_token, refresh_ttl
 from app.models.domain import User
+from app.schemas.auth import Principal
 
 JWT_REFRESH_COOKIE = "fermplot_refresh"
 ACCESS_COOKIE_PATH = "/"
@@ -62,6 +71,30 @@ def set_session_cookies(
         samesite="lax",
         secure=secure,
     )
+
+
+@dataclass(frozen=True)
+class SignedIn:
+    """Plain values a credential command read before its commit, to answer after it."""
+
+    user_id: UUID
+    session_id: UUID
+    refresh_token: str
+    principal: Principal
+
+
+def signed_in(db: Session, user: User, session_id: UUID, refresh_token: str) -> SignedIn:
+    """Resolve the principal and capture what the response needs before the commit."""
+    principal = resolve_workspace_context(db, _resolve_user_principal(db, user), None)
+    return SignedIn(user.id, session_id, refresh_token, principal)
+
+
+def publish_session(response: Response, session: SignedIn) -> Principal:
+    """Attach a committed session's cookies and return its principal."""
+    set_session_cookies(
+        response, session.user_id, session.refresh_token, session_id=session.session_id
+    )
+    return session.principal
 
 
 def clear_session_cookies(response: Response) -> None:
@@ -116,4 +149,3 @@ def find_user_by_email(db: Session, email: str) -> User | None:
     """
     with identity_read("Failed to resolve a sign-in candidate"):
         return db.query(User).filter(User.email == email).first()
-

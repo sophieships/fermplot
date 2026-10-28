@@ -21,9 +21,7 @@ class AuthServiceBusy(Refusal):
     """An identity read or credential command ran out of its lock or statement allowance."""
 
     def __init__(self) -> None:
-        super().__init__(
-            RefusalKind.UNAVAILABLE, "auth_service_busy", headers={"Retry-After": "1"}
-        )
+        super().__init__(RefusalKind.UNAVAILABLE, "auth_service_busy", headers={"Retry-After": "1"})
 
 
 def auth_service_unavailable() -> HTTPException:
