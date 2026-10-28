@@ -118,7 +118,7 @@ def _not_found(case, response, *, identifiers, engine):
             ) or any(absent(Run, run_id)
                      for run_id in (query.get("run_ids") or [])) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
                      for response_id in (query.get("response_ids") or [])) or (
-                         query.get("condition_kind") == "planned"
+                         query.get("condition_kind") in {"planned", "recorded"}
                          and absent(FactorDefinition, query.get("factor_id"), experiment_id=path.get("experiment_id"))
                      )
     return False
@@ -166,14 +166,14 @@ def _storage_nul(case, response):
         ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
           and isinstance(case.body, dict)
           and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                  for field in (("name", "description", "objective") if case.operation.path == "/api/experiments" else ("name",))))
+                  for field in (("name", "description", "objective", "program") if case.operation.path == "/api/experiments" else ("name",))))
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
          or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
              and isinstance(case.body, dict)
              and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                     for field in ("name", "description")))
+                     for field in ("name", "description", "objective")))
          or (case.operation.path in {"/api/experiments", "/api/experiments/facets", "/api/experiments/owners"}
              and "\x00" in (case.query or {}).get("search", "")))
         and response.status_code == 500 and response.text == "Internal Server Error"
@@ -191,17 +191,21 @@ def _export_validation(case, response):
 
 
 def _unassign_whitespace(case, response):
-    return (
+    if not (
         case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-        and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
-        and response.status_code == 422
-        and (not case.body["reason"].strip() or (
-            len(case.body["reason"]) > 2000
-            and response.json() == {"detail": {"code": "design_validation_failed",
-                "errors": [{"pointer": "/reason", "code": "string_too_long"}], "error_total": 1}}
-        ))
+        and isinstance(case.body, dict) and response.status_code == 422
         and isinstance(response.json().get("detail"), dict)
         and response.json()["detail"].get("code") == "design_validation_failed"
+    ):
+        return False
+    if "reason" not in case.body:
+        return response.json() == {"detail": {"code": "design_validation_failed",
+            "errors": [{"pointer": "/reason", "code": "missing"}], "error_total": 1}}
+    reason = case.body["reason"]
+    return isinstance(reason, str) and (
+        not reason.strip() or (len(reason) > 2000
+            and response.json() == {"detail": {"code": "design_validation_failed",
+                "errors": [{"pointer": "/reason", "code": "string_too_long"}], "error_total": 1}})
     )
 
 
@@ -321,6 +325,11 @@ MALFORMED_COMMANDS_PINS = [
 
 MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
 FINAL_BRANCH_REQUESTS = {
+    'create-program-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'program': '\x00'}, {}),
+    'patch-objective-nul': ('PATCH /api/experiments/{experiment_id}', {'objective': '\x00'}, {}),
+    'unassign-reason-missing': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {}, {}),
+    'summary-recorded-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None,
+        {'condition_kind': 'recorded', 'factor_id': MISSING_REFERENCE_ID}),
     'search-nul': ('GET /api/experiments', None, {'search': '\x00'}),
     'predecessor-missing': ('POST /api/experiments', {'name': 'Conformance', 'experiment_type': 'other', 'predecessor_id': MISSING_REFERENCE_ID}, {}),
     'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}),
