@@ -109,13 +109,16 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     if pin["status"] == 500:
         if pin["method"] == "DELETE":
             trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47"):
+        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52"):
             trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49"):
             metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
             trigger = isinstance(metadata, dict) and _has_null_text(metadata)
+        elif pin["id"] == "runs-53":
+            value = case.body.get("time_source") if isinstance(case.body, dict) else None
+            trigger = isinstance(value, str) and len(value) > 20
         elif pin["id"] == "runs-50":
             trigger = isinstance(case.body, dict) and "phase_type" in case.body and case.body["phase_type"] is None
         else:
@@ -173,7 +176,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     if "{phase_id}" in pin["path"]:
         created = client.post(
             f"/api/runs/{parameters['run_id']}/phases", headers=headers,
-            json={"phase_type": "production", "start_time_hours": 0},
+            json={"phase_type": "production", "start_time_hours": 0, **pin.get("phase_seed", {})},
         )
         assert created.status_code == 201, created.text
         parameters["phase_id"] = created.json()["result"]["id"]
