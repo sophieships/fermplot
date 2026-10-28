@@ -1,12 +1,16 @@
 """Golden-contract requests for experiment discovery and core commands."""
 
 from uuid import uuid4
+from functools import partial
 
 import pytest
-from hypothesis import given
+from hypothesis import given, strategies as st
 
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
+from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID, membership_id
 from tests.artifact_fixtures import build_study
+from tests.contract_conformance._experiments_core_cases import (
+    KNOWN, NOT_FOUND_KEYS, OVERFLOW_PATHS, _not_found,
+)
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -33,118 +37,6 @@ PATHS = {
     "/api/experiments/{experiment_id}/transitions",
 }
 OPERATIONS = [op for op in operations(tag="experiments") if op.path in PATHS]
-
-
-def _malformed_create(case, response):
-    return (
-        operation_key(case.operation) in {"POST /api/experiments", "PATCH /api/experiments/{experiment_id}"}
-        and response.status_code == 400
-        and response.json() == {"detail": "There was an error parsing the body"}
-        and isinstance(case.body, bytes)
-    )
-
-
-OVERFLOW_PATHS = {
-    "/api/experiments", "/api/experiments/facets", "/api/experiments/owners",
-    "/api/experiments/{experiment_id}/activity",
-}
-NOT_FOUND_KEYS = {
-    "GET /api/experiments/{experiment_id}", "POST /api/experiments",
-    "PATCH /api/experiments/{experiment_id}",
-    "GET /api/experiments/{experiment_id}/export",
-    "GET /api/experiments/{experiment_id}/activity",
-    "GET /api/experiments/{experiment_id}/summary",
-    "POST /api/experiments/{experiment_id}/duplicate",
-    "POST /api/experiments/{experiment_id}/runs",
-    "POST /api/experiments/move-runs",
-    "POST /api/experiments/{experiment_id}/transitions",
-    "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
-}
-
-
-def _overflow(case, response):
-    return (
-        case.method == "GET" and case.operation.path in OVERFLOW_PATHS
-        and int((case.query or {}).get("offset", 0)) > 9223372036854775807
-        and response.status_code == 500 and response.text == "Internal Server Error"
-    )
-
-
-def _not_found(case, response):
-    return (
-        operation_key(case.operation) in NOT_FOUND_KEYS and response.status_code == 404
-        and response.json() == {"detail": {"code": "not_found"}}
-    )
-
-
-def _batch_validation(case, response):
-    return (
-        case.operation.path in {"/api/experiments/move-runs", "/api/experiments/{experiment_id}/runs",
-                                   "/api/experiments/{experiment_id}/duplicate",
-                                   "/api/experiments/{experiment_id}/transitions"}
-        and response.status_code == 422
-        and isinstance(response.json().get("detail"), dict)
-        and response.json()["detail"].get("code") == "design_validation_failed"
-    )
-
-
-def _summary_validation(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/summary"
-        and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_summary_selection"}}
-    )
-
-
-def _duplicate_created(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/duplicate"
-        and response.status_code == 201
-        and response.json().get("operation") == "experiment.duplicate"
-        and response.json().get("status_code") == 201
-    )
-
-
-def _transition_conflict(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/transitions"
-        and response.status_code == 409
-        and response.json() == {"detail": {"code": "experiment_transition_conflict"}}
-    )
-
-
-
-def _storage_nul(case, response):
-    return (
-        ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
-          and isinstance(case.body, dict) and isinstance(case.body.get("name"), str)
-          and "\x00" in case.body["name"])
-         or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-             and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
-             and "\x00" in case.body["reason"])
-         or (case.operation.path in {"/api/experiments/facets", "/api/experiments/owners"}
-             and "\x00" in (case.query or {}).get("search", "")))
-        and response.status_code == 500 and response.text == "Internal Server Error"
-    )
-
-
-
-def _export_validation(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/export"
-        and response.status_code == 422
-        and response.json() == {"detail": {"code": "invalid_export_selection"}}
-    )
-
-
-KNOWN = (
-    ("undeclared-status", _malformed_create),
-    ("server-error", _overflow), ("undeclared-status", _overflow),
-    ("undeclared-status", _not_found), ("body-schema", _batch_validation),
-    ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
-    ("undeclared-status", _transition_conflict),
-    ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
-)
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -182,11 +74,20 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
                 f"/api/experiments/{target}", headers=headers,
             ).headers["ETag"]
 
-    known = KNOWN
+    known = (*KNOWN, ("undeclared-status", partial(
+        _not_found, identifiers=identifiers, engine=series_study.engine,
+    )))
 
     @settings
-    @given(case=cases(operation, identifiers, headers=headers))
-    def valid(case):
+    @given(case=cases(operation, identifiers, headers=headers), real_references=st.booleans())
+    def valid(case, real_references):
+        if real_references and isinstance(case.body, dict):
+            if case.body.get("owner_membership_id") is not None:
+                case.body["owner_membership_id"] = str(membership_id(actor.id, DEVELOPMENT_SANDBOX_ID))
+            if case.body.get("predecessor_id") is not None:
+                case.body["predecessor_id"] = str(series_study.experiment_id)
+        if real_references and isinstance((case.query or {}).get("run_ids"), list):
+            case.query["run_ids"] = [str(series_study.run_ids[0])]
         check_case(case, client, prepare=prepare, known=known)
 
     @settings
