@@ -8,6 +8,7 @@ from hypothesis import given
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
+    body_is_invalid,
     check_case,
     operations,
     operation_key,
@@ -133,7 +134,7 @@ def _missing_resource(case, response, existing_ids):
 
 
 def _offset_overflow(case, response):
-    if case.method != "GET" or response.status_code != 500 or response.text != "Internal Server Error":
+    if case.method != "GET" or case.operation.path not in OFFSET_ISSUES or response.status_code != 500 or response.text != "Internal Server Error":
         return False
     name = "pin_offset" if "{snapshot_id}" in case.operation.path else "offset"
     return int((case.query or {}).get(name, 0)) > 9223372036854775807
@@ -151,13 +152,29 @@ def _custom_validation(case, response):
     if case.operation.path.endswith("/design-units"):
         query = case.query or {}
         return code == "unit_filter_conflict" and query.get("unit_id") is not None and query.get("unit_ids") is not None
-    return case.operation.path.endswith("/matrix") and code == "invalid_matrix_selection"
+    if not case.operation.path.endswith("/matrix"):
+        return False
+    if code == "invalid_matrix_selection":
+        return True
+    query = case.query or {}
+    return code == "matrix_sort_response_not_selected" and query.get("sort_response_id") is not None and query["sort_response_id"] not in (query.get("response_ids") or [])
 
 
 BATCH_VALIDATION_OPERATIONS = {
     operation_key(op) for op in OPERATIONS if op.method in {"put", "post"}
 }
+def _malformed_json(case, response):
+    return (
+        operation_key(case.operation) in BATCH_VALIDATION_OPERATIONS
+        and isinstance(case.body, bytes)
+        and body_is_invalid(case)
+        and response.status_code == 400
+        and response.json() == {"detail": "There was an error parsing the body"}
+    )
+
+
 KNOWN = (
+    ("undeclared-status", _malformed_json),
     ("server-error", _offset_overflow),
     ("undeclared-status", _offset_overflow),
     ("body-schema", _custom_validation),
@@ -254,4 +271,20 @@ def test_pin_design_matrix_selection(series_study, design_world):
 def test_pin_design_reference_remove_validation(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
     case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON parser returns 400; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if operation_key(op) in BATCH_VALIDATION_OPERATIONS])
+def test_pin_design_malformed_json(operation, series_study, design_world):
+    case, client = _pin_case(operation, series_study, design_world, body=b"\x80")
+    check_case(case, client, invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; issue TBD")
+def test_pin_design_matrix_sort_response(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
+    case, client = _pin_case(operation, series_study, design_world, query={
+        "sort_response_id": "00000000-0000-0000-0000-000000000001",
+    })
     check_case(case, client)
