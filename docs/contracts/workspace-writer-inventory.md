@@ -830,3 +830,25 @@ own key, so confirmation stays repeatable after a curation reverse unconfirms th
 mapping. The response stays the mapping (`MetricMappingRead`), read after the commit,
 with the receipt named in `Command-Receipt-ID`. An edit that changes nothing and a
 confirmation of a confirmed mapping commit a receipt and no audit row.
+
+## Mapping and curation writes require the key (2026-10-27)
+
+This changes the optional key of the 2026-10-25 mapping section. The mapping edit and
+confirmation and every curation write require `Idempotency-Key`; a request without one
+is `422 idempotency_key_required` and one outside the accepted pattern is
+`422 idempotency_key_invalid`, both before anything is written. A repeated confirmation
+after a curation reverse unconfirms the mapping is a new command with a new key.
+
+The five curation writes on the scoped runner (`curation.mark_invalid`,
+`curation.mark_suspect`, `curation.restore_quality`, `curation.deviation_note`,
+`curation.edit_value`) scope their receipt by the client's key, and the edit-value
+receipt includes the measurement id. A repeat of the same request answers
+`Command-Replayed: true` with the same `Command-Receipt-ID` and no second correction:
+the body is the committed action as it now stands, with each changed run's current
+`data_revision`. The same key with a different request is
+`409 idempotency_key_mismatch`.
+
+The two remap routes and the reverse route keep their audit-log replay; they take the
+same key pattern, and the same key with a different request stays a `409` curation
+conflict. The run detail page sends every mapping and curation write through
+`useReceiptCommand`, which keeps the key of an unconfirmed attempt for its retry.
