@@ -63,15 +63,21 @@ def _query_validation(case, response):
 
 
 def _missing_query_resource(case, response, study):
-    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
-            or response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
+    if (response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
             or not isinstance(case.body, dict)):
         return False
+    body = case.body
+    if case.operation.path in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}:
+        if unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1":
+            return False
+        body = {"kind": "series", "run_ids": body["bindings"]["run_ids"]}
+    elif case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}:
+        return False
     with Session(study.engine) as db:
-        if "experiment_id" in case.body:
-            return db.get(Experiment, UUID(case.body["experiment_id"])) is None
-        if case.body.get("kind") == "series":
-            return any(db.get(Run, UUID(run_id)) is None for run_id in case.body["run_ids"])
+        if "experiment_id" in body:
+            return db.get(Experiment, UUID(body["experiment_id"])) is None
+        if body.get("kind") == "series":
+            return any(db.get(Run, UUID(run_id)) is None for run_id in body["run_ids"])
     return False
 
 

@@ -204,6 +204,16 @@ def test_pin_template_short_run_list(operation, series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
+@pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing template run404; issue TBD")
+def test_pin_template_missing_run(operation, series_study, authed_client):
+    case = template_case(operation, series_study, {"bindings": {
+        "run_ids": [str(series_study.run_ids[0]), str(uuid4())],
+        "metric_id": str(series_study.catalogue["metric_id"]), "title": "0", "narrative": "0",
+    }})
+    check_case(case, authed_client(series_study))
+
+
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; #1606")
 def test_pin_query_competing_sort(operation, series_study, authed_client):
