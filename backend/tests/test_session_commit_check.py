@@ -147,5 +147,13 @@ def second(savepoint):
     assert _check(root) == 1
 
 
+def test_a_commit_in_a_lambda_counts_for_the_enclosing_function(tmp_path, capsys):
+    source = "def register(db, hooks):\n    hooks.append(lambda: db.commit())\n"
+    root = _tree(tmp_path, {"backend/app/services/things.py": source}, "")
+
+    assert _check(root) == 1
+    assert "backend/app/services/things.py::register" in capsys.readouterr().err
+
+
 def test_the_repository_passes():
     assert _check(REPO_ROOT) == 0
