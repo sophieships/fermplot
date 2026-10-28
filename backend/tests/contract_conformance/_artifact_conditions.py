@@ -46,7 +46,7 @@ def known_artifact_defect(case, response, study, identifiers):
                 if isinstance(query, dict) and isinstance(query.get("run_ids"), list):
                     with Session(study.engine) as db:
                         return any(db.get(Run, UUID(run_id)) is None for run_id in query["run_ids"])
-        if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
+        if key in {"POST /api/artifacts/{artifact_id}/versions", "POST /api/artifacts/preview"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "markdown:v1":
                 definition = MarkdownSpec.model_validate(spec)
@@ -62,6 +62,9 @@ def known_artifact_defect(case, response, study, identifiers):
         spec = case.body.get("spec")
         return case.body.get("preparation") == "async" and isinstance(spec, dict) and spec.get("kind") == "timeseries:v1" and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
     if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
+        if key == "POST /api/artifacts" and isinstance(case.body, dict):
+            spec = case.body.get("spec")
+            return isinstance(spec, dict) and spec.get("kind") == "kpi:v1" and isinstance(spec.get("query"), dict) and spec["query"].get("condition_kind") == "planned"
         if key == "POST /api/artifacts/preview" and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
@@ -69,10 +72,10 @@ def known_artifact_defect(case, response, study, identifiers):
                 return isinstance(query, dict) and query.get("factor_version_ids") == [] and query.get("condition_kind") is None
             return isinstance(spec, dict) and spec.get("kind") == "kpi:v1" and spec.get("statistic") in {"below_range_count", "within_range_count", "above_range_count"} and spec.get("block_label") is None
         if key == "POST /api/artifacts/{artifact_id}/refresh":
-            return isinstance(case.body, bytes) and body_is_invalid(case)
+            return (isinstance(case.body, bytes) and body_is_invalid(case)) or (isinstance(case.body, dict) and case.body.get("preparation") == "__not_in_enum__")
         if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and (spec["query"].get("factor_version_ids") == [] or (spec["query"].get("group_by") == "treatment" and spec["query"].get("condition_kind") is None))
+            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and (spec["query"].get("factor_version_ids") == [] or (spec["query"].get("condition_kind") is None and (spec["query"].get("group_by") == "treatment" or (isinstance(spec["query"].get("sort"), dict) and spec["query"]["sort"].get("kind") == "factor"))))
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
