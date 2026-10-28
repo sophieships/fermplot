@@ -14,7 +14,7 @@ from tests.artifact_fixtures import (
     _kpi_spec,
     _table_spec,
     _timeseries_spec,
-    artifact_study,  # noqa: F401
+    artifact_study as artifact_study,
 )
 from app.services import scientific_admission
 from app.models.domain import Artifact, Experiment, Run
@@ -241,14 +241,14 @@ def test_pin_version_kind(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async create returns 202; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async create returns 202; #1685")
 def test_pin_async_create(artifact_study, authed_client):
     """Async series creation returns an accepted receipt outside its declared statuses."""
     case = schema["/api/artifacts"]["post"].Case(body={"spec": _timeseries_spec(artifact_study), "preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI preview references absent experiment; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI preview references absent experiment; #1573")
 def test_pin_missing_kpi_experiment(artifact_study, authed_client):
     """A KPI preview resolves experiment visibility before computing its statistic."""
     spec = _kpi_spec(artifact_study)
@@ -257,7 +257,7 @@ def test_pin_missing_kpi_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed refresh body returns object detail; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed refresh body returns object detail; #1606")
 def test_pin_refresh_nul(artifact_study, authed_client):
     """A malformed JSON refresh body returns an object in the validation error detail."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -265,7 +265,7 @@ def test_pin_refresh_nul(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty factor version selection returns object detail; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty factor version selection returns object detail; #1606")
 def test_pin_version_empty_factors(artifact_study, authed_client):
     """A schema-valid empty factor selection returns the artifact validation detail object."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
