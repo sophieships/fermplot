@@ -1,5 +1,5 @@
 {
- "commit": "8a295debad304677f40ed3d03a9aa265089b0aaf",
+ "commit": "b006cbb73f42b28ddf4003402c9d28b630dae2ee",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 7,
@@ -7,9 +7,9 @@
   "frontend.import_cycles": 3,
   "backend.clone_tokens": 88189,
   "frontend.clone_tokens": 77126,
-  "backend.vulture_findings": 722,
-  "frontend.knip_findings": 243,
-  "repo.over_cap_files": 157,
+  "backend.vulture_findings": 716,
+  "frontend.knip_findings": 146,
+  "repo.over_cap_files": 155,
   "backend.mutation_score": 0.721,
   "frontend.mutation_score": 0.591
  },
@@ -22,7 +22,7 @@
  "ignore_lists": {
   "vulture_whitelist": 0,
   "knip_ignores": 2,
-  "importlinter_ignores": 50,
+  "importlinter_ignores": 49,
   "depcruise_ignores": 9
  },
  "recorded_scope": {
