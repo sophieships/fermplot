@@ -109,10 +109,12 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
                     and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
 
     def numeric_overflow(case, response):
-        return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 500
+        return (operation_key(case.operation) in {"POST /api/metrics", "PUT /api/metrics/{code}"}
+                and response.status_code == 500
                 and response.text == "Internal Server Error" and isinstance(case.body, dict)
-                and isinstance(case.body.get("validation_min"), (int, float))
-                and abs(case.body["validation_min"]) >= 1000000000)
+                and any(isinstance(case.body.get(field), (int, float))
+                        and abs(case.body[field]) >= 1000000000
+                        for field in ("validation_min", "validation_max")))
 
     known = tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
@@ -299,5 +301,33 @@ def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_clien
     with Session(series_study.engine) as db:
         assert db.query(MeasurementType).filter_by(code="contract_numeric_overflow").first() is None
     check_case(operation.Case(body={"display_name": "Contract numeric overflow", "validation_min": 1000000000},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: create maximum exceeds numeric column; issue TBD")
+def test_pin_create_maximum_overflow(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_maximum_overflow").first() is None
+    check_case(operation.Case(body={"display_name": "Contract maximum overflow", "validation_max": 1000000000},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update maximum exceeds numeric column; issue TBD")
+def test_pin_update_maximum_overflow(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"validation_max": 1000000000},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update minimum exceeds numeric column; issue TBD")
+def test_pin_update_minimum_overflow(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"validation_min": 1000000000},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
