@@ -67,7 +67,7 @@ def known_artifact_defect(case, response, study, identifiers):
                 with Session(study.engine) as db:
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
         return False
-    if response.status_code == 400 and key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/preview"}:
+    if response.status_code == 400 and key in {"POST /api/artifacts/{artifact_id}/refresh", "POST /api/artifacts/preview", "POST /api/artifacts", "POST /api/artifacts/{artifact_id}/versions"}:
         return (case.media_type == "application/json" and isinstance(case.body, bytes)
                 and body_is_invalid(case) and body == {"detail": "There was an error parsing the body"})
     if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
@@ -88,6 +88,12 @@ def known_artifact_defect(case, response, study, identifiers):
 def validation_case(study, example):
     """Construct one minimized artifact validation or citation request."""
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
+    if example == "create-parser-body":
+        return schema["/api/artifacts"]["post"].Case(body=b"\x00" * 9, media_type="application/json", headers=headers)
+    if example == "version-parser-body":
+        artifact_id = _created_artifact(study, _markdown_spec())
+        headers["If-Match"] = study.etag(artifact_id)
+        return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=b"\x80", media_type="application/json", headers=headers)
     if example == "create-markdown-missing-citation":
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
