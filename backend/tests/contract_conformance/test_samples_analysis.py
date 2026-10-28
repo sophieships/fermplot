@@ -120,6 +120,7 @@ def _invalid_utf8(case, response):
     return (operation_key(case.operation) in {
                 "POST /api/samples/{sample_id}/assay-results", "POST /api/analysis-runs",
                 "POST /api/runs/{run_id}/derived-metrics/recompute",
+                "POST /api/runs/{run_id}/samples",
             } and isinstance(case.body, bytes)
             and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
@@ -229,6 +230,7 @@ PIN_CASES = [
     ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
 ]
 PIN_CASES += [
+    ("sample-invalid-json", "POST /api/runs/{run_id}/samples", {}, b"\x00" * 13),
     ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
     ("analysis-invalid-utf8", "POST /api/analysis-runs", {}, b"\x80"),
@@ -255,6 +257,7 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 
 
 PIN_REASONS = {
+    "sample-invalid-json": "contract-conformance undeclared-status: issue TBD",
     "sample-name-nul": "contract-conformance server-error: #1636",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
     "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
