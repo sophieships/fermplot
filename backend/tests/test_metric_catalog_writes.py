@@ -181,7 +181,7 @@ def test_update_replaces_sub_metrics(client):
     _audit(after, "update")
 
 
-def test_update_resending_the_stored_sub_metrics(client):
+def test_update_resending_the_stored_sub_metrics_writes_nothing(client):
     parent = create_metric("cw_parent")
     link_sub_metric(parent, create_metric("cw_child"), 1)
     before = catalog_state()
@@ -194,14 +194,25 @@ def test_update_resending_the_stored_sub_metrics(client):
     assert response.json()["sub_metrics"] == [
         {"code": "cw_child", "display_name": "Cw Child", "priority": 1}
     ]
-    after = catalog_state()
-    assert after.links == before.links
-    assert response.json()["version"] == 2
-    assert [revision.version for revision in after.revisions] == [1]
-    _audit(after, "update")
+    assert response.json()["version"] == 1
+    assert catalog_state() == before
 
 
-def test_delete_soft_deletes_and_a_repeat_answers_no_content(client):
+def test_update_with_the_stored_sub_metrics_still_records_field_changes(client):
+    parent = create_metric("cw_parent")
+    link_sub_metric(parent, create_metric("cw_child"), 1)
+
+    response = client.put(
+        "/api/metrics/cw_parent",
+        json={"description": "New", "sub_metrics": [{"code": "cw_child", "priority": 1}]},
+    )
+
+    assert (response.status_code, response.json()["version"]) == (200, 2)
+    (row,) = _audit(catalog_state(), "update")
+    assert row.after_json["description"] == "New"
+
+
+def test_delete_soft_deletes_and_a_repeat_writes_nothing(client):
     create_metric("cw_gone")
 
     first = client.delete("/api/metrics/cw_gone")
@@ -214,11 +225,10 @@ def test_delete_soft_deletes_and_a_repeat_answers_no_content(client):
     (revision,) = once.revisions
     assert (revision.version, revision.change_note) == (1, "Soft-deleted (is_active=False)")
     _audit(once, "delete")
-    assert [revision.version for revision in twice.revisions] == [1, 2]
-    _audit(twice, "delete", "delete")
+    assert twice == once
 
 
-def test_review_marks_reviewed_and_a_repeat_answers_the_metric(client):
+def test_review_marks_reviewed_and_a_repeat_writes_nothing(client):
     create_metric("cw_auto", is_reviewed=False)
 
     first = client.post("/api/metrics/cw_auto/review")
@@ -232,9 +242,8 @@ def test_review_marks_reviewed_and_a_repeat_answers_the_metric(client):
     (revision,) = once.revisions
     assert (revision.version, revision.change_note) == (1, "Marked as reviewed")
     _audit(once, "review")
-    assert (repeat.status_code, repeat.json()["version"]) == (200, 3)
-    assert [revision.version for revision in twice.revisions] == [1, 2]
-    _audit(twice, "review", "review")
+    assert repeat.json() == first.json()
+    assert twice == once
 
 
 def test_quality_rules_round_trip_with_a_revision_and_audit(client):

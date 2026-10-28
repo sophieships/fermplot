@@ -28,6 +28,7 @@ from app.schemas.metrics import (
     QualityRuleConfigList,
     SubMetricResponse,
 )
+from app.services.command_receipts import is_command_busy_error
 from app.services.metric_resolver import MetricResolver
 
 logger = logging.getLogger(__name__)
@@ -68,6 +69,8 @@ def fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResp
             .all()
         )
     except OperationalError as e:
+        if is_command_busy_error(e):
+            raise
         logger.error("Database error fetching sub-metrics for %s: %s", parent_metric_id, e)
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
