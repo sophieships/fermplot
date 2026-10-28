@@ -9,6 +9,7 @@ from hypothesis import given
 from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
+from app.models.core import Acquisition
 from app.models.domain import Run
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -43,7 +44,13 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         assert phase.status_code == 201, phase.text
         identifiers.update(ids(series_study, phase_id=phase.json()["result"]["id"]))
 
-    known = _known(identifiers)
+    acquisition_ids = set()
+    if operation.path == "/api/runs/{run_id}/acquisitions":
+        with Session(series_study.engine) as db:
+            acquisition_ids = {str(row.id) for row in db.query(Acquisition).filter(
+                Acquisition.run_id == series_study.run_ids[0],
+            )}
+    known = _known(identifiers, acquisition_ids)
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -106,18 +113,42 @@ PINS = [
     {'id': 'runs-23', 'method': 'GET', 'path': '/api/runs/{run_id}/phases', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
     {'id': 'runs-24', 'method': 'POST', 'path': '/api/runs/{run_id}/phases', 'query': [], 'body': {'phase_type': '0', 'start_event_id': 'e3e70682-c209-1cac-a29f-6fbed82c07cd'}, 'status': 422, 'response': {'detail': 'start_event_id not found'}, 'missing': False},
     {'id': 'runs-25', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'start_time_hours': None}, 'status': 422, 'response': {'detail': 'process phase requires start_event_id, start_ts_utc, or start_time_hours'}, 'missing': False},
+    {'id': 'runs-26', 'method': 'GET', 'path': '/api/runs', 'query': [['status', '']], 'body': None, 'status': 422, 'response': {'detail': 'status values cannot be empty'}, 'missing': False},
+    {'id': 'runs-27', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['experiment_id', 'e3e70682-c209-1cac-a29f-6fbed82c07cd'], ['unassigned', 'true']], 'body': None, 'status': 422, 'response': {'detail': 'unassigned cannot be combined with experiment_id'}, 'missing': False},
+    {'id': 'runs-28', 'method': 'DELETE', 'path': '/api/runs/{run_id}', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-29', 'method': 'PATCH', 'path': '/api/runs/{run_id}', 'query': [], 'body': {'description': '\x00'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False},
+    {'id': 'runs-30', 'method': 'GET', 'path': '/api/runs/{run_id}/acquisitions', 'query': [['ids', 'e3e70682-c209-1cac-a29f-6fbed82c07cd']], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': False, 'missing_acquisition': True},
+    {'id': 'runs-31', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['metrics', '']], 'body': None, 'status': 422, 'response': {'detail': 'metrics entries must not be blank'}, 'missing': False},
+    {'id': 'runs-32', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '\x00'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False},
+    {'id': 'runs-33', 'method': 'GET', 'path': '/api/runs/{run_id}/export', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-34', 'method': 'POST', 'path': '/api/runs/{run_id}/phases', 'query': [], 'body': {'phase_type': 'production', 'start_time_hours': 0, 'end_event_id': 'e3e70682-c209-1cac-a29f-6fbed82c07cd'}, 'status': 422, 'response': {'detail': 'end_event_id not found'}, 'missing': False},
+    {'id': 'runs-35', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'end_event_id': 'e3e70682-c209-1cac-a29f-6fbed82c07cd'}, 'status': 422, 'response': {'detail': 'end_event_id not found'}, 'missing': False},
+    {'id': 'runs-36', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['tag', '']], 'body': None, 'status': 422, 'response': {'detail': 'tag values cannot be empty'}, 'missing': False},
+    {'id': 'runs-37', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'description': '', 'end_event_id': '24ca4c91-5fa8-38a7-8e7f-ef06ed5e2838', 'end_time_hours': None, 'end_ts_utc': '9356-03-21T06:53:52Z', 'phase_type': None, 'start_event_id': 'd1fba9f9-23de-1f50-81f1-8df9964acd36', 'start_time_hours': None, 'start_ts_utc': '2000-01-01T03:21:06Z'}, 'status': 422, 'response': {'detail': 'start_event_id not found'}, 'missing': False},
 ]
 
 
-def _matches_pin(pin, case, response, missing_run_id):
+def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisition_ids):
     if operation_key(case.operation) != pin["method"] + " " + pin["path"]:
         return False
     if response.status_code != pin["status"]:
         return False
     if pin["missing"] and (case.path_parameters or {}).get("run_id") != missing_run_id:
         return False
+    if pin.get("missing_acquisition"):
+        if (case.path_parameters or {}).get("run_id") != existing_run_id:
+            return False
+        selected = (case.query or {}).get("ids", [])
+        selected = selected if isinstance(selected, list) else [selected]
+        if not selected or not any(str(value) not in acquisition_ids for value in selected):
+            return False
     if pin["status"] == 500:
-        return "\x00" in (case.query or {}).get("reason", "") and response.text == pin["response"]
+        if pin["method"] == "DELETE":
+            has_nul = "\x00" in (case.query or {}).get("reason", "")
+        else:
+            field = "description" if pin["method"] == "PATCH" else "event_type"
+            has_nul = isinstance(case.body, dict) and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
+        return has_nul and response.text == pin["response"]
     body = response.json()
     expected = pin["response"]
     if pin["status"] == 409:
@@ -132,10 +163,10 @@ def _matches_pin(pin, case, response, missing_run_id):
     return body == expected
 
 
-def _known(identifiers):
+def _known(identifiers, acquisition_ids):
     return tuple(
         (cls, lambda case, response, pin=pin: _matches_pin(
-            pin, case, response, identifiers["run_id"][1],
+            pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
         for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
