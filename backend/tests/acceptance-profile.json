@@ -61,7 +61,11 @@
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[post-/api/metrics-payload2]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/docs/schema/tables-None]",
         "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/audit-logs-None]",
-        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/docs/schema-None]"
+        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[get-/api/docs/schema-None]",
+        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[put-/api/metrics/any_metric-payload6]",
+        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[delete-/api/metrics/any_metric-None]",
+        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[post-/api/metrics/any_metric/review-None]",
+        "tests/test_workspace_authorization.py::test_company_scientist_cannot_reach_global_admin_surfaces[put-/api/metric-types/00000000-0000-4000-8000-000000000099/quality-rules-payload9]"
       ]
     },
     {

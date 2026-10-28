@@ -187,6 +187,11 @@ def test_every_route_is_wired_to_its_contract_permission():
         ("get", "/api/docs/schema/tables", None),
         ("get", "/api/audit-logs", None),
         ("get", "/api/docs/schema", None),
+        ("put", "/api/metrics/any_metric", {}),
+        ("delete", "/api/metrics/any_metric", None),
+        ("post", "/api/metrics/any_metric/review", None),
+        ("put", "/api/metric-types/00000000-0000-4000-8000-000000000099/quality-rules",
+         {"quality_rules": []}),
     ],
 )
 def test_company_scientist_cannot_reach_global_admin_surfaces(

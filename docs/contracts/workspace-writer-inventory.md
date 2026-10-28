@@ -1006,3 +1006,38 @@ refusal leaves the request pending, or as it was, with no row written.
 The decision audit rows are recorded under target type `access_request`, not `user` as
 the 2026-09-02 correction states. The account-creation and invite rows of an approval
 are under target type `user`.
+
+## Metric catalog writes are platform commands (2026-10-28)
+
+`PUT /api/metric-types/{metric_id}/quality-rules`, `POST /api/metrics`,
+`PUT /api/metrics/{code}`, `DELETE /api/metrics/{code}` and
+`POST /api/metrics/{code}/review` (`app/api/endpoints/metrics.py`) run on the platform
+command rule. Each passes the same serializer, the transaction-scoped advisory lock
+`pg_advisory_xact_lock(advisory_lock_key("metric_catalog"))`, so the five writes run one
+after the other and each re-checks live platform-admin authority after the previous one
+commits. The lock serializes only these HTTP writers; seeds, canonical-unit adoption and
+CSV metric creation do not take it and still rely on the unique `code` and
+`(measurement_type_id, version)` constraints.
+
+Each command stages its change, its `MetricRevision` (update, delete, review and quality
+rules) and one global audit row with no `workspace_id`, written with `strict=True`, so an
+audit failure or an `audit_chain_head` timeout rolls the change back whatever
+`AUDIT_STRICT` says. The handler never commits or rolls back. It builds the response,
+including the active sub-metrics, before the commit, so a committed write never answers
+`500` or `503`; a lock or statement timeout raised while the response is built answers
+`409 command_busy` with `Retry-After: 1` and leaves nothing. A request that changes
+nothing issues no `UPDATE`, writes no revision or audit row, leaves the catalogue epoch
+alone and answers success with the current state (ADR-0009): a repeated `DELETE` of an
+inactive metric, a review of a reviewed metric, an update whose fields and `sub_metrics`
+equal the stored ones, and a quality-rules replacement whose rules are canonically equal
+to the stored ones. There is no receipt and no `Idempotency-Key`; create is keyed by its
+generated `code`, and a repeated create answers `409`. Refusals keep their statuses and
+`detail` strings. A metric write needs no `X-Workspace-ID`: a platform administrator with
+no membership or with several memberships and no selected workspace is admitted.
+
+This narrows "Unconditional workspace boundary (2026-10-12)": the global catalog writers
+in this section, like the settings and unit writers above, run under the platform
+command rule instead of inside the workspace boundary. In place of the boundary they
+hold the live platform-admin grant and the caller's credential to commit, serialize on
+the `metric_catalog` lock, commit once under the command budget and record every change
+in the hash-chained global audit log.
