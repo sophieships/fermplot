@@ -205,7 +205,7 @@ def test_pin_template_short_run_list(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing template run404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing template run404; #1573")
 def test_pin_template_missing_run(operation, series_study, authed_client):
     case = template_case(operation, series_study, {"bindings": {
         "run_ids": [str(series_study.run_ids[0]), str(uuid4())],
