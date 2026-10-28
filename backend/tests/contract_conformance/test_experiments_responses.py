@@ -154,8 +154,16 @@ def _offset_overflow(case, response):
 
 
 def _nul_search(case, response):
-    return (case.operation.definition.raw["operationId"] == "list_response_input_runs"
+    return (case.operation.definition.raw["operationId"] in {
+        "list_response_input_runs", "list_response_input_acquisitions",
+    }
             and "\x00" in (case.query or {}).get("search", "")
+            and response.status_code == 500 and response.text == "Internal Server Error")
+
+
+def _nul_event_type(case, response):
+    return (case.operation.definition.raw["operationId"] == "list_response_input_events"
+            and "\x00" in (case.query or {}).get("event_type", "")
             and response.status_code == 500 and response.text == "Internal Server Error")
 
 
@@ -171,6 +179,8 @@ KNOWN = (
     ("undeclared-status", _offset_overflow),
     ("server-error", _nul_search),
     ("undeclared-status", _nul_search),
+    ("server-error", _nul_event_type),
+    ("undeclared-status", _nul_event_type),
     ("undeclared-status", _malformed_body),
 )
 
@@ -274,9 +284,12 @@ def test_pin_response_body_validation(operation, response_world):
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.xfail(strict=True, reason="#1711")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
-                                       if op.definition.raw["operationId"] == "list_response_input_runs"])
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason="#1711" if op.definition.raw["operationId"] == "list_response_input_runs"
+    else "contract-conformance server-error: NUL in acquisition search; issue TBD",
+)) for op in OPERATIONS if op.definition.raw["operationId"] in {
+    "list_response_input_runs", "list_response_input_acquisitions",
+}])
 def test_pin_response_nul_search(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -299,4 +312,14 @@ def test_pin_response_home_as_reference(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"as_reference": True}
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in event type filter; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
+                                       if op.definition.raw["operationId"] == "list_response_input_events"])
+def test_pin_response_nul_event_type(operation, response_world):
+    study, client = response_world
+    case = _minimal_case(operation, study)
+    case.query = {"event_type": "\x00"}
     check_case(case, client)
