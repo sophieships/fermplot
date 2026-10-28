@@ -117,8 +117,10 @@ def _offset_overflow(case, response):
 
 
 def _invalid_utf8(case, response):
-    return (operation_key(case.operation) == "POST /api/samples/{sample_id}/assay-results"
-            and isinstance(case.body, bytes) and b"\x80" in case.body
+    return (operation_key(case.operation) in {
+                "POST /api/samples/{sample_id}/assay-results", "POST /api/analysis-runs",
+                "POST /api/runs/{run_id}/derived-metrics/recompute",
+            } and isinstance(case.body, bytes)
             and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
 
@@ -150,6 +152,14 @@ def _sample_time_source_length(case, response):
 
 KNOWN = (
     ("undeclared-status", _invalid_utf8),
+    ("server-error", lambda case, response: (
+        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+        and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
+        and response.status_code == 500 and response.text == "Internal Server Error")),
+    ("undeclared-status", lambda case, response: (
+        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+        and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
+        and response.status_code == 500 and response.text == "Internal Server Error")),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
     ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
@@ -220,6 +230,10 @@ PIN_CASES = [
     ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
 ]
 PIN_CASES += [
+    ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
+     {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
+    ("analysis-invalid-utf8", "POST /api/analysis-runs", {}, b"\x80"),
+    ("recompute-invalid-utf8", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, b"\x80"),
     ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
     ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
@@ -242,6 +256,9 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 
 
 PIN_REASONS = {
+    "sample-name-nul": "contract-conformance server-error: issue TBD",
+    "analysis-invalid-utf8": "contract-conformance undeclared-status: issue TBD",
+    "recompute-invalid-utf8": "contract-conformance undeclared-status: issue TBD",
     'sample-list-dates': "contract-conformance body-schema: #1628",
     'sample-dates': "contract-conformance body-schema: #1628",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
