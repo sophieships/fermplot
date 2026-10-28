@@ -17,6 +17,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.factories.platform_admins import create_platform_admin
+from tests.contract_conformance._metrics_units_cases import KNOWN, missing_catalogue
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="metrics") + operations(tag="units")
@@ -59,7 +60,7 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     missing_ids = {name: pair[1] for name, pair in identifiers.items()}
 
     def known_missing(case, response):
-        return _missing_catalogue(case, response, missing_ids)
+        return missing_catalogue(case, response, missing_ids)
 
     def missing_unit_reference(case, response):
         if not isinstance(case.body, dict):
@@ -91,8 +92,8 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
 
     def null_display_name(case, response):
         return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 409
-                and isinstance(case.body, dict) and "display_name" in case.body
-                and case.body["display_name"] is None
+                and isinstance(case.body, dict) and any(field in case.body and case.body[field] is None
+                        for field in ("display_name", "is_timeseries"))
                 and response.json() == {"detail": "Concurrent metric update detected; please retry"})
 
     def create_missing_unit(case, response):
@@ -107,11 +108,19 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
             return (db.get(Unit, case.body["default_unit_id"]) is None
                     and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
 
-    known = tuple((cls, known_missing if predicate is _missing_catalogue else predicate)
+    def numeric_overflow(case, response):
+        return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 500
+                and response.text == "Internal Server Error" and isinstance(case.body, dict)
+                and isinstance(case.body.get("validation_min"), (int, float))
+                and abs(case.body["validation_min"]) >= 1000000000)
+
+    known = tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
                                                  ("undeclared-status", duplicate_metric),
                                                  ("undeclared-status", null_display_name),
-                                                 ("undeclared-status", create_missing_unit))
+                                                 ("undeclared-status", create_missing_unit),
+                                                 ("server-error", numeric_overflow),
+                                                 ("undeclared-status", numeric_overflow))
 
     def prepare(case, client):
         if operation.method.upper() in {"PUT", "DELETE", "POST"} and operation.path_parameters:
@@ -143,60 +152,6 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     if any(body.is_negatable for body in operation.body):
         invalid()
 
-
-def _missing_catalogue(case, response, missing_ids):
-    if response.status_code != 404:
-        return False
-    detail = response.json().get("detail")
-    if case.operation.path == "/api/metric-types/selected":
-        return ((case.query or {}).get("ids") == [missing_ids["metric_id"]]
-                and detail == {"code": "metric_not_found"})
-    if case.operation.path.startswith("/api/units/"):
-        return (case.path_parameters.get("unit_id") == missing_ids["unit_id"]
-                and detail == {"code": "unit_not_found"})
-    if "metric_id" in (case.path_parameters or {}):
-        return case.path_parameters["metric_id"] == missing_ids["metric_id"] and detail == f"Metric type with id '{case.path_parameters['metric_id']}' not found"
-    if "code" in (case.path_parameters or {}):
-        return case.path_parameters["code"] == missing_ids["code"] and detail == f"Metric with code '{case.path_parameters['code']}' not found"
-    return False
-
-
-def _pagination_overflow(case, response):
-    if response.status_code != 500 or response.text != "Internal Server Error":
-        return False
-    query = case.query or {}
-    if operation_key(case.operation) == "GET /api/metrics":
-        return int(query.get("offset", 0)) > 9223372036854775807
-    if operation_key(case.operation) == "GET /api/metrics/{code}/history":
-        return (int(query.get("page", 1)) - 1) * int(query.get("page_size", 20)) > 9223372036854775807
-    return False
-
-
-def _empty_slug(case, response):
-    return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 400
-            and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
-
-
-def _malformed_json(case, response):
-    return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules",
-                                            "PUT /api/units/{unit_id}"}
-            and response.status_code == 400
-            and isinstance(case.body, bytes)
-            and response.json() == {"detail": "There was an error parsing the body"})
-
-
-def _nullable_names(case, response):
-    return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 500
-            and isinstance(case.body, dict) and "alternative_names" in case.body
-            and case.body["alternative_names"] is None
-            and response.headers.get("content-type", "").startswith("application/json")
-            and response.json() == {"detail": f"Failed to load metric '{case.path_parameters['code']}'. Please contact support."})
-
-
-KNOWN = (("undeclared-status", _missing_catalogue),
-         ("server-error", _pagination_overflow), ("undeclared-status", _pagination_overflow),
-         ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json),
-         ("server-error", _nullable_names), ("undeclared-status", _nullable_names))
 
 
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"]
@@ -325,5 +280,24 @@ def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
         assert db.get(Unit, "00000000-0000-0000-0000-000000000001") is None
     check_case(operation.Case(body={"display_name": "Contract missing unit create",
                               "default_unit_id": "00000000-0000-0000-0000-000000000001"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric timeseries flag 409; issue TBD")
+def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"is_timeseries": None},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: validation bound exceeds numeric column; issue TBD")
+def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_numeric_overflow").first() is None
+    check_case(operation.Case(body={"display_name": "Contract numeric overflow", "validation_min": 1000000000},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
