@@ -1,4 +1,4 @@
-version = "0549b2f21ebae488dc25e34815ace5b70a488ec1"
+version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 
 [file_size.allowances]
 ".github/workflows/ci.yml" = 37000
@@ -237,6 +237,7 @@ keys = ["ignore", "ignoreDependencies", "ignoreBinaries", "ignoreUnresolved"]
 kind = "pattern"
 file = "backend/.importlinter"
 pattern = '^\s+\S+\s*->\s*\S+'
+removals_tighten = true
 
 [metrics.ignore_list.depcruise_ignores]
 kind = "pattern"
