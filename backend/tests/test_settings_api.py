@@ -132,23 +132,13 @@ def rejecting_audit(guarded_database):
         owner.dispose()
 
 
-def test_setting_update_whose_audit_fails_commits_nothing_when_strict(
-    admin_client, rejecting_audit, monkeypatch
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_setting_update_whose_audit_fails_commits_nothing(
+    admin_client, rejecting_audit, monkeypatch, strict
 ):
-    monkeypatch.setenv("AUDIT_STRICT", "true")
+    monkeypatch.setenv("AUDIT_STRICT", strict)
     with pytest.raises(DBAPIError, match="forced audit failure"):
         admin_client.put(_TIMEZONE, json={"value": "Europe/Berlin"})
 
     assert _stored() == "UTC"
-    assert _setting_audit_rows() == []
-
-
-def test_setting_update_whose_audit_fails_commits_unaudited_when_not_strict(
-    admin_client, rejecting_audit, monkeypatch
-):
-    monkeypatch.setenv("AUDIT_STRICT", "false")
-    response = admin_client.put(_TIMEZONE, json={"value": "Europe/Berlin"})
-
-    assert response.status_code == 200, response.text
-    assert _stored() == "Europe/Berlin"
     assert _setting_audit_rows() == []
