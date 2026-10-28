@@ -44,11 +44,15 @@ OPERATIONS = [operation for operation in operations() if operation_key(operation
 DISCOVERY = [op for op in OPERATIONS if "/response-input-runs" in op.path]
 LISTS = [op for op in OPERATIONS if op.definition.raw["operationId"] in {
     "list_experiment_responses", "list_experiment_response_jobs",
+    "list_response_input_acquisitions", "list_response_input_events",
+    "list_response_input_phases", "get_experiment_response_history",
 }]
 VALIDATION_CODES = {
     **{operation_key(op): "invalid_response_input_selection" for op in DISCOVERY},
     "PUT /api/experiments/{experiment_id}/responses": "response_validation_failed",
     "POST /api/experiments/{experiment_id}/responses/preview": "preview_validation_failed",
+    "POST /api/experiments/{experiment_id}/responses/recompute": "response_validation_failed",
+    "POST /api/experiments/{experiment_id}/responses/refresh": "response_validation_failed",
 }
 
 
@@ -105,11 +109,26 @@ def _offset_overflow(case, response):
             and response.text == "Internal Server Error")
 
 
+def _nul_search(case, response):
+    return (case.operation.definition.raw["operationId"] == "list_response_input_runs"
+            and "\x00" in (case.query or {}).get("search", "")
+            and response.status_code == 500 and response.text == "Internal Server Error")
+
+
+def _malformed_body(case, response):
+    return (bool(case.operation.body) and isinstance(case.body, bytes)
+            and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
+
+
 KNOWN = (
     ("undeclared-status", _not_found),
     ("body-schema", _custom_validation),
     ("server-error", _offset_overflow),
     ("undeclared-status", _offset_overflow),
+    ("server-error", _nul_search),
+    ("undeclared-status", _nul_search),
+    ("undeclared-status", _malformed_body),
 )
 
 
@@ -177,7 +196,7 @@ def test_pin_response_offset_overflow(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"offset": 9223372036854775808}
-    check_case(case, client)
+    check_case(case, client, prepare=partial(_prepare, study=study))
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: discovery selection 422 detail object; issue TBD")
@@ -196,4 +215,23 @@ def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.body = {}
+    check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in response input search; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
+                                       if op.definition.raw["operationId"] == "list_response_input_runs"])
+def test_pin_response_nul_search(operation, response_world):
+    study, client = response_world
+    case = _minimal_case(operation, study)
+    case.query = {"search": "\x00"}
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed request bytes return400; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.body])
+def test_pin_response_malformed_body(operation, response_world):
+    study, client = response_world
+    case = _minimal_case(operation, study)
+    case.body = b"\xff"
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
