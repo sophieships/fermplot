@@ -219,5 +219,5 @@ def test_pin_screening_malformed_json(screening_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/commit"))
     check_case(operation.Case(
         path_parameters={"batch_id": preview["batch_id"]},
-        headers=keyed({}), media_type="application/json", body=b"\xff"), client,
+        headers=keyed({}), media_type="application/json", body=b"\x8e"), client,
         invalid_body=True)
