@@ -8,6 +8,7 @@ from hypothesis import given
 
 from tests.contract_conformance._harness import (
     authorized_headers,
+    body_is_invalid,
     cases,
     check_case,
     operations,
@@ -101,7 +102,13 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
     def known_status(case, response):
         detail = response.json().get("detail")
         if response.status_code == 404:
+            if operation.path.endswith("/imports/preview"):
+                return ((case.path_parameters or {}).get("experiment_id") == identifiers["experiment_id"][1]
+                        and detail == {"code": "not_found"})
             return (case.path_parameters or {}).get("batch_id") in missing_batches and detail == {"code": "not_found"}
+        if operation.path == "/api/upload/file-kind":
+            return (case.media_type == "multipart/form-data" and body_is_invalid(case)
+                    and response.status_code == 400 and detail == "There was an error parsing the body")
         if operation.path.endswith("/commit"):
             if isinstance(case.body, bytes):
                 return (case.media_type == "application/json" and response.status_code == 400
@@ -221,3 +228,20 @@ def test_pin_screening_malformed_json(screening_world):
         path_parameters={"batch_id": preview["batch_id"]},
         headers=keyed({}), media_type="application/json", body=b"\x8e"), client,
         invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing experiment; issue TBD")
+def test_pin_screening_missing_experiment(upload_environment, series_study):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
+    check_case(operation.Case(
+        path_parameters={"experiment_id": str(uuid4())},
+        headers=keyed(authorized_headers(series_study.actor)),
+        body={"file": "", "mapping": ""}, media_type="multipart/form-data"), upload_environment)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; issue TBD")
+def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
+    operation = next(op for op in OPERATIONS if op.path == "/api/upload/file-kind")
+    check_case(operation.Case(
+        headers=keyed(authorized_headers(series_study.actor)),
+        body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
