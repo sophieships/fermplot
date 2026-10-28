@@ -25,7 +25,7 @@ def test_pin_async_create(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async Markdown version409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: async Markdown version409; #1599")
 def test_pin_async_markdown_version(artifact_study, authed_client):
     """Async Markdown versions return a refusal outside the declared statuses."""
     case = validation_case(artifact_study, "version-async-markdown")

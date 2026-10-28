@@ -280,7 +280,7 @@ def test_pin_validation_refusal(example, artifact_study, authed_client):
     check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview JSON parser400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview JSON parser400; #1561")
 def test_pin_preview_parser(artifact_study, authed_client):
     """Undecodable preview JSON returns the parser's undeclared refusal."""
     case = schema["/api/artifacts/preview"]["post"].Case(
