@@ -15,6 +15,13 @@ from tests.contract_conformance._harness import (
 
 def known_artifact_defect(case, response, study, identifiers):
     """Match pinned refusals and absent-resource conditions for their operations."""
+    if response.status_code == 500:
+        spec = case.body.get("spec") if isinstance(case.body, dict) else None
+        return (operation_key(case.operation) == "POST /api/artifacts/{artifact_id}/versions"
+                and isinstance(spec, dict) and spec.get("kind") == "markdown:v1"
+                and isinstance(spec.get("title"), str) and "\x00" in spec["title"]
+                and response.headers.get("content-type", "").startswith("text/plain")
+                and response.text == "Internal Server Error")
     if response.status_code not in {202, 400, 404, 409, 422}:
         return False
     key = operation_key(case.operation)
@@ -49,7 +56,7 @@ def known_artifact_defect(case, response, study, identifiers):
                 if isinstance(query, dict) and isinstance(query.get("run_ids"), list):
                     with Session(study.engine) as db:
                         return any(db.get(Run, UUID(run_id)) is None for run_id in query["run_ids"])
-        if key in {"POST /api/artifacts/{artifact_id}/versions", "POST /api/artifacts/preview"} and isinstance(case.body, dict):
+        if key in {"POST /api/artifacts/{artifact_id}/versions", "POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "markdown:v1":
                 definition = MarkdownSpec.model_validate(spec)
@@ -84,7 +91,17 @@ def validation_case(study, example):
         artifact_id = _created_artifact(study, spec)
         body = {"preparation": "async"}
         suffix = "refresh"
-        if example == "version-async-markdown":
+        if example == "create-markdown-missing-citation":
+        spec = _markdown_spec(uuid4())
+        spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
+        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+    if example == "version-markdown-nul-title":
+        artifact_id = _created_artifact(study, _markdown_spec())
+        headers["If-Match"] = study.etag(artifact_id)
+        spec = _markdown_spec()
+        spec["title"] = "\x00"
+        return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers=headers)
+    if example == "version-async-markdown":
             suffix = "versions"
             body["spec"] = spec
         return schema[f"/api/artifacts/{{artifact_id}}/{suffix}"]["post"].Case(
