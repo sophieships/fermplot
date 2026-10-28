@@ -347,7 +347,7 @@ def test_pin_template_missing_bindings(suffix, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor filter without condition kind; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor filter without condition kind; #1606")
 def test_pin_query_factor_filter(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
                                "value_filter": {"kind": "factor", "factor_version_id": str(uuid4()),
@@ -358,9 +358,9 @@ def test_pin_query_factor_filter(operation, series_study, authed_client):
 
 @pytest.mark.parametrize("suffix,body", [
     pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; issue TBD")),
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; #1606")),
     pytest.param("preview", b"\x80", id="malformed-preview",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; issue TBD")),
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; #1561")),
 ])
 def test_pin_template_binding_and_parser(suffix, body, series_study, authed_client):
     case = schema[f"/api/templates/{{key}}/{suffix}"]["post"].Case(
