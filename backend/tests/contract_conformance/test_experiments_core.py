@@ -316,10 +316,10 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 
 
 @pytest.mark.parametrize("candidate", [
-    pytest.param("create-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; issue TBD")),
-    pytest.param("patch-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; issue TBD")),
-    pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; issue TBD")),
-    pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; issue TBD")),
+    pytest.param("create-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1579")),
+    pytest.param("patch-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
+    pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
     pytest.param("search-nul", marks=pytest.mark.xfail(strict=True, reason="#1683")),
     pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("description-nul", marks=pytest.mark.xfail(strict=True, reason="#1684")),
