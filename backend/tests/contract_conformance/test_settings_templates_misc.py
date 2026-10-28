@@ -1,0 +1,289 @@
+"""Golden-contract coverage for settings, templates and administrative queries."""
+
+from uuid import uuid4
+
+import pytest
+from hypothesis import given
+
+from app.services import scientific_admission
+
+from tests.contract_conformance._harness import (
+    authorized_headers,
+    cases,
+    check_case,
+    operation_key,
+    operations,
+    registered,
+    schema,
+    settings,
+)
+from tests.contract_conformance._misc_cases import (
+    AUDIT_OPERATIONS,
+    QUERY_OPERATIONS,
+    TEMPLATE_OPERATIONS,
+    _audit_overflow,
+    _audit_target_nul,
+    _body_parser,
+    _missing_key,
+    _missing_query_resource,
+    _principal,
+    _query_validation,
+    _setting_nul,
+    _template_slots,
+    json_case,
+    template_case,
+)
+
+pytestmark = pytest.mark.integration
+OPERATIONS = [op for op in operations() if operation_key(op) in {
+    "GET /api/audit-logs", "GET /api/audit-logs/verify",
+    "GET /api/workspace-audit-logs", "GET /api/docs/schema",
+    "GET /api/docs/schema/tables", "GET /api/settings/timezone/default",
+    "GET /api/settings/{key}", "PUT /api/settings/{key}",
+    "GET /api/templates", "GET /api/templates/{key}",
+    "POST /api/templates/{key}/preview", "POST /api/templates/{key}/instantiate",
+    "POST /api/scientific-queries", "POST /api/scientific-queries/estimate",
+}]
+
+
+@pytest.fixture(autouse=True)
+def preparation_budget(monkeypatch):
+    for scope in scientific_admission.PREPARATION_MINUTE_LIMITS:
+        monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
+
+
+KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
+         ("undeclared-status", _audit_overflow), ("body-schema", _template_slots),
+         ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
+         ("undeclared-status", _audit_target_nul), ("undeclared-status", _body_parser), ("body-schema", _query_validation))
+
+
+@pytest.fixture
+def known_other_classes(defect_class):
+    return tuple(rule for rule in KNOWN if rule[0] != defect_class)
+
+
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
+def test_settings_templates_misc(operation, series_study, authed_client, ids):
+    actor = _principal(series_study, operation)
+    client = authed_client(series_study, actor)
+    identifiers = ids(series_study)
+    identifiers["key"] = (
+        "run-comparison:v1" if "/templates" in operation.path else "default_timezone",
+        "missing-conformance-key",
+    )
+    headers = authorized_headers(actor)
+    known = (*KNOWN, ("undeclared-status", lambda case, response:
+                      _missing_query_resource(case, response, series_study)))
+
+    passes = [(False, False)]
+    if operation.path_parameters:
+        passes.append((True, False))
+    if any(body.is_negatable for body in operation.body):
+        passes.append((False, True))
+    for missing, invalid_body in passes:
+        @settings
+        @given(case=cases(operation, identifiers, missing=missing,
+                          invalid_body=invalid_body, headers=headers))
+        def exercise(case):
+            case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
+            check_case(case, client, invalid_body=invalid_body, known=known)
+
+        exercise()
+
+
+@pytest.mark.xfail(strict=True, reason="#1555: invalid workspace selector response schema")
+def test_pin_invalid_workspace_capabilities(series_study, authed_client):
+    operation = schema["/api/capabilities"]["get"]
+    case = operation.Case(headers={**authorized_headers(series_study.actor),
+                                   "X-Workspace-ID": "null"})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", [registered(schema["/api/settings/{key}"][method], marks=pytest.mark.xfail(strict=True, reason="#1556: undeclared missing setting404"))
+                                        for method in ("get", "put")] + [
+    registered(schema["/api/templates/{key}"]["get"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
+    registered(schema["/api/templates/{key}/preview"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
+    registered(schema["/api/templates/{key}/instantiate"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
+])
+def test_pin_missing_key(operation, series_study, authed_client):
+    actor = _principal(series_study, operation)
+    kwargs = {"path_parameters": {"key": "missing-conformance-key"},
+              "headers": {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}}
+    if operation.method == "put":
+        kwargs.update(body={"value": False}, media_type="application/json")
+    elif operation.method == "post":
+        kwargs.update(body={"bindings": {}}, media_type="application/json")
+    check_case(operation.Case(**kwargs), authed_client(series_study, actor))
+
+
+@pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
+@pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
+@pytest.mark.xfail(strict=True, reason="#1558: audit offset overflows bigint")
+def test_pin_audit_offset(operation, defect_class, series_study, authed_client, known_other_classes):
+    actor = _principal(series_study, operation)
+    case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
+    check_case(case, authed_client(series_study, actor), known=known_other_classes)
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1573: undeclared missing experiment404")
+def test_pin_missing_query_experiment(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {"kind": "responses", "experiment_id": str(uuid4())})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
+@pytest.mark.xfail(strict=True, reason="#1593: setting JSONB value NUL returns500")
+def test_pin_setting_nul(defect_class, series_study, authed_client, known_other_classes):
+    operation = schema["/api/settings/{key}"]["put"]
+    actor = _principal(series_study, operation)
+    case = operation.Case(path_parameters={"key": "default_timezone"}, body={"value": {"\0": None}},
+                          media_type="application/json", headers=authorized_headers(actor))
+    check_case(case, authed_client(series_study, actor), known=known_other_classes)
+
+
+@pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1594: incomplete template422 response schema")
+def test_pin_incomplete_template(operation, series_study, authed_client):
+    case = template_case(operation, series_study, {"bindings": {}})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1682 server-error: audit target_id NUL returns500")
+def test_pin_audit_target_nul(operation, series_study, authed_client):
+    actor = _principal(series_study, operation)
+    case = operation.Case(query={"target_id": "\0"}, headers=authorized_headers(actor))
+    check_case(case, authed_client(series_study, actor), known=(("undeclared-status", _audit_target_nul),))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1573 undeclared-status: missing series run404")
+def test_pin_missing_query_run(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "series", "run_ids": [str(uuid4())], "series_representation": "acquisition-v1",
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1594 body-schema: unknown template slot422 response")
+def test_pin_unknown_template_slot(operation, series_study, authed_client):
+    case = template_case(operation, series_study, {"bindings": {"experiment_id": str(uuid4())}})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: duplicate query quality422; #1606")
+def test_pin_duplicate_query_quality(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "series", "run_ids": [str(series_study.run_ids[0])],
+        "series_representation": "acquisition-v1", "quality": ["bad", "bad"],
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: factor selection without condition kind422")
+def test_pin_query_factor_selection(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id), "factor_version_ids": [],
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="#1594 contract-conformance body-schema: template run selection too small422")
+def test_pin_template_short_run_list(operation, series_study, authed_client):
+    case = template_case(operation, series_study, {"bindings": {
+        "run_ids": [str(series_study.run_ids[0])], "metric_id": str(series_study.catalogue["metric_id"]),
+        "title": "0", "narrative": "0",
+    }})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing template run404; #1573")
+def test_pin_template_missing_run(operation, series_study, authed_client):
+    case = template_case(operation, series_study, {"bindings": {
+        "run_ids": [str(series_study.run_ids[0]), str(uuid4())],
+        "metric_id": str(series_study.catalogue["metric_id"]), "title": "0", "narrative": "0",
+    }})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; #1606")
+def test_pin_query_competing_sort(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id),
+        "sort": {"kind": "block", "direction": "asc"}, "sort_response_id": str(uuid4()),
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: grouping without condition kind422; #1606")
+def test_pin_query_grouping(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id), "group_by": "treatment",
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix", ["preview", "instantiate"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: missing template bindings422; #1606")
+def test_pin_template_missing_bindings(suffix, series_study, authed_client):
+    operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
+    case = template_case(operation, series_study, {})
+    check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor filter without condition kind; #1606")
+def test_pin_query_factor_filter(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id),
+        "value_filter": {"kind": "factor", "factor_version_id": str(uuid4()), "operator": "eq", "value": ".0"},
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix,body", [
+    pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; #1606")),
+    pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid response binding; #1606")),
+    pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown binding field; #1606")),
+    pytest.param("instantiate", {"bindings": {"experiment_id": ""}}, id="invalid-experiment-id",
+                 marks=pytest.mark.xfail(strict=True, reason="body-schema: invalid experiment binding; #1606")),
+    pytest.param("preview", {"bindings": {"acquisition_ids": False, "experiment_id": False}}, id="boolean-bindings",
+                 marks=pytest.mark.xfail(strict=True, reason="body-schema: boolean binding types; #1606")),
+    pytest.param("preview", b"\x80", id="malformed-preview",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; #1561")),
+])
+def test_pin_template_binding_and_parser(suffix, body, series_study, authed_client):
+    case = template_case(schema[f"/api/templates/{{key}}/{suffix}"]["post"], series_study, body)
+    check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition kind; #1606")
+def test_pin_query_factor_sort(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id),
+        "sort": {"kind": "factor", "direction": "asc", "factor_version_id": str(uuid4())},
+    })
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
+@pytest.mark.xfail(strict=True, reason="body-schema: competing query sort directions; #1606")
+def test_pin_query_competing_direction(operation, series_study, authed_client):
+    case = json_case(operation, series_study, {
+        "kind": "table", "experiment_id": str(series_study.experiment_id),
+        "sort": {"kind": "block", "direction": "asc"}, "direction": "desc",
+    })
+    check_case(case, authed_client(series_study))
