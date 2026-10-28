@@ -314,7 +314,7 @@ def test_pin_duplicate_query_quality(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor selection without condition kind422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: factor selection without condition kind422")
 def test_pin_query_factor_selection(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
                                "factor_version_ids": []},
@@ -322,7 +322,7 @@ def test_pin_query_factor_selection(operation, series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed template instantiation422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: malformed template instantiation422")
 def test_pin_template_parser(series_study, authed_client):
     operation = schema["/api/templates/{key}/instantiate"]["post"]
     case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body=b"\0",
@@ -334,7 +334,7 @@ def test_pin_template_parser(series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: template run selection too small422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1594 contract-conformance body-schema: template run selection too small422")
 def test_pin_template_short_run_list(operation, series_study, authed_client):
     case = operation.Case(path_parameters={"key": "run-comparison:v1"},
                           body={"bindings": {"run_ids": [str(series_study.run_ids[0])],
