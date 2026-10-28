@@ -138,9 +138,11 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         if pin["id"] == "runs-72":
             invalid_value = isinstance(case.body, dict) and isinstance(case.body.get("start_time_hours"), bool)
         else:
-            invalid_value = (isinstance(case.body, dict) and "end_ts_utc" in case.body
-                             and isinstance(case.body["end_ts_utc"], (int, float))
-                             and not isinstance(case.body["end_ts_utc"], bool))
+            invalid_value = isinstance(case.body, dict) and any(
+                isinstance(case.body.get(field), (int, float))
+                and not isinstance(case.body[field], bool)
+                for field in ("start_ts_utc", "end_ts_utc")
+            )
         return (invalid_value
                 and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
                 and body.get("result", {}).get("kind") == "process_phase"
