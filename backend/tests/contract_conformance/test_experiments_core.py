@@ -313,3 +313,39 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
                  "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
     )
     check_case(case, client)
+
+
+@pytest.mark.parametrize("candidate", [
+    "search-nul", "predecessor-missing", "description-nul", "duplicate-unit-missing",
+    "export-unit-missing", "unassign-whitespace", "summary-response-missing",
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance final sweep finding; issue TBD")
+def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
+    """Pin the request branches minimized by the final property sweep."""
+    missing = "00000000-0000-4000-8000-ffffffffffff"
+    requests = {
+        "search-nul": ("GET /api/experiments", None, {"search": "\x00"}),
+        "predecessor-missing": ("POST /api/experiments",
+            {"name": "Conformance", "experiment_type": "other", "predecessor_id": missing}, {}),
+        "description-nul": ("PATCH /api/experiments/{experiment_id}", {"description": "\x00"}, {}),
+        "duplicate-unit-missing": ("POST /api/experiments/{experiment_id}/duplicate",
+            {"name": "Conformance", "unit_ids": [missing]}, {}),
+        "export-unit-missing": ("GET /api/experiments/{experiment_id}/export", None, {"unit_ids": [missing]}),
+        "unassign-whitespace": ("POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
+            {"reason": "\u0085"}, {}),
+        "summary-response-missing": ("GET /api/experiments/{experiment_id}/summary", None,
+            {"response_ids": [missing]}),
+    }
+    key, body, query = requests[candidate]
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    client = authed_client(series_study)
+    client.headers.update(authorized_headers(series_study.actor))
+    headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
+               "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]}
+    kwargs = {"body": body, "media_type": "application/json"} if body is not None else {}
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id),
+                         "run_id": str(series_study.run_ids[0])},
+        query=query, headers=headers, **kwargs,
+    )
+    check_case(case, client)

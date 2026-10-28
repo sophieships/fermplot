@@ -7,7 +7,8 @@ from sqlalchemy.orm import Session
 
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
-    Experiment, ExperimentCompletionSnapshot, ExperimentReferenceRun, Run, WorkspaceMembership,
+    Experiment, ExperimentCompletionSnapshot, ExperimentDesignUnit, ExperimentReferenceRun,
+    ExperimentResponseDefinition, Run, WorkspaceMembership,
 )
 from tests.contract_conformance._harness import operation_key
 
@@ -78,7 +79,14 @@ def _not_found(case, response, *, identifiers, engine):
         key = operation_key(case.operation)
         if key in {"POST /api/experiments", "PATCH /api/experiments/{experiment_id}",
                    "POST /api/experiments/{experiment_id}/duplicate"}:
-            return absent(WorkspaceMembership, body.get("owner_membership_id"))
+            if absent(WorkspaceMembership, body.get("owner_membership_id")):
+                return True
+            if key == "POST /api/experiments" and absent(Experiment, body.get("predecessor_id")):
+                return True
+            if key.endswith("/duplicate"):
+                return any(absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
+                           for unit_id in (body.get("unit_ids") or []))
+            return False
         if key == "POST /api/experiments/move-runs":
             return any(
                 absent(Experiment, item.get("experiment_id"))
@@ -90,8 +98,12 @@ def _not_found(case, response, *, identifiers, engine):
                 for item in body.get("bindings", []) if isinstance(item, dict)
             )
         if key == "GET /api/experiments/{experiment_id}/export":
-            return absent(ExperimentCompletionSnapshot, query.get("completion_snapshot_id"),
-                          experiment_id=path.get("experiment_id"))
+            return (
+                absent(ExperimentCompletionSnapshot, query.get("completion_snapshot_id"),
+                       experiment_id=path.get("experiment_id"))
+                or any(absent(ExperimentDesignUnit, unit_id, experiment_id=path.get("experiment_id"))
+                       for unit_id in (query.get("unit_ids") or []))
+            )
         if key == "GET /api/experiments/{experiment_id}/summary":
             return any(
                 db.query(ExperimentReferenceRun).filter(
@@ -100,7 +112,8 @@ def _not_found(case, response, *, identifiers, engine):
                     ExperimentReferenceRun.workspace_id == DEVELOPMENT_SANDBOX_ID,
                 ).first() is None
                 for run_id in (query.get("reference_run_ids") or [])
-            )
+            ) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
+                     for response_id in (query.get("response_ids") or []))
     return False
 
 
@@ -149,7 +162,10 @@ def _storage_nul(case, response):
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
-         or (case.operation.path in {"/api/experiments/facets", "/api/experiments/owners"}
+         or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
+             and isinstance(case.body, dict) and isinstance(case.body.get("description"), str)
+             and "\x00" in case.body["description"])
+         or (case.operation.path in {"/api/experiments", "/api/experiments/facets", "/api/experiments/owners"}
              and "\x00" in (case.query or {}).get("search", "")))
         and response.status_code == 500 and response.text == "Internal Server Error"
     )
@@ -164,10 +180,21 @@ def _export_validation(case, response):
     )
 
 
+
+def _unassign_whitespace(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
+        and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
+        and not case.body["reason"].strip() and response.status_code == 422
+        and isinstance(response.json().get("detail"), dict)
+        and response.json()["detail"].get("code") == "design_validation_failed"
+    )
+
+
 KNOWN = (
     ("undeclared-status", _malformed_create),
     ("server-error", _overflow), ("undeclared-status", _overflow),
-    ("body-schema", _batch_validation),
+    ("body-schema", _batch_validation), ("body-schema", _unassign_whitespace),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
     ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
