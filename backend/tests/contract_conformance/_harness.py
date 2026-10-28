@@ -23,6 +23,8 @@ from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
 from schemathesis.specs.openapi import checks as openapi_checks
 
+from app.core.authorization import active_workspace
+
 ROOT = Path(__file__).resolve().parents[3]
 GOLDEN = ROOT / "docs/contracts/fixtures/golden/openapi.json"
 DOCUMENT = json.loads(GOLDEN.read_text())
@@ -67,22 +69,22 @@ def authed_client(api_client, study, principal=None):
 
 
 def authorized_headers(principal, *, authorization="", api_key=""):
-    return {"X-Workspace-ID": str(principal.workspace_id),
-            "X-API-Key": api_key, "authorization": authorization}
+    headers = {"X-API-Key": api_key, "authorization": authorization}
+    if principal.active_workspace is not None:
+        headers["X-Workspace-ID"] = str(active_workspace(principal).id)
+    return headers
 
 
 def identifier_choices(study, **extra):
+    assert study.actor.active_workspace is not None, "Study principal requires an active workspace"
     existing = {
         "experiment_id": study.experiment_id,
         "run_id": study.run_ids[0],
         "user_id": study.actor.id,
-        "workspace_id": study.actor.workspace_id,
+        "workspace_id": active_workspace(study.actor).id,
         **study.catalogue,
     }
-    for name in ("artifact_id", "board_id", "response_id", "report_id", "ingestion_id"):
-        value = getattr(study, name, None)
-        if value is not None:
-            existing[name] = value
+    existing.update({name: value for name, value in vars(study).items() if name.endswith("_id")})
     existing.update(extra)
     return {name: (str(value), str(uuid4())) for name, value in existing.items()}
 
