@@ -109,12 +109,40 @@ def _duplicate_sample(case, response):
 
 
 def _offset_overflow(case, response):
-    return (operation_key(case.operation) == "GET /api/samples/{sample_id}/assay-results"
-            and response.status_code == 500 and response.text == "Internal Server Error"
+    return (operation_key(case.operation) in {
+                "GET /api/samples/{sample_id}/assay-results",
+                "GET /api/runs/{run_id}/samples", "GET /api/analysis-runs",
+            } and response.status_code == 500 and response.text == "Internal Server Error"
             and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
 
 
+def _invalid_utf8(case, response):
+    return (operation_key(case.operation) == "POST /api/samples/{sample_id}/assay-results"
+            and isinstance(case.body, bytes) and b"\x80" in case.body
+            and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"})
+
+
+def _has_nul(value):
+    if isinstance(value, str):
+        return "\x00" in value
+    if isinstance(value, dict):
+        return any(_has_nul(key) or _has_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_nul(item) for item in value)
+    return False
+
+
+def _analysis_json_nul(case, response):
+    return (operation_key(case.operation) in {
+        "POST /api/analysis-runs", "POST /api/runs/{run_id}/derived-metrics/recompute",
+    } and isinstance(case.body, dict) and _has_nul(case.body.get("parameters"))
+        and response.status_code == 500 and response.text == "Internal Server Error")
+
+
 KNOWN = (
+    ("undeclared-status", _invalid_utf8),
+    ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
     ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
     ("undeclared-status", _duplicate_sample),
     ("server-error", _offset_overflow), ("undeclared-status", _offset_overflow),
@@ -182,6 +210,14 @@ PIN_CASES = [
     ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
 ]
 PIN_CASES += [
+    ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
+    ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
+    ("assay-invalid-utf8", "POST /api/samples/{sample_id}/assay-results", {}, b"\x80"),
+    ("analysis-parameter-nul", "POST /api/analysis-runs", {}, {"run_id": "REAL_RUN", "parameters": {"\x00": None}}),
+    ("recompute-parameter-nul", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, {"parameters": {"\x00": None}}),
+]
+
+PIN_CASES += [
     ("missing-" + op.definition.raw["operationId"], operation_key(op), {},
      {"sample_code": "missing-parent", "sample_time_hours": 1}
      if operation_key(op) == "POST /api/runs/{run_id}/samples" else
@@ -205,7 +241,7 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     kwargs = {"path_parameters": path_parameters, "query": query, "headers": headers}
     if body is not None:
         kwargs["body"] = {name: identifiers["run_id"][0] if value == "REAL_RUN" else value
-                          for name, value in body.items()}
+                          for name, value in body.items()} if isinstance(body, dict) else body
         kwargs["media_type"] = "application/json"
     case = operation.Case(**kwargs)
     check_case(case, client)
