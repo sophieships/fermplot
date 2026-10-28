@@ -316,8 +316,8 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 
 
 @pytest.mark.parametrize("candidate", [
-    pytest.param("patch-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; issue TBD")),
-    pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; issue TBD")),
+    pytest.param("patch-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
     pytest.param("create-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1579")),
     pytest.param("patch-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
     pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
