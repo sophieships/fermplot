@@ -105,6 +105,23 @@ class Race:
         assert not self._thread.is_alive()
 
 
+_LOCK_WAITER = text(
+    "SELECT EXISTS (SELECT 1 FROM pg_locks JOIN pg_stat_activity USING (pid) "
+    "WHERE NOT granted AND datname = current_database())"
+)
+
+
+def wait_for_a_lock_waiter() -> None:
+    """Return once any connection to the test database waits on a lock."""
+    give_up = monotonic() + 10
+    while True:
+        with SessionLocal() as probe:
+            if probe.execute(_LOCK_WAITER).scalar_one():
+                return
+        assert monotonic() < give_up, "nothing ever waited on the held lock"
+        sleep(0.01)
+
+
 def before_call(monkeypatch, module, name: str, step: Callable[[], None]) -> None:
     """Run ``step`` inside the command, just before ``module.name`` is called."""
     original = getattr(module, name)
