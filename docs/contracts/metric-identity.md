@@ -432,3 +432,13 @@ A column header may write its unit in square brackets as well as parentheses: `p
 and `OD600 [AU]` report `pH` and `AU`. The first parenthetical or bracketed text is
 `unit_symbol_raw`, and metric resolution and generated metric codes drop a bracketed
 unit as they drop a parenthetical one.
+
+## Absent units are decided per metric and column (2026-10-28)
+
+This applies the ABSENT outcome of "Unit resolution amendment (2026-08-30)". The
+documented policy under which a metric's default unit may be adopted is the active
+pilot plan's `absent_unit: adopt_canonical` for that metric, behind the mapping gate.
+For every other metric a person decides on the column mapping, not on observations:
+there is no per-observation confirmation that a metric is unitless. "Unit-resolution
+visibility (2026-09-05)" stands; the run's data view lists rows withheld for a missing
+unit as an exclusion and offers no review.
