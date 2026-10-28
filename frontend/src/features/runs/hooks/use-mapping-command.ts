@@ -21,6 +21,11 @@ export function useMappingCommand() {
         (key) =>
           metricMappingsAPI.update(mappingId, { measurement_type_code: measurementTypeCode }, key)
       ),
+    confirmWithUnit: (mappingId: string, unitId: string) =>
+      run(
+        commandSignature('metric_mapping.update', [mappingId, { unit_id: unitId, confirm: true }]),
+        (key) => metricMappingsAPI.update(mappingId, { unit_id: unitId, confirm: true }, key)
+      ),
     confirm: (mappingId: string) =>
       run(commandSignature('metric_mapping.confirm', mappingId), (key) =>
         metricMappingsAPI.confirm(mappingId, key)

@@ -35,9 +35,14 @@ export const ingestionsAPI = {
       ...config,
       schema: IngestionJobDetailSchema,
     }),
-  retry: (jobId: string, config: RequestConfig = {}) =>
-    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${jobId}/retry`, undefined, {
-      ...config,
+  retry: (jobId: string, key: string) =>
+    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${jobId}/retry`, null, {
+      headers: { 'Idempotency-Key': key },
+      schema: IngestionAcceptedResponseSchema,
+    }),
+  reprocess: (dataSourceId: string, key: string) =>
+    apiClient.post<IngestionAcceptedResponse>(`/ingestions/${dataSourceId}/reprocess`, null, {
+      headers: { 'Idempotency-Key': key },
       schema: IngestionAcceptedResponseSchema,
     }),
 };

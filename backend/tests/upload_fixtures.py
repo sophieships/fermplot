@@ -19,6 +19,7 @@ from app.models.domain import (
     TargetType,
     UploadedFile,
 )
+from tests.unit_resolution_support import keyed
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
 NAIVE_CSV = b"Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
@@ -34,9 +35,10 @@ def uploads(planning, monkeypatch, tmp_path):
     return client, engine, actor
 
 
-def _plain_upload(client, *, content=PLAIN_CSV, filename="plain.csv", **data):
+def _plain_upload(client, *, content=PLAIN_CSV, filename="plain.csv", headers=None, **data):
     return client.post(
         "/api/upload",
+        headers=keyed({}) if headers is None else headers,
         data={"timezone": "UTC", **data},
         files={"file": (filename, content, "text/csv")},
     )

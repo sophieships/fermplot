@@ -60,7 +60,7 @@ from app.services.retained_execution import RESOLVER_IMPLEMENTATION_DIGEST
 from app.services.response_dependencies import (
     current_response_dependencies, matching_response_jobs,
 )
-from app.services.pilot_catalogue_plans import plan_admission_refusal
+from app.services.pilot_catalogue_plans import current_schema, plan_admission_refusal
 
 
 
@@ -742,6 +742,8 @@ def prepare_study(
         )
         .where(ActivePilotCataloguePlan.id == 1)
     ).first()
+    if plan is not None and not current_schema(plan.plan):
+        plan = None
     plan_id, plan_digest = (plan.id, plan.plan_digest) if plan is not None else (None, None)
     query, references = resolve_cohort(db, workspace_id, experiment_id, selection)
     totals = _totals(db, query, workspace_id, experiment_id, total_responses)

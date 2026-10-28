@@ -519,7 +519,7 @@ def test_malformed_ids_answer_the_generic_not_found(
         engine.dispose()
 
     with TestClient(app) as client:
-        response = client.request(method, path)
+        response = client.request(method, path, headers={"Idempotency-Key": str(uuid4())})
 
     assert response.status_code == 404, response.text
     assert response.json() == {"detail": {"code": "not_found"}}

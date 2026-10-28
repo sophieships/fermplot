@@ -32,7 +32,7 @@ from app.core.capabilities import require_capability_enabled
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob, Run
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.services.experiment_responses import latest_spec_version
 from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,

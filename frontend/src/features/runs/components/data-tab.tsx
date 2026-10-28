@@ -1,6 +1,5 @@
 'use client';
 
-import { UnitlessReviewNotice } from '@/features/runs/components/unitless-review-notice';
 import { EligibilityExclusionNotice } from '@/components/charts/eligibility-exclusion-notice';
 import { formatCount } from '@/lib/format-number';
 import {
@@ -442,15 +441,7 @@ export function DataTab({
           </div>
         )}
 
-        <UnitlessReviewNotice
-          key={runId}
-          runId={runId}
-          exclusions={availableExclusions}
-          onReviewed={(revision) => {
-            onDataRevisionObserved?.(revision);
-            reload();
-          }}
-        />
+        <EligibilityExclusionNotice exclusions={availableExclusions} />
         <EligibilityExclusionNotice
           exclusions={data.assay_eligibility_exclusions}
           noun="assay observations"
