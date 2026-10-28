@@ -218,7 +218,7 @@ def test_pin_version_empty_factors(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: table create references absent experiment; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1573 contract-conformance undeclared-status: table create references absent experiment")
 def test_pin_create_missing_table_experiment(artifact_study, authed_client):
     """A table creation referencing an absent experiment returns an undeclared 404."""
     spec = _table_spec(artifact_study)
@@ -227,14 +227,14 @@ def test_pin_create_missing_table_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: range KPI without block returns object detail; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: range KPI without block returns object detail")
 def test_pin_kpi_range_without_block(artifact_study, authed_client):
     """A schema-valid range KPI lacking its required block returns object error detail."""
     case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": _kpi_spec(artifact_study, statistic="above_range_count")}, media_type="application/json", headers=authorized_headers(artifact_study.actor))
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown version cites absent materialization; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1696 contract-conformance undeclared-status: markdown version cites absent materialization")
 def test_pin_version_missing_citation(artifact_study, authed_client):
     """A markdown heading citing an absent materialization returns an undeclared 404."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
