@@ -115,7 +115,7 @@ def _not_found(case, response, *, identifiers, engine):
                     ExperimentReferenceRun.workspace_id == DEVELOPMENT_SANDBOX_ID,
                 ).first() is None
                 for run_id in (query.get("reference_run_ids") or [])
-            ) or any(absent(Run, run_id, experiment_id=path.get("experiment_id"))
+            ) or any(absent(Run, run_id)
                      for run_id in (query.get("run_ids") or [])) or any(absent(ExperimentResponseDefinition, response_id, experiment_id=path.get("experiment_id"))
                      for response_id in (query.get("response_ids") or [])) or (
                          query.get("condition_kind") == "planned"
@@ -166,13 +166,10 @@ def _storage_nul(case, response):
         ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
           and isinstance(case.body, dict)
           and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                  for field in (("name", "description") if case.operation.path == "/api/experiments" else ("name",))))
+                  for field in (("name", "description", "objective") if case.operation.path == "/api/experiments" else ("name",))))
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
-         or (operation_key(case.operation) == "POST /api/experiments"
-             and isinstance(case.body, dict) and isinstance(case.body.get("objective"), str)
-             and "\x00" in case.body["objective"])
          or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
              and isinstance(case.body, dict)
              and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]

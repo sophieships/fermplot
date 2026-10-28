@@ -327,10 +327,10 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
     pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL name; #1684")),
     pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
     pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
-    pytest.param("create-objective-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("create-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL objective; issue TBD")),
+    pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; issue TBD")),
+    pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; issue TBD")),
+    pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; issue TBD")),
     pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
