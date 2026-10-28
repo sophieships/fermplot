@@ -309,8 +309,34 @@ describe('FileUpload durable ingestion progress', () => {
     });
 
     expect(ingestionMocks.retry).toHaveBeenCalledTimes(1);
-    expect(ingestionMocks.retry).toHaveBeenCalledWith(accepted.job_id);
+    expect(ingestionMocks.retry).toHaveBeenCalledWith(accepted.job_id, expect.stringMatching(/^ui-/));
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  });
+
+  it('retries an unconfirmed ingestion retry with the same key and names a refusal', async () => {
+    ingestionMocks.get.mockResolvedValue(job('dead_letter', { retry_allowed: true }));
+    ingestionMocks.retry
+      .mockRejectedValueOnce(new APIError(503, 'Unavailable'))
+      .mockRejectedValueOnce(
+        new APIError(409, 'Conflict', { detail: { code: 'ingestion_not_retryable' } })
+      );
+    await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    const retry = () =>
+      act(async () => {
+        fireEvent.click(screen.getByRole('button', { name: 'Retry ingestion' }));
+      });
+
+    await retry();
+    expect(screen.getByText(/Retry could not be queued: The result could not be confirmed/))
+      .toBeInTheDocument();
+    await retry();
+
+    const [[, firstKey], [, secondKey]] = ingestionMocks.retry.mock.calls;
+    expect(secondKey).toBe(firstKey);
+    expect(
+      screen.getByText('Retry could not be queued: This ingestion job can no longer be retried.')
+    ).toBeInTheDocument();
   });
 
   it('preserves progress through rate limiting and clears the warning on recovery', async () => {

@@ -1,9 +1,9 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
-import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type {
   FileUploadAcceptedResponse,
   FileUploadResponse,
@@ -51,12 +51,16 @@ export function useUploadIngestion({
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
   const [pollError, setPollError] = useState<unknown>(null);
   const pollNowRef = useRef<() => void>(() => {});
-  const [isRetrying, setIsRetrying] = useState(false);
+  const ingestion = useIngestionCommand();
   const acceptedScope = useRef(scopeKey);
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onDestinationBoundRef = useRef(onDestinationBound);
   onUploadCompleteRef.current = onUploadComplete;
   onDestinationBoundRef.current = onDestinationBound;
+
+  useEffect(() => {
+    if (ingestion.error) setUploadMessage(`Retry could not be queued: ${ingestion.error}`);
+  }, [ingestion.error, setUploadMessage]);
 
   useEffect(() => {
     onStatusUnavailableChange?.(pollError !== null);
@@ -176,30 +180,23 @@ export function useUploadIngestion({
 
   async function retryJob(): Promise<void> {
     if (!acceptedUpload || !jobDetail?.retry_allowed) return;
-    setIsRetrying(true);
-    try {
-      const retried = await ingestionsAPI.retry(acceptedUpload.job_id);
-      setJobDetail((current) =>
-        current
-          ? {
-              ...current,
-              status: retried.status,
-              current_step: retried.current_step,
-              failure_kind: null,
-              error_code: null,
-              safe_error_message: null,
-              retry_allowed: false,
-              completed_at: null,
-            }
-          : current
-      );
-      setAcceptedUpload((current) => (current ? { ...current, status: retried.status } : current));
-    } catch (error: unknown) {
-      logError(error, { operation: 'retryIngestionJob', jobId: acceptedUpload.job_id });
-      setUploadMessage(`Retry could not be queued: ${getApiErrorMessage(error)}`);
-    } finally {
-      setIsRetrying(false);
-    }
+    const retried = await ingestion.retry(acceptedUpload.job_id);
+    if (!retried) return;
+    setJobDetail((current) =>
+      current
+        ? {
+            ...current,
+            status: retried.status,
+            current_step: retried.current_step,
+            failure_kind: null,
+            error_code: null,
+            safe_error_message: null,
+            retry_allowed: false,
+            completed_at: null,
+          }
+        : current
+    );
+    setAcceptedUpload((current) => (current ? { ...current, status: retried.status } : current));
   }
 
   const isTerminalFailure = jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
@@ -223,7 +220,7 @@ export function useUploadIngestion({
     pollError,
     setPollError,
     acceptedScope,
-    isRetrying,
+    isRetrying: ingestion.busy,
     retryJob,
     isTerminalFailure,
     isBoundOutcome,
