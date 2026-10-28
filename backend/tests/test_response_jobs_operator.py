@@ -106,6 +106,65 @@ def test_operator_command_registers_and_activates_only_a_valid_plan(responses, g
         assert db.query(PilotCatalogueRegistration).count() == 1
 
 
+def test_operator_command_refuses_a_dimensionless_approval_and_names_its_value(responses, guarded_database, tmp_path):
+    _, engine, _, catalogue = responses
+    with Session(engine) as db:
+        payload = _plan(db, catalogue).model_dump(mode="json")
+    approval = payload["metrics"][0]
+    del approval["absent_unit"]
+    approval.update(canonical_unit_id=None, dimensionless=True)
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(json.dumps(payload))
+    refused = subprocess.run(
+        [sys.executable, "-m", "app.db.pilot_catalogue", "--plan", str(plan_path), "--activate",
+         "--actor", "Operator test"],
+        cwd=BACKEND_ROOT, env=guarded_database.child_environment(), capture_output=True,
+        text=True, check=False,
+    )
+    assert refused.returncode == 1, refused.stderr
+    report = json.loads(refused.stdout)
+    assert (report["registered"], report["activated"]) == (False, False)
+    [issue] = [issue for issue in report["issues"] if issue["code"] == "dimensionless_approval_removed"]
+    assert issue["reference"] == "metrics.0"
+    assert f"Approval {catalogue['metric_id']} carries dimensionless=True" in issue["detail"]
+    with Session(engine) as db:
+        assert db.query(PilotCatalogueRegistration).count() == 0
+
+
+def test_an_active_registration_stored_under_the_earlier_plan_schema_reads_as_inactive(responses, monkeypatch):
+    from app.services import pilot_catalogue_plans
+    from app.services.scientific_catalog import unit_evidence_fingerprints
+
+    client, engine, _, catalogue = responses
+    experiment_id, run_ids, _ = _experiment_with_runs(client, engine)
+    legacy = {
+        "schema_version": 1, "expected_catalogue_digest": "0" * 64, "reviewer": "Earlier reviewer",
+        "reviewed_at": "2026-10-01T00:00:00+00:00",
+        "metrics": [{"metric_id": str(catalogue["metric_id"]), "canonical_unit_id": None,
+                     "dimensionless": True, "source_unit_ids": [], "rationale": "Earlier unitless",
+                     "conversions": []}],
+    }
+    with monkeypatch.context() as patched:
+        patched.setattr(pilot_catalogue_plans, "canonical_plan", lambda plan: (legacy, "e" * 64))
+        legacy_id = _activate_plan(engine, catalogue, absent_unit="adopt_canonical")
+    with Session(engine) as db:
+        assert db.get(ActivePilotCataloguePlan, 1).registration_id == legacy_id
+        assert db.get(PilotCatalogueRegistration, legacy_id).plan == legacy
+        assert active_plan(db) is None
+        assert unit_evidence_fingerprints(db).adopt_canonical == {}
+    _put_responses(client, experiment_id, {"responses": [{"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}]})
+    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
+    selection = {"run_ids": [str(run_ids[0])], "spec_version_ids": [version_id]}
+    inactive = _recompute(client, experiment_id, selection)
+    assert inactive.status_code == 409 and inactive.json()["detail"]["code"] == "pilot_plan_inactive"
+    current = _activate_plan(engine, catalogue, absent_unit="adopt_canonical")
+    with Session(engine) as db:
+        assert active_plan(db).registration.id == current
+        assert unit_evidence_fingerprints(db).adopt_canonical == {
+            str(catalogue["metric_id"]): str(catalogue["unit_id"])}
+    assert _recompute(client, experiment_id, selection).status_code == 202
+
+
 def test_populated_upgrade_installs_only_the_empty_control_row_and_keeps_history(guarded_database):
     target = prepared_target(guarded_database, "responses", "retained_inputs_20260905_01")
     engine = create_engine(target.migration_database_url)

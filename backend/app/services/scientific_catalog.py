@@ -8,11 +8,12 @@ from sqlalchemy.orm import Session, attributes
 
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
-    DataSource, Measurement, MeasurementNormalized, MeasurementType, ScientificCatalogEpoch, Unit,
-    Workspace,
+    ActivePilotCataloguePlan, DataSource, Measurement, MeasurementNormalized, MeasurementType,
+    PilotCatalogueRegistration, ScientificCatalogEpoch, Unit, Workspace,
 )
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
-from app.services.scientific_eligibility import EVIDENCE_KEY
+from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION
+from app.services.scientific_eligibility import EVIDENCE_KEY, UnitFingerprints
 from app.services.unit_conversion import conversion_root
 
 _METRIC_FIELDS = (
@@ -88,8 +89,25 @@ def scientific_catalog_fingerprint(db: Session) -> str:
     return canonical_digest(catalog, ASCII_COMPACT_STR)
 
 
-def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
-    """Hash value and unit semantics for each metric and its default conversion tree."""
+def _adopting_metrics(db: Session) -> dict[str, str]:
+    plan = db.execute(
+        select(PilotCatalogueRegistration.plan)
+        .join(ActivePilotCataloguePlan,
+              ActivePilotCataloguePlan.registration_id == PilotCatalogueRegistration.id)
+        .where(ActivePilotCataloguePlan.id == 1)
+    ).scalar_one_or_none()
+    if plan is None or plan.get("schema_version") != PLAN_SCHEMA_VERSION:
+        return {}
+    return {approval["metric_id"]: approval["canonical_unit_id"] for approval in plan["metrics"]
+            if approval["absent_unit"] == "adopt_canonical"}
+
+
+def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
+    """Hash value and unit semantics for each metric and its default conversion tree.
+
+    The result also carries the active plan's metrics that adopt their canonical unit for
+    observations whose source gave no unit.
+    """
     metric_rows = db.execute(
         select(*(MeasurementType.__table__.c[field] for field in _METRIC_FIELDS))
         .order_by(MeasurementType.id)
@@ -105,14 +123,14 @@ def unit_evidence_fingerprints(db: Session) -> dict[str, str]:
     trees = defaultdict(list)
     for row in rows:
         trees[roots[row["id"]]].append(row)
-    return {
+    return UnitFingerprints({
         str(metric["id"]): canonical_digest({
             "measurement_types": [metric],
             "units": trees[roots[metric["default_unit_id"]]]
             if metric["default_unit_id"] is not None else [],
         }, ASCII_COMPACT_STR)
         for metric in metrics
-    }
+    }, adopt_canonical=_adopting_metrics(db))
 
 
 def stale_normalized_condition(unit_fingerprints: dict[str, str]):
