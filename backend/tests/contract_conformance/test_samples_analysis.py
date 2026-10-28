@@ -13,6 +13,7 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
+from tests.test_analysis_lineage_reads import _seed_growth_run
 from tests.test_sample_commands import _sample
 
 pytestmark = pytest.mark.integration
@@ -24,13 +25,18 @@ def test_samples_analysis(operation, series_study, authed_client, ids):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""
     client = authed_client(series_study)
     headers = authorized_headers(series_study.actor)
-    sample_id = _sample(client, headers, str(series_study.run_ids[0]))
-    analysis = client.post(
-        "/api/analysis-runs", headers=headers,
-        json={"run_id": str(series_study.run_ids[0])},
-    )
-    assert analysis.status_code == 200, analysis.text
-    identifiers = ids(series_study, sample_id=sample_id, analysis_run_id=analysis.json()["id"])
+    if "analysis" in operation.definition.raw["tags"]:
+        run_id, _biomass_id, _product_id = _seed_growth_run(
+            series_study.engine.url.render_as_string(hide_password=False), dense_points=0,
+        )
+        analysis = client.post(
+            "/api/analysis-runs", headers=headers, json={"run_id": str(run_id)},
+        )
+        assert analysis.status_code == 200, analysis.text
+        identifiers = ids(series_study, run_id=run_id, analysis_run_id=analysis.json()["id"])
+    else:
+        sample_id = _sample(client, headers, str(series_study.run_ids[0]))
+        identifiers = ids(series_study, sample_id=sample_id)
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
