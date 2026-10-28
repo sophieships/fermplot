@@ -54,3 +54,13 @@ def create_platform_admin_service(db: Session, name: str) -> Principal:
         credential_type="api_key",
         api_key_hash=api_key_hash,
     )
+
+
+def commit_platform_admin(name: str, *, human: bool = False) -> Principal:
+    """Commit a platform administrator through the application session; return its principal."""
+    from app.db.database import SessionLocal
+
+    with SessionLocal() as db:
+        principal = (create_platform_admin if human else create_platform_admin_service)(db, name)
+        db.commit()
+    return principal
