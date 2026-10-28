@@ -1,5 +1,7 @@
 """Precise confirmed-defect exclusions for experiment core contract cases."""
 
+import pytest
+
 from sqlalchemy import String, cast
 from sqlalchemy.orm import Session
 
@@ -171,3 +173,95 @@ KNOWN = (
     ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
 )
 
+
+
+MALFORMED_JSON_PINS = [
+    pytest.param('POST',
+                 id='POST', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+    pytest.param('PATCH',
+                 id='PATCH', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+]
+
+
+OFFSET_PINS = [
+    pytest.param('/api/experiments',
+                 id='/api/experiments', marks=pytest.mark.xfail(strict=True, reason='#1577')),
+    pytest.param('/api/experiments/facets',
+                 id='/api/experiments/facets', marks=pytest.mark.xfail(strict=True, reason='#1575')),
+    pytest.param('/api/experiments/owners',
+                 id='/api/experiments/owners', marks=pytest.mark.xfail(strict=True, reason='#1576')),
+    pytest.param('/api/experiments/{experiment_id}/activity',
+                 id='/api/experiments/{experiment_id}/activity', marks=pytest.mark.xfail(strict=True, reason='#1574')),
+]
+
+
+NOT_FOUND_PINS = [
+    pytest.param('GET /api/experiments/{experiment_id}',
+                 id='GET /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1589')),
+    pytest.param('GET /api/experiments/{experiment_id}/activity',
+                 id='GET /api/experiments/{experiment_id}/activity', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+    pytest.param('GET /api/experiments/{experiment_id}/export',
+                 id='GET /api/experiments/{experiment_id}/export', marks=pytest.mark.xfail(strict=True, reason='#1592')),
+    pytest.param('GET /api/experiments/{experiment_id}/summary',
+                 id='GET /api/experiments/{experiment_id}/summary', marks=pytest.mark.xfail(strict=True, reason='#1578')),
+    pytest.param('PATCH /api/experiments/{experiment_id}',
+                 id='PATCH /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1587')),
+    pytest.param('POST /api/experiments',
+                 id='POST /api/experiments', marks=pytest.mark.xfail(strict=True, reason='#1587')),
+    pytest.param('POST /api/experiments/move-runs',
+                 id='POST /api/experiments/move-runs', marks=pytest.mark.xfail(strict=True, reason='#1586')),
+    pytest.param('POST /api/experiments/{experiment_id}/duplicate',
+                 id='POST /api/experiments/{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1587')),
+    pytest.param('POST /api/experiments/{experiment_id}/runs',
+                 id='POST /api/experiments/{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1581')),
+    pytest.param('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign',
+                 id='POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+    pytest.param('POST /api/experiments/{experiment_id}/transitions',
+                 id='POST /api/experiments/{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+]
+
+
+BATCH_VALIDATION_PINS = [
+    pytest.param('move-runs',
+                 id='move-runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+    pytest.param('{experiment_id}/runs',
+                 id='{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+    pytest.param('{experiment_id}/duplicate',
+                 id='{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+    pytest.param('{experiment_id}/transitions',
+                 id='{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1571')),
+]
+
+
+COMMAND_STATUS_PINS = [
+    pytest.param('duplicate', {'name': 'Conformance follow-up'},
+                 id='duplicate-body0', marks=pytest.mark.xfail(strict=True, reason='#1583')),
+    pytest.param('transitions', {'action': 'complete', 'conclusion': 'Conformance'},
+                 id='transitions-body1', marks=pytest.mark.xfail(strict=True, reason='#1591')),
+]
+
+
+STORAGE_NUL_PINS = [
+    pytest.param('create',
+                 id='create', marks=pytest.mark.xfail(strict=True, reason='#1579')),
+    pytest.param('facets',
+                 id='facets', marks=pytest.mark.xfail(strict=True, reason='#1585')),
+    pytest.param('owners',
+                 id='owners', marks=pytest.mark.xfail(strict=True, reason='#1588')),
+    pytest.param('unassign',
+                 id='unassign', marks=pytest.mark.xfail(strict=True, reason='#1582')),
+]
+
+
+MALFORMED_COMMANDS_PINS = [
+    pytest.param('/api/experiments/move-runs',
+                 id='/api/experiments/move-runs', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+    pytest.param('/api/experiments/{experiment_id}/duplicate',
+                 id='/api/experiments/{experiment_id}/duplicate', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+    pytest.param('/api/experiments/{experiment_id}/runs',
+                 id='/api/experiments/{experiment_id}/runs', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+    pytest.param('/api/experiments/{experiment_id}/runs/{run_id}/unassign',
+                 id='/api/experiments/{experiment_id}/runs/{run_id}/unassign', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+    pytest.param('/api/experiments/{experiment_id}/transitions',
+                 id='/api/experiments/{experiment_id}/transitions', marks=pytest.mark.xfail(strict=True, reason='#1561')),
+]
