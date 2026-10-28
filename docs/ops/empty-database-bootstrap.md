@@ -12,13 +12,16 @@ fp() { docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-
 ## 1. Canonical units
 
 The metric seed does not set canonical units; without them the pilot plan in step 3
-does not validate. `scp` `docs/ops/canonical-unit-plan-20260905.json` to the box, then
-preview and apply:
+does not validate. `scp` `docs/ops/canonical-unit-plan-20260905.json` and
+`docs/ops/canonical-unit-plan-20261027.json` to the box, then preview and apply each, in
+that order:
 
 ```bash
-docker cp canonical-unit-plan-20260905.json "$(fp ps -q backend)":/tmp/
-fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie"
-fp exec backend python -m app.db.adopt_canonical_units --plan /tmp/canonical-unit-plan-20260905.json --actor "Sophie" --apply
+for plan in canonical-unit-plan-20260905.json canonical-unit-plan-20261027.json; do
+  docker cp "$plan" "$(fp ps -q backend)":/tmp/
+  fp exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie"
+  fp exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie" --apply
+done
 ```
 
 The commands need the owner DSN; if the container's `DATABASE_URL` is the restricted
