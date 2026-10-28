@@ -5,6 +5,7 @@ import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import type {
   CurationAction,
+  CurationJobReceipt,
   DeviationNoteRequest,
   EditValueRequest,
   MeasurementSelectionRequest,
@@ -14,7 +15,7 @@ import { commandRefusal, CURATION_DENIED } from '../lib/run-write';
 
 /** Runs one curation write at a time; the caller refetches what the correction changed. */
 export function useCurationCommand() {
-  const { run, ...command } = useReceiptCommand<CurationAction>({
+  const { run, ...command } = useReceiptCommand<CurationAction | CurationJobReceipt>({
     invalidate: [],
     refusal: commandRefusal(CURATION_DENIED),
   });

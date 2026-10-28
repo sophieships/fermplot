@@ -740,3 +740,61 @@ values.
 The `no_rows_parsed` detail carries the same list, and its message names the
 rejected cells after the counts. A file whose values are all non-numeric now tells
 the person which text the parser refused instead of only how many cells it lost.
+
+
+## Retry and reprocess on the command runner amendment (2026-10-28)
+
+`POST /ingestions/{job_id}/retry` and `POST /ingestions/{data_source_id}/reprocess` run on
+`run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, with technician as
+the minimum role and no capability gate (`UNGATED_OPERATIONS`). Each requires
+`Idempotency-Key`; a request without one is `422 idempotency_key_required` and one
+outside the accepted pattern is `422 idempotency_key_invalid`, before anything is
+written. Membership revoked during the request answers `404 {"code": "not_found"}` and
+commits nothing.
+
+Each command commits the job write, one `command_receipts` row (`status_code` 202,
+`result_kind` `ingestion_job`, `result_id` the job) and one strict audit row on the job in
+a single transaction: retry records an `update` with the job's `status`, `current_step`
+and `job_attempt` before and after, and reprocess records a `create`. A failure anywhere
+before the commit, the audit row included, leaves no job write, receipt or audit row. The
+wake-up `NOTIFY` fires only at that commit.
+
+A repeat of a request with the same key answers `202` with `Command-Replayed: true` and the
+same `Command-Receipt-ID`, queues nothing and sends no `NOTIFY`, whether it arrives after
+the original committed or while it was still running. The body is the job as it now
+stands, read again through the workspace scope. The same key with a different job or
+source is `409 idempotency_key_mismatch`. This amends the reprocess rule above: a direct
+reprocess while the source has an active generation still answers
+`409 ingestion_already_active`, unless it repeats the key of the request that queued that
+generation, which replays it.
+
+Retry locks the job row, not its source, inside the command and re-reads it before the
+retry rules apply. A second technician retrying a job the worker has already claimed
+therefore answers `409 ingestion_not_retryable` and leaves the worker's status, attempt and
+lease untouched.
+
+This amends "The retry conflict": the losing `uq_ingestion_jobs_active_source` violation is
+translated after the runner's rollback, so the read that names the winner runs in a fresh
+transaction; the answer is unchanged. A write that waits on another transaction's
+uncommitted generation for the same source, or on a lock held on the job or source row,
+waits at most `COMMAND_LOCK_TIMEOUT_MS` (5 s by default) and answers
+`409 {"code": "command_busy"}` with `Retry-After: 1`, committing nothing.
+
+`500 reprocessing_queue_creation_failed` is withdrawn. An unexpected failure while queueing
+rolls the command back and answers the generic `500`, which carries no exception text. A
+failure reading the job back after the commit answers the same `500` while the job and its
+receipt stay committed; repeating the request with its key replays them.
+
+## Single-attempt remap jobs amendment (2026-10-28)
+
+Decided 2026-10-27 for issue #1340. `remap_metric` and `reverse_remap` jobs are queued
+with `max_attempts = 1`. Their first failure dead-letters them with
+`remap_metric_reprocess_failed`, and operator retry and `retry_allowed` refuse them by
+job kind, so a remap job dead-lettered for `attempt_lease_expired` is not retryable
+either. A failure inside the remap handler's savepoint commits the failed curation
+action with the dead-lettered job and records its id as `curation_action_id`; a
+database error outside it rolls the attempt back and records the terminal failure with
+the audit event `<job>:<attempt>:failed`. The action records the requester in
+`job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
+(2026-09-05)": the caller now received a queued receipt, and the job's status reports
+the failure. See the queued remap and reversal amendment in `measurement-rw.md`.

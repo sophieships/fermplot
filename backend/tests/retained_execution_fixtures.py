@@ -170,7 +170,7 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
         plan = PilotCataloguePlan.model_validate_json(
             json.dumps(
                 {
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "expected_catalogue_digest": catalogue_snapshot(metrics, units, aliases)[
                         "catalogue_digest"
                     ],
@@ -180,7 +180,7 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
                         {
                             "metric_id": str(metric.id),
                             "canonical_unit_id": str(metric.default_unit_id),
-                            "dimensionless": False,
+                            "absent_unit": "withhold",
                             "source_unit_ids": [str(metric.default_unit_id)],
                             "rationale": "Explicit synthetic fixture identity",
                             "conversions": [],

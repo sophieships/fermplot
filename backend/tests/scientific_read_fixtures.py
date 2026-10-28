@@ -16,6 +16,7 @@ from app.models.domain import (
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
+    Unit,
 )
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -52,10 +53,12 @@ def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None)
 
 
 def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
-    """Declare synthetic fixture streams and their units, including dimensionless rows.
+    """Declare synthetic fixture streams and their units.
 
-    Call only for deliberately authored test populations. This is neither a historical
-    evidence inference nor a product repair path: the fixture itself supplies the truth.
+    A row authored without a unit is declared in the ratio unit ``1``, because no row
+    without a unit is admitted. Call only for deliberately authored test populations.
+    This is neither a historical evidence inference nor a product repair path: the
+    fixture itself supplies the truth.
     Metricless rows are deliberately left unresolved so metadata never proves identity.
     """
     unevidenced = (
@@ -78,8 +81,11 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
     for row in rows:
         if row.value_json is None:
             del row.value_json
+    ratio = db.scalar(select(Unit.id).where(Unit.symbol == "1"))
     grouped = defaultdict(list)
     for row in rows:
+        if row.unit_id is None:
+            row.unit_id = ratio
         grouped[(row.run_id, row.measurement_type_id)].append(row)
     catalogue = unit_evidence_fingerprints(db)
     for (run_id, _metric_id), observations in grouped.items():
@@ -205,7 +211,6 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     "unit_id": str(row.unit_id) if row.unit_id is not None else None,
                     "catalogue_fingerprint": catalogue[str(row.measurement_type_id)],
                     "manifest_digest": "f" * 64,
-                    "dimensionless": row.unit_id is None,
                 },
             }
     insert_models_in_batches(db, rows)

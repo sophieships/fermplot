@@ -6,10 +6,14 @@ import {
   metricsAPI,
 } from '@/lib/api/endpoints/metrics';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
 function getErrorMessage(error: unknown, action: string): string {
   if (isAPIError(error)) {
+    const code = problemCode(error.body);
+    const shared = code === null ? undefined : SHARED_REFUSALS[code];
+    if (shared) return shared;
     switch (error.status) {
       case 401:
         return 'Your session has expired. Please log in again.';
@@ -18,7 +22,9 @@ function getErrorMessage(error: unknown, action: string): string {
       case 404:
         return 'Metric not found. It may have been deleted.';
       case 409:
-        return 'A metric with this code already exists.';
+        return action === 'create'
+          ? 'A metric with this code already exists.'
+          : getApiErrorMessage(error);
       case 422:
         return getApiErrorMessage(error);
     }

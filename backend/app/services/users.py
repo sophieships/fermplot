@@ -7,11 +7,14 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.digests import signed_lock_key
 from app.core.passwords import hash_password
 from app.models.domain import (
     Role,
@@ -20,6 +23,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services.identity_audit import user_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -68,6 +72,22 @@ class UserProfile:
     user: User
     platform_roles: list[str]
     memberships: list[MembershipProfile]
+
+
+@dataclass(frozen=True)
+class UserUpdate:
+    """An account after an admin change, with its snapshot from just after it was locked."""
+
+    user: User
+    before: dict[str, Any]
+
+
+_IDENTITY_WRITES_LOCK = signed_lock_key(b"identity-admin-writes")
+
+
+def lock_identity_writes(db: Session) -> None:
+    """Serialize the platform-admin identity writes until the transaction ends."""
+    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": _IDENTITY_WRITES_LOCK})
 
 
 def _is_address_conflict(exc: IntegrityError) -> bool:
@@ -142,18 +162,6 @@ def load_user_profile(db: Session, user: User) -> UserProfile:
     return _profiles(db, [user])[0]
 
 
-def get_user(db: Session, user_id: UUID) -> User:
-    """Load one account.
-
-    Raises:
-        UserNotFoundError: If no account has that ID.
-    """
-    user = db.get(User, user_id)
-    if user is None:
-        raise UserNotFoundError(f"No user {user_id}")
-    return user
-
-
 def lock_user(db: Session, user_id: UUID) -> User | None:
     """Freshly load and lock an account until the caller ends its transaction.
 
@@ -166,6 +174,32 @@ def lock_user(db: Session, user_id: UUID) -> User | None:
         .with_for_update()
         .first()
     )
+
+
+def share_lock_user(db: Session, user_id: UUID) -> User | None:
+    """Freshly load an account and hold it against change until the transaction ends.
+
+    Readers share the lock, so concurrent refreshes of one account do not queue.
+    """
+    return (
+        db.query(User)
+        .filter(User.id == user_id)
+        .populate_existing()
+        .with_for_update(read=True)
+        .first()
+    )
+
+
+def lock_existing_user(db: Session, user_id: UUID) -> User:
+    """Lock one account as ``lock_user`` does.
+
+    Raises:
+        UserNotFoundError: If no account has that ID.
+    """
+    user = lock_user(db, user_id)
+    if user is None:
+        raise UserNotFoundError(f"No user {user_id}")
+    return user
 
 
 def _address_taken(db: Session, email: str) -> bool:
@@ -217,15 +251,16 @@ def create_user(
 
 def update_user(
     db: Session,
-    user: User,
+    user_id: UUID,
     *,
     display_name: str | None = None,
     is_active: bool | None = None,
     password: str | None = None,
-) -> User:
+) -> UserUpdate:
     """Apply the non-``None`` account fields an admin may change, including a password set.
 
     Raises:
+        UserNotFoundError: If no account has that ID.
         LastPlatformAdminError: If deactivation removes the last active admin with a password.
     """
     # Global-role lock precedes User, then UserSession: concurrent deactivations must
@@ -238,9 +273,8 @@ def update_user(
             .with_for_update()
             .one()
         )
-    user = lock_user(db, user.id)
-    if user is None:
-        raise UserNotFoundError("Account no longer exists")
+    user = lock_existing_user(db, user_id)
+    before = user_snapshot(user)
     if is_active is False and user.is_active and user.password_hash is not None:
         admin_ids = {
             assignment.user_id
@@ -269,7 +303,7 @@ def update_user(
     if password is not None:
         user.password_hash = hash_password(password)
     db.flush()
-    return user
+    return UserUpdate(user=user, before=before)
 
 
 def assign_membership(
@@ -278,8 +312,8 @@ def assign_membership(
     *,
     workspace_id: UUID,
     role_name: str,
-) -> WorkspaceMembership:
-    """Grant, re-grant, or re-role one workspace membership, reactivating a revoked row.
+) -> bool:
+    """Grant, re-role or reactivate one workspace membership; return whether anything changed.
 
     Raises:
         WorkspaceNotFoundError: If no workspace has that ID.
@@ -305,11 +339,13 @@ def assign_membership(
             is_active=True,
         )
         db.add(membership)
+    elif membership.role_id == role.id and membership.is_active:
+        return False
     else:
         membership.role_id = role.id
         membership.is_active = True
     db.flush()
-    return membership
+    return True
 
 
 def revoke_membership(
@@ -317,8 +353,8 @@ def revoke_membership(
     user: User,
     *,
     workspace_id: UUID,
-) -> WorkspaceMembership:
-    """Deactivate one workspace membership; the row is kept for audit.
+) -> bool:
+    """Deactivate one workspace membership, keeping the row; return whether it was active.
 
     Raises:
         MembershipNotFoundError: If the account holds no membership there.
@@ -333,6 +369,8 @@ def revoke_membership(
     )
     if membership is None:
         raise MembershipNotFoundError(f"No membership for user {user.id} in {workspace_id}")
+    if not membership.is_active:
+        return False
     membership.is_active = False
     db.flush()
-    return membership
+    return True

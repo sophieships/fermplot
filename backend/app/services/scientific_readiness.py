@@ -92,7 +92,7 @@ def _identity(value: UUID | None) -> str | None:
 
 
 def _unit_never_reported(record: ReadinessRecord) -> bool:
-    """Whether a curated row has no reported, effective or assumed unit and no unit review."""
+    """Whether a curated row has no reported, effective or assumed unit."""
     normalized, raw, observation = record.normalized, record.raw, record.observation
     return (
         normalized.unit_resolution == "absent"
@@ -102,7 +102,6 @@ def _unit_never_reported(record: ReadinessRecord) -> bool:
         and (normalized.norm_metadata or {}).get("unit_assumption") is None
         and raw is not None
         and not raw.unit_raw
-        and REVIEW_KEY not in (observation.measurement_metadata or {})
     )
 
 
@@ -349,7 +348,7 @@ class ReadinessInventory:
             status, action, reason = "withheld", "contain", "acquisition_identity_missing"
         elif record.unit_reason is None and (
             source_unit_id in approval.source_unit_ids
-            or (approval.dimensionless and source_unit_id is None)
+            or (approval.absent_unit == "adopt_canonical" and source_unit_id is None)
         ):
             status, action, reason = "safe", "preserve", "pinned_unit_evidence"
         elif (
@@ -417,13 +416,6 @@ class ReadinessInventory:
             or (normalized.norm_metadata or {}).get("unit_assumption") is not None
         ):
             return False
-        if approval.dimensionless:
-            return (
-                normalized.original_unit_id is None
-                and normalized.unit_resolution == "absent"
-                and not raw.unit_raw
-                and _same_number(normalized.value_numeric, raw.value_numeric)
-            )
         reported = self.resolver.resolve(raw.unit_raw).unit
         if (
             reported is None
@@ -447,8 +439,7 @@ class ReadinessInventory:
     def _historical_assay(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
         result = record.observation
         if (
-            approval.dimensionless
-            or result.unit_id not in approval.source_unit_ids
+            result.unit_id not in approval.source_unit_ids
             or result.measurement_type_version != self.metrics[approval.metric_id].current_version
         ):
             return False
@@ -465,7 +456,7 @@ class ReadinessInventory:
 
     def _can_reprocess(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
         source, mapping = record.source, record.mapping
-        if source is None or approval.dimensionless:
+        if source is None:
             return False
         if source.source_kind == "assay":
             return record.observation.unit_id in approval.source_unit_ids
@@ -483,8 +474,8 @@ class ReadinessInventory:
         The recorded mapping decision must still describe the row and the current
         catalogue, and the retained raw value must re-resolve and re-convert to the
         stored value under the approved current units. A row whose source never reported
-        a unit and that carries no unit review is withheld as ``reported_unit_missing``
-        under every canonical target, so a changed target does not change its admission.
+        a unit is withheld under every canonical target, so a changed target does not
+        change its admission.
         """
         normalized = record.normalized
         approval = self.approvals.get(normalized.measurement_type_id)
@@ -667,7 +658,6 @@ def apply_readiness_batch(
                     if observation.unit_id is not None
                     else None,
                     "metric_version": observation.measurement_type_version,
-                    "dimensionless": inventory.approvals[row.metric_id].dimensionless,
                 }
             )
             observation.measurement_metadata = {
