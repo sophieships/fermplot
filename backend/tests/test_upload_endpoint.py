@@ -60,7 +60,7 @@ def _call_upload(
         file_kind=file_kind,
         ambr_options=None,
         destination=None,
-        idempotency_key=None,
+        idempotency_key=str(uuid4()),
         if_match=None,
         actor=actor,
         db=db,
