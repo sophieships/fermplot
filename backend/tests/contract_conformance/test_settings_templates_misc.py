@@ -58,6 +58,11 @@ KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
          ("undeclared-status", _audit_target_nul), ("undeclared-status", _body_parser), ("body-schema", _query_validation))
 
 
+@pytest.fixture
+def known_other_classes(defect_class):
+    return tuple(rule for rule in KNOWN if rule[0] != defect_class)
+
+
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_settings_templates_misc(operation, series_study, authed_client, ids):
     actor = _principal(series_study, operation)
@@ -71,9 +76,6 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     known = (*KNOWN, ("undeclared-status", lambda case, response:
                       _missing_query_resource(case, response, series_study)))
 
-    def prepare(case, client):
-        case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-
     passes = [(False, False)]
     if operation.path_parameters:
         passes.append((True, False))
@@ -84,7 +86,8 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         @given(case=cases(operation, identifiers, missing=missing,
                           invalid_body=invalid_body, headers=headers))
         def exercise(case):
-            check_case(case, client, invalid_body=invalid_body, prepare=prepare, known=known)
+            case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
+            check_case(case, client, invalid_body=invalid_body, known=known)
 
         exercise()
 
@@ -117,12 +120,10 @@ def test_pin_missing_key(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
 @pytest.mark.xfail(strict=True, reason="#1558: audit offset overflows bigint")
-def test_pin_audit_offset(operation, defect_class, series_study, authed_client):
+def test_pin_audit_offset(operation, defect_class, series_study, authed_client, known_other_classes):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
-    known = tuple((name, _audit_overflow) for name in ("server-error", "undeclared-status")
-                  if name != defect_class)
-    check_case(case, authed_client(series_study, actor), known=known)
+    check_case(case, authed_client(series_study, actor), known=known_other_classes)
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)
@@ -134,14 +135,12 @@ def test_pin_missing_query_experiment(operation, series_study, authed_client):
 
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
 @pytest.mark.xfail(strict=True, reason="#1593: setting JSONB value NUL returns500")
-def test_pin_setting_nul(defect_class, series_study, authed_client):
+def test_pin_setting_nul(defect_class, series_study, authed_client, known_other_classes):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
     case = operation.Case(path_parameters={"key": "default_timezone"}, body={"value": {"\0": None}},
                           media_type="application/json", headers=authorized_headers(actor))
-    known = tuple((name, _setting_nul) for name in ("server-error", "undeclared-status")
-                  if name != defect_class)
-    check_case(case, authed_client(series_study, actor), known=known)
+    check_case(case, authed_client(series_study, actor), known=known_other_classes)
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
