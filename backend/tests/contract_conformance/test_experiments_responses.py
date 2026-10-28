@@ -285,8 +285,7 @@ def test_pin_response_body_validation(operation, response_world):
 
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1711" if op.definition.raw["operationId"] == "list_response_input_runs"
-    else "contract-conformance server-error: NUL in acquisition search; issue TBD",
+    strict=True, reason="#1711",
 )) for op in OPERATIONS if op.definition.raw["operationId"] in {
     "list_response_input_runs", "list_response_input_acquisitions",
 }])
@@ -315,7 +314,7 @@ def test_pin_response_home_as_reference(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in event type filter; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in event type filter; #1713")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                        if op.definition.raw["operationId"] == "list_response_input_events"])
 def test_pin_response_nul_event_type(operation, response_world):
