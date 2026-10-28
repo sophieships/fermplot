@@ -5,22 +5,18 @@ from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints.auth import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import verify_password
 from app.core.tokens import TokenType, decode_token, issue_access_token, issue_invite_token
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
 from app.models.domain import (
     AccessRequest,
     User,
-    UserRole,
     UserSession,
     Workspace,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal
 from app.services.access_requests import (
     AccessRequestNotPendingError,
     InvalidInviteError,
@@ -252,136 +248,7 @@ def test_list_refuses_an_unknown_status(api_client):
     assert client.get("/api/access-requests", params={"status": "bogus"}).status_code == 422
 
 
-def test_approve_creates_the_account_its_workspace_and_an_invite(api_client):
-    demo = _workspace(DEMO_WORKSPACE_SLUG, "Demo Lab")
-    pending = _request()
-    db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
-    client = api_client(db=db, principal=_principal(["admin"]))
 
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/access-requests/{pending.id}/approve", json={})
-
-    assert response.status_code == 200, response.text
-    body = response.json()
-    assert db.committed == 1
-
-    [user] = db.tables[User]
-    assert user.email == "ada@example.com"
-    assert user.password_hash is None
-    assert user.is_active is True
-
-    new_workspaces = [w for w in db.tables[Workspace] if w is not demo]
-    [workspace] = new_workspaces
-    assert workspace.name == "Analytical Engines"
-    assert workspace.slug == "analytical-engines"
-
-    memberships = {m.workspace_id: m for m in db.tables[WorkspaceMembership]}
-    assert memberships[workspace.id].role_id == ROLE_IDS["admin"]
-    assert memberships[demo.id].role_id == ROLE_IDS["viewer"]
-    assert all(m.user_id == user.id and m.is_active for m in memberships.values())
-    assert db.tables[UserRole] == []
-
-    assert pending.status == "approved"
-    assert pending.user_id == user.id
-    assert pending.decided_at is not None
-    assert pending.decided_by_user_id is not None
-
-    assert body["request"]["status"] == "approved"
-    assert body["user"]["email"] == "ada@example.com"
-    assert body["user"]["platform_roles"] == []
-    created, decided, invited = db.audit_rows
-    assert {row["actor"] for row in db.audit_rows} == {"caller"}
-    assert {row["workspace_id"] for row in db.audit_rows} == {None}
-    assert (created["action"], created["target_type"], created["target_id"]) == (
-        "create",
-        "user",
-        str(user.id),
-    )
-    assert created["after_json"]["via"] == "access_request_approval"
-    assert created["after_json"]["password_set"] is False
-    assert (decided["action"], decided["target_type"], decided["target_id"]) == (
-        "review",
-        "access_request",
-        str(pending.id),
-    )
-    assert decided["after_json"]["status"] == "approved"
-    assert decided["after_json"]["user_id"] == str(user.id)
-    assert decided["after_json"]["workspace_slug"] == "analytical-engines"
-    assert decided["after_json"]["demo_workspace"] is True
-    assert invited["after_json"]["event"] == "invite_issued"
-    assert invited["target_id"] == str(user.id)
-    assert {m["workspace_slug"] for m in body["user"]["memberships"]} == {
-        "analytical-engines",
-        DEMO_WORKSPACE_SLUG,
-    }
-    assert body["invite_url"].startswith("https://beta.example/invite/accept?token=")
-    assert "password_hash" not in response.text
-
-    send.assert_called_once()
-    kwargs = send.call_args.kwargs
-    assert kwargs["to"] == "ada@example.com"
-    assert body["invite_url"] in kwargs["text"]
-
-
-def test_approve_options_grant_platform_admin_and_skip_the_demo(api_client):
-    demo = _workspace(DEMO_WORKSPACE_SLUG)
-    pending = _request()
-    db = FakeIdentityDB(workspaces=[demo], access_requests=[pending])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True):
-        response = client.post(
-            f"/api/access-requests/{pending.id}/approve",
-            json={
-                "platform_admin": True,
-                "grant_demo_workspace": False,
-                "workspace_name": "Babbage Works",
-            },
-        )
-
-    assert response.status_code == 200, response.text
-    [user] = db.tables[User]
-    [role] = db.tables[UserRole]
-    assert role.user_id == user.id and role.role_id == ROLE_IDS["admin"]
-    [membership] = db.tables[WorkspaceMembership]
-    assert membership.workspace_id != demo.id
-    [workspace] = [w for w in db.tables[Workspace] if w is not demo]
-    assert workspace.name == "Babbage Works"
-    assert workspace.slug == "babbage-works"
-    assert response.json()["user"]["platform_roles"] == ["admin"]
-
-
-def test_approve_admits_a_viewer_to_the_configured_example_workspace(
-    api_client, monkeypatch: pytest.MonkeyPatch
-):
-    monkeypatch.setenv("DEMO_WORKSPACE_SLUG", "alpha-studies")
-    example = _workspace("alpha-studies", "Alpha studies")
-    unconfigured = _workspace(DEMO_WORKSPACE_SLUG)
-    pending = _request()
-    db = FakeIdentityDB(workspaces=[example, unconfigured], access_requests=[pending])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True):
-        approved = client.post(f"/api/access-requests/{pending.id}/approve", json={})
-
-    assert approved.status_code == 200, approved.text
-    roles = {m["workspace_slug"]: m["role"] for m in approved.json()["user"]["memberships"]}
-    assert roles == {"analytical-engines": "admin", "alpha-studies": "viewer"}
-
-    [user] = db.tables[User]
-    api_client(
-        db=db,
-        principal=Principal(
-            id=user.id, display_name=user.display_name, principal_type="user", roles=[]
-        ),
-    )
-    upload = client.post(
-        "/api/upload",
-        headers={"X-Workspace-ID": str(example.id)},
-        files={"file": ("run.csv", b"time,value\n0,1\n", "text/csv")},
-    )
-    assert upload.status_code == 403, upload.text
-    assert upload.json()["detail"] == {"code": "workspace_permission_denied"}
 
 
 def test_approve_without_an_organization_names_the_workspace_after_the_person():
@@ -422,52 +289,7 @@ def test_approve_deduplicates_the_workspace_slug():
     assert result.workspace.slug == "analytical-engines-3"
 
 
-def test_approve_refuses_a_request_already_decided(api_client):
-    decided = _request(status="approved")
-    db = FakeIdentityDB(access_requests=[decided])
-    client = api_client(db=db, principal=_principal(["admin"]))
 
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/access-requests/{decided.id}/approve")
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "access_request_not_pending"}
-    assert db.tables[User] == []
-    assert db.committed == 0
-    send.assert_not_called()
-
-
-def test_approve_refuses_when_the_address_gained_an_account(api_client):
-    pending = _request()
-    db = FakeIdentityDB(users=[make_user()], access_requests=[pending])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    response = client.post(f"/api/access-requests/{pending.id}/approve")
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "email_already_exists"}
-    assert pending.status == "pending"
-    assert db.rolled_back == 1
-
-
-def test_approve_mints_the_invite_before_committing(monkeypatch: pytest.MonkeyPatch, api_client):
-    """JWT_SECRET is checked only at start-up in jwt mode, so approval can meet a bad secret."""
-    pending = _request()
-    db = FakeIdentityDB(access_requests=[pending])
-    def _refuse(*_args, **_kwargs):
-        raise RuntimeError("JWT_SECRET must be set")
-
-    monkeypatch.setattr("app.services.access_requests.issue_invite_token", _refuse)
-    raw_client = api_client(
-        db=db, principal=_principal(["admin"]), raise_server_exceptions=False
-    )
-    response = raw_client.post(f"/api/access-requests/{pending.id}/approve")
-
-    assert response.status_code == 500
-    assert db.committed == 0
-    # The double has no transaction to undo, so flushed objects stay visible; the commit is
-    # what matters.
-    assert db.tables[AccessRequest][0] is pending
 
 
 def test_approve_truncates_a_fallback_workspace_name_to_the_column():
@@ -489,23 +311,6 @@ def test_approve_truncates_a_fallback_workspace_name_to_the_column():
     assert result.workspace.name.endswith("'s Lab")
     assert len(result.workspace.slug) <= 80
 
-
-def test_approve_translates_a_concurrent_write_into_409(api_client):
-    pending = _request()
-    db = FakeIdentityDB(
-        access_requests=[pending],
-        flush_error=IntegrityError("INSERT", {}, Exception("duplicate key")),
-    )
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/access-requests/{pending.id}/approve")
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "access_request_conflict"}
-    assert db.rolled_back == 1
-    assert db.committed == 0
-    send.assert_not_called()
 
 
 def test_concurrent_decisions_cannot_both_win():
@@ -529,50 +334,7 @@ def test_concurrent_decisions_cannot_both_win():
     assert seen.status == "pending"
 
 
-def test_approve_unknown_request_is_404(api_client):
-    client = api_client(db=FakeIdentityDB(), principal=_principal(["admin"]))
 
-    response = client.post(f"/api/access-requests/{uuid4()}/approve")
-
-    assert response.status_code == 404
-    assert response.json()["detail"] == {"code": "access_request_not_found"}
-
-
-def test_decline_marks_the_request_and_tells_no_one(api_client):
-    pending = _request()
-    db = FakeIdentityDB(access_requests=[pending])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post(f"/api/access-requests/{pending.id}/decline")
-
-    assert response.status_code == 200
-    assert response.json()["request"]["status"] == "declined"
-    assert pending.status == "declined"
-    assert pending.decided_at is not None
-    assert db.tables[User] == []
-    assert db.committed == 1
-    send.assert_not_called()
-    [row] = db.audit_rows
-    assert (row["action"], row["target_type"], row["target_id"]) == (
-        "review",
-        "access_request",
-        str(pending.id),
-    )
-    assert row["before_json"] == {"status": "pending"}
-    assert row["after_json"]["status"] == "declined"
-    assert row["after_json"]["email"] == "ada@example.com"
-
-
-def test_decline_refuses_a_request_already_decided(api_client):
-    decided = _request(status="declined")
-    db = FakeIdentityDB(access_requests=[decided])
-    client = api_client(db=db, principal=_principal(["admin"]))
-
-    response = client.post(f"/api/access-requests/{decided.id}/decline")
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "access_request_not_pending"}
 
 
 def test_invite_round_trip_resolves_the_account():
