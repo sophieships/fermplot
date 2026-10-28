@@ -19,6 +19,7 @@ from hypothesis import strategies as st
 from schemathesis import checks
 from schemathesis.core import NOT_SET
 from schemathesis.core.failures import FailureGroup
+from schemathesis.core.transport import Response
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
 from schemathesis.specs.openapi import checks as openapi_checks
@@ -116,7 +117,18 @@ def cases(draw, operation, ids=None, *, missing=False, invalid_body=False, heade
     return positive
 
 
-def body_is_invalid(case):
+def body_is_invalid(case, response=None):
+    if response is not None and case.media_type == "multipart/form-data":
+        if not isinstance(case.body, dict):
+            return True
+        sent = case.derive()
+        for part in _multipart_parts(response.request.content, response.request.headers["content-type"]):
+            if part.get_filename() is not None:
+                name = part.get_param("name", header="content-disposition")
+                sent.body[name] = part.get_payload(decode=True).decode("latin1")
+        return not openapi_checks._form_body_is_valid_as_sent(
+            Response.from_any(response), sent, case.media_type
+        )
     if case.body is NOT_SET:
         return any(body.is_required for body in case.operation.body)
     value = case.body
@@ -143,6 +155,13 @@ def _redact(value):
     return value
 
 
+def _multipart_parts(content, content_type):
+    message = BytesParser(policy=policy.default).parsebytes(
+        f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + content
+    )
+    return message.iter_parts()
+
+
 def _body_repro(content, content_type):
     if not content:
         return None
@@ -157,11 +176,8 @@ def _body_repro(content, content_type):
             for name, value in parse_qsl(content.decode(), keep_blank_values=True)
         ]}
     if "multipart/" in content_type:
-        message = BytesParser(policy=policy.default).parsebytes(
-            f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + content
-        )
         parts = []
-        for part in message.iter_parts():
+        for part in _multipart_parts(content, content_type):
             name = part.get_param("name", header="content-disposition")
             parts.append({
                 "name": name, "filename": part.get_filename(),
@@ -240,7 +256,7 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
         missing = [name for name, _ in definition.headers.items() if name not in response.headers]
         if missing:
             failures.append(("header-schema", f"Missing declared response headers: {missing}"))
-    if invalid_body and 200 <= response.status_code < 300:
+    if invalid_body and 200 <= response.status_code < 300 and body_is_invalid(case, response):
         failures.append(("accepts-invalid", "Schema-invalid request body accepted with 2xx"))
     failures = [(cls, message) for cls, message in failures
                 if not any(expected == cls and predicate(case, response)
