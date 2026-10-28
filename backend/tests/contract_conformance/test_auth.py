@@ -1,6 +1,8 @@
 """Golden auth requests through persisted accounts and real session credentials."""
 
 import json
+import os
+from collections import Counter
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,11 +17,14 @@ from app.models.domain import Role, User, WorkspaceMembership
 from app.services.access_requests import issue_invite
 from app.services.password_reset import issue_password_reset
 from app.services.sessions import start_session
-from tests.contract_conformance._harness import cases, check_case, operations, registered, settings
+from tests.contract_conformance._harness import (
+    EXECUTED, ROOT, RUN_ID, cases, check_case, operations, registered, settings,
+)
 from tests.test_auth_session_concurrency import OLD_PASSWORD, _account
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="auth")
+MODE_COUNTS = Counter()
 SESSION_PATHS = {
     "/api/auth/accept-invite", "/api/auth/demo", "/api/auth/forgot-password",
     "/api/auth/invite", "/api/auth/login", "/api/auth/password-reset", "/api/auth/refresh",
@@ -91,6 +96,22 @@ def _recovery_token(engine, path):
         return (issue_invite(user) if "invite" in path else issue_password_reset(user)).token
 
 
+@pytest.fixture(autouse=True)
+def record_auth_mode_counts(request):
+    """Persist measured JWT and disabled request totals alongside harness counters."""
+    mode = request.node.callspec.params.get("mode", "disabled" if
+                                           request.node.originalname == "test_pin_disabled_session" else "jwt")
+    before = sum(EXECUTED.values())
+    yield
+    MODE_COUNTS[mode] += sum(EXECUTED.values()) - before
+    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
+    directory = ROOT / "backend/.contract-conformance"
+    directory.mkdir(exist_ok=True)
+    (directory / f"auth-modes-{RUN_ID}-{worker}.json").write_text(
+        json.dumps(dict(MODE_COUNTS), indent=2) + "\n"
+    )
+
+
 @pytest.fixture
 def auth_world(guarded_database, jwt_session_mode, monkeypatch):
     """Seed development context and a read-only demo account in guarded Postgres."""
@@ -157,7 +178,7 @@ def test_auth(operation, mode, auth_world, api_client, monkeypatch):
         invalid()
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON returns 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1561: malformed JSON returns undeclared 400")
 @pytest.mark.parametrize("operation", [registered(op) for op in BODY_OPERATIONS])
 @pytest.mark.parametrize("mode", ["jwt", "disabled"])
 def test_pin_malformed_json(operation, mode, auth_world, api_client, monkeypatch):
@@ -168,7 +189,7 @@ def test_pin_malformed_json(operation, mode, auth_world, api_client, monkeypatch
     check_case(case, api_client(raise_server_exceptions=False), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error/undeclared-status: disabled session endpoint returns 503; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1562: disabled session endpoint returns undeclared 503")
 @pytest.mark.parametrize("operation", [registered(op) for op in SESSION_OPERATIONS])
 def test_pin_disabled_session(operation, auth_world, api_client, monkeypatch):
     """Disabled mode returns an undeclared service error for session endpoints."""
@@ -188,7 +209,7 @@ def test_pin_disabled_session(operation, auth_world, api_client, monkeypatch):
     check_case(operation.Case(**kwargs), api_client(raise_server_exceptions=False))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: password policy detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1563: password policy detail is an object")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                       if op.method == "post" and op.path in {
                                           "/api/auth/accept-invite", "/api/auth/password-reset"}])
@@ -199,7 +220,7 @@ def test_pin_password_policy(operation, auth_world, api_client):
     check_case(case, api_client(raise_server_exceptions=False))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed workspace selector detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1555: malformed workspace selector detail is an object")
 @pytest.mark.parametrize("mode", ["jwt", "disabled"])
 def test_pin_workspace_selector(mode, auth_world, api_client, monkeypatch):
     """An authenticated me request with an invalid selector has an incompatible 422 body."""
