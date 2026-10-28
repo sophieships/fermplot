@@ -38,6 +38,8 @@ def preparation_budget(monkeypatch):
 
 
 def _known(case, response):
+    if response.status_code not in {404, 409, 422}:
+        return False
     key = operation_key(case.operation)
     body = response.json()
     if response.status_code == 404 and body == {"detail": {"code": "not_found"}}:
@@ -51,7 +53,7 @@ def _known(case, response):
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
-        return key == "POST /api/artifacts/{artifact_id}/refresh" and case.body.get("preparation") == "async"
+        return key == "POST /api/artifacts/{artifact_id}/refresh" and isinstance(case.body, dict) and case.body.get("preparation") == "async"
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
 
 
