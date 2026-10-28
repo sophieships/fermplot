@@ -1,8 +1,6 @@
 """Golden auth requests through persisted accounts and real session credentials."""
 
 import json
-import os
-from collections import Counter
 from uuid import UUID, uuid4
 
 import pytest
@@ -17,14 +15,11 @@ from app.models.domain import Role, User, WorkspaceMembership
 from app.services.access_requests import issue_invite
 from app.services.password_reset import issue_password_reset
 from app.services.sessions import start_session
-from tests.contract_conformance._harness import (
-    EXECUTED, ROOT, RUN_ID, cases, check_case, operations, registered, settings,
-)
+from tests.contract_conformance._harness import cases, check_case, operations, registered, settings
 from tests.test_auth_session_concurrency import OLD_PASSWORD, _account
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="auth")
-MODE_COUNTS = Counter()
 SESSION_PATHS = {
     "/api/auth/accept-invite", "/api/auth/demo", "/api/auth/forgot-password",
     "/api/auth/invite", "/api/auth/login", "/api/auth/password-reset", "/api/auth/refresh",
@@ -94,22 +89,6 @@ def _recovery_token(engine, path):
     with Session(engine) as db:
         user = db.get(User, target_id)
         return (issue_invite(user) if "invite" in path else issue_password_reset(user)).token
-
-
-@pytest.fixture(autouse=True)
-def record_auth_mode_counts(request):
-    """Persist measured JWT and disabled request totals alongside harness counters."""
-    mode = request.node.callspec.params.get("mode", "disabled" if
-                                           request.node.originalname == "test_pin_disabled_session" else "jwt")
-    before = sum(EXECUTED.values())
-    yield
-    MODE_COUNTS[mode] += sum(EXECUTED.values()) - before
-    worker = os.environ.get("PYTEST_XDIST_WORKER", "main")
-    directory = ROOT / "backend/.contract-conformance"
-    directory.mkdir(exist_ok=True)
-    (directory / f"auth-modes-{RUN_ID}-{worker}.json").write_text(
-        json.dumps(dict(MODE_COUNTS), indent=2) + "\n"
-    )
 
 
 @pytest.fixture
