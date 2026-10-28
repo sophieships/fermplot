@@ -42,10 +42,11 @@ OPERATIONS = [operation for operation in operations() if operation_key(operation
 
 
 DISCOVERY = [op for op in OPERATIONS if "/response-input-runs" in op.path]
+NESTED_DISCOVERY = [op for op in DISCOVERY if "{run_id}" in op.path]
 LISTS = [op for op in OPERATIONS if op.definition.raw["operationId"] in {
     "list_experiment_responses", "list_experiment_response_jobs",
     "list_response_input_acquisitions", "list_response_input_events",
-    "list_response_input_phases", "get_experiment_response_history",
+    "list_response_input_phases", "get_experiment_response_history", "list_response_input_runs",
 }]
 VALIDATION_CODES = {
     **{operation_key(op): "invalid_response_input_selection" for op in DISCOVERY},
@@ -129,6 +130,16 @@ def _not_found(case, response, *, study):
             or missing_reference(case.body))
 
 
+def _home_as_reference(case, response, *, study):
+    return (case.operation in NESTED_DISCOVERY
+            and (case.path_parameters or {}).get("experiment_id") == str(study.experiment_id)
+            and (case.path_parameters or {}).get("run_id") in {str(run) for run in study.run_ids}
+            and (case.query or {}).get("as_reference") in (True, "true")
+            and "ids" not in (case.query or {})
+            and response.status_code == 404
+            and response.json() == {"detail": {"code": "not_found"}})
+
+
 def _custom_validation(case, response):
     return (response.status_code == 422
             and operation_key(case.operation) in VALIDATION_CODES
@@ -170,7 +181,11 @@ def test_experiments_responses(operation, response_world, ids):
     identifiers = ids(study)
     headers = authorized_headers(study.actor)
     prepare = partial(_prepare, study=study)
-    known = (("undeclared-status", partial(_not_found, study=study)), *KNOWN)
+    known = (
+        ("undeclared-status", partial(_not_found, study=study)),
+        ("undeclared-status", partial(_home_as_reference, study=study)),
+        *KNOWN,
+    )
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -215,8 +230,10 @@ def _minimal_case(operation, study, *, missing=False):
     return operation.Case(**kwargs)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing response resource 404; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason="#1573" if op not in DISCOVERY and "/api/response-jobs/" not in op.path
+    else "contract-conformance undeclared-status: missing response resource404; issue TBD",
+)) for op in OPERATIONS])
 def test_pin_response_not_found(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study, missing=True)
@@ -241,9 +258,10 @@ def test_pin_response_discovery_validation(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: response request 422 detail object; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
-                                       if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY])
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason="#1571" if not op.path.endswith("/preview")
+    else "contract-conformance body-schema: preview422detail object; issue TBD",
+)) for op in OPERATIONS if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY])
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -261,10 +279,19 @@ def test_pin_response_nul_search(operation, response_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed request bytes return400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1561")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if op.body])
 def test_pin_response_malformed_body(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.body = b"\xff"
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: home run selected as reference404; issue TBD")
+@pytest.mark.parametrize("operation", [registered(op) for op in NESTED_DISCOVERY])
+def test_pin_response_home_as_reference(operation, response_world):
+    study, client = response_world
+    case = _minimal_case(operation, study)
+    case.query = {"as_reference": True}
+    check_case(case, client)
