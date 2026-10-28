@@ -958,3 +958,14 @@ The losing active-source violation becomes `409 ingestion_already_active` after 
 runner's rollback, and the coded `500 reprocessing_queue_creation_failed` is withdrawn
 (`ingestion-worker.md`, 2026-10-28). The upload page's retry button sends its key through
 `useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry.
+
+## Unitless review writer removed (2026-10-28)
+
+This amends "Metric mapping and unitless review writers (2026-10-25)". The
+workspace-admin unitless confirmation and its two reads
+(`/api/runs/{run_id}/dimensionless-review`) are removed with their module and service,
+so no HTTP writer creates unit-review metadata. A missing unit is decided by the active
+pilot plan's `absent_unit` rule and the mapping writers in
+`app/api/endpoints/metric_mappings.py`, followed by a reprocess. The operator writer in
+"Historical scientific unit review (2026-09-05)" is the only writer of
+`metadata.scientific_unit_review`.

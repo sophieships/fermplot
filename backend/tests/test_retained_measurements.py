@@ -19,7 +19,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run
+from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run, Unit
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services import series_queries
 from app.services.retained_measurements import retained_cte, select_retained_measurements
@@ -929,7 +929,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             db.add_all([metric, run])
             db.flush()
             run_id = str(run.id)
-            for unit, scale in [("g/L", 1), ("mg/L", 1000), (None, 10)]:
+            for unit, scale in [("g/L", 1), ("mM", 1000), ("1", 10)]:
                 for index in range(30):
                     value = -5 if index == 7 else 80 if index == 14 else index
                     db.add(
@@ -942,7 +942,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
                             time_hours=index,
                             value_numeric=value * scale,
                             quality="good",
-                            measurement_metadata={"unit_symbol": unit},
+                            unit_id=db.scalars(select(Unit.id).where(Unit.symbol == unit)).one(),
                         )
                     )
             establish_scientific_read_fixture(
@@ -970,7 +970,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
         assert len({variable["series_id"] for variable in variables}) == 3
         assert len({series["series_id"] for series in compared}) == 3
         for variable in variables:
-            scale = {"g/L": 1, "mg/L": 1000, None: 10}[variable["unit"]]
+            scale = {"g/L": 1, "mM": 1000, "1": 10}[variable["unit"]]
             assert variable["original_point_count"] == 30
             assert len(variable["times"]) <= 10
             assert variable["times"][0] == 0 and variable["times"][-1] == 29
@@ -984,7 +984,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
         )
         assert warning["count"] == 90
         assert warning["detail"] == [
-            {"metric": "mixed_unit_series", "units": [None, "g/L", "mg/L"]}
+            {"metric": "mixed_unit_series", "units": ["1", "g/L", "mM"]}
         ]
     finally:
         engine.dispose()

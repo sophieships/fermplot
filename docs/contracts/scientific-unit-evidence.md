@@ -225,3 +225,22 @@ written before it existed, so such rows stay withheld until their source is repr
 names that unit under `replaces`, as `canonical-unit-plan-20261027.json` does for `1` on
 `ph` and `od_600`; any other current unit still refuses. `RESOLVER_VERSION` is 5 from
 this amendment.
+
+## The workspace-admin unitless review is removed (2026-10-28)
+
+This supersedes "Workspace-admin unitless review (2026-10-10)" and the explicit
+dimensionless review in the opening rules. No route, service or interface creates
+review evidence for a single observation without a unit, and admission no longer reads
+`dimensionless` on a review. A row whose source gave no unit is admitted only through
+the mapping gate and the active plan's `absent_unit: adopt_canonical`, as "Absent units
+adopt the canonical unit only by plan (2026-10-28)" states; under `withhold` a
+technician declares the unit on the column mapping and reprocesses the source.
+
+Review evidence recorded earlier with `dimensionless: true` stays on its rows as
+written, but it admits nothing: such a row reads `reported_unit_missing` until its
+source is reprocessed into a generation with creation evidence. No backfill rewrites
+it. Operator readiness reviews keep their other rules and no longer write
+`dimensionless`. The restamp treats every row whose source reported no unit the same,
+whatever review it carries, since none of them is admitted under any canonical target.
+`RESOLVER_VERSION` stays 5: no scientific regression case admitted a row through the
+removed review.

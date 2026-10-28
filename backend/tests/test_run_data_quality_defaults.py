@@ -114,7 +114,7 @@ def test_default_run_data_read_excludes_bad_before_reduction(
         "descriptor": exclusions[0]["descriptor"],
         "run_id": run_id,
         "variable_name": METRIC_CODE,
-        "unit": None,
+        "unit": "1",
         "quality": "bad",
         "count": 1,
     }
@@ -146,7 +146,7 @@ def test_default_run_data_read_excludes_bad_before_reduction(
         "descriptor": exclusions[1]["descriptor"],
         "run_id": run_id,
         "variable_name": INVALIDATED_METRIC_CODE,
-        "unit": None,
+        "unit": "1",
         "quality": "bad",
         "count": 2,
     }
@@ -193,7 +193,7 @@ def test_default_comparison_read_excludes_bad(
         "descriptor": exclusions[0]["descriptor"],
         "run_id": run_id,
         "variable_name": METRIC_CODE,
-        "unit": None,
+        "unit": "1",
         "quality": "bad",
         "count": 1,
     }

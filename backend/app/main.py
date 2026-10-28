@@ -31,7 +31,6 @@ from app.api.endpoints import (
     capabilities,
     catalogue_status,
     data,
-    dimensionless_review,
     docs,
     experiments,
     experiment_design,
@@ -263,7 +262,6 @@ app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
-app.include_router(dimensionless_review.router, prefix="/api", tags=["metric-mappings"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
