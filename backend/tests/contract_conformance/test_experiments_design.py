@@ -10,6 +10,7 @@ from tests.contract_conformance._harness import (
     cases,
     check_case,
     operations,
+    operation_key,
     registered,
     settings,
 )
@@ -66,6 +67,18 @@ def test_experiments_design(operation, series_study, design_world, ids):
         snapshot_id=snapshot_id,
     )
     headers = authorized_headers(series_study.actor)
+    existing_ids = {values[0] for values in identifiers.values()} | {
+        str(experiment_id), str(series_study.experiment_id),
+        *(str(run_id) for run_id in series_study.run_ids),
+    }
+    for resource in ("factors", "design-units", "conditions"):
+        existing_ids.update(_reference_ids(client.get(
+            f"/api/experiments/{experiment_id}/{resource}"
+        ).json()))
+    known = (
+        ("undeclared-status", lambda case, response: _missing_resource(case, response, existing_ids)),
+        *KNOWN,
+    )
 
     def prepare(case, client):
         if case.method.upper() in {"POST", "PUT"}:
@@ -78,17 +91,17 @@ def test_experiments_design(operation, series_study, design_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     missing()
@@ -97,8 +110,26 @@ def test_experiments_design(operation, series_study, design_world, ids):
 
 
 
-def _missing_resource(case, response):
-    return response.status_code == 404 and response.json() == {"detail": {"code": "not_found"}}
+def _reference_ids(value):
+    if isinstance(value, dict):
+        identifiers = set()
+        for key, item in value.items():
+            if (key == "id" or key.endswith(("_id", "_ids"))) and isinstance(item, str):
+                identifiers.add(item)
+            identifiers.update(_reference_ids(item))
+        return identifiers
+    if isinstance(value, list):
+        return set().union(*(_reference_ids(item) for item in value))
+    return set()
+
+
+def _missing_resource(case, response, existing_ids):
+    if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
+        return False
+    references = _reference_ids(case.path_parameters or {})
+    references.update(_reference_ids(case.query or {}))
+    references.update(_reference_ids(case.body))
+    return bool(references - existing_ids)
 
 
 def _offset_overflow(case, response):
@@ -115,7 +146,7 @@ def _custom_validation(case, response):
     if not isinstance(detail, dict):
         return False
     code = detail.get("code")
-    if case.method in {"PUT", "POST"}:
+    if operation_key(case.operation) in BATCH_VALIDATION_OPERATIONS:
         return code == "design_validation_failed" and isinstance(detail.get("errors"), list)
     if case.operation.path.endswith("/design-units"):
         query = case.query or {}
@@ -123,8 +154,10 @@ def _custom_validation(case, response):
     return case.operation.path.endswith("/matrix") and code == "invalid_matrix_selection"
 
 
+BATCH_VALIDATION_OPERATIONS = {
+    operation_key(op) for op in OPERATIONS if op.method in {"put", "post"}
+}
 KNOWN = (
-    ("undeclared-status", _missing_resource),
     ("server-error", _offset_overflow),
     ("undeclared-status", _offset_overflow),
     ("body-schema", _custom_validation),
@@ -199,4 +232,11 @@ def test_pin_design_unit_filter_conflict(series_study, design_world):
 def test_pin_design_matrix_selection(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={"factor_version_ids": ""})
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: reference removal validation detail is an object; issue TBD")
+def test_pin_design_reference_remove_validation(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/{run_id}/remove"))
+    case, client = _pin_case(operation, series_study, design_world, body={"unknown": True})
     check_case(case, client)
