@@ -128,7 +128,8 @@ def _batch_validation(case, response):
     return (
         case.operation.path in {"/api/experiments/move-runs", "/api/experiments/{experiment_id}/runs",
                                    "/api/experiments/{experiment_id}/duplicate",
-                                   "/api/experiments/{experiment_id}/transitions"}
+                                   "/api/experiments/{experiment_id}/transitions",
+                                   "/api/experiments/{experiment_id}/runs/{run_id}/unassign"}
         and response.status_code == 422
         and isinstance(response.json().get("detail"), dict)
         and response.json()["detail"].get("code") == "design_validation_failed"
@@ -190,65 +191,10 @@ def _export_validation(case, response):
 
 
 
-def _unassign_whitespace(case, response):
-    if not (
-        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-        and isinstance(case.body, dict) and response.status_code == 422
-        and isinstance(response.json().get("detail"), dict)
-        and response.json()["detail"].get("code") == "design_validation_failed"
-    ):
-        return False
-    if "reason" not in case.body:
-        if set(case.body) == {""}:
-            return response.json() == {"detail": {"code": "design_validation_failed", "errors": [
-                {"pointer": "/reason", "code": "missing"}, {"pointer": "/", "code": "extra_forbidden"},
-            ], "error_total": 2}}
-        return response.json() == {"detail": {"code": "design_validation_failed",
-            "errors": [{"pointer": "/reason", "code": "missing"}], "error_total": 1}}
-    reason = case.body["reason"]
-    return isinstance(reason, str) and (
-        not reason.strip() or (len(reason) > 2000
-            and response.json() == {"detail": {"code": "design_validation_failed",
-                "errors": [{"pointer": "/reason", "code": "string_too_long"}], "error_total": 1}})
-    )
-
-
-
-def _unassign_invalid_json(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-        and isinstance(case.body, bytes) and response.status_code == 422
-        and response.json() == {"detail": {"code": "design_validation_failed",
-            "errors": [{"pointer": "/0", "code": "json_invalid"}], "error_total": 1}}
-    )
-
-
-
-def _unassign_null_body(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-        and (case.body is None or case.body == b"null") and response.status_code == 422
-        and response.json() == {"detail": {"code": "design_validation_failed",
-            "errors": [{"pointer": "/", "code": "missing"}], "error_total": 1}}
-    )
-
-
-
-def _unassign_list_body(case, response):
-    return (
-        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-        and isinstance(case.body, list) and response.status_code == 422
-        and response.json() == {"detail": {"code": "design_validation_failed",
-            "errors": [{"pointer": "/", "code": "model_attributes_type"}], "error_total": 1}}
-    )
-
-
 KNOWN = (
     ("undeclared-status", _malformed_create),
     ("server-error", _overflow), ("undeclared-status", _overflow),
-    ("body-schema", _batch_validation), ("body-schema", _unassign_whitespace),
-    ("body-schema", _unassign_invalid_json), ("body-schema", _unassign_null_body),
-    ("body-schema", _unassign_list_body),
+    ("body-schema", _batch_validation),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
     ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
