@@ -354,8 +354,10 @@ class DemoSeedApi:
             )
         return str(response.json()["status"])
 
-    def declare_origin(self, workspace_id: str, run_id: str, origin: datetime) -> Response:
-        """Declare the absolute time a run's elapsed hours count from."""
+    def declare_origin(
+        self, workspace_id: str, run_id: str, origin: datetime, key: str
+    ) -> Response:
+        """Declare the absolute time a run's elapsed hours count from, under ``key``."""
         return self._transport.send(
             "PATCH",
             self._url(f"/api/runs/{run_id}"),
@@ -363,6 +365,7 @@ class DemoSeedApi:
                 "Accept": "application/json",
                 "Content-Type": "application/json",
                 "X-Workspace-ID": workspace_id,
+                "Idempotency-Key": key,
             },
             body=json.dumps({"origin_ts_utc": origin.isoformat()}).encode("utf-8"),
         )
@@ -520,7 +523,7 @@ def _anchor(
             outcome.detail += f"  ingestion {status}"
             return
     origin = seed_time - timedelta(hours=run_duration_hours(path))
-    response = api.declare_origin(workspace_id, outcome.run_id, origin)
+    response = api.declare_origin(workspace_id, outcome.run_id, origin, str(uuid.uuid4()))
     if response.status != 200:
         outcome.state = "failed"
         outcome.detail += f"  anchoring refused: HTTP {response.status}: {response.detail()}"
