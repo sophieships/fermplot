@@ -187,7 +187,7 @@ def test_pin_audit_offset(operation, defect_class, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared missing experiment404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1573: undeclared missing experiment404")
 def test_pin_missing_query_experiment(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "responses", "experiment_id": str(uuid4())},
                           media_type="application/json", headers=authorized_headers(series_study.actor))
@@ -195,7 +195,7 @@ def test_pin_missing_query_experiment(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance setting value NUL returns500; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1593: setting JSONB value NUL returns500")
 def test_pin_setting_nul(defect_class, series_study, authed_client):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
@@ -209,7 +209,7 @@ def test_pin_setting_nul(defect_class, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance template incomplete422 body schema; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1594: incomplete template422 response schema")
 def test_pin_incomplete_template(operation, series_study, authed_client):
     case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body={"bindings": {}},
                           media_type="application/json", headers={**authorized_headers(series_study.actor),
