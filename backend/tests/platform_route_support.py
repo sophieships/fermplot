@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from threading import Thread
 from time import monotonic, sleep
 from uuid import uuid4
@@ -114,6 +114,14 @@ def before_call(monkeypatch, module, name: str, step: Callable[[], None]) -> Non
         return original(*args, **kwargs)
 
     monkeypatch.setattr(module, name, wrapped)
+
+
+def expiring_in_command(monkeypatch, module, actor: Principal) -> Principal:
+    """Return ``actor`` with a credential that expires while the command is still running."""
+    before_call(monkeypatch, module, "log_event", lambda: sleep(0.5))
+    return actor.model_copy(
+        update={"credential_expires_at": datetime.now(timezone.utc) + timedelta(milliseconds=300)}
+    )
 
 
 @contextmanager
