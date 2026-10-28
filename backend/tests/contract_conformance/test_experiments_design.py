@@ -342,7 +342,7 @@ def test_pin_design_matrix_missing_response(series_study, design_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix run returns 404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix run returns 404; #1573")
 def test_pin_design_matrix_missing_run(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
