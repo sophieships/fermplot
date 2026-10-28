@@ -41,6 +41,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.core
 
@@ -103,7 +104,7 @@ def _upload(
         "/api/upload",
         data=data,
         files={"file": (filename, io.BytesIO(csv.encode()), "text/csv")},
-        headers=headers,
+        headers=keyed(headers or {}),
     )
 
 

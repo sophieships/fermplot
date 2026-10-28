@@ -7,6 +7,13 @@ import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -16,12 +23,17 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { useIngestionCommand } from '@/hooks/use-ingestion-command';
 import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
+import type { UnitSummary } from '@/lib/validation/units.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { useCompatibleUnits } from '../hooks/use-compatible-units';
 import { useMappingCommand } from '../hooks/use-mapping-command';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 interface MappingReviewPanelProps {
   runId: string;
@@ -29,7 +41,13 @@ interface MappingReviewPanelProps {
 
 const MAPPINGS_PAGE_SIZE = 100;
 
-function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
+function UnitCell({
+  mapping,
+  children,
+}: {
+  mapping: MetricMapping;
+  children?: React.ReactNode;
+}): React.ReactElement {
   const label = {
     resolved: 'Resolved',
     absent: 'No unit assigned',
@@ -52,6 +70,52 @@ function UnitCell({ mapping }: { mapping: MetricMapping }): React.ReactElement {
         <div className="max-w-56 text-xs text-muted-foreground">
           Resolve the unit before reprocessing this source.
         </div>
+      )}
+      {children}
+    </div>
+  );
+}
+
+function unitLabel(unit: UnitSummary): string {
+  const symbol = formatUnitSymbol(unit.symbol) ?? unit.symbol;
+  return unit.name.toLowerCase() === unit.symbol.toLowerCase() ? symbol : `${symbol} (${unit.name})`;
+}
+
+function UnitPicker({
+  mapping,
+  disabled,
+  onConfirm,
+}: {
+  mapping: MetricMapping;
+  disabled: boolean;
+  onConfirm: (unitId: string) => void;
+}): React.ReactElement | null {
+  const units = useCompatibleUnits(mapping.current_metric?.code ?? null);
+  const [unitId, setUnitId] = useState('');
+  if (units.length === 0) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 pt-1">
+      <Select value={unitId} onValueChange={setUnitId} disabled={disabled}>
+        <SelectTrigger
+          size="sm"
+          className="w-40"
+          aria-label={`Unit for ${mapping.original_column}`}
+        >
+          <SelectValue placeholder="Set unit…" />
+        </SelectTrigger>
+        <SelectContent>
+          {units.map((unit) => (
+            <SelectItem key={unit.id} value={unit.id}>
+              {unitLabel(unit)}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {unitId && (
+        <Button size="sm" disabled={disabled} onClick={() => onConfirm(unitId)}>
+          Confirm and reprocess
+        </Button>
       )}
     </div>
   );
@@ -92,7 +156,12 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const [owedReprocess, setOwedReprocess] = useState<ReadonlySet<string>>(new Set());
+  const [lastReprocessId, setLastReprocessId] = useState<string | null>(null);
   const command = useMappingCommand();
+  const ingestion = useIngestionCommand();
+  const { principal } = useCurrentUser();
+  const canReview = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
 
   const latestLoad = useRef(0);
 
@@ -132,8 +201,42 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
     const updated = await write();
     setPendingId(null);
     if (updated === null) return;
-    setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
+    replaceRow(updated);
     setMessage(done);
+  }
+
+  function replaceRow(updated: MetricMapping) {
+    setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
+  }
+
+  async function confirmAndReprocess(mapping: MetricMapping, unitId: string) {
+    setPendingId(mapping.id);
+    setError(null);
+    setMessage(null);
+    const updated = await command.confirmWithUnit(mapping.id, unitId);
+    if (updated === null) {
+      setPendingId(null);
+      return;
+    }
+    replaceRow(updated);
+    await reprocess(updated);
+  }
+
+  async function reprocess(mapping: MetricMapping) {
+    setPendingId(mapping.id);
+    setLastReprocessId(mapping.id);
+    setMessage(null);
+    const job = await ingestion.reprocess(mapping.data_source_id);
+    setPendingId(null);
+    setOwedReprocess((current) => {
+      const next = new Set(current);
+      if (job === null) next.add(mapping.id);
+      else next.delete(mapping.id);
+      return next;
+    });
+    if (job !== null) {
+      setMessage(`${mapping.original_column} confirmed. Reprocessing the source.`);
+    }
   }
 
   const shownError = error ?? command.error;
@@ -187,7 +290,33 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                     />
                   </TableCell>
                   <TableCell>
-                    <UnitCell mapping={mapping} />
+                    <UnitCell mapping={mapping}>
+                      {canReview && owedReprocess.has(mapping.id) ? (
+                        <div className="space-y-1 pt-1">
+                          {lastReprocessId === mapping.id && ingestion.error && (
+                            <p role="alert" className="max-w-56 text-xs text-destructive">
+                              {ingestion.error}
+                            </p>
+                          )}
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={pendingId !== null}
+                            onClick={() => void reprocess(mapping)}
+                          >
+                            Retry reprocess
+                          </Button>
+                        </div>
+                      ) : (
+                        canReview && (
+                          <UnitPicker
+                            mapping={mapping}
+                            disabled={pendingId !== null}
+                            onConfirm={(unitId) => void confirmAndReprocess(mapping, unitId)}
+                          />
+                        )
+                      )}
+                    </UnitCell>
                   </TableCell>
                   <TableCell>{humanizeCode(mapping.resolution_method)}</TableCell>
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>

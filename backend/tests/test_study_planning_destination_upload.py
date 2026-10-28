@@ -442,6 +442,7 @@ def test_small_upload_reserves_its_own_size(planning, monkeypatch, tmp_path):
     )
     response = client.post(
         "/api/upload",
+        headers={"Idempotency-Key": str(uuid4())},
         data={"timezone": "UTC"},
         files={
             "file": (
