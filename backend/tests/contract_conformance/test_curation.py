@@ -178,8 +178,10 @@ NUL_PATHS = {
     "/api/curation/measurements/mark-suspect": ("reason",),
     "/api/curation/measurements/restore-quality": ("reason",),
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
+    "/api/curation/measurements/deviation-note": ("note",),
+    "/api/curation/measurements/{measurement_id}/edit-value": ("value_text",),
 }
-SELECTION_PATHS = [path for path in NUL_PATHS if "/measurements/" in path]
+SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("reason",)]
 KNOWN = (
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
@@ -246,10 +248,13 @@ def test_pin_malformed_body(operation, curation_world):
 def test_pin_storage_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
-    parameters = {}
+    parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
     if "data-sources" in path:
-        parameters["data_source_id"] = str(resources["data_source_id"])
         body = {"column_name": "\0", "measurement_type_code": "0", "reason": "0"}
+    elif "edit-value" in path:
+        body = {"reason": "0", "value_text": "\0"}
+    elif "deviation-note" in path:
+        body = {"measurement_ids": [str(resources["measurement_id"])], "note": "\0"}
     else:
         body = {"measurement_ids": [str(resources["measurement_id"])], "reason": "\0"}
     check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
