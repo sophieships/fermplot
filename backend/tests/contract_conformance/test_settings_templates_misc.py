@@ -74,26 +74,19 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
 
-    @settings
-    @given(case=cases(operation, identifiers, headers=headers))
-    def valid(case):
-        check_case(case, client, prepare=prepare, known=known)
-
-    @settings
-    @given(case=cases(operation, identifiers, missing=True, headers=headers))
-    def missing(case):
-        check_case(case, client, prepare=prepare, known=known)
-
-    @settings
-    @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
-    def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
-
-    valid()
+    passes = [(False, False)]
     if operation.path_parameters:
-        missing()
+        passes.append((True, False))
     if any(body.is_negatable for body in operation.body):
-        invalid()
+        passes.append((False, True))
+    for missing, invalid_body in passes:
+        @settings
+        @given(case=cases(operation, identifiers, missing=missing,
+                          invalid_body=invalid_body, headers=headers))
+        def exercise(case):
+            check_case(case, client, invalid_body=invalid_body, prepare=prepare, known=known)
+
+        exercise()
 
 
 @pytest.mark.xfail(strict=True, reason="#1555: invalid workspace selector response schema")
