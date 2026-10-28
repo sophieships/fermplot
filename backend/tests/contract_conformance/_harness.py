@@ -18,6 +18,7 @@ from hypothesis import HealthCheck, assume, settings as hypothesis_settings
 from hypothesis import strategies as st
 from schemathesis import checks
 from schemathesis.core import NOT_SET
+from schemathesis.core.failures import FailureGroup
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
 from schemathesis.specs.openapi import checks as openapi_checks
@@ -65,6 +66,11 @@ def authed_client(api_client, study, principal=None):
     return api_client(principal=principal or study.actor, raise_server_exceptions=False)
 
 
+def authorized_headers(principal, *, authorization="", api_key=""):
+    return {"X-Workspace-ID": str(principal.workspace_id),
+            "X-API-Key": api_key, "authorization": authorization}
+
+
 def identifier_choices(study, **extra):
     existing = {
         "experiment_id": study.experiment_id,
@@ -82,7 +88,7 @@ def identifier_choices(study, **extra):
 
 
 @st.composite
-def cases(draw, operation, ids=None, *, missing=False, invalid_body=False):
+def cases(draw, operation, ids=None, *, missing=False, invalid_body=False, headers=None):
     path_parameters = {}
     for parameter in operation.path_parameters:
         if ids and parameter.name in ids:
@@ -90,7 +96,7 @@ def cases(draw, operation, ids=None, *, missing=False, invalid_body=False):
     if missing:
         unmapped = {parameter.name for parameter in operation.path_parameters} - path_parameters.keys()
         assert not unmapped, f"Missing real/missing identifier pairs for: {sorted(unmapped)}"
-    positive = draw(operation.as_strategy(path_parameters=path_parameters or None))
+    positive = draw(operation.as_strategy(path_parameters=path_parameters or None, headers=headers))
     if not invalid_body:
         return positive
     negative = draw(
@@ -216,11 +222,11 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
     for cls, check in CHECKS:
         try:
             case.validate_response(response, checks=[check])
-        except AssertionError as error:
+        except FailureGroup as error:
             failures.append((cls, str(error)))
     definition = case.operation.responses.find_by_status_code(response.status_code)
     if definition is not None:
-        missing = [name for name in definition.headers if name not in response.headers]
+        missing = [name for name, _ in definition.headers.items() if name not in response.headers]
         if missing:
             failures.append(("header-schema", f"Missing declared response headers: {missing}"))
     if invalid_body and 200 <= response.status_code < 300:

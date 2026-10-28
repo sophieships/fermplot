@@ -7,7 +7,7 @@ from uuid import uuid4
 from tests.artifact_fixtures import build_study
 
 from tests.contract_conformance._harness import (
-    cases, check_case, operations, registered, settings,
+    authorized_headers, cases, check_case, operations, registered, settings,
 )
 
 pytestmark = pytest.mark.integration
@@ -20,6 +20,7 @@ OPERATIONS = operations(tag="runs")
 def test_lane(operation, series_study, authed_client, ids, tmp_path):
     client = authed_client(series_study)
     identifiers = ids(series_study)
+    headers = authorized_headers(series_study.actor)
     def prepare(case, client):
         if case.method == "DELETE":
             target = build_study(client, series_study.engine, series_study.actor,
@@ -31,17 +32,17 @@ def test_lane(operation, series_study, authed_client, ids, tmp_path):
             case.headers["If-Match"] = client.get(path).headers["ETag"]
 
     @settings
-    @given(case=cases(operation, identifiers))
+    @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
         check_case(case, client, prepare=prepare)
 
     @settings
-    @given(case=cases(operation, identifiers, missing=True))
+    @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         check_case(case, client)
 
     @settings
-    @given(case=cases(operation, identifiers, invalid_body=True))
+    @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
         check_case(case, client, invalid_body=True, prepare=prepare)
 
