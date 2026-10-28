@@ -26,7 +26,9 @@ def auth_world(guarded_database, jwt_session_mode, monkeypatch):
     """Seed development context and a read-only demo account in guarded Postgres."""
     engine = create_engine(guarded_database.database_url)
     with Session(engine) as db:
-        seed_development(db)
+        with monkeypatch.context() as seed_environment:
+            seed_environment.setenv("ENV", "development")
+            seed_development(db)
         demo = User(email=f"demo-{uuid4().hex}@example.com", display_name="Demo", is_active=True)
         db.add(demo)
         db.flush()
