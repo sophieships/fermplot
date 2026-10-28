@@ -1,5 +1,6 @@
 """Golden-contract coverage for settings, templates and administrative queries."""
 
+from urllib.parse import unquote
 from uuid import UUID, uuid4
 
 import pytest
@@ -86,7 +87,7 @@ def _setting_nul(case, response):
 
 def _template_slots(case, response):
     if (case.operation.path not in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}
-            or (case.path_parameters or {}).get("key") != "run-comparison:v1"
+            or unquote((case.path_parameters or {}).get("key", "")) != "run-comparison:v1"
             or response.status_code != 422):
         return False
     detail = response.json().get("detail")
@@ -121,10 +122,21 @@ def _setting_parser(case, response):
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
+def _duplicate_query_quality(case, response):
+    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
+            or not isinstance(case.body, dict) or case.body.get("kind") != "series"
+            or response.status_code != 422
+            or response.json() != {"detail": {"code": "invalid_scientific_query"}}):
+        return False
+    quality = case.body.get("quality")
+    return (isinstance(quality, list) and all(isinstance(value, str) for value in quality)
+            and len(quality) != len(set(quality)))
+
+
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
          ("undeclared-status", _audit_overflow), ("body-schema", _template_slots),
          ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
-         ("undeclared-status", _audit_target_nul), ("undeclared-status", _setting_parser))
+         ("undeclared-status", _audit_target_nul), ("undeclared-status", _setting_parser), ("body-schema", _duplicate_query_quality))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -275,4 +287,15 @@ def test_pin_unknown_template_slot(operation, series_study, authed_client):
                           body={"bindings": {"experiment_id": str(uuid4())}},
                           media_type="application/json", headers={**authorized_headers(series_study.actor),
                                                                   "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: duplicate query quality422; issue TBD")
+def test_pin_duplicate_query_quality(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "series", "run_ids": [str(series_study.run_ids[0])],
+                               "series_representation": "acquisition-v1", "quality": ["bad", "bad"]},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
     check_case(case, authed_client(series_study))
