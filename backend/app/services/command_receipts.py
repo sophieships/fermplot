@@ -20,6 +20,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.env import env_int
+from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal, RefusalKind
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
@@ -55,7 +56,6 @@ UNGATED_OPERATIONS = frozenset(
 )
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
-_TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
 _DEADLOCK_SQLSTATE = "40P01"
 
 
@@ -130,12 +130,6 @@ def advisory_lock_key(*parts: object) -> int:
     # Length-prefixed so ("a|b", "c") and ("a", "b|c") cannot collide as a joined string would.
     payload = "".join(f"{len(part)}:{part}" for part in (str(item) for item in parts))
     return signed_lock_key(payload.encode())
-
-
-def is_bounded_wait_error(exc: BaseException) -> bool:
-    """Return whether a database error is a lock or statement timeout."""
-    origin = getattr(exc, "orig", exc)
-    return getattr(origin, "sqlstate", None) in _TIMEOUT_SQLSTATES
 
 
 def is_command_busy_error(exc: BaseException) -> bool:
