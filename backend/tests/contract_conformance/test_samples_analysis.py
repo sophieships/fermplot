@@ -150,16 +150,15 @@ def _sample_time_source_length(case, response):
             and response.status_code == 500 and response.text == "Internal Server Error")
 
 
+def _sample_name_nul(case, response):
+    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+            and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
+            and response.status_code == 500 and response.text == "Internal Server Error")
+
+
 KNOWN = (
     ("undeclared-status", _invalid_utf8),
-    ("server-error", lambda case, response: (
-        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-        and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
-        and response.status_code == 500 and response.text == "Internal Server Error")),
-    ("undeclared-status", lambda case, response: (
-        operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-        and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
-        and response.status_code == 500 and response.text == "Internal Server Error")),
+    ("server-error", _sample_name_nul), ("undeclared-status", _sample_name_nul),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
     ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
