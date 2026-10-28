@@ -75,7 +75,7 @@ def known_artifact_defect(case, response, study, identifiers):
                 return isinstance(query, dict) and query.get("condition_kind") is None and (query.get("factor_version_ids") == [] or isinstance(query.get("factor_version_ids"), list) or (isinstance(query.get("sort"), dict) and query["sort"].get("kind") == "factor"))
             return isinstance(spec, dict) and spec.get("kind") == "kpi:v1" and spec.get("statistic") in {"below_range_count", "within_range_count", "above_range_count"} and spec.get("block_label") is None
         if key == "POST /api/artifacts/{artifact_id}/refresh":
-            return case.body == {"": None} or (isinstance(case.body, bytes) and body_is_invalid(case)) or (isinstance(case.body, dict) and "preparation" in case.body and any(not definition.is_valid({"preparation": case.body["preparation"]}) for definition in case.operation.body))
+            return (isinstance(case.body, dict) and set(case.body) == {""}) or (isinstance(case.body, bytes) and body_is_invalid(case)) or (isinstance(case.body, dict) and "preparation" in case.body and any(not definition.is_valid({"preparation": case.body["preparation"]}) for definition in case.operation.body))
         if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict):

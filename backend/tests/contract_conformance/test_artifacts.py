@@ -279,10 +279,10 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     pytest.param("preview-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview nonempty factors; #1606")),
     pytest.param("refresh-zero-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: zero preparation; #1606")),
     pytest.param("version-block-sort-with-response", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing sorts; #1606")),
-    pytest.param("create-kpi-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI treatment grouping; issue TBD")),
-    pytest.param("preview-two-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor list; issue TBD")),
-    pytest.param("refresh-empty-field", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown refresh field; issue TBD")),
-    pytest.param("version-block-sort-with-legacy-direction", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing direction; issue TBD")),
+    pytest.param("create-kpi-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI treatment grouping; #1606")),
+    pytest.param("preview-two-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor list; #1606")),
+    pytest.param("refresh-empty-field", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown refresh field; #1606")),
+    pytest.param("version-block-sort-with-legacy-direction", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing direction; #1606")),
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
