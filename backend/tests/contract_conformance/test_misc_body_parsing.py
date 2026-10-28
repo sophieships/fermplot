@@ -45,7 +45,7 @@ def test_pin_template_parser_branches(suffix, payload, series_study, authed_clie
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: query parser400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: query parser400; #1561")
 def test_pin_query_parser(operation, series_study, authed_client):
     case = operation.Case(body=b"\x80", media_type="application/json",
                           headers=authorized_headers(series_study.actor))
