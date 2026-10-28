@@ -1,33 +1,55 @@
-"""The 2026-10-27 bootstrap plan gives a freshly seeded catalogue the migrated canonical units."""
+"""The 2026-10-27 bootstrap plan gives a catalogue the pH and AU units a pilot plan adopts."""
 
+from datetime import datetime, timezone
 from pathlib import Path
 
 import pytest
+from sqlalchemy import select
 
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
-from app.models.domain import MeasurementType, Unit
+from app.models.domain import MeasurementType, Unit, UnitAlias
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.pilot_catalogue_plans import active_plan, register_pilot_plan
+from app.services.scientific_catalog import unit_evidence_fingerprints
 
 PLAN = Path(__file__).resolve().parents[2] / "docs/ops/canonical-unit-plan-20261027.json"
 PREVIOUS_PLAN = PLAN.with_name("canonical-unit-plan-20260905.json")
 
 
-def _adopt(path: Path) -> dict:
-    plan = CanonicalUnitPlan.model_validate_json(path.read_text())
+def _adopt(plan: CanonicalUnitPlan) -> dict:
     with SessionLocal() as db:
         report = adopt_canonical_units(db, plan, actor="bootstrap plan test", apply=True)
         db.commit()
     return report
 
 
-@pytest.mark.integration
-def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(requires_postgres):
+def _file(path: Path) -> CanonicalUnitPlan:
+    return CanonicalUnitPlan.model_validate_json(path.read_text())
+
+
+def _defaults(*codes: str) -> dict[str, str]:
+    with SessionLocal() as db:
+        return dict(
+            db.query(MeasurementType.code, Unit.symbol)
+            .join(Unit, Unit.id == MeasurementType.default_unit_id)
+            .filter(MeasurementType.code.in_(codes))
+        )
+
+
+def _bootstrap() -> None:
     with SessionLocal() as db:
         seed_metrics(db)
+    _adopt(_file(PREVIOUS_PLAN))
 
-    _adopt(PREVIOUS_PLAN)
-    report = _adopt(PLAN)
+
+@pytest.mark.integration
+def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(requires_postgres):
+    _bootstrap()
+
+    report = _adopt(_file(PLAN))
 
     assert report["catalog_changes"] == [
         {"code": "airflow_lpm", "unit": "L/min"},
@@ -37,12 +59,64 @@ def test_the_plans_apply_in_bootstrap_order_and_the_second_repeats_as_a_no_op(re
         {"code": "ph", "unit": "pH"},
         {"code": "sampled_volume", "unit": "L"},
     ]
+    assert _defaults("ph", "od_600") == {"od_600": "AU", "ph": "pH"}
+    assert _adopt(_file(PLAN))["catalog_changes"] == []
+
+
+@pytest.mark.integration
+def test_the_plan_replaces_a_unit_1_it_names_and_refuses_any_other_unit(requires_postgres):
+    _bootstrap()
+    _adopt(CanonicalUnitPlan(workspace_scope="all", units={"od_600": "%", "ph": "1"}))
+
+    with pytest.raises(ValueError, match="od_600 already has another canonical unit"):
+        _adopt(_file(PLAN))
+    assert _defaults("ph", "od_600") == {"od_600": "%", "ph": "1"}
+
+    _adopt(CanonicalUnitPlan(workspace_scope="all", units={"od_600": "1"},
+                             replaces={"od_600": "%"}))
+    report = _adopt(_file(PLAN))
+
+    changes = {change["code"]: change for change in report["catalog_changes"]}
+    assert (changes["ph"], changes["od_600"]) == (
+        {"code": "ph", "unit": "pH", "replaced": "1"},
+        {"code": "od_600", "unit": "AU", "replaced": "1"},
+    )
+    assert _defaults("ph", "od_600") == {"od_600": "AU", "ph": "pH"}
+
+
+@pytest.mark.integration
+def test_a_pilot_plan_adopting_ph_and_au_registers_and_activates_on_the_bootstrapped_catalogue(
+    requires_postgres,
+):
+    _bootstrap()
+    _adopt(_file(PLAN))
+    rules = {"ph": "adopt_canonical", "od_600": "adopt_canonical", "glucose": "withhold"}
     with SessionLocal() as db:
-        defaults = {
-            code: symbol
-            for code, symbol in db.query(MeasurementType.code, Unit.symbol)
-            .join(Unit, Unit.id == MeasurementType.default_unit_id)
-            .filter(MeasurementType.code.in_(("ph", "od_600")))
-        }
-    assert defaults == {"od_600": "AU", "ph": "pH"}
-    assert _adopt(PLAN)["catalog_changes"] == []
+        metrics = db.scalars(select(MeasurementType)).all()
+        approved = [metric for metric in metrics if metric.code in rules]
+        for metric in approved:
+            metric.is_reviewed = True
+        db.flush()
+        plan = PilotCataloguePlan(
+            schema_version=2,
+            expected_catalogue_digest=catalogue_snapshot(
+                metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
+            )["catalogue_digest"],
+            reviewer="Bootstrap plan fixture",
+            reviewed_at=datetime.now(timezone.utc),
+            metrics=[{
+                "metric_id": metric.id, "canonical_unit_id": metric.default_unit_id,
+                "absent_unit": rules[metric.code], "source_unit_ids": [metric.default_unit_id],
+                "rationale": f"{metric.code}: synthetic bootstrap approval",
+            } for metric in approved],
+        )
+        registration, report = register_pilot_plan(
+            db, plan=plan, operator="bootstrap plan test", activate=True
+        )
+        db.commit()
+        assert report["ready"], report["issues"]
+        assert active_plan(db).registration.id == registration.id
+        adopted = unit_evidence_fingerprints(db).adopt_canonical
+        symbols = {metric.code: db.get(Unit, metric.default_unit_id).symbol
+                   for metric in approved if str(metric.id) in adopted}
+    assert symbols == {"od_600": "AU", "ph": "pH"}

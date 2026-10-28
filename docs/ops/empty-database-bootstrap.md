@@ -67,9 +67,9 @@ docker cp pilot-plan.json "$(fp ps -q backend)":/tmp/
 fp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "Sophie"
 ```
 
-Rate-type responses also need #850. A workspace admin can release withheld pH and OD600
-observations only after the plan approves them as dimensionless
-(`docs/ops/pilot-catalogue.md`, "Approving pH and OD600 as unitless").
+Rate-type responses also need #850. pH and OD600 observations that report no unit are
+admitted only when the plan approves those metrics with `absent_unit: adopt_canonical`
+(`docs/ops/pilot-catalogue.md`, "Absent units").
 
 Any later image whose metric catalogue differs stales the registration and withholds
 every series ingested under the old catalogue (#858). After such a deploy: regenerate,

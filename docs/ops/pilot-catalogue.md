@@ -8,17 +8,24 @@ The command never changes catalogue definitions or workspace observations.
 Review the relevant metric meanings, basis and method together with their exact
 unit ratios and aliases. Supply a JSON plan with these fields:
 
-- `schema_version`: integer `1`.
+- `schema_version`: integer `2`.
 - `expected_catalogue_digest`: the digest from the inspected snapshot.
 - `reviewer` and `reviewed_at`: the actual reviewer and a timezone-qualified instant.
 - `metrics`: an explicit list of metric approvals. Each names `metric_id`,
-  `canonical_unit_id`, `dimensionless`, `source_unit_ids`, and a nonblank `rationale`.
-  Optional `conversions` contain `source_unit_id`, decimal-string `input_value`
-  and independently determined decimal-string `expected_value`.
+  `canonical_unit_id`, `absent_unit` (`withhold` or `adopt_canonical`),
+  `source_unit_ids`, and a nonblank `rationale` that records why the absent-unit rule
+  holds for the metric. Optional `conversions` contain `source_unit_id`,
+  decimal-string `input_value` and independently determined decimal-string
+  `expected_value`.
 
-An absent canonical target requires explicit dimensionless approval and cannot
-also approve unit-bearing sources. Do not infer molecular mass, dissolved-oxygen
-basis, wet/dry corrections or dilution from compatible dimensions.
+Every approval names the metric's canonical unit. A plan carrying `dimensionless` is
+refused with `dimensionless_approval_removed`, naming the approval and the value. Do not
+infer molecular mass, dissolved-oxygen basis, wet/dry corrections or dilution from
+compatible dimensions.
+
+A registration written under schema version `1` stays stored and audited, but reads as
+inactive: response work refuses with `pilot_plan_inactive` until a schema-2 plan is
+registered and activated.
 
 Validate with `make pilot-catalogue CATALOGUE_ARGS='--plan /absolute/path/plan.json'`.
 The command reports the pinned definitions, approval digest and concrete issues,
@@ -48,38 +55,40 @@ An identical plan reuses its registration. There is no HTTP route for this and n
 plan; the command exits nonzero and writes nothing when validation finds issues. Any
 catalogue change stales every registration; review, register and activate again.
 
-## Approving pH and OD600 as unitless
+## Absent units
 
-pH and OD600 sources usually report no unit, so their observations are withheld with
-`reported_unit_missing`. A workspace admin can confirm a run's withheld pH or OD600
-observations from its Data tab, but only for metrics the active plan approves as
-dimensionless; the tab offers no review for any other metric
-([contract](../contracts/scientific-unit-evidence.md)). To allow it, the reviewing
-scientist adds one approval per metric to the deployment's plan, with the metric IDs
-from the snapshot:
+pH and OD600 sources usually report no unit. Ingestion then records the metric's
+canonical unit as an assumed default (`unit_origin: metric_default`), and the observation
+is withheld with `reported_unit_missing` unless the active plan approves the metric with
+`absent_unit: adopt_canonical`. An adopted observation is admitted only when its mapping
+is exact or confirmed; an unconfirmed fuzzy mapping stays `mapping_unconfirmed`
+([contract](../contracts/scientific-unit-evidence.md)).
 
-```json
-{"metric_id": "<ph id>", "canonical_unit_id": null, "dimensionless": true, "source_unit_ids": [], "rationale": "pH is a logarithmic activity scale with no unit."}
-{"metric_id": "<od_600 id>", "canonical_unit_id": null, "dimensionless": true, "source_unit_ids": [], "rationale": "OD600 is an absorbance, a ratio with no unit."}
-```
-
-Both metrics must be active, reviewed and numeric, with no default unit; validation
-reports `metric_unavailable` or `canonical_target_mismatch` otherwise. Keep the plan's
-other approvals, set `reviewer` and `reviewed_at` for this review, validate, then
-register and activate it with the commands above. Activation replaces the previously
-active registration.
-
-A deployment that applied [canonical-unit-plan-20261014.json](canonical-unit-plan-20261014.json)
-gives both metrics the default unit `1`. Their approvals then name that unit instead:
+Give pH and OD600 their canonical units first: on a catalogue whose `ph` and `od_600`
+carry unit `1`, [canonical-unit-plan-20261027.json](canonical-unit-plan-20261027.json)
+replaces it with `pH` and `AU` through its `replaces` entries. It refuses any other
+current unit. Then approve the two metrics with the IDs from the snapshot:
 
 ```json
-{"metric_id": "<ph id>", "canonical_unit_id": "<unit 1 id>", "dimensionless": false, "source_unit_ids": ["<unit 1 id>"], "rationale": "pH: canonical unit 1."}
+{"metric_id": "<ph id>", "canonical_unit_id": "<pH id>", "absent_unit": "adopt_canonical", "source_unit_ids": ["<pH id>"], "rationale": "pH is its own scale; a pH column that names no unit reports pH."}
+{"metric_id": "<od_600 id>", "canonical_unit_id": "<AU id>", "absent_unit": "adopt_canonical", "source_unit_ids": ["<AU id>"], "rationale": "OD600 is an absorbance; a column that names no unit reports AU. Dilution and path length are not recorded, so values compare only within one instrument and protocol."}
 ```
 
-Observations reported in unit `1` are admitted. Observations that report no unit stay
-withheld as `reported_unit_missing`, and the Data tab no longer offers the unitless
-review for these metrics, because the plan no longer approves them as dimensionless.
-Unitless reviews recorded before the change no longer admit their rows.
+Every other metric is approved with `absent_unit: withhold`, and its rationale says why a
+missing unit cannot be assumed:
+
+| Metrics | Why a missing unit stays withheld |
+| --- | --- |
+| Concentrations (`glucose`, `product_concentration`, `acetate_conc`, `ammonia_conc` and the other `_conc` metrics) | Sources report mass and molar bases on several scales; the scale is not knowable from the header. |
+| Percent metrics (`do`, `co2_percent`, `o2_percent`, `viability_percent`, `yield`) | A percent can be a fraction or a percentage of different references; `%` is not `1`. |
+| `foam_proxy` | It has no canonical unit, so it cannot be approved. |
+| Everything else | Its canonical unit is one of several a source may use. |
+
+Keep the plan's other approvals, set `reviewer` and `reviewed_at` for this review,
+validate, then register and activate it with the commands above. Activation replaces
+the previously active registration. Changing a metric's `absent_unit` changes the plan,
+so retained response results report `plan_changed` until recomputed; no observation is
+reprocessed.
 
 ## Activating rate results
 
