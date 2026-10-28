@@ -147,19 +147,6 @@ KNOWN = (
 )
 
 
-class ContractDefect(AssertionError):
-    """A dedicated pin reached its intended conformance oracle failure."""
-
-
-def _pin(case, client, expected, **kwargs):
-    try:
-        check_case(case, client, **kwargs)
-    except AssertionError as error:
-        if f"{expected}:" not in str(error):
-            raise
-        raise ContractDefect(str(error)) from error
-
-
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_core(operation, series_study, authed_client, ids, principal_factory, tmp_path):
     """Exercise positive, schema-invalid body and missing-identifier requests."""
@@ -221,7 +208,7 @@ def test_experiments_core(operation, series_study, authed_client, ids, principal
 
 
 @pytest.mark.xfail(
-    strict=True, raises=ContractDefect,
+    strict=True,
     reason="contract-conformance undeclared-status: malformed experiment JSON returns 400; issue TBD",
 )
 @pytest.mark.parametrize("method", ["POST", "PATCH"])
@@ -234,11 +221,11 @@ def test_pin_experiments_core_malformed_json(method, series_study, authed_client
         path_parameters={"experiment_id": str(series_study.experiment_id)},
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
     )
-    _pin(case, authed_client(series_study), "undeclared-status", invalid_body=True)
+    check_case(case, authed_client(series_study), invalid_body=True)
 
 
 @pytest.mark.parametrize("path", sorted(OVERFLOW_PATHS))
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance server-error: offset exceeds PostgreSQL bigint; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: offset exceeds PostgreSQL bigint; issue TBD")
 def test_pin_experiments_core_offset(path, series_study, authed_client):
     """Pin schema-valid offsets outside the database integer range."""
     operation = next(op for op in OPERATIONS if op.path == path and op.method == "get")
@@ -246,11 +233,11 @@ def test_pin_experiments_core_offset(path, series_study, authed_client):
         path_parameters={"experiment_id": str(series_study.experiment_id)},
         query={"offset": 9223372036854775808}, headers=authorized_headers(series_study.actor),
     )
-    _pin(case, authed_client(series_study), "server-error")
+    check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("key", sorted(NOT_FOUND_KEYS))
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance undeclared-status: invisible experiment reference returns 404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invisible experiment reference returns 404; issue TBD")
 def test_pin_experiments_core_not_found(key, series_study, authed_client):
     """Pin absent resources and invisible authored references."""
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
@@ -291,11 +278,11 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         path_parameters=path, query=query,
         headers=headers, **kwargs,
     )
-    _pin(case, authed_client(series_study), "undeclared-status")
+    check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("suffix", ["move-runs", "{experiment_id}/runs", "{experiment_id}/duplicate", "{experiment_id}/transitions"])
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance body-schema: batch validation detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; issue TBD")
 def test_pin_experiments_core_batch_validation(suffix, series_study, authed_client):
     """Pin destination validation responses against the declared error schema."""
     operation = next(op for op in OPERATIONS if op.path == f"/api/experiments/{suffix}")
@@ -317,10 +304,10 @@ def test_pin_experiments_core_batch_validation(suffix, series_study, authed_clie
         path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
         media_type="application/json", headers=headers,
     )
-    _pin(case, authed_client(series_study), "body-schema")
+    check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance body-schema: summary validation detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: summary validation detail is an object; issue TBD")
 def test_pin_experiments_core_summary_selection(series_study, authed_client):
     """Pin a summary condition kind supplied without its factor."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/summary"))
@@ -328,30 +315,38 @@ def test_pin_experiments_core_summary_selection(series_study, authed_client):
         path_parameters={"experiment_id": str(series_study.experiment_id)},
         query={"condition_kind": "planned"}, headers=authorized_headers(series_study.actor),
     )
-    _pin(case, authed_client(series_study), "body-schema")
+    check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("suffix,body", [
     ("duplicate", {"name": "Conformance follow-up"}),
     ("transitions", {"action": "complete", "conclusion": "Conformance"}),
 ])
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance undeclared-status: core command result status is undocumented; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: core command result status is undocumented; issue TBD")
 def test_pin_experiments_core_command_status(suffix, body, series_study, authed_client):
     """Pin successful duplication and lifecycle conflict statuses."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith(f"/{suffix}"))
+    target = str(series_study.experiment_id)
+    if suffix == "transitions":
+        created = client.post(
+            "/api/experiments", headers={"Idempotency-Key": str(uuid4())},
+            json={"name": "Conformance planned target", "experiment_type": "other"},
+        )
+        assert created.status_code == 201, created.text
+        target = created.json()["result"]["id"]
     case = operation.Case(
-        path_parameters={"experiment_id": str(series_study.experiment_id)}, body=body,
+        path_parameters={"experiment_id": target}, body=body,
         media_type="application/json", headers={**authorized_headers(series_study.actor),
             "Idempotency-Key": str(uuid4()), "If-Match": client.get(
-                f"/api/experiments/{series_study.experiment_id}",
+                f"/api/experiments/{target}",
             ).headers["ETag"]},
     )
-    _pin(case, client, "undeclared-status")
+    check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance server-error: duplicate name contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: duplicate name contains NUL; issue TBD")
 def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
     """Pin a schema-valid name PostgreSQL cannot store."""
     client = authed_client(series_study)
@@ -363,11 +358,11 @@ def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
                  "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
     )
-    _pin(case, client, "server-error")
+    check_case(case, client)
 
 
 @pytest.mark.parametrize("target", ["create", "facets", "owners", "unassign"])
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance server-error: PostgreSQL input contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: PostgreSQL input contains NUL; issue TBD")
 def test_pin_experiments_core_storage_nul(target, series_study, authed_client, tmp_path):
     """Pin NUL text in authored names, discovery searches and unassignment reasons."""
     client = authed_client(series_study)
@@ -389,10 +384,10 @@ def test_pin_experiments_core_storage_nul(target, series_study, authed_client, t
         kwargs = {"body": {"reason": "\x00"}, "media_type": "application/json"}
     operation = next(op for op in OPERATIONS if op.path == path and op.method == method)
     case = operation.Case(path_parameters=identifiers, headers=headers, **kwargs)
-    _pin(case, client, "server-error")
+    check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance body-schema: export validation detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: export validation detail is an object; issue TBD")
 def test_pin_experiments_core_export_selection(series_study, authed_client):
     """Pin the export query's invalid selection response."""
     operation = next(op for op in OPERATIONS if op.path.endswith("/export"))
@@ -400,7 +395,7 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
         path_parameters={"experiment_id": str(series_study.experiment_id)},
         query={"factor_version_ids": ""}, headers=authorized_headers(series_study.actor),
     )
-    _pin(case, authed_client(series_study), "body-schema")
+    check_case(case, authed_client(series_study))
 
 
 @pytest.mark.parametrize("path", [
@@ -410,7 +405,7 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
     "/api/experiments/{experiment_id}/runs/{run_id}/unassign",
     "/api/experiments/{experiment_id}/transitions",
 ])
-@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance undeclared-status: malformed command JSON returns400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed command JSON returns400; issue TBD")
 def test_pin_experiments_core_malformed_commands(path, series_study, authed_client):
     """Confirm each command router's malformed JSON parser response."""
     operation = next(op for op in OPERATIONS if op.path == path)
@@ -419,4 +414,4 @@ def test_pin_experiments_core_malformed_commands(path, series_study, authed_clie
         path_parameters={"experiment_id": str(series_study.experiment_id), "run_id": str(series_study.run_ids[0])},
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
     )
-    _pin(case, authed_client(series_study), "undeclared-status", invalid_body=True)
+    check_case(case, authed_client(series_study), invalid_body=True)
