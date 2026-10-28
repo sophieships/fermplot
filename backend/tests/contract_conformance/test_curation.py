@@ -7,14 +7,13 @@ from hypothesis import given
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Measurement, MetricMapping
+from app.models.domain import DataSource, Measurement, MeasurementType, MetricMapping
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
     operations,
-    operation_key,
     registered,
     settings,
 )
@@ -61,6 +60,12 @@ def test_curation(operation, curation_world, ids):
     study, client, resources = curation_world
     identifiers = ids(study, **resources)
     headers = authorized_headers(study.actor)
+    with Session(study.engine) as db:
+        measurement_ids = {str(value) for value in db.scalars(select(Measurement.id))}
+        metric_codes = set(db.scalars(select(MeasurementType.code).where(MeasurementType.is_active)))
+    known = (("undeclared-status", lambda case, response: _not_found(
+        case, response, identifiers, measurement_ids, metric_codes
+    )), *KNOWN)
 
     def prepare(case, _client):
         case.headers = keyed(case.headers or {})
@@ -70,17 +75,17 @@ def test_curation(operation, curation_world, ids):
     def valid(case):
         if isinstance(case.body, dict) and "measurement_ids" in case.body:
             case.body["measurement_ids"] = [str(resources["measurement_id"])]
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
@@ -93,10 +98,25 @@ def _operation(path):
     return next(operation for operation in OPERATIONS if operation.path == path)
 
 
-def _not_found(case, response):
-    return (operation_key(case.operation) in NOT_FOUND_OPERATIONS
-            and response.status_code == 404
-            and response.json() == {"detail": {"code": "not_found"}})
+def _not_found(case, response, identifiers, measurement_ids, metric_codes):
+    if (response.status_code != 404
+            or response.json() != {"detail": {"code": "not_found"}}):
+        return False
+    parameters = case.path_parameters or {}
+    if any(value == identifiers[name][1] for name, value in parameters.items()):
+        return True
+    if any(value != identifiers[name][0] for name, value in parameters.items()):
+        return False
+    if not isinstance(case.body, dict):
+        return False
+    if "remap" in case.operation.path:
+        code = case.body.get("measurement_type_code")
+        column = case.body.get("column_name")
+        return ((isinstance(code, str) and code not in metric_codes)
+                or (isinstance(column, str) and column != "fixture_probe"))
+    selected = case.body.get("measurement_ids")
+    return (isinstance(selected, list)
+            and any(isinstance(value, str) and value not in measurement_ids for value in selected))
 
 
 def _reversed_conflict(case, response):
@@ -153,7 +173,6 @@ def _oversized_offset(case, response):
             and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
 
 
-NOT_FOUND_OPERATIONS = {operation_key(operation) for operation in OPERATIONS}
 NUL_PATHS = {
     "/api/curation/measurements/mark-invalid": ("reason",),
     "/api/curation/measurements/mark-suspect": ("reason",),
@@ -162,7 +181,6 @@ NUL_PATHS = {
 }
 SELECTION_PATHS = [path for path in NUL_PATHS if "/measurements/" in path]
 KNOWN = (
-    ("undeclared-status", _not_found),
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
     *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _nonnumeric_edit, _oversized_offset)
