@@ -29,14 +29,16 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
     client = authed_client(series_study, actor)
-    phase = client.post(
-        f"/api/runs/{series_study.run_ids[0]}/phases",
-        headers={"Idempotency-Key": str(uuid4())},
-        json={"phase_type": "production", "start_time_hours": 0},
-    )
-    assert phase.status_code == 201, phase.text
-    identifiers = ids(series_study, phase_id=phase.json()["result"]["id"])
     headers = authorized_headers(actor)
+    identifiers = ids(series_study)
+    if any(parameter.name == "phase_id" for parameter in operation.path_parameters):
+        phase = client.post(
+            f"/api/runs/{series_study.run_ids[0]}/phases",
+            headers={**headers, "Idempotency-Key": str(uuid4())},
+            json={"phase_type": "production", "start_time_hours": 0},
+        )
+        assert phase.status_code == 201, phase.text
+        identifiers.update(ids(series_study, phase_id=phase.json()["result"]["id"]))
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -59,7 +61,14 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client)
+        known = ()
+        if operation.method == "get" and operation.path == "/api/runs/{run_id}":
+            known = (("undeclared-status", lambda case, response: (
+                case.path_parameters["run_id"] == identifiers["run_id"][1]
+                and response.status_code == 404
+                and response.json() == {"detail": {"code": "not_found"}}
+            )),)
+        check_case(case, client, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
@@ -83,7 +92,7 @@ def test_pin_runs_missing_detail(series_study, authed_client):
         path_parameters={"run_id": "9fa9e95b-aba9-4abe-b020-6b62ae92b7d9"},
         headers=authorized_headers(series_study.actor),
     )
-    response = authed_client(series_study).get(case.formatted_path)
+    response = authed_client(series_study).get(case.formatted_path, headers=case.headers)
     assert response.status_code == 404
     assert response.json() == {"detail": {"code": "not_found"}}
     check_case(case, authed_client(series_study))
