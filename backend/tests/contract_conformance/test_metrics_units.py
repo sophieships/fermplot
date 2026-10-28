@@ -89,9 +89,29 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
         with Session(series_study.engine) as db:
             return db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is not None
 
+    def null_display_name(case, response):
+        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 409
+                and isinstance(case.body, dict) and "display_name" in case.body
+                and case.body["display_name"] is None
+                and response.json() == {"detail": "Concurrent metric update detected; please retry"})
+
+    def create_missing_unit(case, response):
+        if (operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409
+                or not isinstance(case.body, dict) or not case.body.get("default_unit_id")):
+            return False
+        detail = response.json().get("detail", "")
+        prefix, suffix = "Metric with code '", "' already exists"
+        if not detail.startswith(prefix) or not detail.endswith(suffix):
+            return False
+        with Session(series_study.engine) as db:
+            return (db.get(Unit, case.body["default_unit_id"]) is None
+                    and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
+
     known = tuple((cls, known_missing if predicate is _missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
-                                                 ("undeclared-status", duplicate_metric))
+                                                 ("undeclared-status", duplicate_metric),
+                                                 ("undeclared-status", null_display_name),
+                                                 ("undeclared-status", create_missing_unit))
 
     def prepare(case, client):
         if operation.method.upper() in {"PUT", "DELETE", "POST"} and operation.path_parameters:
@@ -158,7 +178,8 @@ def _empty_slug(case, response):
 
 
 def _malformed_json(case, response):
-    return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules"}
+    return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules",
+                                            "PUT /api/units/{unit_id}"}
             and response.status_code == 400
             and isinstance(case.body, bytes)
             and response.json() == {"detail": "There was an error parsing the body"})
@@ -274,5 +295,35 @@ def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
     name, value = _disposable_target(series_study, operation)
     check_case(operation.Case(path_parameters={name: value},
                               body={"base_unit_id": "00000000-0000-0000-0000-000000000001"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric display name 409; issue TBD")
+def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": [], "display_name": None},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: unit malformed UTF8 400; issue TBD")
+def test_pin_unit_malformed_utf8(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body=b"\xff", media_type="application/json",
+                              headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; issue TBD")
+def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_missing_unit_create").first() is None
+        assert db.get(Unit, "00000000-0000-0000-0000-000000000001") is None
+    check_case(operation.Case(body={"display_name": "Contract missing unit create",
+                              "default_unit_id": "00000000-0000-0000-0000-000000000001"},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
