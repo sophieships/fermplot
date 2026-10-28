@@ -316,10 +316,14 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 
 
 @pytest.mark.parametrize("candidate", [
-    "search-nul", "predecessor-missing", "description-nul", "duplicate-unit-missing",
-    "export-unit-missing", "unassign-whitespace", "summary-response-missing",
+    pytest.param("search-nul", marks=pytest.mark.xfail(strict=True, reason="#1683")),
+    pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
+    pytest.param("description-nul", marks=pytest.mark.xfail(strict=True, reason="#1684")),
+    pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
+    pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
+    pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
+    pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1578")),
 ])
-@pytest.mark.xfail(strict=True, reason="contract-conformance final sweep finding; issue TBD")
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
     missing = "00000000-0000-4000-8000-ffffffffffff"
