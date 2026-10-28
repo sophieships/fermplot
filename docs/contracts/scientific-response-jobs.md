@@ -513,3 +513,13 @@ workspace-scoped lookups inside each handler. The five are named in
 `UNGATED_OPERATIONS` (`app/services/command_receipts.py`) beside the run and sample
 commands and `response_job.cancel`; every operation outside that set still requires a
 capability.
+
+## Preview admission lock wait (2026-10-27)
+
+This changes one figure of the interactive budget of the contained unsaved-definition
+preview. Its admission transaction waits at most 2,000 ms for a lock, under a 5,000 ms
+transaction total, instead of 250 ms: it serializes on the workspace control row, which a
+recompute enqueue holds inside its own command, and a 250 ms wait would refuse previews
+whenever one is in flight. A wait that runs out answers `503 {"code": "preview_busy"}`
+with `Retry-After: 1` and writes nothing. The ten-second total still counts from
+admission; release and cancellation keep the 250 ms lock wait.
