@@ -19,8 +19,8 @@ export const runKeys = {
   mappingCount: (scopeKey: string, runId: string) =>
     ['run-mapping-count', scopeKey, runId] as const,
   ingestions: (scopeKey: string, runId: string) => ['run-ingestions', scopeKey, runId] as const,
-  unitlessReviewable: (scopeKey: string, runId: string) =>
-    ['unitless-reviewable', scopeKey, runId] as const,
+  curationJob: (scopeKey: string, jobId: string | null) =>
+    ['curation-job', scopeKey, jobId] as const,
   curationActions: (scopeKey: string, runId: string, historyOffset: number) =>
     ['curation-actions', scopeKey, runId, historyOffset] as const,
   curationMetrics: (scopeKey: string, runId: string) =>

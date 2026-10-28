@@ -32,6 +32,7 @@ from app.services.ingestion_pipeline import CodedIngestionInputError
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
+    keyed,
     prepare_catalog,
     register_ingest_principal,
 )
@@ -88,7 +89,7 @@ def _ingest(
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id},
         files={"file": (filename, io.BytesIO(content.encode("utf-8")), "text/csv")},
-        headers={"X-Api-Key": API_KEY},
+        headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert response.status_code == 202, response.text
     accepted = response.json()

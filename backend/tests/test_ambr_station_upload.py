@@ -72,7 +72,7 @@ def _upload(client, api_key, zip_path, run_id, *, options=None, timezone="UTC"):
         "/api/upload",
         data=data,
         files={"file": ("station.zip", Path(zip_path).read_bytes(), "application/zip")},
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 
@@ -194,7 +194,7 @@ def test_do_curates_once_its_unit_is_confirmed_and_the_source_reprocessed(
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
-        headers={"X-Api-Key": ingest_env},
+        headers=keyed({"X-Api-Key": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     _run_worker()

@@ -231,6 +231,32 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
 
 
 @pytest.mark.integration
+def test_a_manifest_retained_under_the_earlier_plan_identity_still_reads(
+    history_fixture, monkeypatch,
+):
+    fixture = history_fixture
+    _admit(fixture)
+    assert _execute(fixture)[0]["outcome"] == "published"
+    current = _history(fixture).json()
+    bounded = response_history._bounded_rows
+
+    def earlier_identity(db, statement):
+        rows = []
+        for row in bounded(db, statement):
+            context = json.loads(json.dumps(row.context))
+            approval = context["plan"]["consumed_approval"]
+            approval["dimensionless"] = approval.pop("absent_unit") is None
+            context["plan"]["schema_version"] = 1
+            rows.append(SimpleNamespace(**{**row._asdict(), "context": context}))
+        return rows
+
+    monkeypatch.setattr(response_history, "_bounded_rows", earlier_identity)
+    earlier = _history(fixture)
+    assert earlier.status_code == 200, earlier.text
+    assert earlier.json() == current
+
+
+@pytest.mark.integration
 def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_readonly(
     history_fixture, monkeypatch,
 ):

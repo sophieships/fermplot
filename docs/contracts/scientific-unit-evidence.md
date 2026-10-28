@@ -199,3 +199,48 @@ keep their evidence, which no longer matches the metric's fingerprint, until the
 source is reprocessed. The new units change the global catalogue digest, so an active
 pilot plan reads as stale and is registered again.
 `RESOLVER_VERSION` is 4 from this amendment.
+
+## Absent units adopt the canonical unit only by plan (2026-10-28)
+
+A row whose source gave no unit is admitted only when the active pilot plan approves its
+metric with `absent_unit: adopt_canonical`. The admission predicate reads the adopting
+metrics from the same helper that returns each metric's unit-evidence fingerprint, so
+every admission path sees one answer. The row must carry evidence of the current metric
+version and fingerprint with `unit_origin: metric_default`, a null `source_unit_id`, the
+metric's canonical unit as both effective and canonical unit, an `absent` or
+`absent_default` resolution matching the normalized row, and the `metric_default` unit
+assumption. The mapping gate runs first: an unconfirmed fuzzy mapping stays
+`mapping_unconfirmed`. Under `absent_unit: withhold`, and for any metric the active plan
+does not approve, the row keeps `reported_unit_missing`. The adopting set follows the
+active registration whether or not its epoch is current; response admission refuses a
+stale plan on its own. A registration stored under plan schema version 1 adopts nothing.
+
+No approval is dimensionless any more, so no plan can make a metric eligible for the
+workspace-admin unitless review. Review evidence recorded earlier keeps admitting the rows
+it names while they still match it, independent of the plan. Changing a metric's `absent_unit` changes no evidence and reprocesses
+nothing: the next read applies the rule. No backfill writes `unit_origin` onto rows
+written before it existed, so such rows stay withheld until their source is reprocessed.
+
+`adopt_canonical_units` replaces a metric's current canonical unit only when the plan
+names that unit under `replaces`, as `canonical-unit-plan-20261027.json` does for `1` on
+`ph` and `od_600`; any other current unit still refuses. `RESOLVER_VERSION` is 5 from
+this amendment.
+
+## The workspace-admin unitless review is removed (2026-10-28)
+
+This supersedes "Workspace-admin unitless review (2026-10-10)" and the explicit
+dimensionless review in the opening rules. No route, service or interface creates
+review evidence for a single observation without a unit, and admission no longer reads
+`dimensionless` on a review. A row whose source gave no unit is admitted only through
+the mapping gate and the active plan's `absent_unit: adopt_canonical`, as "Absent units
+adopt the canonical unit only by plan (2026-10-28)" states; under `withhold` a
+technician declares the unit on the column mapping and reprocesses the source.
+
+Review evidence recorded earlier with `dimensionless: true` stays on its rows as
+written, but it admits nothing: such a row reads `reported_unit_missing` until its
+source is reprocessed into a generation with creation evidence. No backfill rewrites
+it. Operator readiness reviews keep their other rules and no longer write
+`dimensionless`. The restamp treats every row whose source reported no unit the same,
+whatever review it carries, since none of them is admitted under any canonical target.
+`RESOLVER_VERSION` stays 5: no scientific regression case admitted a row through the
+removed review.

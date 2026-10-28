@@ -3,6 +3,7 @@
 import hmac
 import logging
 import os
+from collections.abc import Callable
 from enum import Enum
 from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
@@ -13,6 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
+from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
@@ -33,7 +35,6 @@ from app.schemas.auth import Principal, WorkspaceAccess
 
 logger = logging.getLogger(__name__)
 
-AUTH_SERVICE_UNAVAILABLE_DETAIL = "Authentication service temporarily unavailable"
 PRINCIPAL_DEACTIVATED_DETAIL = "Principal deactivated"
 DEV_PERSONA_HEADER = "X-Dev-Persona"
 DEV_PERSONA_COOKIE = "fermplot_dev_persona"
@@ -124,14 +125,8 @@ def _load_token_user(db: Session, user_id: UUID) -> User | None:
         InactiveUserError: If the user exists but has been deactivated.
         HTTPException: 503 if the identity store cannot be read.
     """
-    try:
+    with identity_read("Failed to resolve user %s from a session token", user_id):
         user = db.query(User).filter(User.id == user_id).first()
-    except SQLAlchemyError:
-        logger.exception("Failed to resolve user %s from a session token", user_id)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
     if user is not None and not user.is_active:
         raise InactiveUserError(f"User {user.id} is inactive")
     return user
@@ -277,9 +272,14 @@ def _resolve_api_key_principal(db: Session, api_key: str) -> Principal:
     return principal
 
 
-def _resolve_user_principal(db: Session, user: User) -> Principal:
-    """Resolve a persisted human principal and its platform roles."""
-    try:
+def _resolve_user_principal(
+    db: Session, user: User, *, busy: Callable[[], Exception] = AuthServiceBusy
+) -> Principal:
+    """Resolve a persisted human principal and its platform roles.
+
+    ``busy`` is the refusal the caller answers when the role read times out.
+    """
+    with identity_read("Failed to resolve roles for user %s", user.id, busy=busy):
         role_rows = (
             db.query(Role.name)
             .join(UserRole, UserRole.role_id == Role.id)
@@ -287,12 +287,6 @@ def _resolve_user_principal(db: Session, user: User) -> Principal:
             .order_by(Role.name)
             .all()
         )
-    except SQLAlchemyError:
-        logger.exception("Failed to resolve roles for user %s", user.id)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
     principal = Principal.from_user(user, [role_name for (role_name,) in role_rows])
     principal.demo = is_demo_address(user.email)
     if principal.demo:
@@ -322,7 +316,7 @@ def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceA
         if principal.principal_type == "user"
         else WorkspaceMembership.service_principal_id == principal.id
     )
-    try:
+    with identity_read("Failed to resolve workspace memberships for %s", principal.id):
         rows = (
             db.query(Workspace, Role.name)
             .join(
@@ -338,12 +332,6 @@ def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceA
             .order_by(Workspace.name, Workspace.id)
             .all()
         )
-    except SQLAlchemyError:
-        logger.exception("Failed to resolve workspace memberships for %s", principal.id)
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
     return [
         WorkspaceAccess(
             id=workspace.id,

@@ -13,7 +13,7 @@ from datetime import UTC, datetime
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
-from uuid import UUID
+from uuid import UUID, uuid4
 
 FIXTURE_DIR = (
     Path(__file__).resolve().parents[2] / "docs" / "contracts" / "fixtures" / "value-fidelity"
@@ -140,7 +140,7 @@ def _post_upload(client: Any, filename: str) -> dict[str, Any]:
         "/api/upload",
         data={"run_id": str(spec["run_id"]), "timezone": str(spec["timezone"])},
         files={"file": (filename, io.BytesIO(content), "text/csv")},
-        headers={"X-Api-Key": API_KEY},
+        headers={"X-Api-Key": API_KEY, "Idempotency-Key": str(uuid4())},
     )
     if response.status_code != 202:
         raise RuntimeError(f"Upload failed for {filename}: {response.text}")
