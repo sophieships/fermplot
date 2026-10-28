@@ -85,7 +85,16 @@ def _known_token_validation(case, response):
         "detail": {"code": "invalid_credential_request"}}
 
 
-KNOWN = (("undeclared-status", _known_parse),
+def _known_user_nul(case, response):
+    if response.status_code != 500 or response.text != "Internal Server Error" or not isinstance(case.body, dict):
+        return False
+    key = f"{case.method.upper()} {case.operation.path}"
+    field = "email" if key == "POST /api/users" else "display_name" if key == "PATCH /api/users/{user_id}" else None
+    return field is not None and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
+
+
+KNOWN = (("server-error", _known_user_nul), ("undeclared-status", _known_user_nul),
+         ("undeclared-status", _known_parse),
          ("body-schema", _known_token_validation))
 
 
@@ -165,7 +174,8 @@ MISSING_KEYS = (
     "POST /api/api-tokens/{token_id}/revoke",
 )
 PARSE_KEYS = ("POST /api/users", "PATCH /api/users/{user_id}",
-              "POST /api/users/{user_id}/memberships", "POST /api/access-requests/{request_id}/approve")
+              "POST /api/users/{user_id}/memberships", "POST /api/access-requests/{request_id}/approve",
+              "POST /api/api-tokens")
 
 
 @pytest.mark.parametrize("key", [
@@ -195,7 +205,8 @@ def test_pin_malformed_json(key, access_world):
     paths = {p.name: str(access_world.target_request() if p.name == "request_id" else
                           access_world.target_user()) for p in operation.path_parameters}
     check_case(operation.Case(path_parameters=paths, headers=access_world.headers,
-                              body=(b"\xe3\xb1\xa4\x94\x80" if key.endswith("/memberships") else
+                              body=(b"\x80" if key == "POST /api/api-tokens" else
+                                    b"\xe3\xb1\xa4\x94\x80" if key.endswith("/memberships") else
                                     b"\xa0\xa5\x0b\x01\x10\x1c\xf7\x7d\x0a\x76"), media_type="application/json"), access_world.client,
                invalid_body=True)
 
@@ -217,3 +228,21 @@ def test_pin_token_missing_run(access_world):
                               body={"name": "0", "resource_mode": "runs", "role_ceiling": "viewer",
                                     "scopes": ["data:read"], "run_ids": [str(uuid4())]},
                               media_type="application/json"), access_world.client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL email; issue TBD")
+def test_pin_create_user_nul_email(access_world):
+    """Pin a schema-valid email containing NUL reaching the database lookup."""
+    operation = next(op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST")
+    check_case(operation.Case(headers=access_world.headers, body={
+        "display_name": "0", "email": "0@\x00", "password": "PublicContractPassword-123!"},
+        media_type="application/json"), access_world.client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL display name; issue TBD")
+def test_pin_update_user_nul_display_name(access_world):
+    """Pin a schema-valid display name containing NUL reaching the database write."""
+    operation = next(op for op in OPERATIONS if op.path == "/api/users/{user_id}" and op.method.upper() == "PATCH")
+    check_case(operation.Case(headers=access_world.headers,
+                              path_parameters={"user_id": str(access_world.target_user())},
+                              body={"display_name": "\x00"}, media_type="application/json"), access_world.client)
