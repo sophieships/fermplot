@@ -28,6 +28,7 @@ dependencies = [
 
 [dependency-groups]
 test = [
+    "schemathesis==4.32.7",
     "hypothesis==6.138.15",
     "pytest==9.0.3",
     "pytest-cov>=6.0",
