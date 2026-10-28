@@ -1,7 +1,7 @@
 """Golden-contract coverage for response authoring, discovery and retained history."""
 
 from functools import partial
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
@@ -64,6 +64,7 @@ def response_world(artifact_study, authed_client):
     with Session(study.engine) as db:
         job = db.scalar(select(ResponseJob).where(ResponseJob.experiment_id == study.experiment_id))
         study.job_id = job.id
+        study.spec_version_id = job.spec_version_id
     history = client.get(
         f"/api/experiments/{study.experiment_id}/responses/{study.response_id}/history",
         params={"run_id": str(study.run_ids[0])}, headers=headers,
@@ -91,9 +92,41 @@ def _prepare(case, client, *, study):
             )
 
 
-def _not_found(case, response):
-    return (operation_key(case.operation) in KEYS and response.status_code == 404
-            and response.json() == {"detail": {"code": "not_found"}})
+def _not_found(case, response, *, study):
+    if (operation_key(case.operation) not in KEYS or response.status_code != 404
+            or response.json() != {"detail": {"code": "not_found"}}):
+        return False
+    existing = {
+        str(study.experiment_id), str(study.response_id), str(study.job_id),
+        str(study.spec_version_id), str(study.execution_id),
+        *(str(value) for value in study.run_ids),
+        *(str(value) for value in study.catalogue.values()),
+    }
+
+    def missing_uuid(value):
+        if not isinstance(value, str):
+            return False
+        try:
+            UUID(value)
+        except ValueError:
+            return False
+        return value not in existing
+
+    def missing_reference(value):
+        if isinstance(value, list):
+            return any(missing_reference(item) for item in value)
+        if isinstance(value, dict):
+            return any(
+                missing_reference(item) if isinstance(item, (dict, list)) else
+                missing_uuid(item) if key == "id" or key.endswith("_id") else False
+                for key, item in value.items()
+            )
+        return missing_uuid(value)
+
+    return (any(missing_uuid(value) for value in (case.path_parameters or {}).values())
+            or any(missing_reference(value) for key, value in (case.query or {}).items()
+                   if key == "ids" or key.endswith(("_id", "_ids")))
+            or missing_reference(case.body))
 
 
 def _custom_validation(case, response):
@@ -122,7 +155,6 @@ def _malformed_body(case, response):
 
 
 KNOWN = (
-    ("undeclared-status", _not_found),
     ("body-schema", _custom_validation),
     ("server-error", _offset_overflow),
     ("undeclared-status", _offset_overflow),
@@ -138,21 +170,22 @@ def test_experiments_responses(operation, response_world, ids):
     identifiers = ids(study)
     headers = authorized_headers(study.actor)
     prepare = partial(_prepare, study=study)
+    known = (("undeclared-status", partial(_not_found, study=study)), *KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
