@@ -66,12 +66,11 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         if "artifact_id" in (case.path_parameters or {}) and case.method.upper() == "POST":
             case.headers["If-Match"] = study.etag(case.path_parameters["artifact_id"])
 
-    passes = [(False, False)]
-    if operation.path_parameters:
-        passes.append((True, False))
-    if any(body.is_negatable for body in operation.body):
-        passes.append((False, True))
-    for absent, invalid_body in passes:
+    for absent, invalid_body in ((False, False), (True, False), (False, True)):
+        if absent and not operation.path_parameters:
+            continue
+        if invalid_body and not any(body.is_negatable for body in operation.body):
+            continue
         @settings
         @given(case=cases(operation, identifiers, missing=absent, invalid_body=invalid_body, headers=headers))
         def exercise(case):
