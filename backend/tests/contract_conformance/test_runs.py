@@ -189,7 +189,7 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
     parameters = {}
     if "{run_id}" in pin["path"]:
         parameters["run_id"] = str(uuid4() if pin["missing"] else series_study.run_ids[0])
-    if pin["method"] == "DELETE":
+    if pin["method"] == "DELETE" and not pin["missing"]:
         with Session(series_study.engine) as db:
             target = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
                          name="Disposable pinned run", status="completed", timezone="UTC")
