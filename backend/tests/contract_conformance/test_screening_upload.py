@@ -100,6 +100,8 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
     missing_batches = {identifiers.get("batch_id", (None, None))[1]}
 
     def known_status(case, response):
+        if response.status_code not in (400, 404, 409):
+            return False
         detail = response.json().get("detail")
         if response.status_code == 404:
             if operation.path.endswith("/imports/preview"):
@@ -122,8 +124,10 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
                 and "file" in case.body)
 
     def known_body(case, response):
+        if response.status_code != 422:
+            return False
         detail = response.json().get("detail")
-        if response.status_code != 422 or not isinstance(detail, dict):
+        if not isinstance(detail, dict):
             return False
         codes = ({"invalid_screening_mapping"} if operation.path.endswith("/imports/preview")
                  else {"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
@@ -230,7 +234,7 @@ def test_pin_screening_malformed_json(screening_world):
         invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing experiment; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing experiment; #1573")
 def test_pin_screening_missing_experiment(upload_environment, series_study):
     operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
     check_case(operation.Case(
@@ -239,7 +243,7 @@ def test_pin_screening_missing_experiment(upload_environment, series_study):
         body={"file": "", "mapping": ""}, media_type="multipart/form-data"), upload_environment)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; #1561")
 def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload/file-kind")
     check_case(operation.Case(
