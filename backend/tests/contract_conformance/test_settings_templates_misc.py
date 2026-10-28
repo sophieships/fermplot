@@ -333,9 +333,9 @@ def test_pin_query_factor_filter(operation, series_study, authed_client):
     pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
                  marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; #1606")),
     pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid response binding; issue TBD")),
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid response binding; #1606")),
     pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field",
-                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown binding field; issue TBD")),
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown binding field; #1606")),
     pytest.param("preview", b"\x80", id="malformed-preview",
                  marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; #1561")),
 ])
@@ -349,7 +349,7 @@ def test_pin_template_binding_and_parser(suffix, body, series_study, authed_clie
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition kind; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition kind; #1606")
 def test_pin_query_factor_sort(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
                                "sort": {"kind": "factor", "direction": "asc",
