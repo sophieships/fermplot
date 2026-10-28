@@ -21,7 +21,7 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
-import { mappingWriteError } from '../lib/metric-mapping-write';
+import { useMappingCommand } from '../hooks/use-mapping-command';
 
 interface MappingReviewPanelProps {
   runId: string;
@@ -92,6 +92,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  const command = useMappingCommand();
 
   const latestLoad = useRef(0);
 
@@ -120,23 +121,22 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
 
   // The row is replaced from the response, not refetched: a reload would blank every other
   // row's picker while it ran.
-  const applyToRow = useCallback(
-    async (mapping: MetricMapping, write: () => Promise<MetricMapping>, done: string) => {
-      try {
-        setPendingId(mapping.id);
-        setError(null);
-        setMessage(null);
-        const updated = await write();
-        setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
-        setMessage(done);
-      } catch (err) {
-        setError(mappingWriteError(err));
-      } finally {
-        setPendingId(null);
-      }
-    },
-    []
-  );
+  async function applyToRow(
+    mapping: MetricMapping,
+    write: () => Promise<MetricMapping | null>,
+    done: string
+  ) {
+    setPendingId(mapping.id);
+    setError(null);
+    setMessage(null);
+    const updated = await write();
+    setPendingId(null);
+    if (updated === null) return;
+    setMappings((current) => current.map((row) => (row.id === updated.id ? updated : row)));
+    setMessage(done);
+  }
+
+  const shownError = error ?? command.error;
 
   return (
     <Card>
@@ -148,7 +148,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {shownError && <p role="alert" className="text-sm text-destructive">{shownError}</p>}
         {message && <p role="status" className="text-sm text-muted-foreground">{message}</p>}
         {loading ? (
           <Skeleton className="h-56 w-full" />
@@ -180,8 +180,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                       onAssign={(code) =>
                         void applyToRow(
                           mapping,
-                          () =>
-                            metricMappingsAPI.update(mapping.id, { measurement_type_code: code }),
+                          () => command.assignMetric(mapping.id, code),
                           `${mapping.original_column} mapped to ${code}. Confirm it, then reprocess the source to update existing data and plots.`
                         )
                       }
@@ -208,7 +207,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                         onClick={() =>
                           void applyToRow(
                             mapping,
-                            () => metricMappingsAPI.confirm(mapping.id),
+                            () => command.confirm(mapping.id),
                             `${mapping.original_column} confirmed. Reprocess the source to update existing data and plots.`
                           )
                         }

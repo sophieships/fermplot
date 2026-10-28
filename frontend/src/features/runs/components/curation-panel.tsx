@@ -49,7 +49,8 @@ import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
-import { CURATION_DENIED, runWriteErrorMessage } from '../lib/run-write';
+import { useCurationCommand } from '../hooks/use-curation-command';
+import { CURATION_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
 const HISTORY_PAGE_SIZE = 50;
@@ -185,7 +186,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   // Every curation write requires `require_workspace_scientist` (`endpoints/curation.py`).
   const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
   const writeBlockedReason = canCurate ? undefined : CURATION_DENIED;
-  const [submitting, setSubmitting] = useState(false);
+  const command = useCurationCommand();
+  const submitting = command.busy;
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [mode, setMode] = useState<CurationMode>('mark_suspect');
@@ -234,7 +236,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const metrics = metricList.data?.metrics ?? NO_METRICS;
   const selected = rows.data ?? NO_MEASUREMENTS;
   const readError = history.error ?? metricList.error ?? rows.error;
-  const shownError = error ?? (readError ? getApiErrorMessage(readError) : null);
+  const shownError =
+    error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
 
   const finishMutation = useCallback(
     async (successMessage: string, dataRevision?: DataRevision) => {
@@ -267,43 +270,34 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      setError(null);
-      const selectionQuery = {
-        measurement_type_id: metricId,
-        start_hours: parseHours(startHours),
-        end_hours: parseHours(endHours),
-      };
-      const payload = {
+    setError(null);
+    const selectionQuery = {
+      measurement_type_id: metricId,
+      start_hours: parseHours(startHours),
+      end_hours: parseHours(endHours),
+    };
+    const payload = {
+      measurement_ids: ids,
+      reason: reason.trim(),
+      selection_query: selectionQuery,
+    };
+    if (mode === 'add_deviation_note') {
+      const noted = await command.addDeviationNote({
         measurement_ids: ids,
-        reason: reason.trim(),
+        reason: reason.trim() || undefined,
+        note: note.trim(),
         selection_query: selectionQuery,
-      };
-      let result: CurationMutationResponse | null = null;
-      if (mode === 'mark_invalid') {
-        result = await curationAPI.markInvalid(payload);
-      } else if (mode === 'mark_suspect') {
-        result = await curationAPI.markSuspect(payload);
-      } else if (mode === 'restore_quality') {
-        result = await curationAPI.restoreQuality(payload);
-      } else {
-        await curationAPI.addDeviationNote({
-          measurement_ids: ids,
-          reason: reason.trim() || undefined,
-          note: note.trim(),
-          selection_query: selectionQuery,
-        });
-      }
-      await finishMutation(
-        'Curation action applied.',
-        result ? mutationRevision(result, runId) : undefined
-      );
-    } catch (err) {
-      setError(runWriteErrorMessage(err, CURATION_DENIED));
-    } finally {
-      setSubmitting(false);
+      });
+      if (noted) await finishMutation('Curation action applied.');
+      return;
     }
+    const write = {
+      mark_invalid: command.markInvalid,
+      mark_suspect: command.markSuspect,
+      restore_quality: command.restoreQuality,
+    }[mode];
+    const result = await write(payload);
+    if (result) await finishMutation('Curation action applied.', mutationRevision(result, runId));
   }
 
   async function submitEditValue() {
@@ -319,38 +313,25 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       return;
     }
 
-    try {
-      setSubmitting(true);
-      setError(null);
-      const result = await curationAPI.editValue(editMeasurementId, {
-        reason: editReason.trim(),
-        value_numeric: numericValue,
-      });
-      setEditOpen(false);
-      setEditMeasurementId('');
-      setEditReason('');
-      setEditValue('');
-      await finishMutation('Value edit applied.', mutationRevision(result, runId));
-    } catch (err) {
-      setError(runWriteErrorMessage(err, CURATION_DENIED));
-    } finally {
-      setSubmitting(false);
-    }
+    setError(null);
+    const result = await command.editValue(editMeasurementId, {
+      reason: editReason.trim(),
+      value_numeric: numericValue,
+    });
+    if (!result) return;
+    setEditOpen(false);
+    setEditMeasurementId('');
+    setEditReason('');
+    setEditValue('');
+    await finishMutation('Value edit applied.', mutationRevision(result, runId));
   }
 
   async function reverseAction(actionId: string, reason: string): Promise<boolean> {
-    try {
-      setSubmitting(true);
-      setError(null);
-      const result = await curationAPI.reverseAction(actionId, { reason });
-      await finishMutation('Curation action reversed.', mutationRevision(result, runId));
-      return true;
-    } catch (err) {
-      setError(runWriteErrorMessage(err, CURATION_DENIED));
-      return false;
-    } finally {
-      setSubmitting(false);
-    }
+    setError(null);
+    const result = await command.reverseAction(actionId, { reason });
+    if (!result) return false;
+    await finishMutation('Curation action reversed.', mutationRevision(result, runId));
+    return true;
   }
 
   return (

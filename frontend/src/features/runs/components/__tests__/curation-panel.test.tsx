@@ -130,9 +130,11 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.type(within(dialog).getByLabelText('Reason'), 'Entered on wrong row');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Reverse action' }));
 
-    expect(curationAPI.reverseAction).toHaveBeenCalledWith(curationAction.id, {
-      reason: 'Entered on wrong row',
-    });
+    expect(curationAPI.reverseAction).toHaveBeenCalledWith(
+      curationAction.id,
+      { reason: 'Entered on wrong row' },
+      expect.any(String)
+    );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -159,7 +161,8 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      expect.objectContaining({ measurement_ids: [measurementId], reason: 'Review point' })
+      expect.objectContaining({ measurement_ids: [measurementId], reason: 'Review point' }),
+      expect.any(String)
     );
     expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
     expect(await screen.findByText('Data may be stale; please refresh.')).toBeInTheDocument();

@@ -72,15 +72,16 @@ export const metricMappingsAPI = {
       schema: MetricMappingListResponseSchema,
     }),
 
-  update: (mappingId: string, body: MetricMappingUpdateBody) =>
+  update: (mappingId: string, body: MetricMappingUpdateBody, key: string) =>
     apiClient.patch<MetricMapping>(`/metric-mappings/${encodeURIComponent(mappingId)}`, body, {
+      headers: { 'Idempotency-Key': key },
       schema: MetricMappingSchema,
     }),
 
-  confirm: (mappingId: string) =>
+  confirm: (mappingId: string, key: string) =>
     apiClient.post<MetricMapping>(
       `/metric-mappings/${encodeURIComponent(mappingId)}/confirm`,
       null,
-      { schema: MetricMappingSchema }
+      { headers: { 'Idempotency-Key': key }, schema: MetricMappingSchema }
     ),
 };

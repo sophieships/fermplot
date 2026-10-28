@@ -1,4 +1,5 @@
-import { isAPIError } from '@/lib/api/errors';
+import type { CommandRefusal } from '@/hooks/use-receipt-command';
+import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { getApiErrorMessage } from '@/lib/error-utils';
 
@@ -33,3 +34,9 @@ function refusalText(messages: Readonly<Record<string, string>>) {
 
 export const mappingWriteError = refusalText(MAPPING_REFUSALS);
 export const unitlessReviewError = refusalText(UNITLESS_REFUSALS);
+
+export function mappingRefusal(failure: unknown): CommandRefusal | null {
+  if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure) };
+  if (!isAPIError(failure) || failure.status >= 500) return null;
+  return { error: mappingWriteError(failure) };
+}
