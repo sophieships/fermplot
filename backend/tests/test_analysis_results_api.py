@@ -37,7 +37,7 @@ from tests.db_doubles import FakeQuery
 
 
 class FakeExecuteResult:
-    """Result double: iterates measurement rows and reports an empty catalogue mapping."""
+    """Result double: iterates measurement rows; no catalogue mapping and no active plan."""
 
     def __init__(self, rows):
         self.rows = rows
@@ -47,6 +47,9 @@ class FakeExecuteResult:
 
     def mappings(self):
         return SimpleNamespace(all=lambda: [])
+
+    def scalar_one_or_none(self):
+        return None
 
 
 class FakeAnalysisDB:
