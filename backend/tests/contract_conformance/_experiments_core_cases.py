@@ -163,7 +163,7 @@ def _storage_nul(case, response):
         ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
           and isinstance(case.body, dict)
           and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                  for field in ("name", "description")))
+                  for field in (("name", "description") if case.operation.path == "/api/experiments" else ("name",))))
          or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
              and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
              and "\x00" in case.body["reason"])
