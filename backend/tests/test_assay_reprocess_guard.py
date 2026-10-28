@@ -11,7 +11,7 @@ import pytest
 from app.api.endpoints import upload as upload_endpoint
 from app.models.domain import DataSource, IngestionJob, Run
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
 ASSAY_CSV = (
     "sample_code,sample_time_hours,analyte,value,unit\n"
@@ -87,7 +87,7 @@ def test_assay_reprocess_replaces_results_and_preserves_sample_ids(
             files={"file": ("assay.csv", io.BytesIO(ASSAY_CSV.encode()), "text/csv")},
         )
     else:
-        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
@@ -150,7 +150,7 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
             assert source_id in job.error_message
             assert response.json()["data_source_id"] in job.error_message
     if not conflict:
-        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
         assert response.status_code == 202
         with SessionLocal() as db:
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
@@ -245,7 +245,7 @@ def test_reprocessing_preserves_manual_results(
         db.add(manual)
         db.commit()
         manual_id, sample_id = manual.id, sample.id
-    response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+    response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     assert response.status_code == 202
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()
@@ -281,7 +281,7 @@ def test_rebase_preserves_sample_coordinates_on_reprocess(
         assert sample.sample_time_hours == 9
         revision = db.get(Run, run_id).data_revision
     if same_instant:
-        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+        response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     else:
         csv = header + "S-1,9,2025-01-01T09:00:00Z,glucose,4.2,g/L\n"
         response = client.post(
@@ -342,7 +342,7 @@ def test_timeseries_reprocess_preserves_legacy_synthetic_assays(
         result_id, sample_id = result.id, sample.id
         revision = db.get(Run, run_id).data_revision
         assert db.get(Run, run_id).workspace_id == INGEST_WORKSPACE_ID
-    response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=headers)
+    response = client.post(f"/api/ingestions/{source_id}/reprocess", headers=keyed(headers))
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         IngestionWorker(db, heartbeat_session_factory=None).run_once()

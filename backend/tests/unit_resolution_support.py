@@ -2,14 +2,19 @@
 
 import hashlib
 import io
+from datetime import datetime, timezone
 from fractions import Fraction
 from uuid import UUID, uuid4
 
+from fastapi import Depends
+
 from app.api.endpoints import upload as upload_endpoint
+from app.core.authorization import require_workspace_role
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
     DataSource,
+    IngestionJob,
     Measurement,
     MeasurementNormalized,
     MeasurementRaw,
@@ -19,9 +24,11 @@ from app.models.domain import (
     Run,
     ServicePrincipal,
     Unit,
+    UploadedFile,
     Workspace,
     WorkspaceMembership,
 )
+from app.schemas.auth import Principal, WorkspaceAccess
 from app.workers.ingestion import IngestionWorker
 
 MICRO_SIGN = "\u00b5"
@@ -85,6 +92,88 @@ def authorize_ingest_api_key(monkeypatch, api_key: str, *, role: str = "admin") 
     """Accept ``api_key`` on the API and register its ingest principal."""
     monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
     register_ingest_principal(api_key, role=role)
+
+
+def ingest_principal(api_key: str, role: str) -> Principal:
+    """Return the registered principal of ``api_key`` as admission builds it."""
+    api_key_hash = hashlib.sha256(api_key.encode()).hexdigest()
+    workspace = WorkspaceAccess(
+        id=INGEST_WORKSPACE_ID, slug=INGEST_WORKSPACE_SLUG, name="Ingest Tests", role=role
+    )
+    with SessionLocal() as db:
+        principal = db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).one()
+        return Principal(
+            id=principal.id,
+            display_name=principal.name,
+            principal_type="service",
+            roles=[role],
+            workspaces=[workspace],
+            active_workspace=workspace,
+            credential_type="api_key",
+            api_key_hash=api_key_hash,
+        )
+
+
+def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
+    """Seed a run and a source whose file is gone, with one dead-lettered job per code."""
+    run_id = create_run("Ingestion commands")
+    with SessionLocal() as db:
+        uploaded = UploadedFile(
+            id=uuid4(),
+            workspace_id=INGEST_WORKSPACE_ID,
+            filename="gone.csv",
+            file_path=f"/nonexistent/{uuid4()}.csv",
+            file_size=0,
+            status="failed",
+        )
+        db.add(uploaded)
+        db.flush()
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=INGEST_WORKSPACE_ID,
+            run_id=run_id,
+            uploaded_file_id=uploaded.id,
+            source_type="csv_upload",
+            source_kind="timeseries",
+            source_name="gone.csv",
+            checksum=f"gone-{uuid4()}",
+        )
+        db.add(source)
+        db.flush()
+        jobs = [
+            IngestionJob(
+                id=uuid4(),
+                data_source_id=source.id,
+                status="dead_letter",
+                current_step="intake",
+                step_details={"worker": {"kind": "reprocess"}},
+                failure_kind="permanent",
+                terminal_failure=True,
+                error_message="Source file not found",
+                error_detail={"code": code, "step": "intake", "message": "Source file not found"},
+                completed_at=datetime.now(timezone.utc),
+            )
+            for code in codes
+        ]
+        db.add_all(jobs)
+        db.commit()
+        return run_id, source.id, [job.id for job in jobs]
+
+
+def membership_removed_after_admission(role: str):
+    """Return an admission dependency that deactivates the caller's membership once admitted."""
+    admitted = require_workspace_role(role)
+
+    def dependency(actor: Principal = Depends(admitted)) -> Principal:
+        with SessionLocal() as db:
+            db.query(WorkspaceMembership).filter(
+                WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
+                WorkspaceMembership.service_principal_id == actor.id,
+            ).update({"is_active": False})
+            db.commit()
+        return actor
+
+    return dependency
 
 
 def register_scientist_key(monkeypatch) -> tuple[str, str]:

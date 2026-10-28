@@ -3,21 +3,25 @@
 from __future__ import annotations
 
 import inspect
-from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
-from fastapi import HTTPException
+from fastapi import HTTPException, Response
 from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import ingestion as ingestion_endpoint
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile, Workspace
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.models.domain import IngestionJob
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    ingest_principal,
+    register_ingest_principal,
+    seed_failed_source,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -25,92 +29,23 @@ _RETRY = inspect.unwrap(ingestion_endpoint.retry_ingestion_job)
 _REPROCESS = inspect.unwrap(ingestion_endpoint.reprocess_data_source)
 
 
-def _technician(workspace_id: UUID) -> Principal:
-    workspace = WorkspaceAccess(
-        id=workspace_id,
-        slug=f"retry-race-{workspace_id.hex}",
-        name="Retry race tests",
-        role="technician",
+def _seed_source_with_two_terminal_jobs():
+    """Register a technician and seed one source whose two generations failed retryably."""
+    api_key = f"retry-race-{uuid4()}"
+    register_ingest_principal(api_key, role="technician")
+    _run_id, source_id, job_ids = seed_failed_source("source_file_missing", "source_file_missing")
+    return ingest_principal(api_key, "technician"), source_id, job_ids
+
+
+def _retry(db: Session, principal, job_id: UUID):
+    return _RETRY(
+        request=SimpleNamespace(),
+        response=Response(),
+        job_id=str(job_id),
+        key=str(uuid4()),
+        actor=principal,
+        db=db,
     )
-    return Principal(
-        id=uuid4(),
-        display_name="Retry race technician",
-        principal_type="user",
-        roles=["technician"],
-        workspaces=[workspace],
-        active_workspace=workspace,
-    )
-
-
-def _terminal_job(source_id: UUID, *, code: str) -> IngestionJob:
-    """Build a dead-lettered generation an operator is allowed to retry."""
-    return IngestionJob(
-        id=uuid4(),
-        data_source_id=source_id,
-        status="dead_letter",
-        current_step="intake",
-        step_details={"worker": {"kind": "reprocess"}},
-        failure_kind="permanent",
-        terminal_failure=True,
-        error_message="Source file not found",
-        error_detail={"code": code, "step": "intake", "message": "Source file not found"},
-        completed_at=datetime.now(timezone.utc),
-    )
-
-
-def _seed_source_with_two_terminal_jobs(engine) -> tuple[UUID, UUID, list[UUID]]:
-    """Create one source whose two generations both ended in a retryable failure."""
-    workspace_id = uuid4()
-    run_id = uuid4()
-    source_id = uuid4()
-    uploaded_file_id = uuid4()
-    jobs = [_terminal_job(source_id, code="source_file_missing") for _ in range(2)]
-    job_ids = [job.id for job in jobs]
-    with Session(engine) as db:
-        db.add(
-            Workspace(
-                id=workspace_id,
-                slug=f"retry-race-{workspace_id.hex}",
-                name="Retry race tests",
-            )
-        )
-        db.flush()
-        db.add(
-            Run(
-                id=run_id,
-                workspace_id=workspace_id,
-                name="Retry race run",
-                status="completed",
-                timezone="UTC",
-            )
-        )
-        db.add(
-            UploadedFile(
-                id=uploaded_file_id,
-                workspace_id=workspace_id,
-                filename="retry-race.csv",
-                file_path="/nonexistent/retry-race.csv",
-                file_size=0,
-                status="failed",
-            )
-        )
-        db.flush()
-        db.add(
-            DataSource(
-                id=source_id,
-                workspace_id=workspace_id,
-                run_id=run_id,
-                uploaded_file_id=uploaded_file_id,
-                source_type="csv_upload",
-                source_kind="timeseries",
-                source_name="retry-race.csv",
-                checksum=f"race-{uuid4()}",
-            )
-        )
-        db.flush()
-        db.add_all(jobs)
-        db.commit()
-    return workspace_id, source_id, job_ids
 
 
 def _active_job_ids(engine, source_id: UUID) -> list[UUID]:
@@ -161,10 +96,7 @@ def test_two_concurrent_retries_leave_one_active_job_and_a_named_conflict(
 ):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, source_id, [loser_id, winner_id] = _seed_source_with_two_terminal_jobs(
-            engine
-        )
-        principal = _technician(workspace_id)
+        principal, source_id, [loser_id, winner_id] = _seed_source_with_two_terminal_jobs()
         with PostgresSessionBarrier(
             engine,
             session_names=("racer", "sibling"),
@@ -172,12 +104,7 @@ def test_two_concurrent_retries_leave_one_active_job_and_a_named_conflict(
         ) as barrier:
 
             def retry_winner(sibling: Session):
-                return _RETRY(
-                    request=SimpleNamespace(),
-                    job_id=str(winner_id),
-                    principal=principal,
-                    db=sibling,
-                )
+                return _retry(sibling, principal, winner_id)
 
             _race_sibling_into(
                 monkeypatch,
@@ -187,12 +114,7 @@ def test_two_concurrent_retries_leave_one_active_job_and_a_named_conflict(
             )
 
             with pytest.raises(HTTPException) as conflict:
-                _RETRY(
-                    request=SimpleNamespace(),
-                    job_id=str(loser_id),
-                    principal=principal,
-                    db=barrier.session("racer"),
-                )
+                _retry(barrier.session("racer"), principal, loser_id)
 
         assert conflict.value.status_code == 409
         assert conflict.value.detail["code"] == "ingestion_already_active"
@@ -208,10 +130,7 @@ def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
 ):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs(
-            engine
-        )
-        principal = _technician(workspace_id)
+        principal, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs()
         with PostgresSessionBarrier(
             engine,
             session_names=("racer", "sibling"),
@@ -219,12 +138,7 @@ def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
         ) as barrier:
 
             def retry_during_requeue(sibling: Session):
-                return _RETRY(
-                    request=SimpleNamespace(),
-                    job_id=str(retried_id),
-                    principal=principal,
-                    db=sibling,
-                )
+                return _retry(sibling, principal, retried_id)
 
             _race_sibling_into(
                 monkeypatch,
@@ -236,7 +150,9 @@ def test_a_retry_racing_a_requeue_conflicts_instead_of_failing(
             with pytest.raises(HTTPException) as conflict:
                 _REPROCESS(
                     request=SimpleNamespace(),
+                    response=Response(),
                     data_source_id=str(source_id),
+                    key=str(uuid4()),
                     actor=principal,
                     db=barrier.session("racer"),
                 )
@@ -255,10 +171,7 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
 ):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs(
-            engine
-        )
-        principal = _technician(workspace_id)
+        principal, source_id, [retried_id, _spare_id] = _seed_source_with_two_terminal_jobs()
         requeued: dict[str, UUID] = {}
         with PostgresSessionBarrier(
             engine,
@@ -271,7 +184,7 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
                     sibling,
                     data_source_id=str(source_id),
                     actor="sibling-operator",
-                    workspace_id=workspace_id,
+                    workspace_id=INGEST_WORKSPACE_ID,
                 )
                 sibling.commit()
                 requeued["id"] = job.id
@@ -285,12 +198,7 @@ def test_a_requeue_racing_a_retry_conflicts_instead_of_failing(
             )
 
             with pytest.raises(HTTPException) as conflict:
-                _RETRY(
-                    request=SimpleNamespace(),
-                    job_id=str(retried_id),
-                    principal=principal,
-                    db=barrier.session("racer"),
-                )
+                _retry(barrier.session("racer"), principal, retried_id)
 
         assert conflict.value.status_code == 409
         assert conflict.value.detail["code"] == "ingestion_already_active"
@@ -306,10 +214,7 @@ def test_an_unrelated_integrity_error_is_not_reported_as_an_active_sibling(
 ):
     engine = create_engine(guarded_database.database_url)
     try:
-        workspace_id, _source_id, [job_id, _spare_id] = _seed_source_with_two_terminal_jobs(
-            engine
-        )
-        principal = _technician(workspace_id)
+        principal, _source_id, [job_id, _spare_id] = _seed_source_with_two_terminal_jobs()
 
         def raise_unrelated(self, retried_job_id):
             raise IntegrityError(
@@ -321,11 +226,6 @@ def test_an_unrelated_integrity_error_is_not_reported_as_an_active_sibling(
         monkeypatch.setattr(IngestionWorker, "operator_retry", raise_unrelated)
         with Session(engine) as db:
             with pytest.raises(IntegrityError):
-                _RETRY(
-                    request=SimpleNamespace(),
-                    job_id=str(job_id),
-                    principal=principal,
-                    db=db,
-                )
+                _retry(db, principal, job_id)
     finally:
         engine.dispose()

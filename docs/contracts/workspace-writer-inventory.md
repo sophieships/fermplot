@@ -944,3 +944,17 @@ before queueing, rolls back, removes its renamed file and answers
 generation: a duplicate that cannot take its run lock in time is refused as busy, and
 the client retries. The retained-storage ledger transactions and the `cleanup_failed`
 audit stay outside the command.
+
+## Ingestion retry and reprocess are scoped commands (2026-10-28)
+
+`POST /api/ingestions/{job_id}/retry` and `POST /api/ingestions/{data_source_id}/reprocess`
+run on `run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, technician
+minimum, both in `UNGATED_OPERATIONS`. Each requires `Idempotency-Key` and scopes its
+receipt by it; a repeat answers `Command-Replayed: true` with the job as it now stands.
+The handler finds the job or source through the workspace scope inside the command, stages
+the job write and one strict `ingestion_job` audit row, and never commits;
+`IngestionWorker.operator_retry` no longer commits either. Retry locks only the job row.
+The losing active-source violation becomes `409 ingestion_already_active` after the
+runner's rollback, and the coded `500 reprocessing_queue_creation_failed` is withdrawn
+(`ingestion-worker.md`, 2026-10-28). The upload page's retry button sends its key through
+`useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry.
