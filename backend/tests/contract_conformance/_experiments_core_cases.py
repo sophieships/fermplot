@@ -199,6 +199,10 @@ def _unassign_whitespace(case, response):
     ):
         return False
     if "reason" not in case.body:
+        if case.body == {"": None}:
+            return response.json() == {"detail": {"code": "design_validation_failed", "errors": [
+                {"pointer": "/reason", "code": "missing"}, {"pointer": "/", "code": "extra_forbidden"},
+            ], "error_total": 2}}
         return response.json() == {"detail": {"code": "design_validation_failed",
             "errors": [{"pointer": "/reason", "code": "missing"}], "error_total": 1}}
     reason = case.body["reason"]
@@ -335,6 +339,7 @@ MALFORMED_COMMANDS_PINS = [
 
 MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
 FINAL_BRANCH_REQUESTS = {
+    'unassign-missing-reason-extra-key': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'': None}, {}),
     'patch-program-nul': ('PATCH /api/experiments/{experiment_id}', {'program': '\x00'}, {}),
     'unassign-null-body': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'null', {}),
     'create-program-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'program': '\x00'}, {}),
