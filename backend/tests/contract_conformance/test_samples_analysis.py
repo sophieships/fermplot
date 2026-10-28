@@ -91,9 +91,15 @@ def _naive_sample_dates(case, response):
     return changed and Draft202012Validator(schema, format_checker=FormatChecker()).is_valid(payload)
 
 
-def _not_found(case, response):
-    return (response.status_code == 404
-            and response.json() == {"detail": {"code": "not_found"}})
+def _not_found(case, response, identifiers):
+    if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
+        return False
+    key = operation_key(case.operation)
+    if key in {operation_key(op) for op in OPERATIONS if op.path_parameters}:
+        return any(value == identifiers[name][1]
+                   for name, value in (case.path_parameters or {}).items())
+    return (key == "POST /api/analysis-runs" and isinstance(case.body, dict)
+            and case.body.get("run_id") == identifiers["run_id"][1])
 
 
 def _duplicate_sample(case, response):
@@ -103,13 +109,14 @@ def _duplicate_sample(case, response):
 
 
 def _offset_overflow(case, response):
-    return (response.status_code == 500 and response.text == "Internal Server Error"
+    return (operation_key(case.operation) == "GET /api/samples/{sample_id}/assay-results"
+            and response.status_code == 500 and response.text == "Internal Server Error"
             and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
 
 
 KNOWN = (
     ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
-    ("undeclared-status", _not_found), ("undeclared-status", _duplicate_sample),
+    ("undeclared-status", _duplicate_sample),
     ("server-error", _offset_overflow), ("undeclared-status", _offset_overflow),
 )
 
@@ -119,25 +126,41 @@ def test_samples_analysis(operation, lane_world):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""
     client, headers, identifiers = lane_world(operation)
 
+    known = (*KNOWN, ("undeclared-status", lambda case, response: _not_found(case, response, identifiers)))
+
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
+
+    def prepare_analysis(case, client, *, missing=False):
+        prepare(case, client)
+        if operation_key(operation) == "POST /api/analysis-runs":
+            case.body = {**case.body, "run_id": identifiers["run_id"][int(missing)]}
+            case.body.pop("file_id", None)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, known=KNOWN, prepare=prepare)
+        check_case(case, client, known=known, prepare=prepare_analysis)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=KNOWN, prepare=prepare)
+        check_case(case, client, known=known, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, known=KNOWN, prepare=prepare)
+        check_case(case, client, invalid_body=True, known=known, prepare=prepare)
+
+    @settings
+    @given(case=cases(operation, identifiers, headers=headers))
+    def missing_analysis_input(case):
+        check_case(case, client, known=known,
+                   prepare=lambda case, client: prepare_analysis(case, client, missing=True))
 
     valid()
+    if operation_key(operation) == "POST /api/analysis-runs":
+        missing_analysis_input()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
