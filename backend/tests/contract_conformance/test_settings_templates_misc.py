@@ -342,7 +342,7 @@ def test_pin_template_parser_branches(suffix, payload, series_study, authed_clie
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: grouping without condition kind422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: grouping without condition kind422; #1606")
 def test_pin_query_grouping(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
                                "group_by": "treatment"},
@@ -351,7 +351,7 @@ def test_pin_query_grouping(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("suffix", ["preview", "instantiate"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: missing template bindings422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: missing template bindings422; #1606")
 def test_pin_template_missing_bindings(suffix, series_study, authed_client):
     operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
     case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body={},
