@@ -257,7 +257,7 @@ def test_pin_update_user_nul_display_name(access_world):
                               body={"display_name": "\x00"}, media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate email; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1697 contract-conformance undeclared-status: duplicate email")
 def test_pin_duplicate_email(access_world):
     """Pin the undocumented conflict for an account email already stored in the database."""
     user_id = access_world.target_user()
