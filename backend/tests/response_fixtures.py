@@ -72,11 +72,11 @@ def _plan(db, catalogue, **overrides) -> PilotCataloguePlan:
     aliases = db.scalars(select(UnitAlias).order_by(UnitAlias.id)).all()
     approval = {
         "metric_id": catalogue["metric_id"], "canonical_unit_id": catalogue["unit_id"],
-        "dimensionless": False, "source_unit_ids": [], "rationale": "Explicit synthetic fixture",
+        "absent_unit": "withhold", "source_unit_ids": [], "rationale": "Explicit synthetic fixture",
         **overrides,
     }
     return PilotCataloguePlan(
-        schema_version=1,
+        schema_version=2,
         expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
         reviewer="Synthetic fixture reviewer (not a pilot approval)",
         reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),

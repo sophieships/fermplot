@@ -12,7 +12,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import auth
+from app.api.endpoints import auth, auth_recovery
 from app.core.passwords import verify_password
 from app.models.domain import User, UserSession
 from app.schemas.auth_credentials import LoginRequest
@@ -71,9 +71,8 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
 
     def replace():
         with Session(auth_engine) as db:
-            user = db.get(User, user_id)
             replacement_pid.put(db.connection().connection.driver_connection.info.backend_pid)
-            users.update_user(db, user, password=NEW_PASSWORD)
+            users.update_user(db, user_id, password=NEW_PASSWORD)
             sessions.revoke_all_sessions_for_user(db, user_id, reason=sessions.REASON_PASSWORD_CHANGED)
             db.commit()
 
@@ -111,7 +110,7 @@ def _wait_for_database_lock(engine, pid):
 @pytest.mark.parametrize("kind", ["invite", "password_reset"])
 def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
     user_id, _ = _account(auth_engine)
-    endpoint = inspect.unwrap(auth.accept_invite if kind == "invite" else auth.reset_password)
+    endpoint = inspect.unwrap(auth_recovery.accept_invite if kind == "invite" else auth_recovery.reset_password)
     payload_type = AcceptInviteRequest if kind == "invite" else PasswordResetRequest
     pids = Queue()
     with Session(auth_engine) as db:
@@ -227,7 +226,7 @@ def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_e
                 pids.put(contender.connection().connection.driver_connection.info.backend_pid)
                 user = next(user for user in cached_users if user.id == user_id)
                 try:
-                    users.update_user(contender, user, is_active=False)
+                    users.update_user(contender, user.id, is_active=False)
                 except users.LastPlatformAdminError:
                     return None
                 sessions.revoke_all_sessions_for_user(contender, user_id, reason=sessions.REASON_DEACTIVATED)

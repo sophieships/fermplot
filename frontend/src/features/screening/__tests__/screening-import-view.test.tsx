@@ -95,7 +95,13 @@ async function loadMetrics() {
   const { unitsAPI } = await import('@/lib/api/endpoints/units');
   await serveCatalogue([OPTICAL_DENSITY]);
   vi.mocked(unitsAPI.list).mockResolvedValue([
-    { id: ids.unitOfMeasure, symbol: 'g/L', name: 'grams per litre', unit_type: 'concentration' },
+    {
+      id: ids.unitOfMeasure,
+      symbol: 'g/L',
+      name: 'grams per litre',
+      unit_type: 'concentration',
+      base_unit_id: null,
+    },
   ]);
 }
 
