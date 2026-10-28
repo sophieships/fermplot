@@ -199,7 +199,7 @@ def _unassign_whitespace(case, response):
     ):
         return False
     if "reason" not in case.body:
-        if case.body == {"": None}:
+        if set(case.body) == {""}:
             return response.json() == {"detail": {"code": "design_validation_failed", "errors": [
                 {"pointer": "/reason", "code": "missing"}, {"pointer": "/", "code": "extra_forbidden"},
             ], "error_total": 2}}
