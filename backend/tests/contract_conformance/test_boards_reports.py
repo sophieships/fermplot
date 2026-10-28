@@ -86,7 +86,8 @@ def test_boards_reports(operation, report_world, ids):
 
     def known_nul_title(case, response):
         return (operation.definition.raw["operationId"] in {"create_board", "update_board"}
-                and isinstance(case.body, dict) and "\x00" in case.body.get("title", "")
+                and isinstance(case.body, dict) and isinstance(case.body.get("title"), str)
+                and "\x00" in case.body["title"]
                 and response.status_code == 500 and response.text == "Internal Server Error")
 
     known = (
