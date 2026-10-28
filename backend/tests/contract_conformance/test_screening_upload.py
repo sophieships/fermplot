@@ -103,6 +103,9 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
         if response.status_code == 404:
             return (case.path_parameters or {}).get("batch_id") in missing_batches and detail == {"code": "not_found"}
         if operation.path.endswith("/commit"):
+            if isinstance(case.body, bytes):
+                return (case.media_type == "application/json" and response.status_code == 400
+                        and detail == "There was an error parsing the body")
             return (response.status_code == 409 and detail == {"code": "manifest_digest_mismatch"}
                     and isinstance(case.body, dict)
                     and case.body.get("manifest_digest") != preview["manifest_digest"])
@@ -208,3 +211,13 @@ def test_pin_screening_manifest(screening_world):
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON; issue TBD")
+def test_pin_screening_malformed_json(screening_world):
+    client, _, preview, _ = screening_world
+    operation = next(op for op in OPERATIONS if op.path.endswith("/commit"))
+    check_case(operation.Case(
+        path_parameters={"batch_id": preview["batch_id"]},
+        headers=keyed({}), media_type="application/json", body=b"\xff"), client,
+        invalid_body=True)
