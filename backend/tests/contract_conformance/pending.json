@@ -1,5 +1,4 @@
 {
-  "DELETE /api/runs/{run_id}": "runs",
   "GET /api/artifact-kinds": "artifacts",
   "GET /api/artifact-materialization-requests": "artifacts",
   "GET /api/artifact-materialization-requests/{request_id}": "artifacts",
@@ -7,24 +6,10 @@
   "GET /api/artifacts": "artifacts",
   "GET /api/artifacts/{artifact_id}": "artifacts",
   "GET /api/artifacts/{artifact_id}/versions": "artifacts",
-  "GET /api/runs": "runs",
-  "GET /api/runs/facets": "runs",
-  "GET /api/runs/summary": "runs",
-  "GET /api/runs/{run_id}": "runs",
-  "GET /api/runs/{run_id}/acquisitions": "runs",
-  "GET /api/runs/{run_id}/data": "runs",
-  "GET /api/runs/{run_id}/events": "runs",
-  "GET /api/runs/{run_id}/export": "runs",
-  "GET /api/runs/{run_id}/phases": "runs",
-  "PATCH /api/runs/{run_id}": "runs",
   "POST /api/artifact-materialization-requests/{request_id}/cancel": "artifacts",
   "POST /api/artifacts": "artifacts",
   "POST /api/artifacts/preview": "artifacts",
   "POST /api/artifacts/{artifact_id}/archive": "artifacts",
   "POST /api/artifacts/{artifact_id}/refresh": "artifacts",
-  "POST /api/artifacts/{artifact_id}/versions": "artifacts",
-  "POST /api/runs/compare": "runs",
-  "POST /api/runs/{run_id}/events": "runs",
-  "POST /api/runs/{run_id}/phases": "runs",
-  "PUT /api/runs/{run_id}/phases/{phase_id}": "runs"
+  "POST /api/artifacts/{artifact_id}/versions": "artifacts"
 }
