@@ -56,6 +56,13 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     identifiers = ids(series_study)
     identifiers["code"] = (code, "contract_nonexistent_metric")
     headers = authorized_headers(catalogue_admin)
+    missing_ids = {name: pair[1] for name, pair in identifiers.items()}
+
+    def known_missing(case, response):
+        return _missing_catalogue(case, response, missing_ids)
+
+    known = tuple((cls, known_missing if predicate is _missing_catalogue else predicate)
+                  for cls, predicate in KNOWN)
 
     def prepare(case, client):
         if operation.method.upper() in {"PUT", "DELETE", "POST"} and operation.path_parameters:
@@ -65,37 +72,43 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        if operation.path == "/api/metric-types/selected":
+            case.query = {**(case.query or {}), "ids": [str(series_study.catalogue["metric_id"])]}
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, known=KNOWN)
+        if operation.path == "/api/metric-types/selected":
+            case.query = {**(case.query or {}), "ids": [missing_ids["metric_id"]]}
+        check_case(case, client, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
-    if operation.path_parameters:
+    if operation.path_parameters or operation.path == "/api/metric-types/selected":
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
 
 
-def _missing_catalogue(case, response):
+def _missing_catalogue(case, response, missing_ids):
     if response.status_code != 404:
         return False
     detail = response.json().get("detail")
     if case.operation.path == "/api/metric-types/selected":
-        return detail == {"code": "metric_not_found"}
+        return ((case.query or {}).get("ids") == [missing_ids["metric_id"]]
+                and detail == {"code": "metric_not_found"})
     if case.operation.path.startswith("/api/units/"):
-        return detail == {"code": "unit_not_found"}
+        return (case.path_parameters.get("unit_id") == missing_ids["unit_id"]
+                and detail == {"code": "unit_not_found"})
     if "metric_id" in (case.path_parameters or {}):
-        return detail == f"Metric type with id '{case.path_parameters['metric_id']}' not found"
+        return case.path_parameters["metric_id"] == missing_ids["metric_id"] and detail == f"Metric type with id '{case.path_parameters['metric_id']}' not found"
     if "code" in (case.path_parameters or {}):
-        return detail == f"Metric with code '{case.path_parameters['code']}' not found"
+        return case.path_parameters["code"] == missing_ids["code"] and detail == f"Metric with code '{case.path_parameters['code']}' not found"
     return False
 
 
