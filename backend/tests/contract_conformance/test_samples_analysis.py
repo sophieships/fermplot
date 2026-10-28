@@ -140,8 +140,18 @@ def _analysis_json_nul(case, response):
         and response.status_code == 500 and response.text == "Internal Server Error")
 
 
+def _sample_time_source_length(case, response):
+    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+            and isinstance(case.body, dict)
+            and isinstance(case.body.get("time_source"), str)
+            and len(case.body["time_source"]) > 20
+            and response.status_code == 500 and response.text == "Internal Server Error")
+
+
 KNOWN = (
     ("undeclared-status", _invalid_utf8),
+    ("server-error", _sample_time_source_length),
+    ("undeclared-status", _sample_time_source_length),
     ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
     ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
     ("undeclared-status", _duplicate_sample),
@@ -210,6 +220,8 @@ PIN_CASES = [
     ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
 ]
 PIN_CASES += [
+    ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
+     {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
     ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
     ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
     ("assay-invalid-utf8", "POST /api/samples/{sample_id}/assay-results", {}, b"\x80"),
