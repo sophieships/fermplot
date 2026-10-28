@@ -10,6 +10,7 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 
+from app.api import ingestion_queue
 from app.api.endpoints import ingestion as ingestion_endpoint
 from app.db.database import SessionLocal
 from app.models.domain import (
@@ -290,7 +291,7 @@ def test_concurrent_duplicate_write_replays_the_original_receipt(
     source_id, target = _seed_write(write)
     headers = keyed(technician)
     inside = Event()
-    original = ingestion_endpoint._active_ingestion_job
+    original = ingestion_queue.active_ingestion_job
 
     def hold_until_the_duplicate_waits(*args, **kwargs):
         if not inside.is_set():
@@ -299,7 +300,7 @@ def test_concurrent_duplicate_write_replays_the_original_receipt(
         return original(*args, **kwargs)
 
     monkeypatch.setattr(
-        ingestion_endpoint, "_active_ingestion_job", hold_until_the_duplicate_waits
+        ingestion_queue, "active_ingestion_job", hold_until_the_duplicate_waits
     )
     with ThreadPoolExecutor(max_workers=2) as pool:
         pending_first = pool.submit(_post, client, headers, write, target)
