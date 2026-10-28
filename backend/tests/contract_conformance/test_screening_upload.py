@@ -251,7 +251,7 @@ def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
         body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed preview multipart; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed preview multipart; #1561")
 def test_pin_screening_malformed_multipart(screening_world, series_study):
     client, experiment_id, _, _ = screening_world
     operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
