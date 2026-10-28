@@ -15,7 +15,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.report_export_fixtures import register_worker
-from tests.report_publication_fixtures import BOARD, _document, _publish
+from tests.report_publication_fixtures import BOARD, _document, _place, _publish
 from tests.report_publication_fixtures import study as study  # noqa: F401
 from tests.test_report_exports_api import _attach_file
 
@@ -26,7 +26,9 @@ OPERATIONS = [op for tag in ("boards", "reports", "report-exports") for op in op
 @pytest.fixture
 def report_world(study, authed_client):
     """Publish real artifact evidence and store an export for the read operations."""
-    publication = _publish(study, _document(study))
+    items = _document(study)
+    _place(study, items)
+    publication = _publish(study, items)
     assert publication.status_code == 201, publication.text
     publication_id = publication.json()["result"]["id"]
     client = authed_client(study)
