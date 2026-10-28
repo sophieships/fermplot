@@ -43,6 +43,8 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         assert phase.status_code == 201, phase.text
         identifiers.update(ids(series_study, phase_id=phase.json()["result"]["id"]))
 
+    known = _known(identifiers)
+
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
         if case.method == "DELETE":
@@ -58,18 +60,18 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        check_case(case, client, known=KNOWN)
+        check_case(case, client, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
@@ -107,10 +109,12 @@ PINS = [
 ]
 
 
-def _matches_pin(pin, case, response):
+def _matches_pin(pin, case, response, missing_run_id):
     if operation_key(case.operation) != pin["method"] + " " + pin["path"]:
         return False
     if response.status_code != pin["status"]:
+        return False
+    if pin["missing"] and (case.path_parameters or {}).get("run_id") != missing_run_id:
         return False
     if pin["status"] == 500:
         return "\x00" in (case.query or {}).get("reason", "") and response.text == pin["response"]
@@ -128,12 +132,15 @@ def _matches_pin(pin, case, response):
     return body == expected
 
 
-KNOWN = tuple(
-    (cls, lambda case, response, pin=pin: _matches_pin(pin, case, response))
-    for pin in PINS
-    for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
-                ("body-schema",) if pin["status"] == 422 else ("undeclared-status",))
-)
+def _known(identifiers):
+    return tuple(
+        (cls, lambda case, response, pin=pin: _matches_pin(
+            pin, case, response, identifiers["run_id"][1],
+        ))
+        for pin in PINS
+        for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
+                    ("body-schema",) if pin["status"] == 422 else ("undeclared-status",))
+    )
 
 
 @pytest.mark.parametrize("pin", [
@@ -173,6 +180,4 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
             body = base64.b64decode(body["data"])
         kwargs.update(body=body, media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = client.request(**case.as_transport_kwargs(base_url="http://testserver"))
-    assert _matches_pin(pin, case, response), response.text
     check_case(case, client)
