@@ -11,7 +11,6 @@ from tests.artifact_fixtures import (
     _detail,
     _markdown_spec,
     _kpi_spec,
-    _table_spec,
     _timeseries_spec,
     artifact_study as artifact_study,
 )
