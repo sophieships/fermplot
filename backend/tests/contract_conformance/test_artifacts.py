@@ -198,7 +198,7 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
     ("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None),
     ("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}),
     ("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None),
-])
+], ids=["cancel", "archive", "refresh", "versions"])
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact command/list target returns 404; issue TBD")
 def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
     """An absent artifact command or version-list parent returns an undeclared 404."""
