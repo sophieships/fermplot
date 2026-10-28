@@ -1,6 +1,10 @@
 """Generate golden-contract cases and record only the six conformance defect classes."""
 
+import base64
 import json
+from email import policy
+from email.parser import BytesParser
+from urllib.parse import parse_qsl
 import os
 from datetime import datetime, timezone
 import re
@@ -13,6 +17,7 @@ import schemathesis
 from hypothesis import HealthCheck, assume, settings as hypothesis_settings
 from hypothesis import strategies as st
 from schemathesis import checks
+from schemathesis.core import NOT_SET
 from schemathesis.generation import GenerationMode
 from schemathesis.generation.meta import ParameterLocation
 from schemathesis.specs.openapi import checks as openapi_checks
@@ -67,12 +72,12 @@ def identifier_choices(study, **extra):
         "user_id": study.actor.id,
         "workspace_id": study.actor.workspace_id,
         **study.catalogue,
-        **extra,
     }
     for name in ("artifact_id", "board_id", "response_id", "report_id", "ingestion_id"):
         value = getattr(study, name, None)
         if value is not None:
             existing[name] = value
+    existing.update(extra)
     return {name: (str(value), str(uuid4())) for name, value in existing.items()}
 
 
@@ -104,7 +109,18 @@ def cases(draw, operation, ids=None, *, missing=False, invalid_body=False):
 
 
 def body_is_invalid(case):
-    return any(body.media_type == case.media_type and not body.is_valid(case.body)
+    if case.body is NOT_SET:
+        return any(body.is_required for body in case.operation.body)
+    value = case.body
+    if isinstance(value, bytes):
+        if "json" in (case.media_type or ""):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return True
+        else:
+            value = value.decode("latin1")
+    return any(body.media_type == case.media_type and not body.is_valid(value)
                for body in case.operation.body)
 
 
@@ -119,13 +135,41 @@ def _redact(value):
     return value
 
 
+def _body_repro(content, content_type):
+    if not content:
+        return None
+    if "json" in content_type:
+        try:
+            return json.loads(content)
+        except ValueError:
+            return {"encoding": "base64", "data": base64.b64encode(content).decode()}
+    if "application/x-www-form-urlencoded" in content_type:
+        return {"encoding": "form-pairs", "pairs": [
+            [name, "<redacted>" if SECRET.search(name) else value]
+            for name, value in parse_qsl(content.decode(), keep_blank_values=True)
+        ]}
+    if "multipart/" in content_type:
+        message = BytesParser(policy=policy.default).parsebytes(
+            f"Content-Type: {content_type}\r\nMIME-Version: 1.0\r\n\r\n".encode() + content
+        )
+        parts = []
+        for part in message.iter_parts():
+            name = part.get_param("name", header="content-disposition")
+            parts.append({
+                "name": name, "filename": part.get_filename(),
+                "content_type": part.get_content_type(),
+                "base64": "<redacted>" if SECRET.search(name or "") else
+                base64.b64encode(part.get_payload(decode=True)).decode(),
+            })
+        return {"encoding": "multipart-parts", "parts": parts}
+    return {"encoding": "base64", "data": base64.b64encode(content).decode()}
+
+
 def record_failure(op, request, response, cls):
     key = operation_key(op)
-    REPRO_COUNTS[key] += 1
     directory = ROOT / "backend/.contract-conformance"
     directory.mkdir(exist_ok=True)
     name = re.sub(r"[^a-zA-Z0-9_-]", "_", op.definition.raw["operationId"])
-    output = directory / f"{name}-{REPRO_COUNTS[key]}.json"
     try:
         response_body = response.json()
     except ValueError:
@@ -133,22 +177,25 @@ def record_failure(op, request, response, cls):
     payload = {
         "method": request.method,
         "path": request.url.path,
-        "query": dict(request.url.params),
+        "query": [[name, "<redacted>" if SECRET.search(name) else value]
+                  for name, value in request.url.params.multi_items()],
         "headers": dict(request.headers),
-        "body": request.content,
+        "body": _body_repro(request.content, request.headers.get("content-type", "")),
         "status": response.status_code,
         "response_headers": dict(response.headers),
         "response_body": response_body,
         "class": cls,
     }
-    body = payload["body"]
-    if body:
+    encoded = json.dumps(_redact(payload), indent=2, default=str) + "\n"
+    while True:
+        REPRO_COUNTS[key] += 1
+        output = directory / f"{name}-{REPRO_COUNTS[key]}.json"
         try:
-            payload["body"] = json.loads(body)
-        except ValueError:
-            payload["body"] = "<non-JSON body redacted>"
-    output.write_text(json.dumps(_redact(payload), indent=2, default=str) + "\n")
-    return output
+            with output.open("x") as stream:
+                stream.write(encoded)
+        except FileExistsError:
+            continue
+        return output
 
 
 def check_case(case, client, *, invalid_body=False, known=(), prepare=None):

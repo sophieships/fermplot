@@ -11,6 +11,8 @@ from tests.contract_conformance._harness import (
 )
 
 pytestmark = pytest.mark.integration
+# The registry reads direct operation parametrizations on test_ functions in
+# test_*.py lane files, independently of which tests a command selects.
 OPERATIONS = operations(tag="runs")
 
 
