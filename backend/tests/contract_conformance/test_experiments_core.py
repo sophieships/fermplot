@@ -316,3 +316,18 @@ def test_pin_experiments_core_malformed_commands(path, series_study, authed_clie
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
     )
     check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: completion requires acknowledgment; issue TBD")
+def test_pin_experiments_core_completion_acknowledgment(series_study, authed_client):
+    """Pin completion without acknowledgment when the active study has no responses."""
+    client = authed_client(series_study)
+    client.headers.update(authorized_headers(series_study.actor))
+    operation = next(op for op in OPERATIONS if op.path.endswith("/transitions"))
+    case = operation.Case(
+        path_parameters={"experiment_id": str(series_study.experiment_id)},
+        body={"action": "complete", "conclusion": "Conformance"}, media_type="application/json",
+        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
+                 "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
+    )
+    check_case(case, client)

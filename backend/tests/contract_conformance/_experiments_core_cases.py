@@ -12,7 +12,14 @@ from tests.contract_conformance._harness import operation_key
 
 def _malformed_create(case, response):
     return (
-        operation_key(case.operation) in {"POST /api/experiments", "PATCH /api/experiments/{experiment_id}"}
+        operation_key(case.operation) in {
+            "POST /api/experiments", "PATCH /api/experiments/{experiment_id}",
+            "POST /api/experiments/move-runs",
+            "POST /api/experiments/{experiment_id}/duplicate",
+            "POST /api/experiments/{experiment_id}/runs",
+            "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
+            "POST /api/experiments/{experiment_id}/transitions",
+        }
         and response.status_code == 400
         and response.json() == {"detail": "There was an error parsing the body"}
         and isinstance(case.body, bytes)
