@@ -64,7 +64,7 @@ def _known(case, response, study, identifiers):
                     return db.get(Artifact, UUID(artifact_id)) is None
         if key in {"POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
+            if key == "POST /api/artifacts/preview" and isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
                 query = spec.get("query")
                 if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
                     with Session(study.engine) as db:
