@@ -31,28 +31,49 @@ const ConversionExpectationSchema = z
   .object({ source_unit_id: UuidSchema, input_value: z.string(), expected_value: z.string() })
   .strict();
 
-const PilotMetricApprovalSchema = z
-  .object({
-    metric_id: UuidSchema,
-    canonical_unit_id: UuidSchema.nullable(),
-    dimensionless: z.boolean(),
-    source_unit_ids: z.array(UuidSchema),
-    rationale: z.string(),
-    conversions: z.array(ConversionExpectationSchema),
-    rate_approvals: z.array(RateApprovalSchema).optional(),
-  })
-  .strict();
+const approvalFields = {
+  metric_id: UuidSchema,
+  source_unit_ids: z.array(UuidSchema),
+  rationale: z.string(),
+  conversions: z.array(ConversionExpectationSchema),
+  rate_approvals: z.array(RateApprovalSchema).optional(),
+};
 
-const RetainedPlanIdentitySchema = z
-  .object({
-    schema_version: z.literal(1),
-    plan_digest: DigestSchema,
-    catalogue_digest: DigestSchema,
-    reviewer: z.string(),
-    reviewed_at: DatetimeSchema,
-    consumed_approval: PilotMetricApprovalSchema,
-  })
-  .strict();
+const planFields = {
+  plan_digest: DigestSchema,
+  catalogue_digest: DigestSchema,
+  reviewer: z.string(),
+  reviewed_at: DatetimeSchema,
+};
+
+const RetainedPlanIdentitySchema = z.discriminatedUnion('schema_version', [
+  z
+    .object({
+      schema_version: z.literal(2),
+      ...planFields,
+      consumed_approval: z
+        .object({
+          ...approvalFields,
+          canonical_unit_id: UuidSchema,
+          absent_unit: z.enum(['withhold', 'adopt_canonical']),
+        })
+        .strict(),
+    })
+    .strict(),
+  z
+    .object({
+      schema_version: z.literal(1),
+      ...planFields,
+      consumed_approval: z
+        .object({
+          ...approvalFields,
+          canonical_unit_id: UuidSchema.nullable(),
+          dimensionless: z.boolean(),
+        })
+        .strict(),
+    })
+    .strict(),
+]);
 
 const ScalarSnapshotContextSchema = z
   .object({

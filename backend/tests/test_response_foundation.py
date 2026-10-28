@@ -104,14 +104,11 @@ def test_plan_coverage_requires_the_metric_and_the_exact_output_identity():
             {
                 "metric_id": str(METRIC),
                 "canonical_unit_id": str(UNIT),
-                "dimensionless": False,
+                "absent_unit": "adopt_canonical",
                 "source_unit_ids": [str(source)],
             },
-            {"metric_id": str(uuid4()), "canonical_unit_id": None, "dimensionless": True,
-             "source_unit_ids": []},
         ]
     }
-    unitless = plan["metrics"][1]["metric_id"]
     def refusal(*, metric_id, output_unit_id, output_dimensionless):
         from app.schemas.scientific_specs import ScientificSpecV1
         return plan_admission_refusal(plan, spec=ScientificSpecV1.model_validate({
@@ -130,7 +127,6 @@ def test_plan_coverage_requires_the_metric_and_the_exact_output_identity():
     assert refusal(metric_id=uuid4(), output_unit_id=UNIT, output_dimensionless=False) == (
         "metric_not_approved"
     )
-    assert refusal(metric_id=unitless, output_unit_id=None, output_dimensionless=True) is None
 
 
 def test_pair_limit_refuses_before_any_database_count():

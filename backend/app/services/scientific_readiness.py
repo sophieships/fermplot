@@ -349,7 +349,7 @@ class ReadinessInventory:
             status, action, reason = "withheld", "contain", "acquisition_identity_missing"
         elif record.unit_reason is None and (
             source_unit_id in approval.source_unit_ids
-            or (approval.dimensionless and source_unit_id is None)
+            or (approval.absent_unit == "adopt_canonical" and source_unit_id is None)
         ):
             status, action, reason = "safe", "preserve", "pinned_unit_evidence"
         elif (
@@ -417,13 +417,6 @@ class ReadinessInventory:
             or (normalized.norm_metadata or {}).get("unit_assumption") is not None
         ):
             return False
-        if approval.dimensionless:
-            return (
-                normalized.original_unit_id is None
-                and normalized.unit_resolution == "absent"
-                and not raw.unit_raw
-                and _same_number(normalized.value_numeric, raw.value_numeric)
-            )
         reported = self.resolver.resolve(raw.unit_raw).unit
         if (
             reported is None
@@ -447,8 +440,7 @@ class ReadinessInventory:
     def _historical_assay(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
         result = record.observation
         if (
-            approval.dimensionless
-            or result.unit_id not in approval.source_unit_ids
+            result.unit_id not in approval.source_unit_ids
             or result.measurement_type_version != self.metrics[approval.metric_id].current_version
         ):
             return False
@@ -465,7 +457,7 @@ class ReadinessInventory:
 
     def _can_reprocess(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
         source, mapping = record.source, record.mapping
-        if source is None or approval.dimensionless:
+        if source is None:
             return False
         if source.source_kind == "assay":
             return record.observation.unit_id in approval.source_unit_ids
@@ -667,7 +659,7 @@ def apply_readiness_batch(
                     if observation.unit_id is not None
                     else None,
                     "metric_version": observation.measurement_type_version,
-                    "dimensionless": inventory.approvals[row.metric_id].dimensionless,
+                    "dimensionless": False,
                 }
             )
             observation.measurement_metadata = {

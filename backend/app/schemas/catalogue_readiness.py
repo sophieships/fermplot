@@ -14,11 +14,13 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic_core import PydanticCustomError
 
 from app.schemas.common import ClosedStrict, Digest
 from app.schemas.scientific_specs import SpecOutput
 
 NonBlank = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+PLAN_SCHEMA_VERSION = 2
 
 
 class ConversionExpectation(BaseModel):
@@ -64,26 +66,40 @@ class RateApproval(ClosedStrict):
 
 
 class PilotMetricApproval(BaseModel):
-    """The approved target and source units for one pinned catalogue metric."""
+    """The approved target and source units for one pinned catalogue metric.
+
+    ``absent_unit`` says whether an observation whose source gave no unit, and which
+    adopted this canonical unit as the metric default, is admitted (``adopt_canonical``)
+    or stays withheld (``withhold``).
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
     metric_id: UUID
-    canonical_unit_id: UUID | None
-    dimensionless: bool
+    canonical_unit_id: UUID
+    absent_unit: Literal["withhold", "adopt_canonical"]
     source_unit_ids: list[UUID]
     rationale: NonBlank
     conversions: list[ConversionExpectation] = Field(default_factory=list)
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
 
+    @model_validator(mode="before")
+    @classmethod
+    def refuse_dimensionless(cls, data):
+        """Name the removed ``dimensionless`` field and its value instead of a generic extra."""
+        if isinstance(data, dict) and "dimensionless" in data:
+            raise PydanticCustomError(
+                "dimensionless_approval_removed",
+                "Approval {metric_id} carries dimensionless={value}; name canonical_unit_id "
+                "and absent_unit instead",
+                {"metric_id": str(data.get("metric_id")), "value": repr(data["dimensionless"])},
+            )
+        return data
+
     @model_validator(mode="after")
-    def consistent_target(self):
-        """Require either an explicit canonical target or approved unitless identity."""
-        if self.dimensionless != (self.canonical_unit_id is None):
-            raise ValueError("A missing canonical target requires explicit dimensionless approval")
+    def consistent_sources(self):
+        """Require unique sources and conversion checks that name an approved source."""
         if len(self.source_unit_ids) != len(set(self.source_unit_ids)):
             raise ValueError("Source unit identities must be unique")
-        if self.dimensionless and (self.source_unit_ids or self.conversions):
-            raise ValueError("Unitless identity cannot silently convert reported units")
         if any(check.source_unit_id not in self.source_unit_ids for check in self.conversions):
             raise ValueError("Every conversion check must name an approved source unit")
         return self
@@ -93,7 +109,7 @@ class PilotCataloguePlan(BaseModel):
     """A human-reviewed metric set bound to the complete inspected catalogue content."""
 
     model_config = ConfigDict(extra="forbid", strict=True)
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     expected_catalogue_digest: Digest
     reviewer: NonBlank
     reviewed_at: datetime

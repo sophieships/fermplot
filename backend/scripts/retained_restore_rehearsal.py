@@ -506,7 +506,7 @@ def source_phase(window: int) -> None:
             )
             plan = PilotCataloguePlan.model_validate(
                 {
-                    "schema_version": 1,
+                    "schema_version": 2,
                     "expected_catalogue_digest": snapshot["catalogue_digest"],
                     "reviewer": "Synthetic restore fixture",
                     "reviewed_at": datetime.now(timezone.utc),
@@ -514,7 +514,7 @@ def source_phase(window: int) -> None:
                         {
                             "metric_id": metric_id,
                             "canonical_unit_id": unit_id,
-                            "dimensionless": False,
+                            "absent_unit": "withhold",
                             "source_unit_ids": [unit_id],
                             "rationale": "Explicit authored CSV g/L identity",
                             "conversions": [],

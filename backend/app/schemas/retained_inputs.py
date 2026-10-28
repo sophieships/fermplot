@@ -11,7 +11,9 @@ from uuid import UUID
 from pydantic import Field, JsonValue, field_validator, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, RateUnitPin
+from app.schemas.catalogue_readiness import (
+    ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
+)
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
@@ -236,10 +238,33 @@ class RetainedUnit(_RetainedModel):
     offset_denominator: int | None
 
 
+class ConsumedApprovalV1(ClosedStrict):
+    """An approval as retained before approvals named ``absent_unit``."""
+
+    metric_id: UUID
+    canonical_unit_id: UUID | None
+    dimensionless: bool
+    source_unit_ids: list[UUID]
+    rationale: str
+    conversions: list[ConversionExpectation]
+    rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class RetainedPlanIdentityV1(_RetainedModel):
+    """Plan identity retained by results computed before approvals named ``absent_unit``."""
+
+    schema_version: Literal[1]
+    plan_digest: Digest
+    catalogue_digest: Digest
+    reviewer: str
+    reviewed_at: datetime
+    consumed_approval: ConsumedApprovalV1
+
+
 class RetainedPlanIdentity(_RetainedModel):
     """Trusted operator approval identity, never a client-supplied authority grant."""
 
-    schema_version: Literal[1]
+    schema_version: Literal[2]
     plan_digest: Digest
     catalogue_digest: Digest
     reviewer: str
@@ -331,7 +356,7 @@ class ScalarSnapshotContext(_RetainedModel):
     run_origin_kind: Literal["declared", "derived"] | None
     catalogue_fingerprint: Digest
     catalogue_epoch: int = Field(ge=0)
-    plan: RetainedPlanIdentity
+    plan: RetainedPlanIdentity | RetainedPlanIdentityV1
     spec: ScientificSpecV1
     rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     metric: dict[str, JsonValue]

@@ -641,7 +641,7 @@ def _stream_scalar_snapshot(
         catalogue_fingerprint=fingerprint,
         catalogue_epoch=epoch,
         plan=RetainedPlanIdentity(
-            schema_version=1,
+            schema_version=2,
             plan_digest=report["plan_digest"],
             catalogue_digest=report["catalogue_digest"],
             reviewer=catalogue_plan.reviewer,

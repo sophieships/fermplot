@@ -52,11 +52,11 @@ def historical(requires_postgres, monkeypatch, tmp_path, client):
         metric = next(row for row in metrics if row.code == "glucose")
         source = next(row for row in units if row.symbol == "mg/L")
         plan = PilotCataloguePlan.model_validate_json(json.dumps({
-            "schema_version": 1,
+            "schema_version": 2,
             "expected_catalogue_digest": catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
             "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
             "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
-                         "dimensionless": False, "source_unit_ids": [str(source.id)],
+                         "absent_unit": "withhold", "source_unit_ids": [str(source.id)],
                          "rationale": "Synthetic conversion oracle", "conversions": []}],
         }))
         return run_id, run.workspace_id, plan, [row.id for row in observations]
@@ -282,43 +282,6 @@ def test_inventory_keyset_pages_reconcile_without_exceeding_batch_budget(histori
         assert total == count + 2
 
 
-def test_dimensionless_history_requires_an_explicit_approval(historical, client):
-    _, workspace_id, plan, _ = historical
-    run_id = UUID(create_run("dimensionless-readiness"))
-    ingest(client, "test-unit-resolution-key", "unitless.csv", "Time (h),OD 600\n0,0.1\n", str(run_id))
-    with SessionLocal() as db:
-        measurement = db.query(Measurement).filter_by(run_id=run_id).one()
-        metric = db.get(MeasurementType, measurement.measurement_type_id)
-        metric.is_reviewed = True
-        db.commit()
-        payload = plan.model_dump(mode="json")
-        payload["expected_catalogue_digest"] = catalogue_snapshot(
-            db.scalars(select(MeasurementType)).all(), db.scalars(select(Unit)).all(),
-            db.scalars(select(UnitAlias)).all(),
-        )["catalogue_digest"]
-        scoped = PilotCataloguePlan.model_validate_json(json.dumps(payload))
-        unapproved = next(batch for batch in ReadinessInventory(
-            db, workspace_id, scoped, deadline=monotonic() + 30
-        ).batches() if batch.run_id == run_id)
-        assert unapproved.observations[0].reason == "outside_approved_pilot"
-        payload["metrics"].append({
-            "metric_id": str(metric.id), "canonical_unit_id": None, "dimensionless": True,
-            "source_unit_ids": [], "rationale": "Synthetic explicit unitless identity", "conversions": [],
-        })
-        scoped = PilotCataloguePlan.model_validate_json(json.dumps(payload))
-        batch = next(batch for batch in ReadinessInventory(
-            db, workspace_id, scoped, deadline=monotonic() + 30
-        ).batches() if batch.run_id == run_id)
-        assert (batch.observations[0].status, batch.observations[0].action) == ("safe", "admit")
-        _apply(db, batch, scoped)
-        db.commit()
-        admitted = next(batch for batch in ReadinessInventory(
-            db, workspace_id, scoped, deadline=monotonic() + 30
-        ).batches() if batch.run_id == run_id)
-        assert (admitted.observations[0].status, admitted.observations[0].action) == ("safe", "preserve")
-        assert db.get(Measurement, measurement.id).value_numeric == 0.1
-
-
 def test_historical_metric_version_disagreement_remains_excluded(historical):
     run_id, _, plan, ids = historical
     with SessionLocal() as db:
@@ -364,13 +327,13 @@ def _glucose_plan(db):
     metric = next(row for row in metrics if row.code == "glucose")
     source = next(row for row in units if row.symbol == "mg/L")
     return PilotCataloguePlan.model_validate_json(json.dumps({
-        "schema_version": 1,
+        "schema_version": 2,
         "expected_catalogue_digest": catalogue_snapshot(
             metrics, units, db.scalars(select(UnitAlias)).all(),
         )["catalogue_digest"],
         "reviewer": "Synthetic test fixture", "reviewed_at": datetime.now(timezone.utc).isoformat(),
         "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
-                     "dimensionless": False, "source_unit_ids": [str(source.id)],
+                     "absent_unit": "withhold", "source_unit_ids": [str(source.id)],
                      "rationale": "Synthetic conversion oracle", "conversions": []}],
     }))
 
@@ -532,17 +495,17 @@ def test_unitless_rows_are_restamped_when_their_canonical_target_changes(superse
         for code in ("od_600", "ph"):
             db.query(MeasurementType).filter_by(code=code).one().is_reviewed = True
         db.commit()
-        adopt_canonical_units(db, CanonicalUnitPlan(
-            workspace_scope="all", units={"od_600": "1", "ph": "1"},
-        ), actor="Restamp test", apply=True)
+        canonical = {"od_600": "AU", "ph": "pH"}
+        adopt_canonical_units(db, CanonicalUnitPlan(workspace_scope="all", units=canonical),
+                              actor="Restamp test", apply=True)
         db.commit()
-        dimensionless = db.query(Unit).filter_by(symbol="1").one()
         payload = _glucose_plan(db).model_dump(mode="json")
-        for code in ("od_600", "ph"):
+        for code, symbol in canonical.items():
+            unit = db.query(Unit).filter_by(symbol=symbol).one()
             payload["metrics"].append({
                 "metric_id": str(db.query(MeasurementType).filter_by(code=code).one().id),
-                "canonical_unit_id": str(dimensionless.id), "dimensionless": False,
-                "source_unit_ids": [str(dimensionless.id)], "rationale": "Synthetic unit 1",
+                "canonical_unit_id": str(unit.id), "absent_unit": "withhold",
+                "source_unit_ids": [str(unit.id)], "rationale": f"Synthetic unit {symbol}",
                 "conversions": [],
             })
         plan = PilotCataloguePlan.model_validate_json(json.dumps(payload))

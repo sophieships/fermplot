@@ -135,7 +135,7 @@ def fixture_setup(engine, root, case, monkeypatch):
                 setattr(metric, field, value)
         db.commit()
         plan = PilotCataloguePlan(
-            schema_version=1,
+            schema_version=2,
             expected_catalogue_digest=catalogue_snapshot(
                 list(metrics.values()), list(units.values()), list(db.scalars(select(UnitAlias)))
             )["catalogue_digest"],
@@ -145,7 +145,7 @@ def fixture_setup(engine, root, case, monkeypatch):
                 {
                     "metric_id": metrics[code].id,
                     "canonical_unit_id": units[symbol].id,
-                    "dimensionless": False,
+                    "absent_unit": "withhold",
                     "source_unit_ids": [units[symbol].id]
                     + ([units[CONVERSIONS[code][0]].id] if code in CONVERSIONS else []),
                     "rationale": "Frozen synthetic input fixture only",
