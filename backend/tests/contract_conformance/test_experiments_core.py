@@ -323,11 +323,11 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
     pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
     pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1578")),
-    pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
-    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="issue TBD")),
+    pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL description; #1579")),
+    pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL name; #1684")),
+    pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
+    pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
+    pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1578")),
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
