@@ -1,13 +1,16 @@
 """Exact request and response conditions for independently pinned artifact defects."""
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
 from app.models.domain import Artifact, ArtifactMaterialization, Experiment, Run
 from app.schemas.artifacts import MarkdownSpec
 from app.services.artifact_kinds import _inline_nodes
-from tests.contract_conformance._harness import body_is_invalid, operation_key
+from tests.artifact_fixtures import _created_artifact, _kpi_spec, _markdown_spec, _table_spec
+from tests.contract_conformance._harness import (
+    authorized_headers, body_is_invalid, operation_key, schema,
+)
 
 
 def known_artifact_defect(case, response, study, identifiers):
@@ -83,3 +86,28 @@ def known_artifact_defect(case, response, study, identifiers):
     if key == "POST /api/artifacts/{artifact_id}/versions" and response.status_code == 409 and body == {"detail": {"code": "artifact_kind_mismatch"}}:
         return isinstance(case.body, dict) and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") != "markdown:v1" and (case.path_parameters or {}).get("artifact_id") == identifiers["artifact_id"][0]
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
+
+
+def validation_case(study, example):
+    """Construct one minimized artifact validation or citation request."""
+    headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
+    if example == "create-kpi-condition":
+        spec = _kpi_spec(study)
+        spec["query"]["condition_kind"] = "planned"
+        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+    if example == "preview-missing-citation":
+        spec = _markdown_spec(uuid4())
+        spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
+        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+    artifact_id = _created_artifact(study, _markdown_spec())
+    headers["If-Match"] = study.etag(artifact_id)
+    if example == "refresh-invalid-preparation":
+        path = "/api/artifacts/{artifact_id}/refresh"
+        body = {"preparation": "__not_in_enum__"}
+    else:
+        assert example == "version-factor-sort-without-condition"
+        path = "/api/artifacts/{artifact_id}/versions"
+        spec = _table_spec(study)
+        spec["query"]["sort"] = {"kind": "factor", "factor_version_id": str(uuid4()), "direction": "asc"}
+        body = {"spec": spec}
+    return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)

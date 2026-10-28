@@ -17,7 +17,7 @@ from tests.artifact_fixtures import (
 )
 from app.services import scientific_admission
 
-from tests.contract_conformance._artifact_conditions import known_artifact_defect
+from tests.contract_conformance._artifact_conditions import known_artifact_defect, validation_case
 from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
@@ -278,3 +278,15 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     spec["query"]["group_by"] = "treatment"
     case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
     check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.parametrize("example", [
+    pytest.param("create-kpi-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI condition kind returns object detail; issue TBD")),
+    pytest.param("preview-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing citation returns 404; issue TBD")),
+    pytest.param("refresh-invalid-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid preparation returns object detail; issue TBD")),
+    pytest.param("version-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition returns object detail; issue TBD")),
+])
+def test_pin_validation_refusal(example, artifact_study, authed_client):
+    """Minimized artifact requests expose validation shapes and missing citations."""
+    case = validation_case(artifact_study, example)
+    check_case(case, authed_client(artifact_study), invalid_body=example == "refresh-invalid-preparation")
