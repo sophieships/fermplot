@@ -15,7 +15,7 @@ from tests.artifact_fixtures import (
     artifact_study,  # noqa: F401
 )
 from app.services import scientific_admission
-from app.models.domain import Artifact, Experiment
+from app.models.domain import Artifact, Experiment, Run
 
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -49,6 +49,10 @@ def _known(case, response, study, identifiers):
             "GET /api/artifact-materialization-requests/{request_id}": "request_id",
             "GET /api/artifact-materializations/{materialization_id}": "materialization_id",
             "GET /api/artifacts/{artifact_id}": "artifact_id",
+            "POST /api/artifact-materialization-requests/{request_id}/cancel": "request_id",
+            "POST /api/artifacts/{artifact_id}/archive": "artifact_id",
+            "POST /api/artifacts/{artifact_id}/refresh": "artifact_id",
+            "GET /api/artifacts/{artifact_id}/versions": "artifact_id",
         }
         if key in absent_paths:
             parameter = absent_paths[key]
@@ -58,18 +62,25 @@ def _known(case, response, study, identifiers):
             if artifact_id is not None:
                 with Session(study.engine) as db:
                     return db.get(Artifact, UUID(artifact_id)) is None
-        if key == "POST /api/artifacts/preview" and isinstance(case.body, dict):
+        if key in {"POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
                 query = spec.get("query")
                 if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
                     with Session(study.engine) as db:
                         return db.get(Experiment, UUID(query["experiment_id"])) is None
+            if isinstance(spec, dict) and spec.get("kind") == "timeseries:v1":
+                query = spec.get("query")
+                if isinstance(query, dict) and isinstance(query.get("run_ids"), list):
+                    with Session(study.engine) as db:
+                        return any(db.get(Run, UUID(run_id)) is None for run_id in query["run_ids"])
         return False
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
-        return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions"} and "cursor" in (case.query or {})
+        return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
         return key == "POST /api/artifacts/{artifact_id}/refresh" and isinstance(case.body, dict) and case.body.get("preparation") == "async"
+    if key == "POST /api/artifacts/{artifact_id}/versions" and response.status_code == 409 and body == {"detail": {"code": "artifact_kind_mismatch"}}:
+        return isinstance(case.body, dict) and isinstance(case.body.get("spec"), dict) and case.body["spec"].get("kind") != "markdown:v1" and (case.path_parameters or {}).get("artifact_id") == identifiers["artifact_id"][0]
     return key == "POST /api/artifact-materialization-requests/{request_id}/cancel" and response.status_code == 409 and body == {"detail": {"code": "artifact_request_terminal"}}
 
 
@@ -179,4 +190,43 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
     response = artifact_study.client.post(path, headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
     assert response.status_code == 200, response.text
     case = schema["/api/artifact-materialization-requests/{request_id}/cancel"]["post"].Case(path_parameters={"request_id": request_id}, headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.parametrize("method,path,parameter,body", [
+    ("post", "/api/artifact-materialization-requests/{request_id}/cancel", "request_id", None),
+    ("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None),
+    ("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}),
+    ("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None),
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact command/list target returns 404; issue TBD")
+def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
+    """An absent artifact command or version-list parent returns an undeclared 404."""
+    arguments = {"path_parameters": {parameter: str(uuid4())}, "headers": {**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())}}
+    if body is not None:
+        arguments.update(body=body, media_type="application/json")
+    check_case(schema[path][method].Case(**arguments), authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: request listing cursor detail is an object; issue TBD")
+def test_pin_request_cursor(artifact_study, authed_client):
+    """An empty request-list cursor returns the undeclared validation-error shape."""
+    case = schema["/api/artifact-materialization-requests"]["get"].Case(query={"cursor": ""}, headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/preview"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing series run returns 404; issue TBD")
+def test_pin_missing_series_run(path, artifact_study, authed_client):
+    """A series definition referencing an absent run returns an undeclared 404."""
+    spec = {"kind": "timeseries:v1", "title": "Series", "query": {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(uuid4())]}}
+    case = schema[path]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: version kind mismatch returns 409; issue TBD")
+def test_pin_version_kind(artifact_study, authed_client):
+    """A version with a different artifact kind returns an undeclared conflict."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": _timeseries_spec(artifact_study)}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
     check_case(case, authed_client(artifact_study))
