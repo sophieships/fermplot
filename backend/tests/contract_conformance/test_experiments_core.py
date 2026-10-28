@@ -57,6 +57,8 @@ NOT_FOUND_KEYS = {
     "POST /api/experiments/{experiment_id}/duplicate",
     "POST /api/experiments/{experiment_id}/runs",
     "POST /api/experiments/move-runs",
+    "POST /api/experiments/{experiment_id}/transitions",
+    "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
 }
 
 
@@ -259,6 +261,12 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         path["experiment_id"] = str(uuid4())
     elif key == "GET /api/experiments/{experiment_id}/export":
         query = {"completion_snapshot_id": str(uuid4())}
+    elif key.endswith("/transitions"):
+        path["experiment_id"] = str(uuid4())
+        body = {"action": "start"}
+    elif key.endswith("/unassign"):
+        path.update(experiment_id=str(uuid4()), run_id=str(uuid4()))
+        body = {"reason": "Conformance"}
     elif key.endswith("/summary"):
         query = {"reference_run_ids": [str(uuid4())]}
     elif key.endswith("/runs"):
@@ -393,3 +401,22 @@ def test_pin_experiments_core_export_selection(series_study, authed_client):
         query={"factor_version_ids": ""}, headers=authorized_headers(series_study.actor),
     )
     _pin(case, authed_client(series_study), "body-schema")
+
+
+@pytest.mark.parametrize("path", [
+    "/api/experiments/move-runs",
+    "/api/experiments/{experiment_id}/duplicate",
+    "/api/experiments/{experiment_id}/runs",
+    "/api/experiments/{experiment_id}/runs/{run_id}/unassign",
+    "/api/experiments/{experiment_id}/transitions",
+])
+@pytest.mark.xfail(strict=True, raises=ContractDefect, reason="contract-conformance undeclared-status: malformed command JSON returns400; issue TBD")
+def test_pin_experiments_core_malformed_commands(path, series_study, authed_client):
+    """Confirm each command router's malformed JSON parser response."""
+    operation = next(op for op in OPERATIONS if op.path == path)
+    case = operation.Case(
+        body=b"\x80", media_type="application/json",
+        path_parameters={"experiment_id": str(series_study.experiment_id), "run_id": str(series_study.run_ids[0])},
+        headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())},
+    )
+    _pin(case, authed_client(series_study), "undeclared-status", invalid_body=True)
