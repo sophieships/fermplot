@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
 from app.models.domain import Run
+from app.services.run_discovery import DISCOVERY_STRING_FIELDS
 from app.workers.response_supervisor import _has_null_text
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -109,8 +110,10 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     if pin["status"] == 500:
         if pin["method"] == "DELETE":
             trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52", "runs-56", "runs-57", "runs-61", "runs-62", "runs-64", "runs-65", "runs-67", "runs-68"):
-            trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
+        elif pin["query"] and pin["query"][0][0] in DISCOVERY_STRING_FIELDS:
+            trigger = any(_has_null_text((case.query or {}).get(field)) for field in DISCOVERY_STRING_FIELDS)
+        elif pin["id"] == "runs-67":
+            trigger = _has_null_text((case.query or {}).get("status"))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49"):
