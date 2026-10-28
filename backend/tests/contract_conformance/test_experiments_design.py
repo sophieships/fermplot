@@ -4,6 +4,11 @@ from uuid import uuid4
 
 import pytest
 from hypothesis import given
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.authorization import active_workspace
+from app.models.domain import Run
 
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -77,14 +82,20 @@ def test_experiments_design(operation, series_study, design_world, ids):
             f"/api/experiments/{experiment_id}/{resource}"
         ).json()))
     response_ids = set()
+    home_run_ids = set()
     if operation.path.endswith("/matrix"):
         responses = client.get(f"/api/experiments/{experiment_id}/responses")
         assert responses.status_code == 200, responses.text
         response_ids = {row["id"] for row in responses.json()["responses"]}
+        with Session(series_study.engine) as db:
+            home_run_ids = {str(run_id) for run_id in db.scalars(select(Run.id).where(
+                Run.workspace_id == active_workspace(series_study.actor).id,
+                Run.experiment_id == experiment_id,
+            ))}
     known = (
         ("undeclared-status", lambda case, response: _missing_resource(case, response, existing_ids)),
         ("undeclared-status", lambda case, response: _missing_matrix_reference(
-            case, response, {str(series_study.run_ids[0])}, response_ids,
+            case, response, {str(series_study.run_ids[0])}, response_ids, home_run_ids,
         )),
         *KNOWN,
     )
@@ -141,10 +152,12 @@ def _missing_resource(case, response, existing_ids):
     return bool(references - existing_ids)
 
 
-def _missing_matrix_reference(case, response, reference_ids, response_ids):
+def _missing_matrix_reference(case, response, reference_ids, response_ids, home_run_ids):
     query = case.query or {}
     missing = set(query.get("reference_run_ids") or []) - reference_ids
     missing.update(set(query.get("response_ids") or []) - response_ids)
+    selected_references = set(query.get("reference_run_ids") or []) & reference_ids
+    missing.update(set(query.get("run_ids") or []) - (home_run_ids | selected_references))
     return (
         case.method == "GET"
         and case.operation.path == "/api/experiments/{experiment_id}/matrix"
@@ -325,5 +338,14 @@ def test_pin_design_matrix_missing_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
         "response_ids": [str(uuid4())],
+    })
+    check_case(case, client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing matrix run returns 404; issue TBD")
+def test_pin_design_matrix_missing_run(series_study, design_world):
+    operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
+    case, client = _pin_case(operation, series_study, design_world, query={
+        "run_ids": [str(uuid4())],
     })
     check_case(case, client)
