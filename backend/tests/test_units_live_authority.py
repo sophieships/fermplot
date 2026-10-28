@@ -1,8 +1,6 @@
 """A unit edit re-checks live platform authority and holds it until commit (#1357)."""
 
-from datetime import datetime, timedelta, timezone
 from fractions import Fraction
-from time import sleep
 
 import pytest
 from sqlalchemy import select
@@ -18,6 +16,7 @@ from tests.platform_route_support import (
     Race,
     admit_then_revoke,
     before_call,
+    expiring_in_command,
     refusal,
     revocation,
 )
@@ -82,10 +81,7 @@ def test_unit_update_authority_is_locked_until_commit(unit, api_client, monkeypa
 
 def test_unit_update_expiring_session_commits_nothing(unit, api_client, monkeypatch):
     admin = commit_platform_admin("Platform Admin", human=True)
-    expiring = admin.model_copy(
-        update={"credential_expires_at": datetime.now(timezone.utc) + timedelta(milliseconds=300)}
-    )
-    before_call(monkeypatch, units_endpoint, "log_event", lambda: sleep(0.5))
+    expiring = expiring_in_command(monkeypatch, units_endpoint, admin)
     before = unit_state(unit)
 
     response = api_client(principal=expiring).put(

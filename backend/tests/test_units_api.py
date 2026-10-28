@@ -29,7 +29,7 @@ def _make_unit(symbol: str, **overrides) -> Unit:
     return unit
 
 
-def test_list_units_returns_conversion_metadata(http_request, principal_factory):
+def _celsius_and_fahrenheit() -> tuple[Unit, Unit]:
     celsius = _make_unit("°C", name="Celsius")
     fahrenheit = _make_unit(
         "°F",
@@ -39,6 +39,11 @@ def test_list_units_returns_conversion_metadata(http_request, principal_factory)
         base_unit_id=celsius.id,
         base_unit=celsius,
     )
+    return celsius, fahrenheit
+
+
+def test_list_units_returns_conversion_metadata(http_request, principal_factory):
+    celsius, fahrenheit = _celsius_and_fahrenheit()
 
     db = MagicMock()
     db.query.return_value.order_by.return_value.all.return_value = [celsius, fahrenheit]
@@ -57,15 +62,7 @@ def test_list_units_returns_conversion_metadata(http_request, principal_factory)
 
 
 def test_get_unit_returns_base_unit_chain(http_request, principal_factory):
-    celsius = _make_unit("°C", name="Celsius")
-    fahrenheit = _make_unit(
-        "°F",
-        name="Fahrenheit",
-        conversion_factor=Fraction(5, 9),
-        conversion_offset=Fraction(-160, 9),
-        base_unit_id=celsius.id,
-        base_unit=celsius,
-    )
+    _, fahrenheit = _celsius_and_fahrenheit()
 
     db = MagicMock()
     db.get.return_value = fahrenheit
