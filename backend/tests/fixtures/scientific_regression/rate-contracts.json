@@ -437,7 +437,7 @@
           "uploaded_file_id": "upload:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
         }
       ],
-      "prepared_input_digest": "85cb6b97b32dbe87f54eac96a13d269f26cc2b4a20033ec68a39ba9de0277978",
+      "prepared_input_digest": "35dc3ed3e208c3a52cb00cc00c5a7a12c077c5619db26cb145d437a3e7c3757b",
       "prepared_input_count": 3
     },
     "log-rate": {
@@ -653,7 +653,7 @@
           "uploaded_file_id": "upload:rate-contracts:71403f153d499ca395417bbbb62a99b9f27c98ab130ae217b6efb98298079769"
         }
       ],
-      "prepared_input_digest": "aa769c7f4de1d2959d497de27cce82f11a0d19d5613258efe560a47c0ebb7e19",
+      "prepared_input_digest": "4df34c797f7fa5793d74125b8f977fe8a434850b256f042c8282c98d37c70d4d",
       "prepared_input_count": 3
     }
   },

@@ -1153,6 +1153,7 @@ class IngestionPipeline:
             record_normalization_unit_evidence(
                 norm_row, mapping, measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
+                resolver=unit_resolver,
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1

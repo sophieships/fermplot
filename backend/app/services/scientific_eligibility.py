@@ -12,6 +12,7 @@ from app.models.domain import (
 )
 from app.schemas.common import DIGEST_PATTERN
 from app.services.unit_conversion import units_share_dimension
+from app.services.unit_resolution import UnitResolver
 
 EVIDENCE_KEY = "scientific_unit_evidence"
 REVIEW_KEY = "scientific_unit_review"
@@ -115,12 +116,26 @@ def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
     )
 
 
+def _unit_origin(
+    normalized: MeasurementNormalized, mapping: MetricMapping, resolver: UnitResolver
+) -> str | None:
+    if normalized.original_unit_id is not None:
+        header = resolver.resolve(mapping.unit_symbol_raw).unit
+        if header is not None and header.id == normalized.original_unit_id:
+            return "header"
+        return "mapping"
+    if (normalized.norm_metadata or {}).get("unit_assumption") == "metric_default":
+        return "metric_default"
+    return None
+
+
 def record_normalization_unit_evidence(
     normalized: MeasurementNormalized,
     mapping: MetricMapping,
     metric: MeasurementType,
     *,
     catalogue_fingerprint: str,
+    resolver: UnitResolver,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
 
@@ -143,6 +158,7 @@ def record_normalization_unit_evidence(
         if metric.default_unit_id is not None
         else None,
         "unit_resolution": normalized.unit_resolution,
+        "unit_origin": _unit_origin(normalized, mapping, resolver),
     }
     normalized.norm_metadata = {**(normalized.norm_metadata or {}), EVIDENCE_KEY: evidence}
 

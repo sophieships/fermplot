@@ -10,6 +10,7 @@ from app.models.domain import AssayResult, Measurement, MeasurementNormalized, M
 from app.services.acquisitions import create_manual_acquisition
 from app.services.scientific_catalog import scientific_catalog_fingerprint, stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, measurement_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
+from app.services.unit_resolution import UnitResolver
 from tests.migration_fixtures import _alembic, prepared_target
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
@@ -55,7 +56,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                                         options=[defer(MeasurementNormalized.value_condition)])
                     record_normalization_unit_evidence(
                         normalized, MetricMapping(id=uuid4(), is_confirmed=True), metric,
-                        catalogue_fingerprint=fingerprint,
+                        catalogue_fingerprint=fingerprint, resolver=UnitResolver([]),
                     )
                 else:
                     review = dict(row.measurement_metadata[REVIEW_KEY])
