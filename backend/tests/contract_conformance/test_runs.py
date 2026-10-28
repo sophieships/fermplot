@@ -149,7 +149,7 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
-        if pin["id"] == "runs-72":
+        if pin["id"] in ("runs-72", "runs-78"):
             invalid_value = isinstance(case.body, dict) and any(
                 isinstance(case.body.get(field), bool)
                 for field in ("start_time_hours", "end_time_hours")
@@ -160,10 +160,12 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
                 and not isinstance(case.body[field], bool)
                 for field in ("start_ts_utc", "end_ts_utc")
             )
+        operation = "run.phase.create" if pin["id"] == "runs-78" else "run.phase.update"
         return (invalid_value
-                and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
+                and body.get("operation") == operation and body.get("status_code") == pin["status"]
                 and body.get("result", {}).get("kind") == "process_phase"
-                and body["result"].get("id") == (case.path_parameters or {}).get("phase_id"))
+                and (pin["id"] == "runs-78"
+                     or body["result"].get("id") == (case.path_parameters or {}).get("phase_id")))
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
     if pin["status"] == 400:
