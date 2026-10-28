@@ -144,4 +144,3 @@ def known_conditions(series_study, missing_ids):
                                                  ("server-error", numeric_overflow),
                                                  ("undeclared-status", numeric_overflow),
                                                  ("body-schema", unknown_submetric))
-
