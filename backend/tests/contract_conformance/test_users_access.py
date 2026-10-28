@@ -168,8 +168,12 @@ PARSE_KEYS = ("POST /api/users", "PATCH /api/users/{user_id}",
               "POST /api/users/{user_id}/memberships", "POST /api/access-requests/{request_id}/approve")
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing resource; issue TBD")
-@pytest.mark.parametrize("key", MISSING_KEYS)
+@pytest.mark.parametrize("key", [
+    pytest.param(key, marks=pytest.mark.xfail(
+        strict=True, reason=f"#{1662 if index < 4 else 1663 if index < 6 else 1664} "
+        "contract-conformance undeclared-status: missing resource"))
+    for index, key in enumerate(MISSING_KEYS)
+])
 def test_pin_missing_resource(key, access_world):
     """Pin the undocumented missing-resource response for each handler."""
     operation = next(op for op in OPERATIONS if f"{op.method.upper()} {op.path}" == key)
@@ -196,7 +200,7 @@ def test_pin_malformed_json(key, access_world):
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: token validation envelope; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: token validation envelope")
 def test_pin_token_validation(access_world):
     """Pin the token route's response envelope for a schema-invalid body."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
@@ -205,7 +209,7 @@ def test_pin_token_validation(access_world):
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent fixed run; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1665 contract-conformance undeclared-status: absent fixed run")
 def test_pin_token_missing_run(access_world):
     """Pin the undocumented response for a requested run absent from the database."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
