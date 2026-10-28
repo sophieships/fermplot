@@ -279,7 +279,7 @@ def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client)
                               headers=headers), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1617")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1616")
 def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -299,7 +299,7 @@ def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric display name 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric display name 409; #1616")
 def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -308,7 +308,7 @@ def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: unit malformed UTF8 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: unit malformed UTF8 400; #1561")
 def test_pin_unit_malformed_utf8(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
     name, value = _disposable_target(series_study, operation)
@@ -317,7 +317,7 @@ def test_pin_unit_malformed_utf8(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing unit reported as duplicate metric 409; #1616")
 def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
