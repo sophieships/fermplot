@@ -136,7 +136,10 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
         if pin["id"] == "runs-72":
-            invalid_value = isinstance(case.body, dict) and isinstance(case.body.get("start_time_hours"), bool)
+            invalid_value = isinstance(case.body, dict) and any(
+                isinstance(case.body.get(field), bool)
+                for field in ("start_time_hours", "end_time_hours")
+            )
         else:
             invalid_value = isinstance(case.body, dict) and any(
                 isinstance(case.body.get(field), (int, float))
