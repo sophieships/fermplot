@@ -72,7 +72,7 @@ def _upload(client, api_key, zip_path, run_id, *, options=None, timezone="UTC"):
         "/api/upload",
         data=data,
         files={"file": ("station.zip", Path(zip_path).read_bytes(), "application/zip")},
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 

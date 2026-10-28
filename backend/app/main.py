@@ -27,11 +27,11 @@ from app.api.endpoints import (
     report_publications,
     audit,
     auth,
+    auth_recovery,
     curation,
     capabilities,
     catalogue_status,
     data,
-    dimensionless_review,
     docs,
     experiments,
     experiment_design,
@@ -47,6 +47,7 @@ from app.api.endpoints import (
     response_preview,
     ingestion,
     metric_mappings,
+    metric_reads,
     metrics,
     runs,
     screening_imports,
@@ -234,6 +235,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])
@@ -263,10 +265,10 @@ app.include_router(samples.router, prefix="/api", tags=["samples"])
 app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
-app.include_router(dimensionless_review.router, prefix="/api", tags=["metric-mappings"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])
+app.include_router(metric_reads.router, prefix="/api", tags=["metrics"])
 app.include_router(units.router, prefix="/api", tags=["units"])
 app.include_router(settings.router, prefix="/api", tags=["settings"])
 app.include_router(ingestion.router, prefix="/api", tags=["ingestion"])

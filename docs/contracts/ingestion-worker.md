@@ -784,3 +784,17 @@ waits at most `COMMAND_LOCK_TIMEOUT_MS` (5 s by default) and answers
 rolls the command back and answers the generic `500`, which carries no exception text. A
 failure reading the job back after the commit answers the same `500` while the job and its
 receipt stay committed; repeating the request with its key replays them.
+
+## Single-attempt remap jobs amendment (2026-10-28)
+
+Decided 2026-10-27 for issue #1340. `remap_metric` and `reverse_remap` jobs are queued
+with `max_attempts = 1`. Their first failure dead-letters them with
+`remap_metric_reprocess_failed`, and operator retry and `retry_allowed` refuse them by
+job kind, so a remap job dead-lettered for `attempt_lease_expired` is not retryable
+either. A failure inside the remap handler's savepoint commits the failed curation
+action with the dead-lettered job and records its id as `curation_action_id`; a
+database error outside it rolls the attempt back and records the terminal failure with
+the audit event `<job>:<attempt>:failed`. The action records the requester in
+`job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
+(2026-09-05)": the caller now received a queued receipt, and the job's status reports
+the failure. See the queued remap and reversal amendment in `measurement-rw.md`.

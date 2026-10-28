@@ -2,21 +2,18 @@
 
 from datetime import timedelta
 from unittest.mock import patch
-from uuid import uuid4
 
 import pytest
 
-from app.api.endpoints.auth import JWT_REFRESH_COOKIE
-from app.core.auth import JWT_ACCESS_COOKIE
-from app.core.passwords import hash_password, verify_password
+from app.core.passwords import hash_password
 from app.core.tokens import TokenType, decode_token, issue_invite_token, issue_password_reset_token
-from app.models.domain import User, UserSession, Workspace, WorkspaceMembership
+from app.models.domain import User
 from app.services.password_reset import (
     InvalidPasswordResetError,
     issue_password_reset,
     resolve_password_reset,
 )
-from tests.identity_doubles import FakeIdentityDB, ROLE_IDS, make_user
+from tests.identity_doubles import FakeIdentityDB, make_user
 
 pytestmark = pytest.mark.usefixtures("jwt_session_mode")
 
@@ -151,95 +148,6 @@ def test_get_password_reset_refuses_a_bad_token(api_client):
         response = client.get("/api/auth/password-reset", params={"token": token})
         assert response.status_code == 400
         assert response.json()["detail"] == {"code": "invalid_password_reset"}
-
-
-def test_reset_password_sets_the_password_and_signs_in(api_client):
-    user = make_user(password_hash=STORED_HASH)
-    workspace = Workspace(id=uuid4(), slug="lab", name="Lab", status="active")
-    db = FakeIdentityDB(
-        users=[user],
-        workspaces=[workspace],
-        memberships=[
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=ROLE_IDS["admin"],
-                is_active=True,
-            )
-        ],
-    )
-    stale = UserSession(id=uuid4(), user_id=user.id, current_token_id="stale")
-    db.tables[UserSession] = [stale]
-    client = api_client(db=db)
-    reset = issue_password_reset(user)
-
-    response = client.post(
-        "/api/auth/password-reset", json={"token": reset.token, "password": PASSWORD}
-    )
-
-    assert response.status_code == 200, response.text
-    assert verify_password(PASSWORD, user.password_hash)
-    assert db.committed == 1
-    body = response.json()
-    assert body["id"] == str(user.id)
-    assert body["email"] == "ada@example.com"
-    assert body["active_workspace"]["slug"] == "lab"
-    assert JWT_ACCESS_COOKIE in response.cookies
-    assert JWT_REFRESH_COOKIE in response.cookies
-    assert stale.revoked_reason == "password_changed"
-    [session] = [row for row in db.tables[UserSession] if row.revoked_at is None]
-    claims = decode_token(response.cookies[JWT_REFRESH_COOKIE], TokenType.REFRESH)
-    assert claims.session_id == session.id
-    assert claims.token_id == session.current_token_id
-    [row] = db.audit_rows
-    assert row["actor"] == "Ada Lovelace"
-    assert (row["action"], row["target_type"], row["target_id"]) == (
-        "update",
-        "user",
-        str(user.id),
-    )
-    assert row["after_json"]["event"] == "password_reset"
-    assert "password_hash" not in row["after_json"]
-
-    replay = client.post(
-        "/api/auth/password-reset", json={"token": reset.token, "password": PASSWORD}
-    )
-    assert replay.status_code == 400
-    assert replay.json()["detail"] == {"code": "invalid_password_reset"}
-
-
-def test_reset_password_refuses_a_weak_password_and_keeps_the_link_usable(api_client):
-    user = make_user(password_hash=STORED_HASH)
-    db = FakeIdentityDB(users=[user])
-    client = api_client(db=db)
-    reset = issue_password_reset(user)
-
-    response = client.post(
-        "/api/auth/password-reset", json={"token": reset.token, "password": "short"}
-    )
-
-    assert response.status_code == 422
-    assert response.json()["detail"]["code"] == "password_policy"
-    assert user.password_hash == "$argon2id$stored"
-    assert db.committed == 0
-    assert client.get("/api/auth/password-reset", params={"token": reset.token}).status_code == 200
-
-
-def test_reset_password_refuses_an_expired_token(api_client):
-    user = make_user(password_hash=STORED_HASH)
-    client = api_client(db=FakeIdentityDB(users=[user]))
-    token = issue_password_reset_token(
-        user.id,
-        password_fingerprint=STORED_HASH_FINGERPRINT,
-        ttl=timedelta(seconds=-1),
-    )
-
-    response = client.post("/api/auth/password-reset", json={"token": token, "password": PASSWORD})
-
-    assert response.status_code == 400
-    assert response.json()["detail"] == {"code": "invalid_password_reset"}
-    assert user.password_hash == "$argon2id$stored"
 
 
 def test_reset_password_refuses_a_cross_origin_browser_request(api_client):

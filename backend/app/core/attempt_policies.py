@@ -225,7 +225,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "timestamp_locale_ambiguous": MALFORMED_INPUT,
     "timestamp_nonexistent_local_time": MALFORMED_INPUT,
     "timestamp_timezone_required": MALFORMED_INPUT,
-    # A synchronous failure must never apply later, even if its cause was transient.
+    # A failed remap must never apply later, even if its cause was transient.
     "remap_metric_reprocess_failed": MALFORMED_INPUT,
     # Every attempt reads the same immutable payload, so a refusal refuses again.
     "curation_failed": MALFORMED_INPUT,

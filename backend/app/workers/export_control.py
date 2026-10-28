@@ -39,7 +39,7 @@ from app.schemas.auth import Principal
 from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.services.initiating_authority import (
     INITIATING_AUTHORITY_FIELDS,
     restore_initiating_authority,
