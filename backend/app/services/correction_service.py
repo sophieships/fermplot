@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.quality import validate_quality_value
 from app.models.domain import (
     CurationAction,
+    IngestionJob,
     Measurement,
     DataSource,
     MeasurementNormalized,
@@ -28,24 +29,18 @@ from app.services.audit_snapshots import (
     measurement_snapshot,
 )
 from app.services.curation.actions import record_curation_action
+from app.services.curation.remap_handler import RemapHandler, RemapTarget
 from app.services.curation_target_identity import measurement_target_identities
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
-    RemapMetricError,
 )
 from app.services.curation_replay import resolve_current_measurement_targets
-from app.services.ingestion_pipeline import IngestionPipeline
-from app.workers.ingestion import (
-    IngestionWorker,
-    enqueue_remap_metric_job,
-    enqueue_reverse_remap_job,
-)
+from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
 
 _UNSET = object()
 _MUTATING_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality", "edit_value"})
-__all__ = ["CorrectionService", "RemapMetricError"]
 
 
 class CorrectionService:
@@ -210,86 +205,32 @@ class CorrectionService:
                 log_event_fn=log_event,
             )
 
-    def remap_metric(
+    def queue_remap(
         self,
-        mapping_id: str | UUID,
+        mapping: MetricMapping,
         *,
         ctx: AuditContext,
         reason: str,
-        measurement_type_code: str,
-        unit_id: str | UUID | None = None,
-        unit_symbol: str | None = None,
-        clear_unit: bool = False,
-        confirm_mapping: bool = True,
-    ) -> CurationAction:
-        """Remap one persisted MetricMapping and reprocess its data source."""
-        mapping = self._load_mapping(mapping_id)
-        job = enqueue_remap_metric_job(
+        target: RemapTarget,
+    ) -> IngestionJob:
+        """Queue the single-attempt job that remaps one mapping and reprocesses its source."""
+        RemapHandler(self._db, workspace_id=self._workspace_id).resolve_target(mapping, target)
+        return enqueue_remap_metric_job(
             self._db,
             mapping=mapping,
             actor=ctx.actor_name,
             reason=reason,
-            measurement_type_code=measurement_type_code,
-            unit_id=unit_id,
-            unit_symbol=unit_symbol,
-            clear_unit=clear_unit,
-            confirm_mapping=confirm_mapping,
-            selection_query={"metric_mapping_id": str(mapping.id)},
+            measurement_type_code=target.measurement_type_code,
+            unit_id=target.unit_id,
+            unit_symbol=target.unit_symbol,
+            clear_unit=target.clear_unit,
+            confirm_mapping=target.confirm_mapping,
+            selection_query=target.selection_query,
             workspace_id=self._workspace_id,
         )
-        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_synchronous_remap(
-            job,
-            actor=ctx.actor_name,
-            ctx=ctx,
-        )
-        return cast(CurationAction, action)
 
-    def remap_data_source_column(
-        self,
-        data_source_id: str | UUID,
-        column_name: str,
-        *,
-        ctx: AuditContext,
-        reason: str,
-        measurement_type_code: str,
-        unit_id: str | UUID | None = None,
-        unit_symbol: str | None = None,
-        clear_unit: bool = False,
-        confirm_mapping: bool = True,
-    ) -> CurationAction:
-        """Remap the persisted MetricMapping for a data-source column."""
-        mapping = self._load_mapping_for_column(data_source_id, column_name)
-        job = enqueue_remap_metric_job(
-            self._db,
-            mapping=mapping,
-            actor=ctx.actor_name,
-            reason=reason,
-            measurement_type_code=measurement_type_code,
-            unit_id=unit_id,
-            unit_symbol=unit_symbol,
-            clear_unit=clear_unit,
-            confirm_mapping=confirm_mapping,
-            selection_query={
-                "data_source_id": str(mapping.data_source_id),
-                "column_name": mapping.column_name,
-            },
-            workspace_id=self._workspace_id,
-        )
-        action = IngestionWorker(self._db, pipeline_cls=IngestionPipeline).run_synchronous_remap(
-            job,
-            actor=ctx.actor_name,
-            ctx=ctx,
-        )
-        return cast(CurationAction, action)
-
-    def reverse_action(
-        self,
-        action_id: str | UUID,
-        *,
-        ctx: AuditContext,
-        reason: str,
-    ) -> CurationAction:
-        """Reverse a prior correction by restoring its recorded before-state."""
+    def load_action(self, action_id: str | UUID) -> CurationAction:
+        """Return the workspace's curation action, or refuse it as not found."""
         action = (
             self._db.query(CurationAction)
             .filter(
@@ -301,25 +242,30 @@ class CorrectionService:
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
         self._adopt_workspace(action.workspace_id, target="CurationAction")
+        return action
+
+    def reverse_action(
+        self,
+        action_id: str | UUID,
+        *,
+        ctx: AuditContext,
+        reason: str,
+    ) -> CurationAction | IngestionJob:
+        """Reverse a prior correction, or queue the single-attempt job that reverses a remap."""
+        action = self.load_action(action_id)
         if action.action_type == "reverse_action":
             raise CurationConflictError("reverse_action records cannot be reversed")
         if action.status != "applied":
             raise CurationConflictError(f"CurationAction {action_id} is not applied")
         if action.action_type == "remap_metric":
-            job = enqueue_reverse_remap_job(
+            RemapHandler(self._db, workspace_id=self._workspace_id).reversal_target(action)
+            return enqueue_reverse_remap_job(
                 self._db,
                 action=action,
                 actor=ctx.actor_name,
                 reason=reason,
                 workspace_id=self._workspace_id,
             )
-            worker = IngestionWorker(self._db, pipeline_cls=IngestionPipeline)
-            reversal = worker.run_synchronous_remap(
-                job,
-                actor=ctx.actor_name,
-                ctx=ctx,
-            )
-            return cast(CurationAction, reversal)
 
         snapshots = cast(
             list[MeasurementSnapshot],
@@ -426,7 +372,8 @@ class CorrectionService:
                 log_event_fn=log_event,
             )
 
-    def _load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
+    def load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
+        """Return the workspace's metric mapping, or refuse it as not found."""
         mapping = self._load_scoped_mapping(
             MetricMapping.id == coerce_uuid(mapping_id)
         )
@@ -454,11 +401,12 @@ class CorrectionService:
             }
         )
 
-    def _load_mapping_for_column(
+    def load_column_mapping(
         self,
         data_source_id: str | UUID,
         column_name: str,
     ) -> MetricMapping:
+        """Return the mapping of one column of the workspace's source, or refuse it."""
         mapping = self._load_scoped_mapping(
             MetricMapping.data_source_id == coerce_uuid(data_source_id),
             MetricMapping.column_name == column_name,

@@ -50,6 +50,7 @@ import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
 import { useCurationCommand } from '../hooks/use-curation-command';
+import { type CurationJobOutcome, useCurationJob } from '../hooks/use-curation-job';
 import { CURATION_DENIED } from '../lib/run-write';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
 
@@ -202,6 +203,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [editOpen, setEditOpen] = useState(false);
 
   const [historyOffset, setHistoryOffset] = useState(0);
+  const [reverseJobId, setReverseJobId] = useState<string | null>(null);
 
   // staleTime 0 keeps the read-on-open the tab always had: assay entry and other screens
   // change these rows without invalidating these keys.
@@ -258,6 +260,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     },
     [refetchHistory, refetchMetrics, refetchRows, metricId, onRunDataChanged]
   );
+  const reverseJobActive = useCurationJob(reverseJobId, settleReverseJob);
 
   async function submitSelectionAction() {
     const ids = selected.map((measurement) => measurement.measurement_id);
@@ -330,8 +333,25 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     setError(null);
     const result = await command.reverseAction(actionId, { reason });
     if (!result) return false;
+    if ('receipt_id' in result) {
+      setMessage(null);
+      setReverseJobId(result.result.id);
+      return true;
+    }
     await finishMutation('Curation action reversed.', mutationRevision(result, runId));
     return true;
+  }
+
+  function settleReverseJob(outcome: CurationJobOutcome) {
+    setReverseJobId(null);
+    if ('error' in outcome) {
+      setError(getApiErrorMessage(outcome.error));
+    } else if (outcome.job.status === 'completed') {
+      void finishMutation('Curation action reversed.', outcome.job.result?.data_revision);
+    } else {
+      setError(outcome.job.safe_error_message ?? 'The reversal could not be completed.');
+      void refetchHistory();
+    }
   }
 
   return (
@@ -541,7 +561,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                       {action.status === 'applied' && (
                         <ReverseActionDialog
                           action={action}
-                          disabled={submitting}
+                          disabled={submitting || reverseJobActive}
                           blockedReason={writeBlockedReason}
                           onReverse={reverseAction}
                         />

@@ -12,6 +12,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api import ingestion_queue
 from app.api.endpoints import ingestion as ingestion_endpoint
 from app.models.domain import IngestionJob
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
@@ -73,7 +74,7 @@ def _race_sibling_into(
     The precondition cannot be the guard: the sibling takes the source's only
     active slot after that read and before the racer commits (#660).
     """
-    original = ingestion_endpoint._active_ingestion_job
+    original = ingestion_queue.active_ingestion_job
     calls = {"count": 0}
 
     def read_then_let_the_sibling_commit(db, data_source_id, **kwargs):
@@ -84,8 +85,8 @@ def _race_sibling_into(
         return result
 
     monkeypatch.setattr(
-        ingestion_endpoint,
-        "_active_ingestion_job",
+        ingestion_queue,
+        "active_ingestion_job",
         read_then_let_the_sibling_commit,
     )
 

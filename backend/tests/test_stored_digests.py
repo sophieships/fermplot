@@ -11,7 +11,6 @@ from uuid import UUID
 import pytest
 from pydantic import BaseModel
 
-from app.api.endpoints import curation
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
 from app.db.adapt_demo_studies import Journal
@@ -22,7 +21,6 @@ from app.db.corpus.workspace_lock import workspace_lock_key
 from app.mcp.journal import command_identity
 from app.models.domain import MeasurementType, Unit
 from app.models.screening import ScreeningImportMode, ScreeningPlateFormat
-from app.schemas.curation import MetricRemapRequest
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
     RetainedNumber,
@@ -35,7 +33,6 @@ from app.services import experiments
 from app.services.artifact_templates import StarterTemplate, TemplateItem, TemplateSlot
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.command_receipts import advisory_lock_key, canonical_request_hash
-from app.services.curation_errors import CurationConflictError, SynchronousRemapError
 from app.services.derived_metrics import _advisory_lock_key as derived_metric_lock_key
 from app.services.experiment_context import encoded_context
 from app.services.experiment_responses import canonical_spec_digest
@@ -320,52 +317,6 @@ def test_a_series_id_is_unchanged():
     assert descriptor.series_id() == (
         "acquisition-v1:7b38f69d98675515edded7e2a6d6c8d52149815dd50bb6059bce0f12ba173dfc"
     )
-
-
-class _RemapReplay:
-    """Holds a failed keyed remap stored under one fingerprint and records the lock taken."""
-
-    def __init__(self, fingerprint):
-        self.fingerprint = fingerprint
-        self.lock_key = None
-
-    def execute(self, statement, params):
-        self.lock_key = params["key"]
-
-    def query(self, model):
-        return self
-
-    def filter(self, *conditions):
-        self.idempotency_key = conditions[0].right.value
-        return self
-
-    def first(self):
-        return SimpleNamespace(
-            after_json={"fingerprint": self.fingerprint, "status": "job_failed"},
-            target_id=str(IDENTITY),
-        )
-
-
-def _replay_remap(monkeypatch, db):
-    monkeypatch.setattr(curation, "active_workspace", lambda actor: SimpleNamespace(id=IDENTITY))
-    curation._execute_remap_request(
-        db, actor=SimpleNamespace(principal_type="user", id=IDENTITY), ctx=None,
-        idempotency_key=IDENTITY, operation="remap",
-        payload=MetricRemapRequest(measurement_type_code="glucose", reason="µ", clear_unit=True),
-        perform=None,
-    )
-
-
-def test_a_keyed_curation_remap_keeps_its_fingerprint_and_lock(monkeypatch):
-    replay = _RemapReplay("b181323524e09a02e387972ad67c705490cb0b5ffe669d9738962b7020808efa")
-    with pytest.raises(SynchronousRemapError):
-        _replay_remap(monkeypatch, replay)
-    assert replay.lock_key == 699936068921477663
-    assert replay.idempotency_key == (
-        "curation-request:09b6ac25718c4a1fdd8acf63874c34f03149eb2aba3a22c145421e6891b82418"
-    )
-    with pytest.raises(CurationConflictError):
-        _replay_remap(monkeypatch, _RemapReplay("0" * 64))
 
 
 def test_the_derived_metric_lock_key_is_unchanged():

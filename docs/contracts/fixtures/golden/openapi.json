@@ -5525,6 +5525,67 @@
         "title": "CurationActionResponse",
         "type": "object"
       },
+      "CurationJobReceiptRead": {
+        "description": "Receipt of a queued remap; ``GET /api/ingestions/{id}`` reports the job it names.",
+        "properties": {
+          "committed_at": {
+            "format": "date-time",
+            "title": "Committed At",
+            "type": "string"
+          },
+          "idempotency_key": {
+            "title": "Idempotency Key",
+            "type": "string"
+          },
+          "operation": {
+            "title": "Operation",
+            "type": "string"
+          },
+          "receipt_id": {
+            "format": "uuid",
+            "title": "Receipt Id",
+            "type": "string"
+          },
+          "result": {
+            "$ref": "#/components/schemas/CurationJobResultRead"
+          },
+          "status_code": {
+            "title": "Status Code",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "receipt_id",
+          "operation",
+          "idempotency_key",
+          "status_code",
+          "committed_at",
+          "result"
+        ],
+        "title": "CurationJobReceiptRead",
+        "type": "object"
+      },
+      "CurationJobResultRead": {
+        "description": "The single-attempt ingestion job a remap or a remap reversal queued.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "const": "ingestion_job",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "id"
+        ],
+        "title": "CurationJobResultRead",
+        "type": "object"
+      },
       "CurationMetric": {
         "description": "One metric of a run and how many of its rows a curation write can target.",
         "properties": {
@@ -9065,6 +9126,17 @@
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "curation_action_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curation Action Id"
           },
           "current_step": {
             "anyOf": [
@@ -30988,7 +31060,7 @@
     },
     "/api/curation/actions/{action_id}/reverse": {
       "post": {
-        "description": "Reverse a prior correction through CorrectionService.",
+        "description": "Reverse a prior correction, or queue the job that reverses a remap.",
         "operationId": "reverse_curation_action_api_curation_actions__action_id__reverse_post",
         "parameters": [
           {
@@ -31081,7 +31153,15 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/CurationMutationResponse"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CurationJobReceiptRead"
+                    }
+                  ],
+                  "title": "Response Reverse Curation Action Api Curation Actions  Action Id  Reverse Post"
                 }
               }
             },
@@ -31106,7 +31186,7 @@
     },
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": {
       "post": {
-        "description": "Remap the metric mapping for one data-source column.",
+        "description": "Queue the remap of the metric mapping for one data-source column.",
         "operationId": "remap_data_source_column_metric_api_curation_data_sources__data_source_id__columns_remap_metric_post",
         "parameters": [
           {
@@ -31195,11 +31275,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "$ref": "#/components/schemas/CurationJobReceiptRead"
                 }
               }
             },
@@ -31774,7 +31854,7 @@
     },
     "/api/curation/metric-mappings/{mapping_id}/remap": {
       "post": {
-        "description": "Remap one persisted metric mapping through CorrectionService.",
+        "description": "Queue the remap of one persisted metric mapping.",
         "operationId": "remap_metric_mapping_api_curation_metric_mappings__mapping_id__remap_post",
         "parameters": [
           {
@@ -31863,11 +31943,11 @@
           "required": true
         },
         "responses": {
-          "200": {
+          "202": {
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
+                  "$ref": "#/components/schemas/CurationJobReceiptRead"
                 }
               }
             },

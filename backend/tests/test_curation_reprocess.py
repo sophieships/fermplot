@@ -3,21 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-import inspect
 import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from threading import Barrier, Event
-from types import SimpleNamespace
+from threading import Event
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.api.endpoints import upload as upload_endpoint
-from app.api.endpoints.curation import remap_data_source_column_metric
 from app.api.endpoints.audit import verify_audit_logs
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
@@ -37,13 +34,12 @@ from app.models.domain import (
 from app.services.curation_replay import resolve_current_measurement_targets
 from app.services.curation_target_identity import measurement_target_identities
 from app.schemas.auth import Principal
-from app.schemas.curation import DataSourceColumnMetricRemapRequest
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
-    CurationConflictError, CurationNotFoundError, CurationValidationError,
-    RemapMetricError, SynchronousRemapError,
+    CurationNotFoundError, CurationValidationError,
 )
+from app.services.curation.remap_handler import RemapTarget
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
@@ -194,6 +190,31 @@ def _run_failing_reprocess() -> None:
             IngestionWorker(db, heartbeat_session_factory=None).run_once()
 
 
+def _run_queued(job_id: UUID) -> CurationAction:
+    """Run the queued remap job once and return the curation action it recorded."""
+    with SessionLocal() as db:
+        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
+    with SessionLocal() as db:
+        job = db.get(IngestionJob, job_id)
+        assert job.status == "completed", job.error_detail
+        return db.get(CurationAction, UUID(job.step_details["worker"]["curation_action_id"]))
+
+
+def _remap_column(source_id: str | UUID, reason: str) -> CurationAction:
+    """Queue the remap of the source's pH column to temperature and run it."""
+    with SessionLocal() as db:
+        service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
+        job = service.queue_remap(
+            service.load_column_mapping(source_id, "pH"),
+            ctx=_ctx(),
+            reason=reason,
+            target=RemapTarget(measurement_type_code="temperature"),
+        )
+        db.commit()
+        job_id = job.id
+    return _run_queued(job_id)
+
+
 def _audit_request() -> Request:
     return Request(
         {
@@ -252,12 +273,8 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         action_ids = [invalid_action_id, str(edit_action.id)]
         old_measurement_ids = {invalid_target_id, edit_target.id}
         db.commit()
-        remap_action = service.remap_data_source_column(
-            payload["data_source_id"],
-            "pH",
-            ctx=_ctx(),
-            reason="The third column is a temperature probe",
-            measurement_type_code="temperature",
+        remap_action = _remap_column(
+            payload["data_source_id"], "The third column is a temperature probe"
         )
         replacement_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
         assert remap_action.after_state["reprocess_job"]["curation_replay"] == {
@@ -574,19 +591,8 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
     # The source is still fully operable: a surviving column can still be remapped,
     # which the lost mapping lineage would have refused.
     stored_path.write_text(SOURCE_CSV)
-    with SessionLocal() as db:
-        remap_action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).remap_data_source_column(
-            source_id,
-            "pH",
-            ctx=_ctx(),
-            reason="The fourth column is a temperature probe",
-            measurement_type_code="temperature",
-        )
-        db.commit()
-        remap_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
+    remap_action = _remap_column(source_id, "The fourth column is a temperature probe")
+    remap_job_id = UUID(remap_action.after_state["reprocess_job"]["id"])
 
     with SessionLocal() as db:
         assert db.get(IngestionJob, remap_job_id).status == "completed"
@@ -1036,22 +1042,10 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
     tmp_path: Path,
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        remap = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).remap_data_source_column(
-            payload["data_source_id"],
-            "pH",
-            ctx=_ctx(),
-            reason="The column is a temperature probe",
-            measurement_type_code="temperature",
-        )
-        remap_id = remap.id
-        db.commit()
+    remap_id = _remap_column(payload["data_source_id"], "The column is a temperature probe").id
 
     with SessionLocal() as db:
-        reversal = CorrectionService(
+        queued = CorrectionService(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
         ).reverse_action(
@@ -1059,12 +1053,14 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             ctx=_ctx(),
             reason="Restore the original pH mapping",
         )
-        reverse_job_id = UUID(reversal.after_state["reprocess_job"]["id"])
-        assert reversal.after_state["reprocess_job"]["curation_replay"] == {
-            "replayed_action_ids": [],
-            "orphaned_action_ids": [],
-        }
         db.commit()
+        queued_id = queued.id
+    reversal = _run_queued(queued_id)
+    reverse_job_id = UUID(reversal.after_state["reprocess_job"]["id"])
+    assert reversal.after_state["reprocess_job"]["curation_replay"] == {
+        "replayed_action_ids": [],
+        "orphaned_action_ids": [],
+    }
 
     with SessionLocal() as db:
         original = db.get(CurationAction, remap_id)
@@ -1090,172 +1086,6 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
             "orphaned_action_ids": [],
         }
         assert replay_events == []
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("failure_point", ["runtime", "handler_sql", "worker_sql"])
-def test_failed_synchronous_remap_cannot_mutate_after_response(
-    requires_postgres, client, monkeypatch, tmp_path, principal_factory, failure_point,
-):
-    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
-    source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
-    actor = principal_factory("admin", workspace_id=INGEST_WORKSPACE_ID, display_name="remap")
-    request = DataSourceColumnMetricRemapRequest(
-        column_name="pH", measurement_type_code="temperature", reason="Probe identity",
-    )
-    request_key = uuid4()
-    with SessionLocal() as db:
-        original_revision = db.get(Run, run_id).data_revision
-        original_ids = set(row.id for row in db.query(Measurement).filter(Measurement.run_id == run_id))
-        mapping = db.query(MetricMapping).filter(
-            MetricMapping.data_source_id == source_id, MetricMapping.column_name == "pH",
-        ).one()
-        original_metric_id = mapping.measurement_type_id
-        original_confirmed = mapping.is_confirmed
-        mapping_id = mapping.id
-
-    def fail_handler(pipeline, **kwargs):
-        if failure_point == "runtime":
-            raise RuntimeError("temporary storage fault")
-        pipeline._db.execute(text("SELECT 1 / 0"))
-
-    def fail_worker(worker, job, worker_payload, ctx):
-        worker._db.get(MetricMapping, mapping_id).is_confirmed = not original_confirmed
-        worker._db.flush()
-        worker._db.execute(text("SELECT 1 / 0"))
-
-    with monkeypatch.context() as fault:
-        if failure_point == "worker_sql":
-            fault.setattr(IngestionWorker, "_run_remap_metric", fail_worker)
-        else:
-            fault.setattr(IngestionPipeline, "reprocess", fail_handler)
-        with SessionLocal() as db, pytest.raises((RemapMetricError, SynchronousRemapError)):
-            inspect.unwrap(remap_data_source_column_metric)(
-                request=SimpleNamespace(), data_source_id=source_id, payload=request,
-                actor=actor, db=db, idempotency_key=request_key,
-            )
-
-    with SessionLocal() as db:
-        jobs = db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).all()
-        failed = [job for job in jobs if job.terminal_failure]
-        assert len(failed) == 1
-        job_id = failed[0].id
-        assert failed[0].status == "dead_letter"
-        assert failed[0].error_detail["code"] == "remap_metric_reprocess_failed"
-        assert failed[0].lease_owner is None
-        with pytest.raises(CurationConflictError):
-            IngestionWorker(db).operator_retry(job_id)
-
-    with SessionLocal() as db, pytest.raises((RemapMetricError, SynchronousRemapError)):
-        inspect.unwrap(remap_data_source_column_metric)(
-            request=SimpleNamespace(), data_source_id=source_id, payload=request,
-            actor=actor, db=db, idempotency_key=request_key,
-        )
-
-    with SessionLocal() as db:
-        polls = iter([False, False, True])
-        IngestionWorker(db, heartbeat_session_factory=None).run_until_stopped(
-            lambda: next(polls), poll_seconds=0.01,
-        )
-    with SessionLocal() as db:
-        assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 2
-        assert db.get(IngestionJob, job_id).status == "dead_letter"
-        assert db.get(Run, run_id).data_revision == original_revision
-        mapping = db.get(MetricMapping, mapping_id)
-        assert mapping.measurement_type_id == original_metric_id
-        assert mapping.is_confirmed is original_confirmed
-        assert set(row.id for row in db.query(Measurement).filter(Measurement.run_id == run_id)) == original_ids
-        assert db.query(AuditLog).filter(AuditLog.target_id == str(job_id)).count() > 0
-
-
-@pytest.mark.integration
-@pytest.mark.parametrize("operation", ["apply", "reverse"])
-def test_failed_remap_reprocess_keeps_internal_exception_text_private(
-    requires_postgres, client, monkeypatch, tmp_path, operation,
-):
-    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
-    api_key = f"remap-leak-{uuid4()}"
-    monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(api_key.encode()).hexdigest())
-    register_ingest_principal(api_key)
-    headers = {"X-Api-Key": api_key}
-    source_id, run_id = payload["data_source_id"], payload["run_id"]
-    leaked_path = f"/srv/fermplot/uploads/{source_id}/curation-reprocess.csv"
-    remap_path = f"/api/curation/data-sources/{source_id}/columns/remap-metric"
-    remap_body = {
-        "column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity",
-    }
-    if operation == "reverse":
-        applied = client.post(remap_path, json=remap_body, headers=keyed(headers))
-        assert applied.status_code == 200, applied.text
-        path, body = (
-            f"/api/curation/actions/{applied.json()['id']}/reverse",
-            {"reason": "Restore the pH mapping"},
-        )
-    else:
-        path, body = remap_path, remap_body
-
-    def fail_reprocess(pipeline, *args, **kwargs):
-        raise FileNotFoundError(leaked_path)
-
-    with monkeypatch.context() as fault:
-        fault.setattr(IngestionPipeline, "reprocess", fail_reprocess)
-        response = client.post(path, json=body, headers=keyed(headers))
-
-    assert response.status_code == 500
-    assert response.json()["detail"]["status"] == "failed"
-    listed = client.get(f"/api/runs/{run_id}/curation-actions", headers=headers)
-    assert listed.status_code == 200, listed.text
-    failed = [item for item in listed.json()["actions"] if item["status"] == "failed"]
-    assert len(failed) == 1
-    with SessionLocal() as db:
-        stored = db.get(CurationAction, UUID(failed[0]["id"]))
-        job = db.get(IngestionJob, UUID(stored.after_state["reprocess_job"]["id"]))
-        assert stored.after_state["error"]["type"] == "FileNotFoundError"
-        for exposed in (response.text, listed.text, str(stored.after_state), job.error_message):
-            assert leaked_path not in exposed
-
-
-@pytest.mark.integration
-def test_concurrent_remap_requests_replay_one_action_and_revision(
-    requires_postgres, client, monkeypatch, tmp_path, principal_factory,
-):
-    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
-    source_id, run_id = UUID(payload["data_source_id"]), UUID(payload["run_id"])
-    actor = principal_factory("admin", workspace_id=INGEST_WORKSPACE_ID, display_name="remap")
-    request = DataSourceColumnMetricRemapRequest(
-        column_name="pH", measurement_type_code="temperature", reason="Probe identity",
-    )
-    request_key = uuid4()
-    started = Barrier(2)
-
-    def remap():
-        with SessionLocal() as db:
-            started.wait(timeout=10)
-            return inspect.unwrap(remap_data_source_column_metric)(
-                request=SimpleNamespace(), data_source_id=source_id, payload=request,
-                actor=actor, db=db, idempotency_key=request_key,
-            ).model_dump(mode="json")
-
-    with ThreadPoolExecutor(max_workers=2) as executor:
-        first, second = [future.result(timeout=20) for future in [executor.submit(remap), executor.submit(remap)]]
-    assert first == second
-    with SessionLocal() as db:
-        revision = db.get(Run, run_id).data_revision
-        assert str(revision) == first["run_data_revisions"][0]["data_revision"]
-        assert db.query(IngestionJob).filter(IngestionJob.data_source_id == source_id).count() == 2
-        assert db.query(CurationAction).filter(CurationAction.action_type == "remap_metric").count() == 1
-        repeated = inspect.unwrap(remap_data_source_column_metric)(
-            request=SimpleNamespace(), data_source_id=source_id, payload=request,
-            actor=actor, db=db, idempotency_key=request_key,
-        )
-        assert repeated.model_dump(mode="json") == first
-        assert db.get(Run, run_id).data_revision == revision
-    with SessionLocal() as db, pytest.raises(CurationConflictError, match="another request"):
-        inspect.unwrap(remap_data_source_column_metric)(
-            request=SimpleNamespace(), data_source_id=source_id,
-            payload=request.model_copy(update={"reason": "Different intent"}),
-            actor=actor, db=db, idempotency_key=request_key,
-        )
 
 
 @pytest.mark.integration

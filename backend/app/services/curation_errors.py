@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from uuid import UUID
-
 from app.kernel.refusals import CodedError, Refusal, RefusalKind
 from app.models.domain import CurationAction
 
@@ -61,19 +59,3 @@ class RemapMetricError(CurationError):
         )
         self.action = action
 
-
-class SynchronousRemapError(CurationError):
-    """An inline remap aborted before it could record a complete curation action."""
-
-    refusal_kind = RefusalKind.FAILED
-
-    def __init__(self, job_id: UUID):
-        message = "The remap failed and no changes were applied."
-        super().__init__(
-            message,
-            "remap_metric_reprocess_failed",
-            message=message,
-            job_id=str(job_id),
-            status="dead_letter",
-        )
-        self.job_id = job_id

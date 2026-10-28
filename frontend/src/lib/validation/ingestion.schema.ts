@@ -32,6 +32,7 @@ export const IngestionJobDetailSchema = z.object({
   safe_error_message: z.string().nullable().optional(),
   retry_allowed: z.boolean().default(false),
   result: IngestionResultSchema.nullable().optional(),
+  curation_action_id: z.string().nullable().optional(),
   job_attempt: CountSchema,
   last_error_at: z.string().nullable().optional(),
   started_at: z.string().nullable().optional(),

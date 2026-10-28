@@ -15,6 +15,8 @@ import {
   MeasurementSelectionRequestSchema,
   type NormalizedMeasurementsResponse,
   NormalizedMeasurementsResponseSchema,
+  type CurationReverseResponse,
+  CurationReverseResponseSchema,
   type ReverseActionRequest,
   ReverseActionRequestSchema,
 } from '@/lib/validation/curation.schema';
@@ -100,9 +102,9 @@ export const curationAPI = {
     ),
 
   reverseAction: (actionId: string, data: ReverseActionRequest, key: string) =>
-    apiClient.post<CurationMutationResponse>(
+    apiClient.post<CurationReverseResponse>(
       `/curation/actions/${encodeURIComponent(actionId)}/reverse`,
       parseRequest(ReverseActionRequestSchema, data),
-      command(key, CurationMutationResponseSchema)
+      command(key, CurationReverseResponseSchema)
     ),
 };
