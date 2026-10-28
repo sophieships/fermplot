@@ -45,6 +45,7 @@ UNGATED_OPERATIONS = frozenset(
         "curation.edit_value",
         "metric_mapping.update",
         "metric_mapping.confirm",
+        "uploads.create",
     }
 )
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
@@ -130,6 +131,15 @@ def is_bounded_wait_error(exc: BaseException) -> bool:
     """Return whether a database error is a lock or statement timeout."""
     origin = getattr(exc, "orig", exc)
     return getattr(origin, "sqlstate", None) in _TIMEOUT_SQLSTATES
+
+
+def is_command_busy_error(exc: BaseException) -> bool:
+    """Return whether a failure is one the command budget answers as ``command_busy``."""
+    if isinstance(exc, TransactionBudgetExceeded):
+        return True
+    return isinstance(exc, DBAPIError) and (
+        is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE
+    )
 
 
 @dataclass(frozen=True)
@@ -294,14 +304,11 @@ def command_budget(db: Session, operation: str | None) -> Iterator[float]:
             lock_timeout_ms=command_lock_timeout_ms(),
         ) as deadline:
             yield deadline
-    except DBAPIError as exc:
+    except (DBAPIError, TransactionBudgetExceeded) as exc:
         db.rollback()
-        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
+        if is_command_busy_error(exc):
             raise CommandBusyError(operation) from exc
         raise
-    except TransactionBudgetExceeded as exc:
-        db.rollback()
-        raise CommandBusyError(operation) from exc
     except BaseException:
         db.rollback()
         raise
@@ -323,8 +330,8 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run, sample, curation and metric mapping commands of
-    the core product, which no capability switches off, and ``response_job.cancel``, the
+    for ``UNGATED_OPERATIONS``: the run, sample, upload, curation and metric mapping
+    commands of the core product, which no capability switches off, and ``response_job.cancel``, the
     one control command that stays available while responses are disabled. Each keeps
     every other gate,
     including live authority, visibility, receipt replay, precondition and the final

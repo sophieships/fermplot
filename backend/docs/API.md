@@ -146,17 +146,19 @@ not reachable; ask the container (`docker/README.md`).
 `file_kind`, `ambr_options`) checks the file type, stores the source file under
 `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
-an ingestion job. A checksum already attached to the target run short-circuits with
-`is_duplicate: true` and the existing ids unless `force_reprocess=true`. Response model
+an ingestion job, as one scoped command with a receipt (`uploads.create`). A checksum
+already attached to the target run short-circuits with `is_duplicate: true` and the
+existing ids unless `force_reprocess=true`. An upload that cannot lock its run in time
+answers `409 command_busy` with `Retry-After: 1`. Response model
 `FileUploadResponse` (`backend/app/schemas/bioprocess.py`). `file_kind` (`timeseries`, the
 default, `assay` or `ambr250_station`) picks the parser. A `timeseries` or `assay` upload
 is a `.csv` file whose MIME type libmagic reports as CSV or plain text
-(`_validate_mime_type`); any other type is `415`.
+(`validate_mime_type`); any other type is `415`.
 
 `file_kind=ambr250_station` imports one ambr250 station from a `.zip` built by
 `scripts/pack_ambr_station.py`: `VariableIdentifiers.txt`, `ambr250 Experiment.txt` and the
 station's `*.all.csv` history members. The route checks the ZIP structure (the local-header
-signature and a readable central directory, `_validate_zip_upload`) instead of libmagic and
+signature and a readable central directory, `validate_zip_upload`) instead of libmagic and
 answers `415` when it is not a ZIP. `timezone` is required and names the IANA zone of the
 station's naive clock; without it the upload is `422 ambr_timezone_required`, and a name
 that is not an IANA zone is `422 ambr_timezone_invalid`. The optional `ambr_options` form

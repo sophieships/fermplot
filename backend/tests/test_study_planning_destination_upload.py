@@ -15,6 +15,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 import pytest
 
+from app.api import upload_commands, upload_files
 from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
@@ -52,15 +53,18 @@ from tests.planning_fixtures import (
     _destination_upload,
     _destination_fixture,
 )
+from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _row_counts, _upload_capacity
 
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.parametrize("route", ["destination", "plain"])
 @pytest.mark.parametrize("sync", ["file", "destination_dir", "root"])
-def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tmp_path, sync):
+def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tmp_path, sync, route):
     client, engine, _, experiment_id, unit_id = _destination_fixture(
         planning, monkeypatch, tmp_path
     )
+    before = _row_counts(engine, (Run, DataSource))
 
     def fail_sync(target):
         if (
@@ -73,12 +77,16 @@ def test_upload_sync_failure_removes_uncommitted_files(planning, monkeypatch, tm
     if sync == "file":
         monkeypatch.setattr(os, "fsync", fail_sync)
     else:
-        monkeypatch.setattr(upload, "fsync_directory", fail_sync)
-    response = _destination_upload(client, experiment_id, unit_id)
+        monkeypatch.setattr(upload_files, "fsync_directory", fail_sync)
+    if route == "destination":
+        response = _destination_upload(client, experiment_id, unit_id)
+    else:
+        response = _plain_upload(client)
     assert response.status_code == 500, response.text
     with Session(engine) as db:
         for model in (IngestionJob, IngestionUploadDestination, UploadedFile):
             assert db.query(model).count() == 0
+    assert _row_counts(engine, (Run, DataSource)) == before
     assert not list(tmp_path.rglob("*.csv*"))
 
 
@@ -365,7 +373,7 @@ def test_destination_upload_accounts_retained_volume(planning, monkeypatch, tmp_
     if outcome == "bookkeeping_failed":
         def fail_accounting(*args, **kwargs):
             raise RuntimeError("accounting unavailable")
-        monkeypatch.setattr(upload, "finish_retained_upload", fail_accounting)
+        monkeypatch.setattr(upload_files, "finish_retained_upload", fail_accounting)
     etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
     queued = _destination_upload(client, experiment_id, unit_id, key="capacity-upload", etag=etag)
     if outcome == "exhausted":
@@ -447,22 +455,6 @@ def test_small_upload_reserves_its_own_size(planning, monkeypatch, tmp_path):
     assert response.json()["status"] == "pending"
 
 
-PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
-
-
-def _upload_capacity(engine, tmp_path, *, minimum_free_bytes=0):
-    with Session(engine) as db:
-        db.add(
-            RetainedStorageCapacity(
-                id=1,
-                volume_device=tmp_path.stat().st_dev,
-                minimum_free_bytes=minimum_free_bytes,
-                measurement_digest="a" * 64,
-            )
-        )
-        db.commit()
-
-
 def _reservation_ledger(engine):
     with Session(engine) as db:
         reservations = [
@@ -480,14 +472,6 @@ def _reconcile(engine, tmp_path):
     ]
 
 
-def _plain_upload(client):
-    return client.post(
-        "/api/upload",
-        data={"timezone": "UTC"},
-        files={"file": ("plain.csv", PLAIN_CSV, "text/csv")},
-    )
-
-
 @pytest.mark.parametrize("route", ["destination", "plain"])
 def test_reconciler_publishes_an_upload_whose_finish_failed(
     planning, monkeypatch, tmp_path, caplog, route
@@ -496,7 +480,7 @@ def test_reconciler_publishes_an_upload_whose_finish_failed(
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(
-            upload, "finish_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
+            upload_files, "finish_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
         )
         if route == "destination":
             response = _destination_upload(client, experiment_id, unit_id, content=PLAIN_CSV)
@@ -537,7 +521,7 @@ def test_reconciler_removes_the_file_of_an_upload_that_died_after_publishing_it(
     _upload_capacity(engine, tmp_path)
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
-        patch.setattr(upload, "_cleanup_upload_file", Mock())
+        patch.setattr(upload_commands, "cleanup_upload_file", Mock())
         patch.setattr(upload, "abandon_retained_upload", Mock())
         response = _plain_upload(client)
     assert response.status_code == 500, response.text
