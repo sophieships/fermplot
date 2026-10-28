@@ -2,10 +2,14 @@
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
+from sqlalchemy import select
 from sqlalchemy.orm import Session
+
+from app.api.command_routes import run_platform_command
 
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
+from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, TargetType
@@ -42,7 +46,7 @@ def get_setting(
     """Get a single setting by key."""
     setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
     if not setting:
-        raise HTTPException(404, f"Setting '{key}' not found")
+        raise HTTPException(404, detail={"code": "setting_not_found"})
     return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
 
 
@@ -70,27 +74,40 @@ def update_setting(
     update: SettingUpdate,
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
-):
+) -> SettingResponse:
     """Update a setting value."""
-    setting = db.query(SystemSetting).filter(SystemSetting.key == key).first()
-    if not setting:
-        raise HTTPException(404, f"Setting '{key}' not found")
+    audit = AuditContext.from_request(request, actor)
 
-    before = {"value": setting.value}
-    setting.value = update.value
-    log_event(
-        db,
-        ctx=AuditContext.from_request(request, actor),
-        action=AuditAction.UPDATE,
-        target_type=TargetType.SYSTEM_SETTING,
-        target_id=key,
-        before=before,
-        after={"value": update.value},
-    )
-    db.commit()
-    db.refresh(setting)
+    def handler(deadline: float) -> SettingResponse:
+        setting = db.scalars(
+            select(SystemSetting)
+            .where(SystemSetting.key == key)
+            .with_for_update()
+            .execution_options(populate_existing=True)
+        ).first()
+        if setting is None:
+            raise HTTPException(404, detail={"code": "setting_not_found"})
+        if canonical_bytes(setting.value, UTF8_COMPACT) != canonical_bytes(
+            update.value, UTF8_COMPACT
+        ):
+            before = {"value": setting.value}
+            setting.value = update.value
+            db.flush()
+            log_event(
+                db,
+                ctx=audit,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.SYSTEM_SETTING,
+                target_id=key,
+                before=before,
+                after={"value": update.value},
+                strict=True,
+            )
+        return SettingResponse(
+            key=setting.key, value=setting.value, description=setting.description
+        )
 
-    return SettingResponse(key=setting.key, value=setting.value, description=setting.description)
+    return run_platform_command(db, actor, handler=handler)
 
 
 @router.get("/settings/timezone/default")

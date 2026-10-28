@@ -2,8 +2,8 @@
 
 Date: 2026-10-24. Status: decided; the runner was added in PR #1463
 (`run_platform_command`, `services/platform_commands.py`) and recorded in
-`docs/contracts/workspace-writer-inventory.md` under "Platform commands (2026-10-22)". No
-platform route uses it yet (#1486).
+`docs/contracts/workspace-writer-inventory.md` under "Platform commands (2026-10-22)".
+Settings and unit edits run on it; the metric, user and access-request writes do not yet.
 
 ## Context
 
@@ -47,6 +47,5 @@ outside them and the worker fences is a defect (ADR-0002).
 
 ## Reversibility
 
-High. The platform runner is one module, and the five platform write routes are not on it
-yet; folding it into the workspace runner is a day of work once the receipt-owner question
-is answered.
+High. The platform runner is one module with two routes on it; folding it into the
+workspace runner is a day of work once the receipt-owner question is answered.
