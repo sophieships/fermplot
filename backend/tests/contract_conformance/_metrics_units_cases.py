@@ -146,7 +146,7 @@ def known_conditions(series_study, missing_ids):
         key = operation_key(case.operation)
         if key == "POST /api/metrics":
             return any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                       for field in ("display_name", "assay_type"))
+                       for field in ("display_name", "assay_type", "basis"))
         if key == "PUT /api/metrics/{code}":
             children = case.body.get("sub_metrics")
             return isinstance(children, list) and any(

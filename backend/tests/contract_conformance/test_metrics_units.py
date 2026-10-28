@@ -298,3 +298,13 @@ def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed
     check_case(operation.Case(path_parameters={name: value}, body={field: True},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric basis contains NUL; issue TBD")
+def test_pin_create_nul_basis(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_nul_basis_basis_0").first() is None
+    check_case(operation.Case(body={"display_name": "Contract NUL basis", "basis": "0\x00"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
