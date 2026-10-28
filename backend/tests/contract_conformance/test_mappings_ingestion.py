@@ -119,9 +119,10 @@ def _known(identifiers):
         )
 
     def mapping_identity(case, response):
+        detail = response.json().get("detail") if response.status_code == 422 else None
         return (operation_key(case.operation) == "PATCH /api/metric-mappings/{mapping_id}"
-                and response.status_code == 422
-                and response.json().get("detail", {}).get("code") in {"unit_not_found", "metric_not_found"})
+                and isinstance(detail, dict)
+                and detail.get("code") in {"unit_not_found", "metric_not_found"})
 
     def ingestion_offset(case, response):
         return (operation_key(case.operation) == "GET /api/ingestions"
