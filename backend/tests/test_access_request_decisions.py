@@ -1,7 +1,6 @@
 """Approving and declining sign-up requests, observed through the API and the database."""
 
 from concurrent.futures import ThreadPoolExecutor
-from unittest.mock import patch
 from uuid import uuid4
 
 import pytest
@@ -16,38 +15,23 @@ from app.schemas.auth import Principal
 from tests.factories.access_requests import (
     APPROVE,
     DECLINE,
+    admin as admin,
+    admin_client as admin_client,
     commit_access_request,
     commit_workspace,
     decision_state,
+    mail as mail,
 )
-from tests.factories.platform_admins import commit_platform_admin
 from tests.platform_route_support import before_call, refusal, wait_for_a_lock_waiter
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
 
-SENT = "app.core.mail.send_email"
 INVITE_PREFIX = "https://beta.example/invite/accept?token="
-
-
-@pytest.fixture
-def admin(requires_postgres) -> Principal:
-    return commit_platform_admin("Platform Admin", human=True)
-
-
-@pytest.fixture
-def admin_client(api_client, admin):
-    return api_client(principal=admin)
 
 
 @pytest.fixture
 def failing_client(api_client, admin):
     return api_client(principal=admin, raise_server_exceptions=False)
-
-
-@pytest.fixture
-def mail():
-    with patch(SENT, return_value=True) as send:
-        yield send
 
 
 def _account(email: str = "ada@example.com") -> User:

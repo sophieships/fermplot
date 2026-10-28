@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Iterator
+from contextlib import contextmanager
 from typing import Literal
 from uuid import UUID
 
@@ -10,6 +12,7 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.api.command_routes import run_platform_command
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
 from app.core.authorization import require_platform_admin
@@ -26,8 +29,11 @@ from app.schemas.access_requests import (
 from app.schemas.auth import Principal
 from app.services.access_requests import (
     PLATFORM_ADMIN_ROLE,
+    AccessRequestConflictError,
     AccessRequestNotFoundError,
     AccessRequestNotPendingError,
+    ApprovalResult,
+    IssuedInvite,
     approve_access_request,
     decline_access_request,
     get_access_request,
@@ -66,14 +72,38 @@ def serialize_request(request: AccessRequest) -> AccessRequestRead:
     )
 
 
-def _load_request_or_404(db: Session, request_id: UUID) -> AccessRequest:
-    try:
-        return get_access_request(db, request_id)
-    except AccessRequestNotFoundError:
+def _decider_id(principal: Principal) -> UUID:
+    # decided_by_user_id references users, so a service principal cannot be recorded.
+    if principal.principal_type != "user":
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "access_request_not_found"},
+            status_code=status.HTTP_403_FORBIDDEN, detail={"code": "platform_admin_required"}
+        )
+    return principal.id
+
+
+_REFUSALS: dict[type[Exception], tuple[int, str]] = {
+    AccessRequestNotFoundError: (status.HTTP_404_NOT_FOUND, "access_request_not_found"),
+    AccessRequestNotPendingError: (status.HTTP_409_CONFLICT, "access_request_not_pending"),
+    DuplicateEmailError: (status.HTTP_409_CONFLICT, "email_already_exists"),
+    AccessRequestConflictError: (status.HTTP_409_CONFLICT, "access_request_conflict"),
+}
+
+
+@contextmanager
+def access_request_errors(request_id: UUID) -> Iterator[None]:
+    """Translate a decision's domain refusals after the command rolled back."""
+    try:
+        yield
+    except UnknownRoleError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail={"code": "unknown_role", "message": str(exc)},
         ) from None
+    except tuple(_REFUSALS) as exc:
+        if isinstance(exc, AccessRequestConflictError):
+            logger.warning("Approval of access request %s lost a concurrent write", request_id)
+        status_code, code = _REFUSALS[type(exc)]
+        raise HTTPException(status_code=status_code, detail={"code": code}) from None
 
 
 @router.get("/access-requests", response_model=AccessRequestListResponse)
@@ -106,76 +136,64 @@ def approve_request(
     The invite URL is also in the response: the mail hop is best effort.
 
     Raises:
-        HTTPException: 404 ``access_request_not_found``; 409
-            ``access_request_not_pending`` or ``email_already_exists``; 422
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone or the decider is not a user; 404
+            ``access_request_not_found``; 409 ``access_request_not_pending``,
+            ``email_already_exists`` or ``access_request_conflict``; 422
             ``unknown_role`` when the role vocabulary is missing a row.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
     options = payload or AccessRequestApprove()
-    access_request = _load_request_or_404(db, request_id)
-    try:
-        result = approve_access_request(
-            db,
-            access_request,
-            decided_by=principal.id,
-            platform_admin=options.platform_admin,
-            grant_demo_workspace=options.grant_demo_workspace,
-            workspace_name=options.workspace_name,
-        )
-    except AccessRequestNotPendingError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "access_request_not_pending"},
-        ) from None
-    except DuplicateEmailError:
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "email_already_exists"},
-        ) from None
-    except UnknownRoleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unknown_role", "message": str(exc)},
-        ) from None
-    except IntegrityError:
-        # A concurrent create for the same address or slug. The rollback is here, not in
-        # the service: the endpoint owns the transaction.
-        db.rollback()
-        logger.warning("Approval of access request %s lost a concurrent write", request_id)
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "access_request_conflict"},
-        ) from None
-    # Minted before the commit so a signing-secret fault cannot leave an approved account
-    # behind with no way to reach it.
-    invite = issue_invite(result.user)
-    # Staged before the commit so an unauditable approval (AUDIT_STRICT) rolls the whole
-    # decision back.
     ctx = AuditContext.from_request(request, principal)
-    record_user_created(
-        db,
-        ctx,
-        result.user,
-        platform_roles=[PLATFORM_ADMIN_ROLE] if options.platform_admin else [],
-        via="access_request_approval",
-    )
-    budget = grant_default_workspace_budget(db, ctx, result.workspace.id)
-    record_access_request_decided(
-        db,
-        ctx,
-        access_request,
-        details={
-            "user_id": str(result.user.id),
-            "workspace_id": str(result.workspace.id),
-            "workspace_slug": result.workspace.slug,
-            "platform_admin": options.platform_admin,
-            "demo_workspace": result.demo_workspace is not None,
-            "retained_limit_bytes": budget.retained_limit_bytes if budget else None,
-        },
-    )
-    record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at)
-    db.commit()
 
+    def stage(deadline: float) -> tuple[AccessRequest, ApprovalResult, IssuedInvite]:
+        decided_by = _decider_id(principal)
+        access_request = get_access_request(db, request_id)
+        try:
+            result = approve_access_request(
+                db,
+                access_request,
+                decided_by=decided_by,
+                platform_admin=options.platform_admin,
+                grant_demo_workspace=options.grant_demo_workspace,
+                workspace_name=options.workspace_name,
+            )
+        except IntegrityError as exc:
+            # Only these inserts can lose a concurrent create; an integrity failure
+            # anywhere later in the decision is a fault and answers 500.
+            raise AccessRequestConflictError(str(request_id)) from exc
+        # Minted before the commit so a signing-secret fault cannot leave an approved
+        # account behind with no way to reach it.
+        invite = issue_invite(result.user)
+        record_user_created(
+            db,
+            ctx,
+            result.user,
+            platform_roles=[PLATFORM_ADMIN_ROLE] if options.platform_admin else [],
+            via="access_request_approval",
+            strict=True,
+        )
+        budget = grant_default_workspace_budget(db, ctx, result.workspace.id)
+        record_access_request_decided(
+            db,
+            ctx,
+            access_request,
+            details={
+                "user_id": str(result.user.id),
+                "workspace_id": str(result.workspace.id),
+                "workspace_slug": result.workspace.slug,
+                "platform_admin": options.platform_admin,
+                "demo_workspace": result.demo_workspace is not None,
+                "retained_limit_bytes": budget.retained_limit_bytes if budget else None,
+            },
+            strict=True,
+        )
+        record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at, strict=True)
+        return access_request, result, invite
+
+    access_request, result, invite = run_platform_command(
+        db, principal, handler=stage, errors=access_request_errors(request_id)
+    )
     queue_invite_email(background_tasks, result.user, invite)
     logger.info(
         "Approved access request %s: user %s, workspace %s, platform_admin=%s, demo=%s",
@@ -203,20 +221,22 @@ def decline_request(
     """Decline a pending request. The requester is not told.
 
     Raises:
-        HTTPException: 404 ``access_request_not_found``; 409
-            ``access_request_not_pending``.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone or the decider is not a user; 404
+            ``access_request_not_found``; 409 ``access_request_not_pending``.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    access_request = _load_request_or_404(db, request_id)
-    try:
-        decline_access_request(db, access_request, decided_by=principal.id)
-    except AccessRequestNotPendingError:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "access_request_not_pending"},
-        ) from None
-    record_access_request_decided(
-        db, AuditContext.from_request(request, principal), access_request
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> AccessRequest:
+        decided_by = _decider_id(principal)
+        access_request = get_access_request(db, request_id)
+        decline_access_request(db, access_request, decided_by=decided_by)
+        record_access_request_decided(db, ctx, access_request, strict=True)
+        return access_request
+
+    access_request = run_platform_command(
+        db, principal, handler=stage, errors=access_request_errors(request_id)
     )
-    db.commit()
     logger.info("Declined access request %s", access_request.id)
     return AccessRequestDecided(request=serialize_request(access_request))

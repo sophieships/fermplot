@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import datetime, timezone
+from unittest.mock import patch
 from uuid import UUID, uuid4
 
+import pytest
 from sqlalchemy import func, select
 
 from app.db.database import SessionLocal
@@ -18,9 +20,30 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.schemas.auth import Principal
+from tests.factories.platform_admins import commit_platform_admin
 
 APPROVE = "/api/access-requests/{}/approve"
 DECLINE = "/api/access-requests/{}/decline"
+
+
+@pytest.fixture
+def admin(requires_postgres) -> Principal:
+    """Commit a human platform administrator with a live session."""
+    return commit_platform_admin("Platform Admin", human=True)
+
+
+@pytest.fixture
+def admin_client(api_client, admin):
+    """Return a client acting as ``admin``."""
+    return api_client(principal=admin)
+
+
+@pytest.fixture
+def mail():
+    """Capture the invite email instead of sending it."""
+    with patch("app.core.mail.send_email", return_value=True) as send:
+        yield send
 
 
 def commit_access_request(

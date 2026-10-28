@@ -34,6 +34,7 @@ def record_user_created(
     *,
     platform_roles: list[str],
     via: str,
+    strict: bool | None = None,
 ) -> None:
     """Record a new account; ``via`` is ``"admin_create"`` or ``"access_request_approval"``."""
     log_event(
@@ -43,6 +44,7 @@ def record_user_created(
         target_type=TargetType.USER,
         target_id=str(user.id),
         after={**user_snapshot(user), "platform_roles": platform_roles, "via": via},
+        strict=strict,
     )
 
 
@@ -71,6 +73,7 @@ def record_invite_issued(
     user: User,
     *,
     expires_at: datetime,
+    strict: bool | None = None,
 ) -> None:
     """Record that a set-password link was issued for an account."""
     log_event(
@@ -80,6 +83,7 @@ def record_invite_issued(
         target_type=TargetType.USER,
         target_id=str(user.id),
         after={"event": "invite_issued", "expires_at": expires_at.isoformat()},
+        strict=strict,
     )
 
 
@@ -133,6 +137,7 @@ def record_access_request_decided(
     request: AccessRequest,
     *,
     details: dict[str, Any] | None = None,
+    strict: bool | None = None,
 ) -> None:
     """Record an approval or a decline of a sign-up request; ``details`` is None for a decline."""
     log_event(
@@ -148,4 +153,5 @@ def record_access_request_decided(
             "display_name": request.display_name,
             **(details or {}),
         },
+        strict=strict,
     )

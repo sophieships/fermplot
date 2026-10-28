@@ -57,6 +57,10 @@ class AccessRequestNotPendingError(UserServiceError):
     """Raised when a decision is attempted on a request already decided."""
 
 
+class AccessRequestConflictError(UserServiceError):
+    """Raised when approval lost a concurrent create of the same address or slug."""
+
+
 class InvalidInviteError(Exception):
     """Raised for every invite the account can no longer honour: expired, used, unknown."""
 
