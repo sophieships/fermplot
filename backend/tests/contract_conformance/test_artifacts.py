@@ -242,3 +242,39 @@ def test_pin_version_missing_citation(artifact_study, authed_client):
     spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
     case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
     check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI create references absent experiment; issue TBD")
+def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
+    """A KPI creation referencing an absent experiment returns an undeclared 404."""
+    spec = _kpi_spec(artifact_study)
+    spec["query"]["experiment_id"] = str(uuid4())
+    case = schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview empty factors return object detail; issue TBD")
+def test_pin_preview_empty_factors(artifact_study, authed_client):
+    """A table preview with empty factor selection returns object validation detail."""
+    spec = _table_spec(artifact_study)
+    spec["query"]["factor_version_ids"] = []
+    case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=authorized_headers(artifact_study.actor))
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: non-UTF8 refresh body returns 400; issue TBD")
+def test_pin_refresh_non_utf8(artifact_study, authed_client):
+    """A non-UTF8 JSON refresh body returns an undeclared parsing refusal."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=b"\x80", media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
+    check_case(case, authed_client(artifact_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: treatment grouping without condition returns object detail; issue TBD")
+def test_pin_version_treatment_without_condition(artifact_study, authed_client):
+    """A table version grouping treatment without condition kind returns object detail."""
+    artifact_id = _created_artifact(artifact_study, _markdown_spec())
+    spec = _table_spec(artifact_study)
+    spec["query"]["group_by"] = "treatment"
+    case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
+    check_case(case, authed_client(artifact_study))

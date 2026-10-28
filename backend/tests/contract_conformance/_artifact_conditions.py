@@ -12,7 +12,7 @@ from tests.contract_conformance._harness import body_is_invalid, operation_key
 
 def known_artifact_defect(case, response, study, identifiers):
     """Match a pinned defect only for its operation, response and input condition."""
-    if response.status_code not in {202, 404, 409, 422}:
+    if response.status_code not in {202, 400, 404, 409, 422}:
         return False
     key = operation_key(case.operation)
     body = response.json()
@@ -36,7 +36,7 @@ def known_artifact_defect(case, response, study, identifiers):
                     return db.get(Artifact, UUID(artifact_id)) is None
         if key in {"POST /api/artifacts/preview", "POST /api/artifacts"} and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            if isinstance(spec, dict) and ((key == "POST /api/artifacts/preview" and spec.get("kind") in {"response_table:v1", "kpi:v1"}) or (key == "POST /api/artifacts" and spec.get("kind") == "response_table:v1")):
+            if isinstance(spec, dict) and ((key == "POST /api/artifacts/preview" and spec.get("kind") in {"response_table:v1", "kpi:v1"}) or (key == "POST /api/artifacts" and spec.get("kind") in {"response_table:v1", "kpi:v1"})):
                 query = spec.get("query")
                 if isinstance(query, dict) and isinstance(query.get("experiment_id"), str):
                     with Session(study.engine) as db:
@@ -55,18 +55,23 @@ def known_artifact_defect(case, response, study, identifiers):
                 with Session(study.engine) as db:
                     return any(db.get(ArtifactMaterialization, identity) is None for identity in cited)
         return False
+    if response.status_code == 400 and key == "POST /api/artifacts/{artifact_id}/refresh":
+        return case.body == b"\x80" and body == {"detail": "There was an error parsing the body"}
     if response.status_code == 202 and key == "POST /api/artifacts" and isinstance(case.body, dict):
         spec = case.body.get("spec")
         return case.body.get("preparation") == "async" and isinstance(spec, dict) and spec.get("kind") == "timeseries:v1" and body.get("operation") == "artifacts.create" and body.get("status_code") == 202 and isinstance(body.get("result"), dict) and body["result"].get("kind") == "artifact_request"
     if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
         if key == "POST /api/artifacts/preview" and isinstance(case.body, dict):
             spec = case.body.get("spec")
+            if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
+                query = spec.get("query")
+                return isinstance(query, dict) and query.get("factor_version_ids") == [] and query.get("condition_kind") is None
             return isinstance(spec, dict) and spec.get("kind") == "kpi:v1" and spec.get("statistic") in {"below_range_count", "within_range_count", "above_range_count"} and spec.get("block_label") is None
         if key == "POST /api/artifacts/{artifact_id}/refresh":
             return isinstance(case.body, bytes) and body_is_invalid(case)
         if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and spec["query"].get("factor_version_ids") == []
+            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and (spec["query"].get("factor_version_ids") == [] or (spec["query"].get("group_by") == "treatment" and spec["query"].get("condition_kind") is None))
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
