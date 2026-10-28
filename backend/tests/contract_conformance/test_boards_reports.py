@@ -94,7 +94,8 @@ def test_boards_reports(operation, report_world, ids):
         ("server-error", known_nul_title),
         ("undeclared-status", known_nul_title),
         ("undeclared-status", lambda case, response:
-            operation.definition.raw["operationId"] in {"publish_board", "create_report_export"}
+            operation.definition.raw["operationId"] in {
+                "publish_board", "create_report_export", "create_board", "update_board"}
             and isinstance(case.body, bytes) and body_is_invalid(case)
             and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"}),
@@ -170,6 +171,9 @@ PIN_CASES = [
 ] + [
     (op, "malformed-json") for op in OPERATIONS
     if op.definition.raw["operationId"] in {"publish_board", "create_report_export"}
+] + [
+    (op, "malformed-json") for op in OPERATIONS
+    if op.definition.raw["operationId"] in {"create_board", "update_board"}
 ]
 
 
@@ -179,7 +183,7 @@ PIN_CASES = [
                  f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'server-error' if kind == 'nul-title' else 'undeclared-status'}"))
     for (op, kind), issue in zip(PIN_CASES, (
         1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607, 1691, 1692, 1561, 1561,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607, 1691, 1692, 1561, 1561, "TBD", "TBD",
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
@@ -208,7 +212,8 @@ def test_pin_boards_reports(operation, kind, report_world):
         if kind == "nul-title":
             body = {"mode": "grid", "title": "\x00"}
         if kind == "malformed-json":
-            body = b"\x80"
+            body = (b"\x00" * 5 if operation.definition.raw["operationId"] in {
+                "create_board", "update_board"} else b"\x80")
         kwargs.update(body=body, media_type="application/json")
     if kind == "missing-path":
         for name in paths:
