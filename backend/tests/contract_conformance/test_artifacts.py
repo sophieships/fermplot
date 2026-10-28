@@ -280,10 +280,10 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     pytest.param("preview-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing citation returns 404; #1696")),
     pytest.param("refresh-invalid-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid preparation returns object detail; #1606")),
     pytest.param("version-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition returns object detail; #1606")),
-    pytest.param("create-kpi-recorded-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: recorded KPI condition; issue TBD")),
-    pytest.param("preview-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor sort; issue TBD")),
-    pytest.param("refresh-empty-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty preparation; issue TBD")),
-    pytest.param("version-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: nonempty factors; issue TBD")),
+    pytest.param("create-kpi-recorded-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: recorded KPI condition; #1606")),
+    pytest.param("preview-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor sort; #1606")),
+    pytest.param("refresh-empty-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty preparation; #1606")),
+    pytest.param("version-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: nonempty factors; #1606")),
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
