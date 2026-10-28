@@ -334,10 +334,12 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.patch(
                     f"/api/metric-mappings/{company_mapping.id}",
                     json={"measurement_type_code": "glucose"},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/metric-mappings/{company_mapping.id}/confirm",
                     json={},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/ingestions/{company_source_id}/reprocess",

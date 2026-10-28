@@ -76,9 +76,9 @@ def register_ingest_principal(api_key: str, *, role: str = "admin") -> UUID:
     return INGEST_WORKSPACE_ID
 
 
-def keyed(headers: dict[str, str]) -> dict[str, str]:
-    """Return ``headers`` with a fresh ``Idempotency-Key`` for one command."""
-    return {**headers, "Idempotency-Key": str(uuid4())}
+def keyed(headers: dict[str, str], key: str | None = None) -> dict[str, str]:
+    """Return ``headers`` with ``key``, or a fresh key, as the command's ``Idempotency-Key``."""
+    return {**headers, "Idempotency-Key": key or str(uuid4())}
 
 
 def authorize_ingest_api_key(monkeypatch, api_key: str, *, role: str = "admin") -> None:

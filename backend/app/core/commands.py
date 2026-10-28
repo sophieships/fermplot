@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from typing import Annotated
-from uuid import UUID, uuid4
+from uuid import UUID
 
 from fastapi import Header, HTTPException, Response, status
 
@@ -41,19 +41,6 @@ def require_idempotency_key(
             detail={"code": "idempotency_key_invalid"},
         )
     return idempotency_key
-
-
-def optional_idempotency_key(
-    idempotency_key: Annotated[str | None, Header(alias=IDEMPOTENCY_KEY_HEADER)] = None,
-) -> str:
-    """Return the validated client key, or a fresh key that scopes this request alone.
-
-    Raises:
-        HTTPException: 422 ``idempotency_key_invalid`` when outside the accepted pattern.
-    """
-    if idempotency_key is None:
-        return str(uuid4())
-    return require_idempotency_key(idempotency_key)
 
 
 def versioned_etag(kind: str, object_id: UUID, record_revision: int) -> str:

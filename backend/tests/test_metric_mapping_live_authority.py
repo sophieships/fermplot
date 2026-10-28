@@ -7,7 +7,12 @@ from app.core.authorization import require_workspace_role, require_workspace_tec
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, CommandReceipt, MetricMapping, Role, WorkspaceMembership
 from app.schemas.auth import Principal
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, prepare_ingest_env, seed_mapping
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    keyed,
+    prepare_ingest_env,
+    seed_mapping,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -55,7 +60,7 @@ def _committed_state(mapping_id) -> tuple:
 def test_metric_mapping_write_is_refused_when_membership_changes_before_commit(
     requires_postgres, client, api_client, monkeypatch, tmp_path, write, change, status, detail
 ):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    headers = keyed({"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)})
     mapping_id = seed_mapping()
     before = _committed_state(mapping_id)
     api_client(

@@ -71,12 +71,18 @@ def _receipts(operation: str) -> list[CommandReceipt]:
         return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).all()
 
 
-def _patch(client, headers, mapping_id: UUID, body: dict):
-    return client.patch(f"/api/metric-mappings/{mapping_id}", json=body, headers=headers)
+def _patch(client, headers, mapping_id: UUID, body: dict, *, key: str | None = None):
+    return client.patch(
+        f"/api/metric-mappings/{mapping_id}", json=body, headers=keyed(headers, key)
+    )
 
 
-def _confirm(client, headers, mapping_id: UUID, body: dict | None = None):
-    return client.post(f"/api/metric-mappings/{mapping_id}/confirm", json=body, headers=headers)
+def _confirm(
+    client, headers, mapping_id: UUID, body: dict | None = None, *, key: str | None = None
+):
+    return client.post(
+        f"/api/metric-mappings/{mapping_id}/confirm", json=body, headers=keyed(headers, key)
+    )
 
 
 def test_update_assigns_an_existing_metric_and_unit_and_confirms(client, headers):
@@ -322,11 +328,11 @@ def test_a_repeated_idempotency_key_replays_and_a_reused_one_is_refused(
 ):
     mapping_id = seed_mapping()
     send = _patch if write == "update" else _confirm
-    key = keyed(headers)
+    key = str(uuid4())
 
-    first = send(client, key, mapping_id, body)
-    replay = send(client, key, mapping_id, body)
-    reused = send(client, key, mapping_id, changed)
+    first = send(client, headers, mapping_id, body, key=key)
+    replay = send(client, headers, mapping_id, body, key=key)
+    reused = send(client, headers, mapping_id, changed, key=key)
 
     assert first.status_code == 200, first.text
     assert REPLAYED_HEADER not in first.headers
@@ -343,8 +349,30 @@ def test_a_repeated_idempotency_key_replays_and_a_reused_one_is_refused(
 def test_an_invalid_idempotency_key_is_refused(client, headers):
     mapping_id = seed_mapping()
 
-    response = _confirm(client, {**headers, "Idempotency-Key": "short"}, mapping_id)
+    response = _confirm(client, headers, mapping_id, key="short")
 
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_invalid"}
     assert _row(mapping_id)["is_confirmed"] is False
+
+
+@pytest.mark.parametrize("write", ["update", "confirm"])
+def test_a_mapping_write_without_an_idempotency_key_is_refused(client, headers, write):
+    mapping_id = seed_mapping()
+    before = _row(mapping_id)
+
+    response = (
+        client.patch(
+            f"/api/metric-mappings/{mapping_id}",
+            json={"measurement_type_code": "glucose"},
+            headers=headers,
+        )
+        if write == "update"
+        else client.post(f"/api/metric-mappings/{mapping_id}/confirm", headers=headers)
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _row(mapping_id) == before
+    assert _audits(mapping_id) == []
+    assert _receipts(f"metric_mapping.{write}") == []
