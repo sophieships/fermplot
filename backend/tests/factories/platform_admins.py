@@ -9,8 +9,17 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
-from app.models.domain import Role, ServicePrincipal, ServicePrincipalRole, User, UserRole, UserSession
-from app.schemas.auth import Principal
+from app.models.domain import (
+    Role,
+    ServicePrincipal,
+    ServicePrincipalRole,
+    User,
+    UserRole,
+    UserSession,
+    Workspace,
+    WorkspaceMembership,
+)
+from app.schemas.auth import Principal, WorkspaceAccess
 
 
 def _admin_role_id(db: Session):
@@ -64,3 +73,31 @@ def commit_platform_admin(name: str, *, human: bool = False) -> Principal:
         principal = (create_platform_admin if human else create_platform_admin_service)(db, name)
         db.commit()
     return principal
+
+
+def commit_service_memberships(principal: Principal, count: int) -> Principal:
+    """Commit ``count`` workspace memberships for a service principal; return it with no context.
+
+    The returned principal is what admission builds for a request without ``X-Workspace-ID``.
+    """
+    from app.db.database import SessionLocal
+
+    access = []
+    with SessionLocal() as db:
+        viewer = db.execute(select(Role.id).where(Role.name == "viewer")).scalar_one()
+        for index in range(count):
+            workspace = Workspace(id=uuid4(), slug=f"member-{uuid4().hex[:8]}", name=f"W{index}")
+            db.add(workspace)
+            db.flush()
+            db.add(
+                WorkspaceMembership(
+                    workspace_id=workspace.id, service_principal_id=principal.id, role_id=viewer
+                )
+            )
+            access.append(
+                WorkspaceAccess(id=workspace.id, slug=workspace.slug, name=workspace.name, role="viewer")
+            )
+        db.commit()
+    return principal.model_copy(
+        update={"workspaces": access, "active_workspace": None, "context_required": count > 1}
+    )
