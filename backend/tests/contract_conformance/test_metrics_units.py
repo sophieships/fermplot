@@ -116,7 +116,7 @@ def _empty_slug(case, response):
 
 
 def _malformed_json(case, response):
-    return (bool(case.operation.body) and response.status_code == 400
+    return (operation_key(case.operation) == "POST /api/metrics/resolve" and response.status_code == 400
             and isinstance(case.body, bytes)
             and response.json() == {"detail": "There was an error parsing the body"})
 
