@@ -5,6 +5,7 @@ from uuid import UUID, uuid4
 import pytest
 from hypothesis import given
 
+from app.services import scientific_admission
 from tests.artifact_fixtures import artifact_study  # noqa: F401
 from tests.contract_conformance._harness import (
     authorized_headers,
@@ -23,25 +24,35 @@ pytestmark = pytest.mark.integration
 OPERATIONS = [op for tag in ("boards", "reports", "report-exports") for op in operations(tag=tag)]
 
 
+@pytest.fixture(autouse=True)
+def preparation_budget(monkeypatch):
+    """Allow generated examples to share the seeded principal's preparation budget."""
+    for scope in scientific_admission.PREPARATION_MINUTE_LIMITS:
+        monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
+
+
 @pytest.fixture
-def report_world(study, authed_client):
+def report_world(study, authed_client, operation):
     """Publish real artifact evidence and store an export for the read operations."""
-    items = _document(study)
-    _place(study, items)
-    publication = _publish(study, items)
-    assert publication.status_code == 201, publication.text
-    publication_id = publication.json()["result"]["id"]
     client = authed_client(study)
-    register_worker(study.engine)
-    exported = client.post(
-        f"/api/report-publications/{publication_id}/exports",
-        json={"format": "pdf"},
-        headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4()),
-                 "If-Match": f'"report_publication:{publication_id}:1"'},
-    )
-    assert exported.status_code == 200, exported.text
-    export_id = exported.json()["result"]["id"]
-    _attach_file(study, UUID(export_id), b"%PDF-1.7 contract fixture")
+    publication_id = export_id = None
+    if "report-" in operation.path:
+        items = _document(study)
+        _place(study, items)
+        publication = _publish(study, items)
+        assert publication.status_code == 201, publication.text
+        publication_id = publication.json()["result"]["id"]
+    if "{export_id}" in operation.path:
+        register_worker(study.engine)
+        exported = client.post(
+            f"/api/report-publications/{publication_id}/exports",
+            json={"format": "pdf"},
+            headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4()),
+                     "If-Match": f'"report_publication:{publication_id}:1"'},
+        )
+        assert exported.status_code == 202, exported.text
+        export_id = exported.json()["result"]["id"]
+        _attach_file(study, UUID(export_id), b"%PDF-1.7 contract fixture")
     return study, client, publication_id, export_id
 
 
