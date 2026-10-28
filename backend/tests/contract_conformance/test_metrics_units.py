@@ -106,9 +106,16 @@ def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; #1561")
-def test_pin_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics/resolve")
-    check_case(operation.Case(body=b"\x00" * 5, media_type="application/json",
+@pytest.mark.parametrize("key,body", [
+    pytest.param("POST /api/metrics/resolve", b"\x00" * 5, id="resolve"),
+    pytest.param("PUT /api/metric-types/{metric_id}/quality-rules", b"\x00" * 5, id="quality-rules"),
+    pytest.param("PUT /api/metrics/{code}", b"\x80", id="update"),
+    pytest.param("POST /api/metrics", b"\x80", id="create"),
+])
+def test_pin_malformed_json(key, body, series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    parameters = {"path_parameters": dict([_disposable_target(series_study, operation)])} if operation.path_parameters else {}
+    check_case(operation.Case(**parameters, body=body, media_type="application/json",
                               headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
                invalid_body=True)
 
@@ -120,15 +127,6 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: quality rules malformed JSON 400; #1561")
-def test_pin_quality_rules_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metric-types/{metric_id}/quality-rules")
-    name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body=b"\x00" * 5, media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
-               invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616")
@@ -290,23 +288,6 @@ def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client)
     check_case(operation.Case(body={"display_name": "Contract NUL assay", "assay_type": "0\x00"},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric update malformed JSON 400; #1561")
-def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
-    name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body=b"\x80", media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin), invalid_body=True)
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric creation malformed JSON 400; #1561")
-def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    check_case(operation.Case(body=b"\x80", media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; #1716")
