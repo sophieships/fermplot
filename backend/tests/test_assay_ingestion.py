@@ -24,9 +24,8 @@ from app.services.unit_resolution import UnitResolver
 from app.workers.ingestion import IngestionWorker, enqueue_assay_ingestion_job
 from tests.db_doubles import OwnedSourceLeaseDB
 from tests.unit_resolution_support import (
-    INGEST_WORKSPACE_ID,
-    INGEST_WORKSPACE_SLUG,
     create_run,
+    keyed,
     register_ingest_principal,
 )
 
@@ -601,14 +600,9 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
     requires_postgres, client, monkeypatch, tmp_path
 ):
     """#661."""
-    import inspect
-    from types import SimpleNamespace
-
-    from app.api.endpoints import ingestion as ingestion_endpoint
     from app.api.endpoints import upload as upload_endpoint
     from app.db.database import SessionLocal
     from app.models.domain import AssayResult, Unit, UnitAlias, UploadedFile
-    from app.schemas.auth import Principal, WorkspaceAccess
 
     api_key = "test-assay-catalog-retry-key"
     _set_api_key(monkeypatch, api_key)
@@ -642,28 +636,11 @@ def test_unknown_unit_dead_letters_and_a_catalog_alias_makes_the_retry_succeed(
         db.add(UnitAlias(unit_id=gram_per_litre.id, alias="gramsPerLitre"))
         db.commit()
 
-    workspace = WorkspaceAccess(
-        id=INGEST_WORKSPACE_ID,
-        slug=INGEST_WORKSPACE_SLUG,
-        name="Ingest Tests",
-        role="technician",
+    accepted = client.post(
+        f"/api/ingestions/{job_id}/retry", headers=keyed({"X-Api-Key": api_key})
     )
-    technician = Principal(
-        id=uuid4(),
-        display_name="catalog technician",
-        principal_type="user",
-        roles=["technician"],
-        workspaces=[workspace],
-        active_workspace=workspace,
-    )
-    with SessionLocal() as db:
-        accepted = inspect.unwrap(ingestion_endpoint.retry_ingestion_job)(
-            request=SimpleNamespace(),
-            job_id=job_id,
-            principal=technician,
-            db=db,
-        )
-    assert accepted.status == "pending"
+    assert accepted.status_code == 202, accepted.text
+    assert accepted.json()["status"] == "pending"
 
     with SessionLocal() as db:
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None

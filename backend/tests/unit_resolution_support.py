@@ -6,7 +6,10 @@ from datetime import datetime, timezone
 from fractions import Fraction
 from uuid import UUID, uuid4
 
+from fastapi import Depends
+
 from app.api.endpoints import upload as upload_endpoint
+from app.core.authorization import require_workspace_role
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -106,6 +109,8 @@ def ingest_principal(api_key: str, role: str) -> Principal:
             roles=[role],
             workspaces=[workspace],
             active_workspace=workspace,
+            credential_type="api_key",
+            api_key_hash=api_key_hash,
         )
 
 
@@ -153,6 +158,22 @@ def seed_failed_source(*codes: str) -> tuple[str, UUID, list[UUID]]:
         db.add_all(jobs)
         db.commit()
         return run_id, source.id, [job.id for job in jobs]
+
+
+def membership_removed_after_admission(role: str):
+    """Return an admission dependency that deactivates the caller's membership once admitted."""
+    admitted = require_workspace_role(role)
+
+    def dependency(actor: Principal = Depends(admitted)) -> Principal:
+        with SessionLocal() as db:
+            db.query(WorkspaceMembership).filter(
+                WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
+                WorkspaceMembership.service_principal_id == actor.id,
+            ).update({"is_active": False})
+            db.commit()
+        return actor
+
+    return dependency
 
 
 def register_scientist_key(monkeypatch) -> tuple[str, str]:

@@ -343,6 +343,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 ),
                 client.post(
                     f"/api/ingestions/{company_source_id}/reprocess",
+                    headers=_keyed(),
                 ),
             )
             for response in hidden_writes:
@@ -746,7 +747,7 @@ def test_owned_upload_reprocesses_from_its_durable_path(
         _run_next_ingestion()
 
         response = client.post(
-            f"/api/ingestions/{payload['data_source_id']}/reprocess"
+            f"/api/ingestions/{payload['data_source_id']}/reprocess", headers=_keyed()
         )
         assert response.status_code == 202, response.text
         _run_next_ingestion()

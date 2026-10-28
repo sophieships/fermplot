@@ -1,39 +1,19 @@
 """Curation writes re-check live workspace authority before they commit (#1340)."""
 
 import pytest
-from fastapi import Depends
 
-from app.core.authorization import require_workspace_role, require_workspace_scientist
+from app.core.authorization import require_workspace_scientist
 from app.db.database import SessionLocal
-from app.models.domain import (
-    CommandReceipt,
-    CurationAction,
-    Measurement,
-    Run,
-    WorkspaceMembership,
-)
-from app.schemas.auth import Principal
+from app.models.domain import CommandReceipt, CurationAction, Measurement, Run
 from tests.unit_resolution_support import (
-    INGEST_WORKSPACE_ID,
     create_run,
     ingest,
     keyed,
+    membership_removed_after_admission,
     prepare_ingest_env,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
-
-_admitted = require_workspace_role("scientist")
-
-
-def _membership_removed_after_admission(actor: Principal = Depends(_admitted)) -> Principal:
-    with SessionLocal() as db:
-        db.query(WorkspaceMembership).filter(
-            WorkspaceMembership.workspace_id == INGEST_WORKSPACE_ID,
-            WorkspaceMembership.service_principal_id == actor.id,
-        ).update({"is_active": False})
-        db.commit()
-    return actor
 
 
 def _committed_state(run_id: str) -> tuple:
@@ -75,7 +55,7 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
     before = _committed_state(run_id)
 
     api_client(
-        overrides={require_workspace_scientist: _membership_removed_after_admission},
+        overrides={require_workspace_scientist: membership_removed_after_admission("scientist")},
         client=client,
     )
     response = client.post(path, json=body, headers=keyed(headers))

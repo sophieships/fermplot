@@ -61,7 +61,7 @@ def _reasons(run_id):
 
 def _reprocess(client, api_key, data_source_id):
     response = client.post(
-        f"/api/ingestions/{data_source_id}/reprocess", headers={"X-Api-Key": api_key}
+        f"/api/ingestions/{data_source_id}/reprocess", headers=keyed({"X-Api-Key": api_key})
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:

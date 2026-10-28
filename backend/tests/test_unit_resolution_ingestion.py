@@ -22,6 +22,7 @@ from tests.unit_resolution_support import (
     create_run,
     curated_codes,
     ingest,
+    keyed,
     prepare_ingest_env,
     mapping_for,
     normalized_rows,
@@ -352,7 +353,7 @@ def test_an_operator_chosen_unit_survives_a_reprocess(ingest_env, client):
 
     response = client.post(
         f"/api/ingestions/{data_source_id}/reprocess",
-        headers={"X-Api-Key": ingest_env},
+        headers=keyed({"X-Api-Key": ingest_env}),
     )
     assert response.status_code in {200, 202}, response.text
     with SessionLocal() as db:

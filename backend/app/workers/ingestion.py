@@ -727,7 +727,7 @@ class IngestionWorker:
         return len(expired)
 
     def operator_retry(self, job_id: UUID) -> IngestionJob:
-        """Reset one terminal generation for an explicit operator retry."""
+        """Stage the reset of one terminal generation for an explicit operator retry."""
         job = self._db.get(IngestionJob, job_id)
         if job is None:
             raise CurationNotFoundError("IngestionJob", str(job_id))
@@ -747,7 +747,6 @@ class IngestionWorker:
         job.error_detail = None
         job.completed_at = None
         self._clear_lease(job)
-        self._commit()
         return job
 
     def run_once(
