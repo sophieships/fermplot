@@ -11,7 +11,9 @@ from uuid import UUID
 from pydantic import Field, JsonValue, field_validator, model_validator
 
 from app.core.quality import MeasurementQuality
-from app.schemas.catalogue_readiness import PilotMetricApproval, RateApproval, RateUnitPin
+from app.schemas.catalogue_readiness import (
+    ConversionExpectation, PilotMetricApproval, RateApproval, RateUnitPin,
+)
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1, evaluator_input_basis
 from app.schemas.series import AcquisitionRead, ObservationOrigin
@@ -236,15 +238,30 @@ class RetainedUnit(_RetainedModel):
     offset_denominator: int | None
 
 
-class RetainedPlanIdentity(_RetainedModel):
-    """Trusted operator approval identity, never a client-supplied authority grant."""
+class ConsumedApprovalV1(ClosedStrict):
+    """An approval as retained before approvals named ``absent_unit``."""
 
-    schema_version: Literal[1]
+    metric_id: UUID
+    canonical_unit_id: UUID | None
+    dimensionless: bool
+    source_unit_ids: list[UUID]
+    rationale: str
+    conversions: list[ConversionExpectation]
+    rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
+
+
+class RetainedPlanIdentity(_RetainedModel):
+    """Trusted operator approval identity, never a client-supplied authority grant.
+
+    Version 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.
+    """
+
+    schema_version: Literal[1, 2]
     plan_digest: Digest
     catalogue_digest: Digest
     reviewer: str
     reviewed_at: datetime
-    consumed_approval: PilotMetricApproval
+    consumed_approval: PilotMetricApproval | ConsumedApprovalV1
 
 
 class RetainedAccounting(_RetainedModel):
@@ -349,7 +366,10 @@ class ScalarSnapshotContext(_RetainedModel):
     resolver_implementation_digest: Digest
 
     @model_validator(mode="after")
-    def _rate_correspondence(self):
+    def _correspondence(self):
+        current = isinstance(self.plan.consumed_approval, PilotMetricApproval)
+        if current != (self.plan.schema_version == 2):
+            raise ValueError("The consumed approval must match the plan identity version")
         if self.spec.calculation.method != "rate:v1":
             if self.rate is not None:
                 raise ValueError("Only rate contexts carry a rate relationship")

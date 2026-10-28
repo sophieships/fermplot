@@ -53,11 +53,17 @@ let nextFileIdentity = 0;
 
 // Object identity only: name, size and lastModified can agree across different bytes, and a
 // replay under the same key must send the same bytes.
+export function fileIdentity(file: File): number {
+  const known = fileIdentities.get(file);
+  if (known !== undefined) return known;
+  fileIdentities.set(file, nextFileIdentity);
+  return nextFileIdentity++;
+}
+
 export function destinationSignature(request: Omit<DestinationUploadRequest, 'key'>): string {
   const { file, fileKind, timezone, destination, etag } = request;
-  if (!fileIdentities.has(file)) fileIdentities.set(file, nextFileIdentity++);
   return commandSignature('uploadToDestination', [
-    fileIdentities.get(file),
+    fileIdentity(file),
     fileKind,
     timezone,
     destination.experiment_id,

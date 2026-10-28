@@ -367,10 +367,10 @@ def test_run_data_names_a_missing_canonical_unit_for_withheld_assays(ingest_env,
 
 @pytest.mark.integration
 def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default_changes(
-    ingest_env, client, api_client
+    ingest_env, client
 ):
-    from app.core.authorization import require_platform_admin
-    from app.models.domain import MeasurementType, Unit
+    from app.core.digests import sha256_hex
+    from app.models.domain import MeasurementType, Role, ServicePrincipal, ServicePrincipalRole, Unit
 
     run_id = create_run("assay-unit-after-default-change")
     headers = {"X-Api-Key": ingest_env}
@@ -389,7 +389,13 @@ def test_run_data_withholds_an_assay_under_its_own_unit_after_the_metric_default
 
     with SessionLocal() as db:
         milligrams_per_liter = db.scalar(select(Unit.id).where(Unit.symbol == "mg/L"))
-    api_client(client=client, overrides={require_platform_admin: lambda: None})
+        db.add(ServicePrincipalRole(
+            service_principal_id=db.scalar(select(ServicePrincipal.id).where(
+                ServicePrincipal.api_key_hash == sha256_hex(ingest_env.encode())
+            )),
+            role_id=db.scalar(select(Role.id).where(Role.name == "admin")),
+        ))
+        db.commit()
     try:
         changed = client.put(
             "/api/metrics/glucose",

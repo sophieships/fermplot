@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.schemas.common import CommandReceiptRead
 from app.services.run_data_revisions import RunDataRevision
 
 CurationActionType = Literal[
@@ -154,3 +155,14 @@ class CurationMutationResponse(CurationActionResponse):
     """Correction result paired with each changed run's new revision."""
 
     run_data_revisions: list[RunDataRevision]
+
+
+class CurationJobResultRead(BaseModel):
+    """The single-attempt ingestion job a remap or a remap reversal queued."""
+
+    kind: Literal["ingestion_job"]
+    id: UUID
+
+
+class CurationJobReceiptRead(CommandReceiptRead[CurationJobResultRead]):
+    """Receipt of a queued remap; ``GET /api/ingestions/{id}`` reports the job it names."""

@@ -944,3 +944,215 @@ before queueing, rolls back, removes its renamed file and answers
 generation: a duplicate that cannot take its run lock in time is refused as busy, and
 the client retries. The retained-storage ledger transactions and the `cleanup_failed`
 audit stay outside the command.
+
+## Ingestion retry and reprocess are scoped commands (2026-10-28)
+
+`POST /api/ingestions/{job_id}/retry` and `POST /api/ingestions/{data_source_id}/reprocess`
+run on `run_scoped_command` as `ingestion.retry` and `ingestion.reprocess`, technician
+minimum, both in `UNGATED_OPERATIONS`. Each requires `Idempotency-Key` and scopes its
+receipt by it; a repeat answers `Command-Replayed: true` with the job as it now stands.
+The handler finds the job or source through the workspace scope inside the command, stages
+the job write and one strict `ingestion_job` audit row, and never commits;
+`IngestionWorker.operator_retry` no longer commits either. Retry locks only the job row.
+The losing active-source violation becomes `409 ingestion_already_active` after the
+runner's rollback, and the coded `500 reprocessing_queue_creation_failed` is withdrawn
+(`ingestion-worker.md`, 2026-10-28). The upload page's retry button sends its key through
+`useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry.
+
+## Unitless review writer removed (2026-10-28)
+
+This amends "Metric mapping and unitless review writers (2026-10-25)". The
+workspace-admin unitless confirmation and its two reads
+(`/api/runs/{run_id}/dimensionless-review`) are removed with their module and service,
+so no HTTP writer creates unit-review metadata. A missing unit is decided by the active
+pilot plan's `absent_unit` rule and the mapping writers in
+`app/api/endpoints/metric_mappings.py`, followed by a reprocess. The operator writer in
+"Historical scientific unit review (2026-09-05)" is the only writer of
+`metadata.scientific_unit_review`.
+
+## Access-request decisions are platform commands (2026-10-28)
+
+`POST /api/access-requests/{request_id}/approve` and `/decline`
+(`app/api/endpoints/access_requests.py`, with the flush-only service
+`app/services/access_requests.py`) are global writers. They run on the platform command
+rule with no serializer and no receipt. The exactly-once key is the request's own
+`pending` to `approved` or `declined` claim, a conditional `UPDATE`: a repeated approval
+answers `409 email_already_exists`, because the email check runs before the claim, and
+any decision after a decline answers `409 access_request_not_pending`. Neither writes a
+row.
+
+Inside the command, approval loads the request, claims it, creates the password-less
+user, its workspace and memberships, any platform-admin grant and any default
+retained-storage budget, mints the invite, and stages its identity audit rows with
+`strict=True`: account creation, the decision and the invite. Decline claims the request
+and stages the decision row with `strict=True`. An audit failure or an
+`audit_chain_head` timeout therefore rolls the decision back whatever `AUDIT_STRICT`
+says. The serialized response, the profile read and the invite URL are built after the
+commit, outside the budget, and the invite email is queued after the commit. A failed
+email commits its own `notification` audit row afterwards, apart from the decision.
+
+The decider must be a user: `decided_by_user_id` references `users`, so a service
+principal holding platform admin answers `403 platform_admin_required` and writes
+nothing. Under `AUTH_MODE=api_key`, where every principal is a service principal,
+decisions are unavailable. `AUTH_MODE=disabled` keeps admitting the registered
+development persona, which has no credential, when its `user_roles` grant is live.
+
+Refusals carry codes: `access_request_not_found`, `access_request_not_pending`,
+`email_already_exists`, `unknown_role` and `access_request_conflict`. Only an integrity
+failure from the account and workspace inserts is `access_request_conflict`; one raised
+later in the decision, for example while staging audit rows, answers `500`. Every
+refusal leaves the request pending, or as it was, with no row written.
+
+The decision audit rows are recorded under target type `access_request`, not `user` as
+the 2026-09-02 correction states. The account-creation and invite rows of an approval
+are under target type `user`.
+
+## Metric catalog writes are platform commands (2026-10-28)
+
+`PUT /api/metric-types/{metric_id}/quality-rules`, `POST /api/metrics`,
+`PUT /api/metrics/{code}`, `DELETE /api/metrics/{code}` and
+`POST /api/metrics/{code}/review` (`app/api/endpoints/metrics.py`) run on the platform
+command rule. Each passes the same serializer, the transaction-scoped advisory lock
+`pg_advisory_xact_lock(advisory_lock_key("metric_catalog"))`, so the five writes run one
+after the other and each re-checks live platform-admin authority after the previous one
+commits. The lock serializes only these HTTP writers; seeds, canonical-unit adoption and
+CSV metric creation do not take it and still rely on the unique `code` and
+`(measurement_type_id, version)` constraints.
+
+Each command stages its change, its `MetricRevision` (update, delete, review and quality
+rules) and one global audit row with no `workspace_id`, written with `strict=True`, so an
+audit failure or an `audit_chain_head` timeout rolls the change back whatever
+`AUDIT_STRICT` says. The handler never commits or rolls back. It builds the response,
+including the active sub-metrics, before the commit, so a committed write never answers
+`500` or `503`; a lock or statement timeout raised while the response is built answers
+`409 command_busy` with `Retry-After: 1` and leaves nothing. A request that changes
+nothing issues no `UPDATE`, writes no revision or audit row, leaves the catalogue epoch
+alone and answers success with the current state (ADR-0009): a repeated `DELETE` of an
+inactive metric, a review of a reviewed metric, an update whose fields and `sub_metrics`
+equal the stored ones, and a quality-rules replacement whose rules are canonically equal
+to the stored ones. There is no receipt and no `Idempotency-Key`; create is keyed by its
+generated `code`, and a repeated create answers `409`. Refusals keep their statuses and
+`detail` strings. A metric write needs no `X-Workspace-ID`: a platform administrator with
+no membership or with several memberships and no selected workspace is admitted.
+
+This narrows "Unconditional workspace boundary (2026-10-12)": the global catalog writers
+in this section, like the settings and unit writers above, run under the platform
+command rule instead of inside the workspace boundary. In place of the boundary they
+hold the live platform-admin grant and the caller's credential to commit, serialize on
+the `metric_catalog` lock, commit once under the command budget and record every change
+in the hash-chained global audit log.
+
+## Plain uploads take the client key (2026-10-28)
+
+This replaces the minted-key paragraph of "Plain uploads on the workspace spine
+(2026-10-28)". `POST /api/upload` requires `Idempotency-Key` with or without a
+destination: absent is `422 idempotency_key_required` and outside the runner's pattern is
+`422 idempotency_key_invalid`, both before the file is staged or capacity reserved, so a
+refused key leaves no file, reservation, row or receipt. The server mints no key.
+
+The receipt's request fingerprint is the target `run_id` and the file's SHA-256, its
+sanitised filename, its `file_kind`, `force_reprocess` and the applied interpretation
+(timezone, timestamp policy, parser version, ambr options and their fingerprint). The
+same key with another file or any of those fields is `409 idempotency_key_mismatch`. A
+repeat with the same request answers `Command-Replayed: true` with the original status
+and the body rebuilt from the rows its receipt names as they now stand; the repeat's
+staged file is removed and its reservation abandoned, so nothing is published twice.
+The receipt names the ingestion job (`ingestion_job`) for a new upload, the job
+(`duplicate_ingestion_job`) for an active or forced duplicate, and the reused data
+source (`data_source`) for a completed duplicate. Every answer, first or replayed,
+carries the receipt headers (`Command-Receipt-ID`, `Cache-Control: private, no-store`).
+Duplicate content under a new key keeps the rules above. The upload form sends its key
+through `useReceiptCommand` and keeps the key of an unconfirmed attempt for its retry,
+and the demo-corpus seeder keeps one key per file across its rate-limit retries.
+
+## User administration writes are platform commands (2026-10-28)
+
+The five platform-admin writes in `app/api/endpoints/users.py` are global writers on the
+platform command rule, with no receipt: `POST /api/users`, `PATCH /api/users/{user_id}`,
+`POST /api/users/{user_id}/invite`, `POST /api/users/{user_id}/memberships` and
+`DELETE /api/users/{user_id}/memberships/{workspace_id}`. The invite route was missing
+from the 2026-08-22 list.
+
+Each runs through `run_platform_command` with one global identity advisory lock,
+`lock_identity_writes` in `app/services/users.py`, as its serializer. The lock is taken
+before the live platform-admin re-check, so these five writes run one after another and
+two admins deactivating each other cannot deadlock. The re-check share-locks the actor's
+identity, session or API key and admin grant until commit: a deactivated actor or a
+revoked session or key answers `401 credential_revoked`, a removed grant
+`403 platform_admin_required`, and nothing is written. Service principals with the admin
+grant and the development persona under `AUTH_MODE=disabled` may write.
+
+The handler stages the domain rows and one identity audit row with `strict=True`, so an
+audit failure or an `audit_chain_head` timeout rolls the write back whatever
+`AUDIT_STRICT` says. The `PATCH` audit `before` is read from the row after it is locked.
+The response, the log values and the invite email are built inside the transaction;
+only the email delivery is queued after the commit, and no statement runs after it. A
+lock wait, statement timeout or exhausted budget answers `409 command_busy` with
+`Retry-After: 1` and commits nothing.
+
+A write that changes nothing writes no audit row and answers `200` with the account:
+revoking a membership that is already inactive, granting the role an active membership
+already has, or a `PATCH` whose fields already hold the requested values and sets no
+password. A password set and an invite, which always mints a new link, are changes.
+Two concurrent first grants of one membership run one after the other under the lock;
+the second finds the row and answers `200`. A target that no longer exists answers
+`404 user_not_found`, including a `PATCH` whose target is deleted before it is locked.
+
+## Remaps and remap reversals are queued commands (2026-10-28)
+
+Decided 2026-10-27 for issue #1340. This changes the audit-log replay of the remap and reverse routes in "Mapping and
+curation writes require the key (2026-10-27)". `curation.remap_mapping`,
+`curation.remap_column` and `curation.reverse` run on `run_scoped_command` with
+`minimum_role="scientist"` and no capability, and require `Idempotency-Key`. A remap,
+or the reversal of a remap, stages only the queued single-attempt ingestion job, its
+strict audit row and a `202 ingestion_job` receipt; reversing any other action commits
+on the runner as the other curation writes do and records a `curation_action` receipt.
+A source with an active generation answers `409 ingestion_already_active`, including
+when two admissions race on the active-source index.
+
+`app/workers/ingestion.py` owns the remap and reversal writes and their one revision
+increment. This replaces the `app/api/endpoints/curation.py` owner of the
+"metric-remap requests and reversal of a remap" row in the 2026-08-29 revision duties.
+
+## Credential writers (2026-10-28)
+
+The public credential writes are global writers outside the workspace spine and the
+platform command rule: `POST /api/auth/login`, `/api/auth/logout`, `/api/auth/refresh`,
+`/api/auth/demo`, `/api/auth/request-access`, `/api/auth/accept-invite` and
+`/api/auth/password-reset`. They take no `X-Workspace-ID`, no `Idempotency-Key` and no
+receipt. `POST /api/auth/forgot-password` writes no row.
+
+Each runs through `run_credential_command` (`app/api/credential_commands.py`), which
+runs the handler in the platform runner's bounded single-commit transaction
+(`execute_bounded_command`) with no authority re-check and commits once. The handler
+re-checks the credential it was given after locking the account: the password or token,
+that the account is active, and that a refresh, invite or reset token has not expired
+while it waited. A lock wait, statement timeout, deadlock or exhausted budget answers
+`503 auth_service_busy` with `Retry-After: 1` and commits nothing; any other database
+error answers `503` and commits nothing. Sign-out clears its cookies and answers `204`
+even when the revocation is busy or fails.
+
+Rows written:
+
+- `user_sessions`: sign-in, demo entry, invite acceptance and password reset open a
+  family; refresh rotates one; sign-out revokes one; invite acceptance and password
+  reset revoke every older family of the account (`password_changed`); a detected
+  reuse, an exceeded session cap or an unsafe demo account revokes on refresh.
+- `users.password_hash`: the sign-in rehash of a superseded hash, invite acceptance
+  and password reset.
+- `access_requests`: one pending row per request for an address with no account and no
+  pending request.
+- `audit_logs`: one identity row, `invite_accepted` or `password_reset`, staged last
+  with `strict=True`, so an audit failure or an `audit_chain_head` timeout rolls the
+  replacement back. Session lifecycle and the sign-in rehash write no audit row.
+
+A refresh refused for reuse, an exceeded session cap or an unsafe demo account commits
+its revocation before it answers `401`; every other refusal commits nothing. The
+response principal and cookie values are read inside the transaction, the
+access-request notification is rendered there and only queued after the commit, and no
+statement runs after it.
+
+Lock order is account, then family: sign-in, demo entry and password replacement lock
+`users` for update, refresh share-locks it, and both take `user_sessions` after. The
+user administration writes take the identity advisory lock and then lock the target
+`users` row for update before any membership or session row.

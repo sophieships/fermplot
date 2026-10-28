@@ -7,5 +7,9 @@
     "od_600": "AU",
     "ph": "pH",
     "sampled_volume": "L"
+  },
+  "replaces": {
+    "od_600": "1",
+    "ph": "1"
   }
 }
