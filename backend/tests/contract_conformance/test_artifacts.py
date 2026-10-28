@@ -281,10 +281,10 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("example", [
-    pytest.param("create-kpi-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI condition kind returns object detail; issue TBD")),
-    pytest.param("preview-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing citation returns 404; issue TBD")),
-    pytest.param("refresh-invalid-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid preparation returns object detail; issue TBD")),
-    pytest.param("version-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition returns object detail; issue TBD")),
+    pytest.param("create-kpi-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI condition kind returns object detail; #1606")),
+    pytest.param("preview-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing citation returns 404; #1696")),
+    pytest.param("refresh-invalid-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid preparation returns object detail; #1606")),
+    pytest.param("version-factor-sort-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition returns object detail; #1606")),
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
