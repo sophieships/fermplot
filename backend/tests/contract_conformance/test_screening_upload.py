@@ -213,7 +213,7 @@ def test_pin_upload_refusals(upload_environment, body):
     check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON; #1561")
 def test_pin_screening_malformed_json(screening_world):
     client, _, preview, _ = screening_world
     operation = next(op for op in OPERATIONS if op.path.endswith("/commit"))
