@@ -15,7 +15,8 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.screening_fixtures import _commit, _culture_csv, _mapping, _preview, _publish, _study
-from tests.upload_fixtures import PLAIN_CSV, _upload_capacity
+from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _upload_capacity
+from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="screening") + operations(tag="upload")
@@ -71,10 +72,13 @@ def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
         (Path(csv_path), "timeseries", "text/csv"),
         (ambr_station_zip(), "ambr250_station", "application/zip"),
     ):
-        response = client.post(
-            "/api/upload",
-            files={"file": (path.name, path.read_bytes(), media)},
-            data={"file_kind": kind, "timezone": "UTC"},
+        response = (
+            _plain_upload(client, content=path.read_bytes(), filename=path.name)
+            if kind == "timeseries" else client.post(
+                "/api/upload", headers=keyed({}),
+                files={"file": (path.name, path.read_bytes(), media)},
+                data={"file_kind": kind, "timezone": "UTC"},
+            )
         )
         assert response.status_code == 202, response.text
     return client
@@ -99,8 +103,13 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
         if response.status_code == 404:
             return (case.path_parameters or {}).get("batch_id") in missing_batches and detail == {"code": "not_found"}
         if operation.path.endswith("/commit"):
-            return response.status_code == 409 and detail == {"code": "manifest_digest_mismatch"}
-        return operation.path == "/api/upload" and response.status_code == 400 and detail == "Only CSV files are supported"
+            return (response.status_code == 409 and detail == {"code": "manifest_digest_mismatch"}
+                    and isinstance(case.body, dict)
+                    and case.body.get("manifest_digest") != preview["manifest_digest"])
+        return (operation.path == "/api/upload" and response.status_code == 400
+                and detail == "Only CSV files are supported" and isinstance(case.body, dict)
+                and case.body.get("file_kind", "timeseries") != "ambr250_station"
+                and "file" in case.body)
 
     def known_body(case, response):
         detail = response.json().get("detail")
@@ -109,12 +118,21 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
         codes = ({"invalid_screening_mapping"} if operation.path.endswith("/imports/preview")
                  else {"invalid_upload_destination", "ambr_options_invalid", "ambr_timezone_required"}
                  if operation.path == "/api/upload" else set())
-        return detail.get("code") in codes
+        if detail.get("code") not in codes or not isinstance(case.body, dict):
+            return False
+        code = detail["code"]
+        if code == "invalid_screening_mapping":
+            return "mapping" in case.body
+        if code == "invalid_upload_destination":
+            return "destination" in case.body
+        if code == "ambr_timezone_required":
+            return case.body.get("file_kind") == "ambr250_station" and not case.body.get("timezone")
+        return "ambr_options" in case.body
 
     known = (("undeclared-status", known_status), ("body-schema", known_body))
 
     def prepare(case, client):
-        case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
+        case.headers = keyed(case.headers or {})
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -147,7 +165,11 @@ def test_pin_screening_mapping(screening_world):
                              media_type="multipart/form-data"), client)
 
 
-@pytest.mark.parametrize("suffix", ["", "/result", "/commit"])
+@pytest.mark.parametrize("suffix", [
+    pytest.param("", id="get"),
+    pytest.param("/result", id="result"),
+    pytest.param("/commit", id="commit"),
+])
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing batch; issue TBD")
 def test_pin_screening_missing_batch(upload_environment, suffix):
     operation = next(op for op in OPERATIONS if op.path == f"/api/imports/{{batch_id}}{suffix}")
@@ -171,13 +193,14 @@ def test_pin_screening_manifest(screening_world):
 
 
 @pytest.mark.parametrize("body", [
-    {"file": b""},
-    {"file": b"", "destination": "0"},
-    {"file": b"", "ambr_options": "0"},
-    {"file": b"", "file_kind": "ambr250_station"},
-    {"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
+    pytest.param({"file": b""}, id="extension"),
+    pytest.param({"file": b"", "destination": "0"}, id="destination"),
+    pytest.param({"file": b"", "ambr_options": "0"}, id="ambr-options-timeseries"),
+    pytest.param({"file": b"", "file_kind": "ambr250_station"}, id="ambr-timezone"),
+    pytest.param({"file": b"", "file_kind": "ambr250_station", "ambr_options": "0"},
+                 id="ambr-options-station"),
 ])
 @pytest.mark.xfail(strict=True, reason="contract-conformance upload refusals: status or body; issue TBD")
 def test_pin_upload_refusals(upload_environment, body):
     operation = next(op for op in OPERATIONS if op.path == "/api/upload")
-    check_case(operation.Case(body=body, media_type="multipart/form-data"), upload_environment)
+    check_case(operation.Case(body=body, media_type="multipart/form-data", headers=keyed({})), upload_environment)
