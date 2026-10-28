@@ -36,6 +36,8 @@ class TestResolveWithMockedDB:
             ("  Temperature  ", "temperature"),
             ("OD 600", "od_600"),
             ("OD (600nm)", "optical_density"),
+            ("pH [pH]", "ph_online"),
+            ("OD 600 [AU]", "od_600"),
         ],
     )
     def test_column_headers_match_once_their_unit_suffix_and_spacing_are_dropped(

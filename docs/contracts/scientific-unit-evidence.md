@@ -147,3 +147,28 @@ The migration rewrites evidence and reviews that match the current global digest
 to their recorded metric's fingerprint. Already stale records retain their existing
 repair path. Catalogue stale counts and workspace notices identify non-null evidence
 fingerprints outside the set of current metric fingerprints.
+
+## Mapping admission gate (2026-10-27)
+
+Creation evidence also records `mapping_resolution_method`, the metric mapping's
+`resolution_method` when the row was normalized. `measurement_ineligibility_reason`
+admits a measurement only when its evidence records `exact` or `mapping_confirmed: true`;
+any other measurement with creation evidence is `mapping_unconfirmed`, for every metric.
+The check reads the pinned evidence, never the current mapping: confirming a mapping
+changes no observation until its source is reprocessed. The reason ranks after the
+metric and unit lineage reasons and before every unit reason, and no historical review
+overrides it. The readiness inventory never offers review admission for such a row;
+reprocessing is its repair.
+
+Only an exact catalogue match of the header, once its unit suffix is removed, is
+`exact`. A single candidate at or above the fuzzy threshold binds its metric with
+method `fuzzy` and waits for confirmation; several candidates leave the column unbound.
+
+The evidence schema version stays 1. Evidence written before this amendment has no
+`mapping_resolution_method` and proves no exact match: its row is admitted only when
+that evidence records `mapping_confirmed: true`, and is otherwise `mapping_unconfirmed`
+until a reprocess writes new evidence. No backfill adds the field. A row without
+creation evidence keeps its existing reason.
+
+Assay results have no metric mapping, so the gate does not apply to them.
+`RESOLVER_VERSION` is 3 from this amendment.

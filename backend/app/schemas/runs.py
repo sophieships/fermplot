@@ -450,6 +450,7 @@ class RunEligibilityExclusion(BaseModel):
         "unit_provenance_missing",
         "metric_lineage_mismatch",
         "unit_lineage_mismatch",
+        "mapping_unconfirmed",
         "reported_unit_unresolved",
         "reported_unit_incompatible",
         "reported_unit_missing",

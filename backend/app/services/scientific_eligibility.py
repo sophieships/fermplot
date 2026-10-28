@@ -15,6 +15,7 @@ from app.services.unit_conversion import units_share_dimension
 
 EVIDENCE_KEY = "scientific_unit_evidence"
 REVIEW_KEY = "scientific_unit_review"
+MAPPING_UNCONFIRMED = "mapping_unconfirmed"
 
 
 def record_assay_unit_evidence(
@@ -131,6 +132,7 @@ def record_normalization_unit_evidence(
         "catalogue_fingerprint": catalogue_fingerprint,
         "mapping_id": str(mapping.id),
         "mapping_confirmed": mapping.is_confirmed,
+        "mapping_resolution_method": mapping.resolution_method,
         "metric_id": str(metric.id),
         "metric_version": metric.current_version,
         "source_unit_id": str(normalized.original_unit_id)
@@ -151,12 +153,19 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
     Callers must outer-join the normalized row and count exclusions before reduction.
     Neither finite values nor quality choose which acquisition is eligible. A review
     can establish missing historical evidence; it cannot override an unresolved unit,
-    a substituted default or a different generation's metric/unit identity.
+    a substituted default, a different generation's metric/unit identity or a mapping
+    that was neither an exact match nor confirmed. Evidence that does not record the
+    mapping's resolution method proves no exact match.
     """
     evidence = normalized.norm_metadata[EVIDENCE_KEY]
     review = measurement.measurement_metadata[REVIEW_KEY]
     fingerprints = literal(unit_fingerprints, type_=JSONB)
     one = cast(literal("1"), JSONB)
+    mapping_unconfirmed = and_(
+        evidence.is_not(None),
+        evidence["mapping_resolution_method"].astext.is_distinct_from("exact"),
+        evidence["mapping_confirmed"].is_distinct_from(cast(literal("true"), JSONB)),
+    )
     same_review_target = and_(
         review["schema_version"] == one,
         review["normalized_id"].astext == cast(normalized.id, String),
@@ -210,6 +219,7 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
             "metric_lineage_mismatch",
         ),
         (measurement.unit_id.is_distinct_from(normalized.unit_id), "unit_lineage_mismatch"),
+        (mapping_unconfirmed, MAPPING_UNCONFIRMED),
         (reviewed_dimensionless, null()),
         (normalized.unit_resolution == "explicit_unresolved", "reported_unit_unresolved"),
         (normalized.unit_resolution == "incompatible", "reported_unit_incompatible"),

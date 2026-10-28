@@ -99,6 +99,40 @@ def test_ambiguous_resolution_uses_review_code_instead_of_existing_candidate(
     assert candidates == ["glucose_method_hplc", "glucose_method_enzymatic"]
 
 
+@pytest.mark.parametrize(
+    ("column_name", "unit", "code"),
+    [
+        ("pH [pH]", "pH", "ph"),
+        ("OD600 [AU]", "AU", "od600"),
+        ("Glucose (g/L)", "g/L", "glucose"),
+        ("Foam", None, "foam"),
+    ],
+)
+def test_bracketed_units_parse_like_parenthesised_ones(column_name, unit, code):
+    processor = CSVProcessor(db=MagicMock(), require_db=True, allow_metric_creation=False)
+    processor.resolver = MagicMock()
+    processor.resolver.resolve.return_value = ResolveResult()
+
+    assert processor.extract_unit(column_name) == unit
+    assert processor.resolve_variable(column_name) == (code, "unresolved", None)
+
+
+@pytest.mark.parametrize(
+    ("confidence", "expected"),
+    [(100.0, ("glucose", "resolved", None)), (93.3, ("glucose", "fuzzy", ["glucose"]))],
+)
+def test_only_an_exact_match_resolves(confidence, expected):
+    processor = CSVProcessor(db=MagicMock(), require_db=True, allow_metric_creation=False)
+    processor.resolver = MagicMock()
+    glucose = MagicMock()
+    glucose.code = "glucose"
+    processor.resolver.resolve.return_value = ResolveResult(
+        metric=glucose, confidence=confidence, candidates=[(glucose, confidence)]
+    )
+
+    assert processor.resolve_variable("Glucosee (mg/L)") == expected
+
+
 def test_empty_standardized_name_returns_fallback():
     processor = CSVProcessor(db=MagicMock(), require_db=True)
     processor.resolver = MagicMock()

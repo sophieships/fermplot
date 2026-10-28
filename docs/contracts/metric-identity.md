@@ -425,3 +425,10 @@ products, powers, denominator choices, rate-of-rate, alternate output conversion
 universal unit algebra are outside v1. The append-only migration creates an empty table,
 changes no Unit row, and attaches the existing global catalogue-epoch statement trigger
 for INSERT/UPDATE/DELETE/TRUNCATE. No separate epoch is introduced.
+
+## Bracketed header units (2026-10-27)
+
+A column header may write its unit in square brackets as well as parentheses: `pH [pH]`
+and `OD600 [AU]` report `pH` and `AU`. The first parenthetical or bracketed text is
+`unit_symbol_raw`, and metric resolution and generated metric codes drop a bracketed
+unit as they drop a parenthetical one.

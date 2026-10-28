@@ -49,6 +49,7 @@ from app.services.scientific_catalog import (
 )
 from app.services.scientific_eligibility import (
     EVIDENCE_KEY,
+    MAPPING_UNCONFIRMED,
     REVIEW_KEY,
     assay_ineligibility_reason,
     measurement_ineligibility_reason,
@@ -351,7 +352,11 @@ class ReadinessInventory:
             or (approval.dimensionless and source_unit_id is None)
         ):
             status, action, reason = "safe", "preserve", "pinned_unit_evidence"
-        elif is_measurement and self._historical_measurement(record, approval):
+        elif (
+            is_measurement
+            and record.unit_reason != MAPPING_UNCONFIRMED
+            and self._historical_measurement(record, approval)
+        ):
             status, action, reason = "safe", "admit", "retained_raw_unit_evidence"
         elif not is_measurement and self._historical_assay(record, approval):
             status, action, reason = "safe", "admit", "retained_assay_unit_evidence"
