@@ -136,6 +136,20 @@ def known_conditions(series_study, missing_ids):
         return bool(missing) and response.json() == {
             "detail": f"Unknown or inactive sub-metric codes: {', '.join(missing)}"}
 
+    def nul_catalogue_text(case, response):
+        if response.status_code != 500 or response.text != "Internal Server Error" or not isinstance(case.body, dict):
+            return False
+        key = operation_key(case.operation)
+        if key == "POST /api/metrics":
+            name = case.body.get("display_name")
+            return isinstance(name, str) and "\x00" in name
+        if key == "PUT /api/metrics/{code}":
+            children = case.body.get("sub_metrics")
+            return isinstance(children, list) and any(
+                isinstance(child, dict) and isinstance(child.get("code"), str) and "\x00" in child["code"]
+                for child in children)
+        return False
+
     return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
                                                  ("undeclared-status", duplicate_metric),
@@ -143,4 +157,6 @@ def known_conditions(series_study, missing_ids):
                                                  ("undeclared-status", create_missing_unit),
                                                  ("server-error", numeric_overflow),
                                                  ("undeclared-status", numeric_overflow),
-                                                 ("body-schema", unknown_submetric))
+                                                 ("body-schema", unknown_submetric),
+                                                 ("server-error", nul_catalogue_text),
+                                                 ("undeclared-status", nul_catalogue_text))

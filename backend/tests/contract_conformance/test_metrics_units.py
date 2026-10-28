@@ -292,3 +292,22 @@ def test_pin_update_missing_submetric(series_study, catalogue_admin, authed_clie
                               body={"sub_metrics": [{"code": "contract_absent_submetric"}]},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric display name contains NUL; issue TBD")
+def test_pin_create_nul_name(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_nul_name").first() is None
+    check_case(operation.Case(body={"display_name": "Contract NUL name\x00"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: submetric lookup code contains NUL; issue TBD")
+def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    check_case(operation.Case(path_parameters={name: value}, body={"sub_metrics": [{"code": "\x00"}]},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
