@@ -1,11 +1,9 @@
 """Golden-contract refusals from settings, template and query body parsing."""
 
-from uuid import uuid4
-
 import pytest
 
-from tests.contract_conformance._harness import authorized_headers, check_case, registered, schema
-from tests.contract_conformance._misc_cases import _principal
+from tests.contract_conformance._harness import authorized_headers, check_case, schema
+from tests.contract_conformance._misc_cases import QUERY_OPERATIONS, _principal, json_case, template_case
 
 pytestmark = pytest.mark.integration
 
@@ -22,9 +20,7 @@ def test_pin_setting_parser(series_study, authed_client):
 @pytest.mark.xfail(strict=True, reason="#1606 contract-conformance body-schema: malformed template instantiation422")
 def test_pin_template_parser(series_study, authed_client):
     operation = schema["/api/templates/{key}/instantiate"]["post"]
-    case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body=b"\0",
-                          media_type="application/json", headers={**authorized_headers(series_study.actor),
-                                                                  "Idempotency-Key": str(uuid4())})
+    case = template_case(operation, series_study, b"\0")
     check_case(case, authed_client(series_study), invalid_body=True)
 
 
@@ -36,17 +32,12 @@ def test_pin_template_parser(series_study, authed_client):
 ])
 def test_pin_template_parser_branches(suffix, payload, series_study, authed_client):
     operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
-    case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body=payload,
-                          media_type="application/json", headers={**authorized_headers(series_study.actor),
-                                                                  "Idempotency-Key": str(uuid4())})
+    case = template_case(operation, series_study, payload)
     check_case(case, authed_client(series_study), invalid_body=True)
 
 
-@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
-    "/api/scientific-queries", "/api/scientific-queries/estimate",
-)])
+@pytest.mark.parametrize("operation", QUERY_OPERATIONS)
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: query parser400; #1561")
 def test_pin_query_parser(operation, series_study, authed_client):
-    case = operation.Case(body=b"\x80", media_type="application/json",
-                          headers=authorized_headers(series_study.actor))
+    case = json_case(operation, series_study, b"\x80")
     check_case(case, authed_client(series_study), invalid_body=True)

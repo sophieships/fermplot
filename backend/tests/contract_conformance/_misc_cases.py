@@ -1,15 +1,39 @@
 """Case setup and confirmed response conditions for settings, queries and templates."""
 
 from urllib.parse import unquote
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Role, Run, WorkspaceMembership
 
-from tests.contract_conformance._harness import body_is_invalid
+from tests.contract_conformance._harness import authorized_headers, body_is_invalid, registered, schema
 from tests.factories.platform_admins import commit_platform_admin
+
+
+AUDIT_OPERATIONS = [registered(schema[path]["get"]) for path in (
+    "/api/audit-logs", "/api/workspace-audit-logs",
+)]
+QUERY_OPERATIONS = [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)]
+TEMPLATE_OPERATIONS = [registered(schema[path]["post"]) for path in (
+    "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
+)]
+
+
+def json_case(operation, study, body):
+    """Build a JSON request with the seeded scientist's headers."""
+    return operation.Case(body=body, media_type="application/json", headers=authorized_headers(study.actor))
+
+
+def template_case(operation, study, body):
+    """Build an idempotent request for the seeded comparison template."""
+    case = json_case(operation, study, body)
+    case.path_parameters = {"key": "run-comparison:v1"}
+    case.headers["Idempotency-Key"] = str(uuid4())
+    return case
 
 
 def _template_slots(case, response):
