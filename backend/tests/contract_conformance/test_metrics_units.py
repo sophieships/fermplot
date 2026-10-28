@@ -309,7 +309,7 @@ def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client)
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; #1716")
 @pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
 def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")

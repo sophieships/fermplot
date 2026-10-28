@@ -269,7 +269,7 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 
 
 PIN_REASONS = {
-    "sample-numeric-timestamp": "contract-conformance accepts-invalid: issue TBD",
+    "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
     "sample-name-nul": "contract-conformance server-error: #1636",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",

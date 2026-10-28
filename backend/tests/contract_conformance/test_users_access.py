@@ -272,7 +272,7 @@ def test_pin_duplicate_email(access_world):
         media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL credential name; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL credential name; #1718")
 def test_pin_token_nul_name(access_world):
     """Pin a schema-valid credential name containing NUL reaching the database write."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
