@@ -20,6 +20,7 @@ from app.core.authorization import (
 )
 from app.core.capabilities import require_capability_enabled
 from app.core.env import env_int
+from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal, RefusalKind
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import CommandReceipt, CommandReceiptExperiment
@@ -43,13 +44,18 @@ UNGATED_OPERATIONS = frozenset(
         "curation.restore_quality",
         "curation.deviation_note",
         "curation.edit_value",
+        "curation.remap_mapping",
+        "curation.remap_column",
+        "curation.reverse",
         "metric_mapping.update",
         "metric_mapping.confirm",
+        "uploads.create",
+        "ingestion.retry",
+        "ingestion.reprocess",
     }
 )
 DEFAULT_LOCK_TIMEOUT_MS = 5_000
 DEFAULT_STATEMENT_TIMEOUT_MS = 15_000
-_TIMEOUT_SQLSTATES = frozenset({"55P03", "57014"})
 _DEADLOCK_SQLSTATE = "40P01"
 
 
@@ -126,10 +132,13 @@ def advisory_lock_key(*parts: object) -> int:
     return signed_lock_key(payload.encode())
 
 
-def is_bounded_wait_error(exc: BaseException) -> bool:
-    """Return whether a database error is a lock or statement timeout."""
-    origin = getattr(exc, "orig", exc)
-    return getattr(origin, "sqlstate", None) in _TIMEOUT_SQLSTATES
+def is_command_busy_error(exc: BaseException) -> bool:
+    """Return whether a failure is one the command budget answers as ``command_busy``."""
+    if isinstance(exc, TransactionBudgetExceeded):
+        return True
+    return isinstance(exc, DBAPIError) and (
+        is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE
+    )
 
 
 @dataclass(frozen=True)
@@ -294,14 +303,11 @@ def command_budget(db: Session, operation: str | None) -> Iterator[float]:
             lock_timeout_ms=command_lock_timeout_ms(),
         ) as deadline:
             yield deadline
-    except DBAPIError as exc:
+    except (DBAPIError, TransactionBudgetExceeded) as exc:
         db.rollback()
-        if is_bounded_wait_error(exc) or getattr(exc.orig, "sqlstate", None) == _DEADLOCK_SQLSTATE:
+        if is_command_busy_error(exc):
             raise CommandBusyError(operation) from exc
         raise
-    except TransactionBudgetExceeded as exc:
-        db.rollback()
-        raise CommandBusyError(operation) from exc
     except BaseException:
         db.rollback()
         raise
@@ -323,12 +329,11 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run, sample, curation and metric mapping commands of
-    the core product, which no capability switches off, and ``response_job.cancel``, the
-    one control command that stays available while responses are disabled. Each keeps
-    every other gate,
-    including live authority, visibility, receipt replay, precondition and the final
-    credential check.
+    for ``UNGATED_OPERATIONS``: the run, sample, upload, curation, metric mapping and
+    ingestion queue commands of the core product, which no capability switches off, and
+    ``response_job.cancel``, the one control command that stays available while responses
+    are disabled. Each keeps every other gate, including live authority, visibility,
+    receipt replay, precondition and the final credential check.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.

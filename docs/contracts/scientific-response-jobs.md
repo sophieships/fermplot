@@ -523,3 +523,30 @@ recompute enqueue holds inside its own command, and a 250 ms wait would refuse p
 whenever one is in flight. A wait that runs out answers `503 {"code": "preview_busy"}`
 with `Retry-After: 1` and writes nothing. The ten-second total still counts from
 admission; release and cancellation keep the 250 ms lock wait.
+
+## Plan approvals name an absent-unit rule (2026-10-28)
+
+This amends the trusted pilot plan. `PilotCataloguePlan` is schema version 2. Every
+approval names the metric's `canonical_unit_id` and an `absent_unit` rule, `withhold` or
+`adopt_canonical`, and its rationale records why the rule holds. An approval carrying
+`dimensionless` is refused with `dimensionless_approval_removed`, naming the approval and
+the value; the operator command reports it as an issue and writes nothing. No approval
+covers a dimensionless output or rate basis, so such a definition refuses with
+`output_conversion_not_approved` or `rate_input_basis_not_approved`.
+
+A registration stored under schema version 1 stays immutable and audited, but reads as
+inactive: admission refuses with `pilot_plan_inactive`, preparation reports no active
+plan and rate activation refuses until a schema-2 plan is registered and activated.
+Retained manifests record the consumed approval in plan identity schema version 2;
+manifests retained under version 1, with `dimensionless`, stay readable in history and
+diffs. A changed `absent_unit` changes the plan digest, so retained results report
+`plan_changed` until recomputed.
+
+## No per-observation unitless review (2026-10-28)
+
+The trusted pilot plan is the only place a missing unit is accepted: an approval's
+`absent_unit: adopt_canonical` admits rows whose source gave no unit, behind the mapping
+gate. The workspace-admin review that confirmed such rows one batch at a time is
+removed, and review evidence it wrote earlier no longer admits a row to a response job;
+those rows return after their source is reprocessed under an adopting approval or with a
+unit declared on the column mapping.

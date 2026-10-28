@@ -91,24 +91,26 @@ function refreshTransportFailure(error: unknown): Error {
  * Rotate the session cookies once however many callers ask: parallel 401s share one
  * promise. Raw `fetch`, because `apiClient` would re-enter the 401 handling this serves.
  * `true` refreshed, `false` the server refused, and it throws when the server was never
- * reached — a blinking network is not a reason to send a signed-in person to /login.
+ * reached or answered 503 — neither is a reason to send a signed-in person to /login.
  */
 export function refreshSession(): Promise<boolean> {
   if (inflightRefresh) return inflightRefresh;
   inflightRefresh = (async () => {
+    let response: Response;
     try {
-      const response = await fetch(`${apiBase()}/auth/refresh`, {
+      response = await fetch(`${apiBase()}/auth/refresh`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         // Every 401'd request awaits this one promise, so a hung refresh would hang all of them.
         signal: AbortSignal.timeout(REFRESH_TIMEOUT_MS),
       });
-      return response.ok;
     } catch (error) {
       throw refreshTransportFailure(error);
     } finally {
       inflightRefresh = null;
     }
+    if (response.status === 503) throw new NetworkError('Session refresh is unavailable');
+    return response.ok;
   })();
   return inflightRefresh;
 }

@@ -1489,13 +1489,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:product_concentration",
           "canonical_unit_id": "unit:g/L",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:g/L",
             "unit:fixture-mg/L"
@@ -1675,13 +1675,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -1855,13 +1855,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -2027,13 +2027,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -2200,13 +2200,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
