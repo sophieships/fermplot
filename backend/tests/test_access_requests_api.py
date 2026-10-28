@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from app.api.endpoints.auth import JWT_REFRESH_COOKIE
+from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.core.auth import JWT_ACCESS_COOKIE
 from app.core.passwords import verify_password
 from app.core.tokens import TokenType, decode_token, issue_access_token, issue_invite_token

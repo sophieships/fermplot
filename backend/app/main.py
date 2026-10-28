@@ -27,6 +27,7 @@ from app.api.endpoints import (
     report_publications,
     audit,
     auth,
+    auth_recovery,
     curation,
     capabilities,
     catalogue_status,
@@ -234,6 +235,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
+app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])
 app.include_router(capabilities.router, prefix="/api", tags=["capabilities"])
 app.include_router(catalogue_status.router, prefix="/api", tags=["catalogue"])

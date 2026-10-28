@@ -12,7 +12,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints import auth
+from app.api.endpoints import auth, auth_recovery
 from app.core.passwords import verify_password
 from app.models.domain import User, UserSession
 from app.schemas.auth_credentials import LoginRequest
@@ -110,7 +110,7 @@ def _wait_for_database_lock(engine, pid):
 @pytest.mark.parametrize("kind", ["invite", "password_reset"])
 def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
     user_id, _ = _account(auth_engine)
-    endpoint = inspect.unwrap(auth.accept_invite if kind == "invite" else auth.reset_password)
+    endpoint = inspect.unwrap(auth_recovery.accept_invite if kind == "invite" else auth_recovery.reset_password)
     payload_type = AcceptInviteRequest if kind == "invite" else PasswordResetRequest
     pids = Queue()
     with Session(auth_engine) as db:

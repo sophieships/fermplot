@@ -30,7 +30,7 @@ from app.core.tokens import (
     issue_refresh_token,
     refresh_ttl,
 )
-from app.api.endpoints.auth import JWT_REFRESH_COOKIE
+from app.api.session_cookies import JWT_REFRESH_COOKIE
 from app.services.sessions import ROTATION_GRACE
 from tests.identity_doubles import FakeIdentityDB, ROLE_IDS
 from tests.password_fixtures import suite_password_hash
