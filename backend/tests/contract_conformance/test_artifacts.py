@@ -244,7 +244,7 @@ def test_pin_version_missing_citation(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI create references absent experiment; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI create references absent experiment; #1573")
 def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
     """A KPI creation referencing an absent experiment returns an undeclared 404."""
     spec = _kpi_spec(artifact_study)
@@ -253,7 +253,7 @@ def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview empty factors return object detail; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview empty factors return object detail; #1606")
 def test_pin_preview_empty_factors(artifact_study, authed_client):
     """A table preview with empty factor selection returns object validation detail."""
     spec = _table_spec(artifact_study)
@@ -262,7 +262,7 @@ def test_pin_preview_empty_factors(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: non-UTF8 refresh body returns 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: non-UTF8 refresh body returns 400; #1561")
 def test_pin_refresh_non_utf8(artifact_study, authed_client):
     """A non-UTF8 JSON refresh body returns an undeclared parsing refusal."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -270,7 +270,7 @@ def test_pin_refresh_non_utf8(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: treatment grouping without condition returns object detail; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: treatment grouping without condition returns object detail; #1606")
 def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     """A table version grouping treatment without condition kind returns object detail."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
