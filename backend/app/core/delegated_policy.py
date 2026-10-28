@@ -237,9 +237,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/runs/{run_id}/export",
         "GET /api/runs/{run_id}/ingestions",
         "GET /api/runs/{run_id}/metric-mappings",
-        "GET /api/runs/{run_id}/dimensionless-review",
-        "GET /api/runs/{run_id}/dimensionless-review/{metric_id}",
-        "POST /api/runs/{run_id}/dimensionless-review/{metric_id}",
         "GET /api/runs/{run_id}/phases",
         "POST /api/runs/{run_id}/phases",
         "PUT /api/runs/{run_id}/phases/{phase_id}",
@@ -413,7 +410,7 @@ def resolve_delegated_request(request: Request) -> Principal:
             )
             raise authority_busy_error() from None
 
-        principal = _resolve_user_principal(authority, user)
+        principal = _resolve_user_principal(authority, user, busy=authority_busy_error)
         principal.credential_type = "delegated"
         principal.delegated = grant
         principal.credential_expires_at = grant.expires_at

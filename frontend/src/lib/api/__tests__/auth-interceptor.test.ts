@@ -91,6 +91,33 @@ describe('refresh-once-on-401', () => {
     expect(assign).not.toHaveBeenCalled();
   });
 
+  it('stays signed in when refresh answers 503 and recovers once contention ends', async () => {
+    let busy = true;
+    fetchMock.mockImplementation((url: string) => {
+      if (String(url).endsWith('/auth/refresh')) {
+        return Promise.resolve(
+          busy ? json({ detail: { code: 'auth_service_busy' } }, 503) : json({ id: 'principal' })
+        );
+      }
+      return Promise.resolve(busy ? unauthorized() : json({ ok: true }));
+    });
+
+    const callers = await Promise.allSettled([
+      apiClient.get('/runs', { retry: { times: 1 } }),
+      apiClient.get('/runs', { retry: { times: 1 } }),
+    ]);
+
+    for (const caller of callers) {
+      expect(caller.status).toBe('rejected');
+      expect(caller.status === 'rejected' && caller.reason).toBeInstanceOf(NetworkError);
+    }
+    expect(assign).not.toHaveBeenCalled();
+
+    busy = false;
+    await expect(apiClient.get('/runs')).resolves.toEqual({ ok: true });
+    expect(assign).not.toHaveBeenCalled();
+  });
+
   it('stays signed in and reports a timeout when the refresh times out', async () => {
     fetchMock
       .mockResolvedValueOnce(unauthorized())

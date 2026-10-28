@@ -45,6 +45,7 @@ from app.services.audit_snapshots import (
 from app.services.curation.actions import record_curation_action
 from app.services.curation_target_identity import column_target_identity
 from app.services.curation_errors import (
+    CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
     RemapMetricError,
@@ -98,10 +99,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Apply a metric remap and reprocess the affected data source."""
-        self._assert_mapping_workspace(mapping)
-        self._validate_unit_selector(target)
-        target_metric = self._load_metric_by_code(target.measurement_type_code)
-        target_unit = self._resolve_unit(target.unit_id, target.unit_symbol)
+        target_metric, target_unit = self.resolve_target(mapping, target)
         before_mapping = mapping_state(self._db, mapping)
         before_counts = mapping_counts(self._db, mapping)
         requested: RequestedMapping = {
@@ -112,9 +110,6 @@ class RemapHandler:
             "clear_unit": target.clear_unit,
             "confirm_mapping": target.confirm_mapping,
         }
-        if not target.confirm_mapping and not mapping.is_confirmed:
-            raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
-
         try:
             with savepoint(self._db):
                 self._apply_mapping_target(
@@ -217,6 +212,36 @@ class RemapHandler:
                 failed_action,
             ) from exc
 
+    def resolve_target(
+        self,
+        mapping: MetricMapping,
+        target: RemapTarget,
+    ) -> tuple[MeasurementType, Unit | None]:
+        """Return the active metric and unit a remap names, refusing one that cannot apply."""
+        self._assert_mapping_workspace(mapping)
+        self._validate_unit_selector(target)
+        target_metric = self._load_metric_by_code(target.measurement_type_code)
+        target_unit = self._resolve_unit(target.unit_id, target.unit_symbol)
+        if not target.confirm_mapping and not mapping.is_confirmed:
+            raise CurationValidationError("remap_metric requires a confirmed mapping for reprocess")
+        return target_metric, target_unit
+
+    def reversal_target(self, action: CurationAction) -> tuple[MappingSnapshot, MetricMapping]:
+        """Return the mapping state an applied remap replaced and the mapping to restore it on."""
+        if action.workspace_id != self._workspace_id:
+            raise CurationNotFoundError("CurationAction", str(action.id))
+        if action.status != "applied":
+            raise CurationConflictError(f"CurationAction {action.id} is not applied")
+        before_mapping = cast(
+            MappingSnapshot | None,
+            (action.before_state or {}).get("mapping"),
+        )
+        if not before_mapping:
+            raise CurationValidationError(
+                f"CurationAction {action.id} has no reversible mapping state"
+            )
+        return before_mapping, self._load_mapping(before_mapping["id"])
+
     def reverse(
         self,
         action: CurationAction,
@@ -226,18 +251,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
     ) -> CurationAction:
         """Reverse a prior metric remap by replaying its recorded mapping state."""
-        if action.workspace_id != self._workspace_id:
-            raise CurationNotFoundError("CurationAction", str(action.id))
-        before_mapping = cast(
-            MappingSnapshot | None,
-            (action.before_state or {}).get("mapping"),
-        )
-        if not before_mapping:
-            raise CurationValidationError(
-                f"CurationAction {action.id} has no reversible mapping state"
-            )
-        mapping = self._load_mapping(before_mapping["id"])
-
+        before_mapping, mapping = self.reversal_target(action)
         current_mapping = mapping_state(self._db, mapping)
         original_status = action.status
         original_reversed_by_action_id = action.reversed_by_action_id

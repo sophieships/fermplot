@@ -421,7 +421,7 @@ def _post_assay_upload(client, api_key, filename, csv_content, run_id):
         "/api/upload",
         data={"timezone": "UTC", "run_id": run_id, "file_kind": "assay"},
         files=files,
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 
