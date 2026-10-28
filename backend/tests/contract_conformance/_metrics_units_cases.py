@@ -1,4 +1,6 @@
-"""Precise response conditions for pinned metric and unit catalogue defects."""
+"""Catalogue case setup and precise conditions for pinned metric and unit defects."""
+
+from uuid import uuid4
 
 from sqlalchemy.orm import Session
 
@@ -40,7 +42,7 @@ def _empty_slug(case, response):
 
 def _malformed_json(case, response):
     return (operation_key(case.operation) in {"POST /api/metrics/resolve", "PUT /api/metric-types/{metric_id}/quality-rules",
-                                            "PUT /api/units/{unit_id}", "PUT /api/metrics/{code}"}
+                                            "PUT /api/units/{unit_id}", "PUT /api/metrics/{code}", "POST /api/metrics"}
             and response.status_code == 400
             and isinstance(case.body, bytes)
             and response.json() == {"detail": "There was an error parsing the body"})
@@ -163,3 +165,21 @@ def known_conditions(series_study, missing_ids):
 
 
 MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}
+
+
+def _disposable_target(study, operation):
+    """Create a catalogue row independent of the study's scientific references."""
+    with Session(study.engine) as db:
+        if operation.path.startswith("/api/units/"):
+            target = Unit(id=uuid4(), symbol=f"cc-{uuid4().hex[:16]}", name="Contract unit",
+                          unit_type="concentration")
+            db.add(target)
+            db.commit()
+            return "unit_id", str(target.id)
+        target = MeasurementType(id=uuid4(), code=f"contract_{uuid4().hex}",
+                                 name="Contract metric", data_type="numeric",
+                                 is_active=True, is_reviewed=False, current_version=1)
+        db.add(target)
+        db.commit()
+        return ("metric_id", str(target.id)) if "metric_id" in operation.path else ("code", target.code)
+

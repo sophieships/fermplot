@@ -17,7 +17,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.factories.platform_admins import create_platform_admin
-from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, known_conditions
+from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, _disposable_target, known_conditions
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="metrics") + operations(tag="units")
@@ -31,22 +31,6 @@ def catalogue_admin(series_study):
         db.commit()
     return actor
 
-
-def _disposable_target(study, operation):
-    """Create a catalogue row independent of the study's scientific references."""
-    with Session(study.engine) as db:
-        if operation.path.startswith("/api/units/"):
-            target = Unit(id=uuid4(), symbol=f"cc-{uuid4().hex[:16]}", name="Contract unit",
-                          unit_type="concentration")
-            db.add(target)
-            db.commit()
-            return "unit_id", str(target.id)
-        target = MeasurementType(id=uuid4(), code=f"contract_{uuid4().hex}",
-                                 name="Contract metric", data_type="numeric",
-                                 is_active=True, is_reviewed=False, current_version=1)
-        db.add(target)
-        db.commit()
-        return ("metric_id", str(target.id)) if "metric_id" in operation.path else ("code", target.code)
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -328,5 +312,13 @@ def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client)
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
     check_case(operation.Case(path_parameters={name: value}, body=b"\x80", media_type="application/json",
+                              headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin), invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric creation malformed JSON 400; issue TBD")
+def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    check_case(operation.Case(body=b"\x80", media_type="application/json",
                               headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin), invalid_body=True)
