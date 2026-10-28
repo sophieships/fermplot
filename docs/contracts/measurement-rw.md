@@ -247,3 +247,38 @@ normalized `value_numeric`, `quality` and `validation_flags` stay on every row a
 output, and the `quality` filter applies to the normalized quality. A curation target
 picker labels each row with its curated value and quality, since curation writes the
 curated row.
+
+## Queued remap and reversal amendment (2026-10-27)
+
+Decided 2026-10-27 for issue #1340. This replaces "Metric remaps and their reversals
+remain synchronous" and the audit-ledger request replay of the "Synchronous remap
+failure and request replay amendment (2026-09-05)", and reverses the synchronous remap
+decision (F-18) of #886.
+
+A metric remap, by mapping or by data-source column, and the reversal of a
+`remap_metric` action are admitted on the scoped command runner and answer `202` with a
+command receipt whose result is `{"kind": "ingestion_job", "id"}` and whose `Location`
+is `/api/ingestions/{job_id}`. Admission refuses what the job would fail on (unit
+selector, active metric, unit, confirmed mapping; for a reversal, an applied remap with
+a recorded before-mapping and source) and a source that already has an active
+generation (`409 ingestion_already_active`), then queues one job and its audit row. It
+changes no mapping, measurement, action or revision.
+
+`Idempotency-Key` is required and the receipt is the replay record: a repeat with the
+same key and body answers the same receipt with `Command-Replayed: true` whatever the
+job's state, and queues nothing; the same key with a different body is
+`409 idempotency_key_mismatch`. Outcomes recorded under the earlier audit-ledger keys
+are no longer read.
+
+The job runs once. On success the mapping change, the reprocess generation with
+correction replay, the curation action and exactly one run revision increment commit
+together. Any failure is terminal and is never applied later, whether by the worker or
+by operator retry. A failure inside the handler's scientific savepoint keeps the failed
+action; a database error outside it records only the terminal job failure. Neither
+moves a revision. `GET /api/ingestions/{job_id}` is the status resource: it reports the
+job's status, `error_code`, `safe_error_message`, `curation_action_id` and, on success,
+`result.data_revision`. The 15 s command budget covers admission only; the ingestion
+lease bounds the job.
+
+Reversing any other action stays synchronous on the runner and answers `200` with the
+action, so the reverse route has two success shapes, predictable from `action_type`.

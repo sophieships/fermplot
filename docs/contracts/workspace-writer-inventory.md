@@ -1097,3 +1097,19 @@ password. A password set and an invite, which always mints a new link, are chang
 Two concurrent first grants of one membership run one after the other under the lock;
 the second finds the row and answers `200`. A target that no longer exists answers
 `404 user_not_found`, including a `PATCH` whose target is deleted before it is locked.
+
+## Remaps and remap reversals are queued commands (2026-10-28)
+
+Decided 2026-10-27 for issue #1340. This changes the audit-log replay of the remap and reverse routes in "Mapping and
+curation writes require the key (2026-10-27)". `curation.remap_mapping`,
+`curation.remap_column` and `curation.reverse` run on `run_scoped_command` with
+`minimum_role="scientist"` and no capability, and require `Idempotency-Key`. A remap,
+or the reversal of a remap, stages only the queued single-attempt ingestion job, its
+strict audit row and a `202 ingestion_job` receipt; reversing any other action commits
+on the runner as the other curation writes do and records a `curation_action` receipt.
+A source with an active generation answers `409 ingestion_already_active`, including
+when two admissions race on the active-source index.
+
+`app/workers/ingestion.py` owns the remap and reversal writes and their one revision
+increment. This replaces the `app/api/endpoints/curation.py` owner of the
+"metric-remap requests and reversal of a remap" row in the 2026-08-29 revision duties.
