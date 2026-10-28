@@ -199,3 +199,29 @@ keep their evidence, which no longer matches the metric's fingerprint, until the
 source is reprocessed. The new units change the global catalogue digest, so an active
 pilot plan reads as stale and is registered again.
 `RESOLVER_VERSION` is 4 from this amendment.
+
+## Absent units adopt the canonical unit only by plan (2026-10-28)
+
+A row whose source gave no unit is admitted only when the active pilot plan approves its
+metric with `absent_unit: adopt_canonical`. The admission predicate reads the adopting
+metrics from the same helper that returns each metric's unit-evidence fingerprint, so
+every admission path sees one answer. The row must carry evidence of the current metric
+version and fingerprint with `unit_origin: metric_default`, a null `source_unit_id`, the
+metric's canonical unit as both effective and canonical unit, an `absent` or
+`absent_default` resolution matching the normalized row, and the `metric_default` unit
+assumption. The mapping gate runs first: an unconfirmed fuzzy mapping stays
+`mapping_unconfirmed`. Under `absent_unit: withhold`, and for any metric the active plan
+does not approve, the row keeps `reported_unit_missing`. The adopting set follows the
+active registration whether or not its epoch is current; response admission refuses a
+stale plan on its own. A registration stored under plan schema version 1 adopts nothing.
+
+No approval is dimensionless any more, so no plan can make a metric eligible for the
+workspace-admin unitless review. Review evidence recorded earlier keeps admitting the rows
+it names while they still match it, independent of the plan. Changing a metric's `absent_unit` changes no evidence and reprocesses
+nothing: the next read applies the rule. No backfill writes `unit_origin` onto rows
+written before it existed, so such rows stay withheld until their source is reprocessed.
+
+`adopt_canonical_units` replaces a metric's current canonical unit only when the plan
+names that unit under `replaces`, as `canonical-unit-plan-20261027.json` does for `1` on
+`ph` and `od_600`; any other current unit still refuses. `RESOLVER_VERSION` is 5 from
+this amendment.

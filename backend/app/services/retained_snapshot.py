@@ -251,14 +251,10 @@ def observation_query(
 
 def eligibility(base, approval, unavailable: set[UUID], *, log_incompatible=()):
     """Choose one primary resolver exclusion before acquisition, quality and value reduction."""
-    unit_ok = (
-        (base.c.canonical_unit_id.is_(None) & base.c.source_unit_id.is_(None))
-        if approval.dimensionless
-        else (
-            (base.c.canonical_unit_id == approval.canonical_unit_id)
-            & base.c.source_unit_id.in_(approval.source_unit_ids)
-        )
-    )
+    source_ok = base.c.source_unit_id.in_(approval.source_unit_ids)
+    if approval.absent_unit == "adopt_canonical":
+        source_ok = source_ok | base.c.source_unit_id.is_(None)
+    unit_ok = (base.c.canonical_unit_id == approval.canonical_unit_id) & source_ok
     return case(
         (base.c.projection, "projection_alias"),
         (base.c.unit_reason.is_not(None), base.c.unit_reason),
@@ -426,7 +422,7 @@ def output_reason(spec, approval, units, rate_relation=None):
         except ValueError:
             return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     if basis.dimensionless:
-        return None if approval.dimensionless else ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
+        return ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
     target = units.get(basis.unit_id)
     canonical = units.get(approval.canonical_unit_id)
     if target is None or canonical is None:

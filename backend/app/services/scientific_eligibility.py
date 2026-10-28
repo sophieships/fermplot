@@ -19,6 +19,18 @@ REVIEW_KEY = "scientific_unit_review"
 MAPPING_UNCONFIRMED = "mapping_unconfirmed"
 
 
+class UnitFingerprints(dict[str, str]):
+    """Each metric's unit-evidence fingerprint, keyed by metric id.
+
+    ``adopt_canonical`` maps each metric whose active-plan approval says
+    ``absent_unit: adopt_canonical`` to the canonical unit that approval names.
+    """
+
+    def __init__(self, fingerprints=(), adopt_canonical: dict[str, str] | None = None):
+        super().__init__(fingerprints)
+        self.adopt_canonical = dict(adopt_canonical or {})
+
+
 def record_assay_unit_evidence(
     result: AssayResult,
     metric: MeasurementType,
@@ -171,11 +183,19 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
     can establish missing historical evidence; it cannot override an unresolved unit,
     a substituted default, a different generation's metric/unit identity or a mapping
     that was neither an exact match nor confirmed. Evidence that does not record the
-    mapping's resolution method proves no exact match.
+    mapping's resolution method proves no exact match. A metric default adopted for a
+    source that gave no unit is admitted only when the active plan's approval adopts that
+    canonical unit and the creation evidence records the default as the unit's origin; a
+    plain fingerprint mapping that is not ``UnitFingerprints`` adopts nothing.
     """
     evidence = normalized.norm_metadata[EVIDENCE_KEY]
     review = measurement.measurement_metadata[REVIEW_KEY]
     fingerprints = literal(unit_fingerprints, type_=JSONB)
+    adopting = literal(
+        unit_fingerprints.adopt_canonical if isinstance(unit_fingerprints, UnitFingerprints)
+        else {},
+        type_=JSONB,
+    )
     one = cast(literal("1"), JSONB)
     mapping_unconfirmed = and_(
         evidence.is_not(None),
@@ -201,6 +221,23 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         evidence["effective_unit_id"].astext == cast(normalized.unit_id, String),
         evidence["canonical_unit_id"].astext == cast(normalized.unit_id, String),
         evidence["unit_resolution"].astext == "resolved",
+    )
+    adopted_default = and_(
+        adopting[cast(normalized.measurement_type_id, String)].astext
+        == cast(normalized.unit_id, String),
+        normalized.unit_resolution.in_(("absent", "absent_default")),
+        normalized.original_unit_id.is_(None),
+        normalized.norm_metadata["unit_assumption"].astext == "metric_default",
+        evidence["schema_version"] == one,
+        evidence["catalogue_fingerprint"].astext
+        == fingerprints[cast(normalized.measurement_type_id, String)].astext,
+        evidence["metric_id"].astext == cast(normalized.measurement_type_id, String),
+        evidence["metric_version"].astext == cast(normalized.measurement_type_version, String),
+        evidence["source_unit_id"].astext.is_(None),
+        evidence["effective_unit_id"].astext == cast(normalized.unit_id, String),
+        evidence["canonical_unit_id"].astext == cast(normalized.unit_id, String),
+        evidence["unit_resolution"].astext == normalized.unit_resolution,
+        evidence["unit_origin"].astext == "metric_default",
     )
     reviewed = and_(
         same_review_target,
@@ -236,6 +273,7 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         ),
         (measurement.unit_id.is_distinct_from(normalized.unit_id), "unit_lineage_mismatch"),
         (mapping_unconfirmed, MAPPING_UNCONFIRMED),
+        (adopted_default, null()),
         (reviewed_dimensionless, null()),
         (normalized.unit_resolution == "explicit_unresolved", "reported_unit_unresolved"),
         (normalized.unit_resolution == "incompatible", "reported_unit_incompatible"),

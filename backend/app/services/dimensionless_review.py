@@ -36,7 +36,7 @@ def unitless_reviewable_metric_ids(db: Session) -> list[UUID]:
     plan = _active_catalogue(db)
     if plan is None:
         return []
-    return sorted(item.metric_id for item in plan.metrics if item.dimensionless)
+    return sorted(item.metric_id for item in plan.metrics if item.canonical_unit_id is None)
 
 
 def prepare_dimensionless_review(db: Session, run: Run, metric_id: UUID, *, lock: bool = False):
@@ -47,7 +47,7 @@ def prepare_dimensionless_review(db: Session, run: Run, metric_id: UUID, *, lock
             "scientific_catalogue_required", "An active reviewed scientific catalogue is required."
         )
     approval = next((item for item in plan.metrics if item.metric_id == metric_id), None)
-    if approval is None or not approval.dimensionless:
+    if approval is None or approval.canonical_unit_id is not None:
         raise UnitlessReviewRefused(
             "metric_not_unitless",
             "This metric is not approved as unitless in the scientific catalogue.",

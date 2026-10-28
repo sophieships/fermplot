@@ -4394,69 +4394,6 @@
   },
   "catalogue": {
     "seed": {
-      "ph": {
-        "code": "ph",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "14.000000",
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "flatline",
-            "params": {
-              "epsilon": {
-                "kind": "finite",
-                "hexadecimal": "0x0.0p+0"
-              },
-              "min_consecutive": 48
-            },
-            "severity": "warn"
-          }
-        ]
-      },
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "spike",
-            "params": {
-              "window": 13,
-              "min_delta": {
-                "kind": "finite",
-                "hexadecimal": "0x1.e000000000000p+3"
-              },
-              "require_return": true,
-              "threshold_sigma": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+2"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
       "product_concentration": {
         "code": "product_concentration",
         "version": 1,
@@ -4501,6 +4438,35 @@
           }
         ]
       },
+      "ph": {
+        "code": "ph",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "14.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "flatline",
+            "params": {
+              "epsilon": {
+                "kind": "finite",
+                "hexadecimal": "0x0.0p+0"
+              },
+              "min_consecutive": 48
+            },
+            "severity": "warn"
+          }
+        ]
+      },
       "glucose": {
         "code": "glucose",
         "version": 1,
@@ -4518,6 +4484,40 @@
               "hard_min": {
                 "kind": "finite",
                 "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
               }
             },
             "severity": "warn"
@@ -4687,13 +4687,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:product_concentration",
           "canonical_unit_id": "unit:g/L",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:g/L",
             "unit:fixture-mg/L"
@@ -4873,13 +4873,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -5053,13 +5053,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -5225,13 +5225,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],
@@ -5398,13 +5398,13 @@
         "evaluator_version": 1
       },
       "plan": {
-        "schema_version": 1,
+        "schema_version": 2,
         "reviewer": "Explicit synthetic regression fixture approval",
         "reviewed_at": "2026-01-01T00:00:00Z",
         "consumed_approval": {
           "metric_id": "metric:do",
           "canonical_unit_id": "unit:%",
-          "dimensionless": false,
+          "absent_unit": "withhold",
           "source_unit_ids": [
             "unit:%"
           ],

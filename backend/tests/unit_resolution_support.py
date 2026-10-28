@@ -214,3 +214,19 @@ def seed_mapping(**fields) -> UUID:
         db.add(mapping)
         db.commit()
         return mapping.id
+
+
+def run_data_admission(client, api_key, run_id):
+    """Return the run's admitted values by variable and its eligibility exclusions."""
+    response = client.get(
+        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 200, response.text
+    data = response.json()
+    values = {row["variable_name"]: row["values"] for row in data["variables"]}
+    exclusions = [
+        (row["variable_name"], row["ineligibility_reason"], row["count"])
+        for row in data["eligibility_exclusions"]
+    ]
+    return values, exclusions

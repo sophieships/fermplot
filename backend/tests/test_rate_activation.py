@@ -32,16 +32,17 @@ def engine(guarded_database, request):
     engine = create_engine(guarded_database.migration_database_url)
     with Session(engine) as db:
         seed_metrics(db)
+        absorbance = str(db.scalars(select(Unit.id).where(Unit.symbol == "AU")).one())
         targets = getattr(request, "param", None) or {
-            "glucose": GRAMS_PER_LITRE, "od_600": None, "temperature": CELSIUS}
+            "glucose": GRAMS_PER_LITRE, "od_600": absorbance, "temperature": CELSIUS}
         metrics = db.scalars(select(MeasurementType)
                              .where(MeasurementType.code.in_(targets))).all()
         for metric in metrics:
             metric.is_reviewed = True
-            metric.default_unit_id = targets[metric.code] and UUID(targets[metric.code])
+            metric.default_unit_id = UUID(targets[metric.code])
         db.flush()
         plan = PilotCataloguePlan.model_validate_json(json.dumps({
-            "schema_version": 1,
+            "schema_version": 2,
             "expected_catalogue_digest": catalogue_snapshot(
                 db.scalars(select(MeasurementType)).all(), db.scalars(select(Unit)).all(),
                 db.scalars(select(UnitAlias)).all())["catalogue_digest"],
@@ -50,8 +51,8 @@ def engine(guarded_database, request):
             "metrics": [{
                 "metric_id": str(metric.id),
                 "canonical_unit_id": targets[metric.code],
-                "dimensionless": targets[metric.code] is None,
-                "source_unit_ids": [targets[metric.code]] if targets[metric.code] else [],
+                "absent_unit": "withhold",
+                "source_unit_ids": [targets[metric.code]],
                 "rationale": f"Synthetic approval of {metric.code}",
             } for metric in metrics],
         }))
@@ -68,6 +69,7 @@ def _state(engine):
         return {
             "units": db.scalar(select(func.count()).select_from(Unit)),
             "inverse_hour": db.scalar(select(Unit).where(Unit.symbol == "1/h")),
+            "absorbance": str(db.scalar(select(Unit.id).where(Unit.symbol == "AU"))),
             "pins": {str(row.output_unit_id): row.numerator_unit_id and str(row.numerator_unit_id)
                      for row in db.scalars(select(ScientificRateUnit))},
             "registrations": db.scalar(select(func.count())
@@ -117,7 +119,8 @@ def test_activation_pins_rates_and_extends_the_active_plan(engine):
     assert "apparent rate" in linear["rationale"]
     [growth] = rates["od_600"]
     assert (growth["fit"], growth["input_basis"], growth["output_unit_id"]) == (
-        "log_linear", {"unit_id": None, "dimensionless": True}, str(inverse_hour.id))
+        "log_linear", {"unit_id": after["absorbance"], "dimensionless": False},
+        str(inverse_hour.id))
     assert "exponential window with positive values" in growth["rationale"]
     assert report["rate_approvals"] == {"glucose": "linear", "od_600": "log_linear"}
     assert report["not_in_active_plan"] == [

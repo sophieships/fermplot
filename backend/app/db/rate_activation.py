@@ -25,13 +25,13 @@ from app.models.domain import (
     UnitAlias,
 )
 from app.schemas.catalogue_readiness import (
-    PilotCataloguePlan, PilotMetricApproval, RateApproval, RateUnitPin,
+    PLAN_SCHEMA_VERSION, PilotCataloguePlan, PilotMetricApproval, RateApproval, RateUnitPin,
 )
 from app.schemas.scientific_specs import SpecOutput
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot, load_bounded_catalogue
-from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.pilot_catalogue_plans import current_schema, register_pilot_plan
 from app.services.scientific_catalog import stale_normalized_count, unit_evidence_fingerprints
 from app.services.scientific_rate_units import (
     load_rate_units, lock_rate_catalogue_write, set_rate_unit,
@@ -101,9 +101,10 @@ def _inverse_hour(db: Session, actor: str) -> tuple[Unit, bool]:
 def _active_plan(db: Session) -> tuple[PilotCatalogueRegistration, PilotCataloguePlan]:
     control = db.execute(select(ActivePilotCataloguePlan).where(ActivePilotCataloguePlan.id == 1)
                          .with_for_update()).scalar_one_or_none()
-    if control is None or control.registration_id is None:
+    registration = (db.get(PilotCatalogueRegistration, control.registration_id)
+                    if control is not None and control.registration_id is not None else None)
+    if registration is None or not current_schema(registration.plan):
         raise RateActivationError("No pilot plan is active; activate a reviewed plan first")
-    registration = db.get(PilotCatalogueRegistration, control.registration_id)
     plan = PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
     if plan.rate_units or any(metric.rate_approvals for metric in plan.metrics):
         raise RateActivationError("The active plan already carries rate approvals")
@@ -119,9 +120,8 @@ def _rate_approval(approval: PilotMetricApproval, code: str, *, concentration: U
                             output_unit_id=volumetric.id,
                             rationale=LINEAR_RATIONALE.format(code=code))
     if code in LOG_LINEAR_METRICS:
-        basis = (SpecOutput(unit_id=None, dimensionless=True) if approval.dimensionless
-                 else SpecOutput(unit_id=approval.canonical_unit_id))
-        return RateApproval(fit="log_linear", input_basis=basis,
+        return RateApproval(fit="log_linear",
+                            input_basis=SpecOutput(unit_id=approval.canonical_unit_id),
                             output_unit_id=inverse_hour.id,
                             rationale=LOG_RATIONALE.format(code=code))
     return None
@@ -178,7 +178,7 @@ def activate_rates(db: Session, *, actor: str, reviewer: str,
     outputs = {rate.output_unit_id for approval in approvals
                for rate in approval.rate_approvals or ()}
     new_plan = PilotCataloguePlan(
-        schema_version=1,
+        schema_version=PLAN_SCHEMA_VERSION,
         expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
         reviewer=reviewer, reviewed_at=reviewed_at, metrics=approvals,
         rate_units=[pin for pin in pins if pin.output_unit_id in outputs],

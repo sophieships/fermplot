@@ -179,6 +179,9 @@ class _Rows:
     def all(self):
         return self._rows
 
+    def scalar_one_or_none(self):
+        return self._rows[0] if self._rows else None
+
 
 class _Snapshot:
     """Answers each catalogue read in order with fixed rows."""
@@ -299,6 +302,7 @@ def test_unit_evidence_fingerprints_are_unchanged():
          {"id": derived, "symbol": "mg/L", "unit_type": "concentration",
           "conversion_factor_numerator": 1, "conversion_factor_denominator": 1000,
           "conversion_offset_numerator": 0, "conversion_offset_denominator": 1, "base_unit_id": root}],
+        [],
     )
     assert unit_evidence_fingerprints(snapshot) == {"7": "5c0f5f21276908204d4140f20be49cf6233922c989f7f81f3518f000eb7894a0"}
 

@@ -5196,6 +5196,76 @@
         "title": "ConditionValue",
         "type": "object"
       },
+      "ConsumedApprovalV1": {
+        "additionalProperties": false,
+        "description": "An approval as retained before approvals named ``absent_unit``.",
+        "properties": {
+          "canonical_unit_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Canonical Unit Id"
+          },
+          "conversions": {
+            "items": {
+              "$ref": "#/components/schemas/ConversionExpectation"
+            },
+            "title": "Conversions",
+            "type": "array"
+          },
+          "dimensionless": {
+            "title": "Dimensionless",
+            "type": "boolean"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "rate_approvals": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/RateApproval"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rate Approvals"
+          },
+          "rationale": {
+            "title": "Rationale",
+            "type": "string"
+          },
+          "source_unit_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Source Unit Ids",
+            "type": "array"
+          }
+        },
+        "required": [
+          "metric_id",
+          "canonical_unit_id",
+          "dimensionless",
+          "source_unit_ids",
+          "rationale",
+          "conversions"
+        ],
+        "title": "ConsumedApprovalV1",
+        "type": "object"
+      },
       "ConversionExpectation": {
         "additionalProperties": false,
         "description": "An independently reviewed input and expected canonical output, as decimal text.",
@@ -12370,19 +12440,20 @@
       },
       "PilotMetricApproval": {
         "additionalProperties": false,
-        "description": "The approved target and source units for one pinned catalogue metric.",
+        "description": "The approved target and source units for one pinned catalogue metric.\n\n``absent_unit`` says whether an observation whose source gave no unit, and which\nadopted this canonical unit as the metric default, is admitted (``adopt_canonical``)\nor stays withheld (``withhold``).",
         "properties": {
-          "canonical_unit_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+          "absent_unit": {
+            "enum": [
+              "withhold",
+              "adopt_canonical"
             ],
-            "title": "Canonical Unit Id"
+            "title": "Absent Unit",
+            "type": "string"
+          },
+          "canonical_unit_id": {
+            "format": "uuid",
+            "title": "Canonical Unit Id",
+            "type": "string"
           },
           "conversions": {
             "items": {
@@ -12390,10 +12461,6 @@
             },
             "title": "Conversions",
             "type": "array"
-          },
-          "dimensionless": {
-            "title": "Dimensionless",
-            "type": "boolean"
           },
           "metric_id": {
             "format": "uuid",
@@ -12431,7 +12498,7 @@
         "required": [
           "metric_id",
           "canonical_unit_id",
-          "dimensionless",
+          "absent_unit",
           "source_unit_ids",
           "rationale"
         ],
@@ -18710,7 +18777,7 @@
       },
       "RetainedPlanIdentity": {
         "additionalProperties": false,
-        "description": "Trusted operator approval identity, never a client-supplied authority grant.",
+        "description": "Trusted operator approval identity, never a client-supplied authority grant.\n\nVersion 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.",
         "properties": {
           "catalogue_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -18718,7 +18785,15 @@
             "type": "string"
           },
           "consumed_approval": {
-            "$ref": "#/components/schemas/PilotMetricApproval"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PilotMetricApproval"
+              },
+              {
+                "$ref": "#/components/schemas/ConsumedApprovalV1"
+              }
+            ],
+            "title": "Consumed Approval"
           },
           "plan_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -18735,7 +18810,10 @@
             "type": "string"
           },
           "schema_version": {
-            "const": 1,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Schema Version",
             "type": "integer"
           }

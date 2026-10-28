@@ -44,7 +44,7 @@ def _metric(code, target=None):
 
 def _plan(metrics, units, aliases=(), *, approvals=None):
     return PilotCataloguePlan(
-        schema_version=1,
+        schema_version=2,
         expected_catalogue_digest=catalogue_snapshot(metrics, units, aliases)["catalogue_digest"],
         reviewer="Fixture scientist",
         reviewed_at=datetime(2026, 9, 5, tzinfo=timezone.utc),
@@ -53,7 +53,7 @@ def _plan(metrics, units, aliases=(), *, approvals=None):
             dict(
                 metric_id=metric.id,
                 canonical_unit_id=metric.default_unit_id,
-                dimensionless=metric.default_unit_id is None,
+                absent_unit="withhold",
                 source_unit_ids=[],
                 rationale="Explicit synthetic fixture",
             )
@@ -79,7 +79,7 @@ def test_pilot_checks_exact_mass_and_affine_temperature_oracles():
         dict(
             metric_id=metric.id,
             canonical_unit_id=target.id,
-            dimensionless=False,
+            absent_unit="withhold",
             source_unit_ids=[source.id],
             rationale="Independently specified textbook conversion",
             conversions=[
@@ -174,14 +174,30 @@ def test_approval_pins_qualifiers_aliases_and_exact_ratios(changed):
     )
 
 
-def test_missing_target_is_dimensionless_only_with_explicit_review():
-    metric = _metric("ph")
-    plan = _plan([metric], [])
-    assert validate_pilot_catalogue(plan, [metric], [], [])["ready"]
-    payload = plan.model_dump()
-    payload["metrics"][0]["dimensionless"] = False
-    with pytest.raises(ValidationError, match="explicit dimensionless approval"):
+def test_a_dimensionless_approval_is_refused_naming_its_value():
+    target = _unit("pH")
+    metric = _metric("ph", target)
+    payload = _plan([metric], [target]).model_dump(mode="json")
+    approval = payload["metrics"][0]
+    del approval["absent_unit"]
+    approval.update(canonical_unit_id=None, dimensionless=True)
+    with pytest.raises(ValidationError) as refused:
         PilotCataloguePlan.model_validate(payload)
+    [error] = [error for error in refused.value.errors()
+               if error["type"] == "dimensionless_approval_removed"]
+    assert f"Approval {metric.id} carries dimensionless=True" in error["msg"]
+
+
+def test_every_approval_names_a_canonical_unit_and_its_absent_unit_rule():
+    metric = _metric("ph")
+    approval = dict(metric_id=metric.id, canonical_unit_id=None, absent_unit="withhold",
+                    source_unit_ids=[], rationale="No unit to name")
+    with pytest.raises(ValidationError, match="canonical_unit_id"):
+        _plan([metric], [], approvals=[approval])
+    target = _unit("pH")
+    approval.update(canonical_unit_id=target.id, absent_unit="assume")
+    with pytest.raises(ValidationError, match="absent_unit"):
+        _plan([metric], [target], approvals=[approval])
 
 
 def test_incompatible_source_is_not_a_contextual_conversion():
@@ -195,7 +211,7 @@ def test_incompatible_source_is_not_a_contextual_conversion():
             dict(
                 metric_id=metric.id,
                 canonical_unit_id=target.id,
-                dimensionless=False,
+                absent_unit="withhold",
                 source_unit_ids=[source.id],
                 rationale="Fixture must be refused",
             )
@@ -232,14 +248,14 @@ def test_catalogue_and_plan_digest_encoding_stays_pinned():
     }
     assert canonical_digest(value, ASCII_COMPACT_FINITE_STR) == "fc742c0a493790b1e59eeff145290bb1c30d6ca35b8efe1085ce9095bb7e9036"
     plan = PilotCataloguePlan(
-        schema_version=1, expected_catalogue_digest="0" * 64, reviewer="Fixture μ",
+        schema_version=2, expected_catalogue_digest="0" * 64, reviewer="Fixture μ",
         reviewed_at=datetime(2026, 9, 11, tzinfo=timezone.utc),
-        metrics=[dict(metric_id=UUID(int=1), canonical_unit_id=None, dimensionless=True,
-                      source_unit_ids=[], rationale="Fixture")],
+        metrics=[dict(metric_id=UUID(int=1), canonical_unit_id=UUID(int=2),
+                      absent_unit="adopt_canonical", source_unit_ids=[], rationale="Fixture")],
     )
     payload, digest = canonical_plan(plan)
     assert payload == plan.model_dump(mode="json")
-    assert digest == "dd158e950205bbbf33aeede3501280c15e4981f345a1e859c1189f1a9016c9cb"
+    assert digest == "097ccb6aafb056c0f65885aaf6e2a63c80082f91e3d278b3f1400ac09ec56d25"
     assert canonical_digest(payload, ASCII_COMPACT_FINITE_STR) == digest
     with pytest.raises(ValueError, match="Out of range float values"):
         canonical_digest({"value": float("nan")}, ASCII_COMPACT_FINITE_STR)

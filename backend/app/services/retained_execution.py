@@ -256,7 +256,7 @@ class _ChunkWriter:
         self.count = 0
 
 
-RESOLVER_VERSION = 4
+RESOLVER_VERSION = 5
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -641,7 +641,7 @@ def _stream_scalar_snapshot(
         catalogue_fingerprint=fingerprint,
         catalogue_epoch=epoch,
         plan=RetainedPlanIdentity(
-            schema_version=1,
+            schema_version=2,
             plan_digest=report["plan_digest"],
             catalogue_digest=report["catalogue_digest"],
             reviewer=catalogue_plan.reviewer,

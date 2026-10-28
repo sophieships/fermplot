@@ -33,8 +33,9 @@ revision. The inventory requires a new output directory and does not overwrite o
   Known-safe unit evidence can still be safe when the original source is unavailable;
   the independent `source_state` reports that retention limitation.
 
-Missing units are not assumed to be dimensionless. Unitless measurement identity
-requires explicit pilot approval, raw/normalized equality and no substituted default.
+Missing units are not assumed. A measurement that reported no unit is safe only when
+its approval says `absent_unit: adopt_canonical` and the canonical unit was recorded as
+the metric default; under `withhold` it stays withheld.
 Historical assays need their reported unit and verified canonical conversion, or a
 text-only result whose declared target is independently known. No numeric result is
 invented for text.
