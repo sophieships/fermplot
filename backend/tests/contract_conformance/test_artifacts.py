@@ -137,25 +137,24 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
 
 
 @pytest.mark.parametrize("path,parameter", [
-    ("/api/artifact-materialization-requests/{request_id}", "request_id"),
-    ("/api/artifact-materializations/{materialization_id}", "materialization_id"),
-    ("/api/artifacts/{artifact_id}", "artifact_id"),
+    pytest.param("/api/artifact-materialization-requests/{request_id}", "request_id", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1595")),
+    pytest.param("/api/artifact-materializations/{materialization_id}", "materialization_id", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1596")),
+    pytest.param("/api/artifacts/{artifact_id}", "artifact_id", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
 ])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; issue TBD")
 def test_pin_missing_object(path, parameter, artifact_study, authed_client):
     """An absent saved artifact object returns an undeclared not-found response."""
     case = schema[path]["get"].Case(path_parameters={parameter: str(uuid4())}, headers=authorized_headers(artifact_study.actor))
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: request filter checks absent artifact; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: request filter checks absent artifact; #1597")
 def test_pin_missing_filter(artifact_study, authed_client):
     """Filtering requests by an absent artifact returns an undeclared 404."""
     case = schema["/api/artifact-materialization-requests"]["get"].Case(query={"artifact_id": str(uuid4())}, headers=authorized_headers(artifact_study.actor))
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview references absent experiment; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview references absent experiment; #1573")
 def test_pin_missing_preview_input(artifact_study, authed_client):
     """A preview with an absent experiment returns an undeclared 404."""
     case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": {"kind": "response_table:v1", "title": "Table", "query": {"kind": "table", "experiment_id": str(uuid4())}}}, media_type="application/json", headers=authorized_headers(artifact_study.actor))
@@ -163,7 +162,7 @@ def test_pin_missing_preview_input(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/{artifact_id}/versions"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid cursor detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid cursor detail is an object; #1598")
 def test_pin_cursor(path, artifact_study, authed_client):
     """A schema-valid empty cursor returns a detail object instead of validation errors."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -171,7 +170,7 @@ def test_pin_cursor(path, artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; #1599")
 def test_pin_async_markdown_refresh(artifact_study, authed_client):
     """A markdown artifact cannot use the schema-admitted async refresh mode."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
@@ -179,7 +178,7 @@ def test_pin_async_markdown_refresh(artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: cancel terminal request returns 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: cancel terminal request returns 409; #1600")
 def test_pin_terminal_cancel(artifact_study, authed_client):
     """Cancelling an already cancelled request returns an undeclared conflict."""
     artifact_id = _created_artifact(artifact_study, _timeseries_spec(artifact_study))
@@ -194,12 +193,11 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("method,path,parameter,body", [
-    ("post", "/api/artifact-materialization-requests/{request_id}/cancel", "request_id", None),
-    ("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None),
-    ("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}),
-    ("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None),
+    pytest.param("post", "/api/artifact-materialization-requests/{request_id}/cancel", "request_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1595")),
+    pytest.param("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
+    pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
+    pytest.param("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
 ], ids=["cancel", "archive", "refresh", "versions"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact command/list target returns 404; issue TBD")
 def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
     """An absent artifact command or version-list parent returns an undeclared 404."""
     arguments = {"path_parameters": {parameter: str(uuid4())}, "headers": {**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())}}
@@ -208,7 +206,7 @@ def test_pin_missing_command(method, path, parameter, body, artifact_study, auth
     check_case(schema[path][method].Case(**arguments), authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: request listing cursor detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: request listing cursor detail is an object; #1598")
 def test_pin_request_cursor(artifact_study, authed_client):
     """An empty request-list cursor returns the undeclared validation-error shape."""
     case = schema["/api/artifact-materialization-requests"]["get"].Case(query={"cursor": ""}, headers=authorized_headers(artifact_study.actor))
@@ -216,7 +214,7 @@ def test_pin_request_cursor(artifact_study, authed_client):
 
 
 @pytest.mark.parametrize("path", ["/api/artifacts", "/api/artifacts/preview"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing series run returns 404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing series run returns 404; #1573")
 def test_pin_missing_series_run(path, artifact_study, authed_client):
     """A series definition referencing an absent run returns an undeclared 404."""
     spec = {"kind": "timeseries:v1", "title": "Series", "query": {"kind": "series", "series_representation": "acquisition-v1", "run_ids": [str(uuid4())]}}
@@ -224,7 +222,7 @@ def test_pin_missing_series_run(path, artifact_study, authed_client):
     check_case(case, authed_client(artifact_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: version kind mismatch returns 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: version kind mismatch returns 409; #1601")
 def test_pin_version_kind(artifact_study, authed_client):
     """A version with a different artifact kind returns an undeclared conflict."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
