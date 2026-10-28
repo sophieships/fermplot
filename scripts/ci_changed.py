@@ -33,6 +33,7 @@ GATE_DEFINITION = (
 # Root scripts whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
+    "scripts/check_session_commits.py",
     "scripts/pack_ambr_station.py",
     "scripts/ops/pg-backup-to-s3.sh",
     "infra/alpha/bootstrap-host.sh",
