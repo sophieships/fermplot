@@ -1,5 +1,4 @@
 {
-  "DELETE /api/metrics/{code}": "metrics-units",
   "DELETE /api/runs/{run_id}": "runs",
   "DELETE /api/users/{user_id}/memberships/{workspace_id}": "users-access",
   "GET /api/access-requests": "users-access",
@@ -54,11 +53,6 @@
   "GET /api/imports/{batch_id}/result": "screening-upload",
   "GET /api/ingestions": "mappings-ingestion",
   "GET /api/ingestions/{job_id}": "mappings-ingestion",
-  "GET /api/metric-types/selected": "metrics-units",
-  "GET /api/metric-types/{metric_id}/quality-rules": "metrics-units",
-  "GET /api/metrics": "metrics-units",
-  "GET /api/metrics/{code}": "metrics-units",
-  "GET /api/metrics/{code}/history": "metrics-units",
   "GET /api/report-exports/{export_id}": "boards-reports",
   "GET /api/report-exports/{export_id}/content": "boards-reports",
   "GET /api/report-publications": "boards-reports",
@@ -88,8 +82,6 @@
   "GET /api/settings/{key}": "settings-templates-misc",
   "GET /api/templates": "settings-templates-misc",
   "GET /api/templates/{key}": "settings-templates-misc",
-  "GET /api/units": "metrics-units",
-  "GET /api/units/{unit_id}": "metrics-units",
   "GET /api/upload/limits": "screening-upload",
   "GET /api/users": "users-access",
   "GET /api/workspace-audit-logs": "settings-templates-misc",
@@ -143,9 +135,6 @@
   "POST /api/ingestions/{data_source_id}/reprocess": "mappings-ingestion",
   "POST /api/ingestions/{job_id}/retry": "mappings-ingestion",
   "POST /api/metric-mappings/{mapping_id}/confirm": "mappings-ingestion",
-  "POST /api/metrics": "metrics-units",
-  "POST /api/metrics/resolve": "metrics-units",
-  "POST /api/metrics/{code}/review": "metrics-units",
   "POST /api/report-publications/{publication_id}/exports": "boards-reports",
   "POST /api/response-jobs/{job_id}/cancel": "experiments-responses",
   "POST /api/runs/compare": "runs",
@@ -169,9 +158,6 @@
   "PUT /api/experiments/{experiment_id}/design-units": "experiments-design",
   "PUT /api/experiments/{experiment_id}/factors": "experiments-design",
   "PUT /api/experiments/{experiment_id}/responses": "experiments-responses",
-  "PUT /api/metric-types/{metric_id}/quality-rules": "metrics-units",
-  "PUT /api/metrics/{code}": "metrics-units",
   "PUT /api/runs/{run_id}/phases/{phase_id}": "runs",
-  "PUT /api/settings/{key}": "settings-templates-misc",
-  "PUT /api/units/{unit_id}": "metrics-units"
+  "PUT /api/settings/{key}": "settings-templates-misc"
 }
