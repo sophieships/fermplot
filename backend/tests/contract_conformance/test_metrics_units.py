@@ -181,8 +181,12 @@ KNOWN = (("undeclared-status", _missing_catalogue),
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters or op.path == "/api/metric-types/selected"]
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing catalogue resource 404; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
+MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}
+
+
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared catalogue 404"
+)) for op in MISSING_OPERATIONS])
 def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_client):
     parameters = {parameter.name: "contract_nonexistent_metric" if parameter.name == "code"
                   else "00000000-0000-0000-0000-000000000001" for parameter in operation.path_parameters}
@@ -196,8 +200,10 @@ def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_
     check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: pagination exceeds bigint; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason="#1612: pagination exceeds bigint" if op.path == "/api/metrics"
+    else "#1613: history pagination exceeds bigint"
+)) for op in OPERATIONS
                                        if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}])
 def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authed_client):
     kwargs = {"headers": authorized_headers(catalogue_admin)}
@@ -208,14 +214,14 @@ def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authe
     check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: empty metric slug 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: empty metric slug 400; #1614")
 def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     check_case(operation.Case(body={"display_name": ""}, media_type="application/json",
                               headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; #1561")
 def test_pin_malformed_json(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics/resolve")
     check_case(operation.Case(body=b"\x00" * 5, media_type="application/json",
@@ -223,7 +229,7 @@ def test_pin_malformed_json(series_study, catalogue_admin, authed_client):
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nullable alternative names cannot serialize; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nullable alternative names cannot serialize; #1615")
 def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -232,7 +238,7 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: quality rules malformed JSON 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: quality rules malformed JSON 400; #1561")
 def test_pin_quality_rules_malformed_json(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metric-types/{metric_id}/quality-rules")
     name, value = _disposable_target(series_study, operation)
@@ -241,7 +247,7 @@ def test_pin_quality_rules_malformed_json(series_study, catalogue_admin, authed_
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616")
 def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     client = authed_client(series_study, catalogue_admin)
@@ -252,7 +258,7 @@ def test_pin_duplicate_metric_code(series_study, catalogue_admin, authed_client)
                               headers=headers), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent metric default unit 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent metric default unit 409; #1617")
 def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -262,7 +268,7 @@ def test_pin_missing_default_unit(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent base unit 404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: nonexistent base unit 404; #1611")
 def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/units/{unit_id}")
     name, value = _disposable_target(series_study, operation)
