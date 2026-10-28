@@ -29,6 +29,7 @@ from app.api.upload_files import (
     cleanup_upload_file,
     finish_upload_accounting,
     stream_upload_to_disk,
+    sync_staged_upload,
     upload_file_exclusion,
     validate_mime_type,
     validate_zip_upload,
@@ -59,7 +60,6 @@ from app.schemas.auth import Principal
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
 from app.services.audit import resolve_audit_actor_name
-from app.services.audit_context import AuditContext
 from app.services.file_kind_inference import infer_file_kind
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -359,6 +359,7 @@ def upload_file(
                 temp_file_path = Path(buffer.name)
                 created_paths.append(temp_file_path)
                 checksum = stream_upload_to_disk(file, buffer, max_bytes=MAX_FILE_SIZE)
+            sync_staged_upload(temp_file_path)
 
             effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
             if ambr_request is not None:
@@ -393,12 +394,12 @@ def upload_file(
                 )
             else:
                 payload, stored_file_path = queue_plain_upload(
-                    db=db,
+                    request=request,
                     response=response,
-                    ctx=AuditContext.from_request(request, actor),
+                    db=db,
+                    actor=actor,
                     actor_name=actor_name,
-                    workspace_id=workspace_id,
-                    existing_run=existing_run,
+                    run_id=existing_run.id if existing_run is not None else None,
                     staged=staged,
                     timezone=effective_timezone,
                     force_reprocess=force_reprocess,

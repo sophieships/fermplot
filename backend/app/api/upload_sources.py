@@ -13,7 +13,7 @@ from app.core.authorization import parse_id_or_not_found, workspace_not_found
 from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
-from app.services.audit import log_event, warn_if_audit_not_staged
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 
 
@@ -147,8 +147,7 @@ def attach_to_existing_run(
     source_kind: str,
     interpretation: SourceInterpretation,
 ) -> DataSource:
-    """Create a new data source attached to an existing run."""
-    db.query(Run).filter(Run.id == run.id).with_for_update().first()
+    """Create a new data source attached to an existing run the caller has locked."""
     reinterpreted = _find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
     if reinterpreted is not None:
         raise HTTPException(
@@ -211,7 +210,7 @@ def stage_upload_audits(
 ) -> None:
     """Stage the plain upload's run and upload audit rows."""
     if new_run:
-        run_audit_written = log_event(
+        log_event(
             db,
             ctx=ctx,
             action=AuditAction.CREATE,
@@ -224,21 +223,9 @@ def stage_upload_audits(
                 "source_file": uploaded_file.filename,
             },
             workspace_id=workspace_id,
+            strict=True,
         )
-        warn_if_audit_not_staged(
-            run_audit_written,
-            action=AuditAction.CREATE,
-            target_type=TargetType.RUN,
-            target_id=str(run.id),
-            operation="upload",
-            details={
-                "filename": uploaded_file.filename,
-                "upload_id": str(uploaded_file.id),
-                "data_source_id": str(data_source.id),
-            },
-        )
-
-    upload_audit_written = log_event(
+    log_event(
         db,
         ctx=ctx,
         action=AuditAction.CREATE,
@@ -252,16 +239,5 @@ def stage_upload_audits(
             "job_id": str(job.id),
         },
         workspace_id=workspace_id,
-    )
-    warn_if_audit_not_staged(
-        upload_audit_written,
-        action=AuditAction.CREATE,
-        target_type=TargetType.UPLOAD,
-        target_id=str(uploaded_file.id),
-        operation="upload",
-        details={
-            "filename": uploaded_file.filename,
-            "run_id": str(run.id),
-            "data_source_id": str(data_source.id),
-        },
+        strict=True,
     )

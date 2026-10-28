@@ -1,5 +1,6 @@
 """Shared plain-upload setup, requests and durable-state readers."""
 
+from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy.orm import Session
@@ -9,6 +10,7 @@ from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
+    CommandReceipt,
     DataSource,
     IngestionJob,
     RetainedStorageCapacity,
@@ -93,3 +95,19 @@ def _job(engine, job_id):
 
 def _stored_files(tmp_path):
     return sorted(path.relative_to(tmp_path).as_posix() for path in tmp_path.rglob("*"))
+
+
+def _receipts(engine, operation="uploads.create"):
+    with Session(engine) as db:
+        return sorted(
+            (row.status_code, row.result_kind, str(row.result_id))
+            for row in db.query(CommandReceipt).filter_by(operation=operation)
+        )
+
+
+def _finish_job(engine, job_id):
+    with Session(engine) as db:
+        job = db.get(IngestionJob, UUID(str(job_id)))
+        job.status = "completed"
+        job.completed_at = datetime.now(timezone.utc)
+        db.commit()

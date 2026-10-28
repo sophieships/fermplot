@@ -912,3 +912,35 @@ unit, leaves the catalogue epoch alone, and answers `200` with the current state
 `base_unit_not_found`, `unit_base_is_self`, `unit_type_mismatch`, `unit_base_cycle`,
 `unit_base_chain_cycle`, `conversion_factor_required`, `unit_chain_invalid`,
 `rate_unit_invalid`, `rate_catalogue_too_large` and `unit_update_conflict`.
+
+## Plain uploads on the workspace spine (2026-10-28)
+
+`POST /api/upload` without a destination runs through `run_scoped_command` as the
+operation `uploads.create`, with its handler in `app/api/upload_commands.py`. The
+endpoint streams, hashes and fsyncs the staged file and reserves retained capacity
+before the command; the handler locks the target run first, answers or queues, renames
+the staged file into place and stages the run and upload audit rows with `strict=True`.
+The runner re-checks live workspace authority and run visibility inside its lock,
+records the receipt and commits once. A membership lost after admission answers the
+generic `404 {"code": "not_found"}` and leaves no row, file or receipt.
+
+The key is minted by the server for each request, so the plain upload takes no
+`Idempotency-Key` and never replays; its receipt records the commit. The receipt's
+status is the response's: `202` naming the ingestion job for a new upload, an active
+duplicate or a forced duplicate, and `200` naming the reused data source for a
+completed duplicate. The run timezone backfill on a duplicate commits under that
+receipt. A refused upload writes no receipt. `uploads.create` is in
+`UNGATED_OPERATIONS`: no capability switches the plain upload off. Its response headers
+are unchanged; it carries no receipt headers.
+
+The upload runs under the default command budget. Measured on the development laptop
+at the 50 MiB ceiling, the handler took about 0.03 s, the file fsync before the command
+under 1 ms and a completed-duplicate answer built from 2,000 legacy columns 0.14 s, so
+it stays inline. An upload that waits past the lock timeout on its run, including a
+duplicate or attach while another writer holds that run, or that exhausts its budget
+before queueing, rolls back, removes its renamed file and answers
+`409 {"code": "command_busy"}` with `Retry-After: 1`. This departs from the
+2026-08-29 rule in `ingestion-worker.md` that a duplicate always answers its existing
+generation: a duplicate that cannot take its run lock in time is refused as busy, and
+the client retries. The retained-storage ledger transactions and the `cleanup_failed`
+audit stay outside the command.

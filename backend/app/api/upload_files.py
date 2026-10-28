@@ -54,10 +54,14 @@ class StagedUpload:
     created_paths: list[Path] = field(default_factory=list)
 
 
-def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -> None:
-    """Make a staged upload durable at its destination path."""
+def sync_staged_upload(staged: Path) -> None:
+    """Flush the staged bytes to disk before any transaction waits on them."""
     with staged.open("rb") as handle:
         os.fsync(handle.fileno())
+
+
+def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -> None:
+    """Move a synced staged upload to its destination and make the rename durable."""
     os.rename(staged, destination)
     fsync_directory(destination.parent)
     fsync_directory(storage_root)
