@@ -9,6 +9,8 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType
 
+TRAILING_HEADER_UNIT = re.compile(r"\s*(?:\([^)]*\)|\[[^\]]*\])\s*$")
+
 
 @dataclass
 class ResolveResult:
@@ -55,8 +57,8 @@ class MetricResolver:
         matches.append(metric)
 
     def _normalize(self, column_name: str) -> str:
-        """Remove unit suffix in parentheses and normalize for matching."""
-        normalized = re.sub(r"\s*\([^)]*\)\s*$", "", column_name)
+        """Remove a parenthesised or bracketed unit suffix and normalize for matching."""
+        normalized = TRAILING_HEADER_UNIT.sub("", column_name)
         return normalized.strip().lower()
 
     def _get_best_fuzzy_score(self, normalized: str, metric: MeasurementType) -> float:

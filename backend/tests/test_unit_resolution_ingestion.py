@@ -9,6 +9,7 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     Measurement,
     MeasurementNormalized,
+    MeasurementType,
     MetricMapping,
     Unit,
 )
@@ -164,6 +165,40 @@ def test_both_micro_code_points_resolve_to_one_unit(ingest_env, client):
     assert sign_mapping.unit_resolution == "resolved"
     assert sign_mapping.unit_id == mu_mapping.unit_id
     assert normalized_rows(sign_run, f"Glucose ({MICRO_SIGN}g/L)")[0].value_numeric == 1.0
+
+
+@pytest.mark.integration
+def test_bracketed_header_units_resolve_like_parenthesised_ones(ingest_env, client):
+    run_id = create_run("bracket-unit-run")
+    detail = ingest(
+        client,
+        ingest_env,
+        "brackets.csv",
+        "Time (h),pH [pH],OD600 [AU],Glucose [mg/L]\n0,6.8,0.10,1000\n",
+        run_id,
+    )
+    assert detail["status"] == "completed", detail
+
+    mappings = {
+        header: mapping_for(run_id, header)
+        for header in ("pH [pH]", "OD600 [AU]", "Glucose [mg/L]")
+    }
+    with SessionLocal() as db:
+        resolved = {
+            header: (
+                db.get(MeasurementType, mapping.measurement_type_id).code,
+                mapping.resolution_method,
+                mapping.unit_symbol_raw,
+            )
+            for header, mapping in mappings.items()
+        }
+    assert resolved == {
+        "pH [pH]": ("ph", "exact", "pH"),
+        "OD600 [AU]": ("od_600", "exact", "AU"),
+        "Glucose [mg/L]": ("glucose", "exact", "mg/L"),
+    }
+    glucose = normalized_rows(run_id, "Glucose [mg/L]")[0]
+    assert (glucose.unit_resolution, glucose.value_numeric) == ("resolved", 1.0)
 
 
 @pytest.mark.integration

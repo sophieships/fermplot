@@ -22,7 +22,7 @@ from app.core.source_interpretation import (
 )
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.models.domain import MeasurementType, ValueCondition
-from app.services.metric_resolver import MetricResolver
+from app.services.metric_resolver import TRAILING_HEADER_UNIT, MetricResolver
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +33,7 @@ REPORTED_SKIPPED_VALUE_LIMIT = 20
 TIME_HOURS_HEADER = re.compile(r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
 TIMESTAMP_HEADER = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 PANDAS_ERROR_LINE = re.compile(r"\bline (\d+)")
+HEADER_UNIT = re.compile(r"\(([^)]+)\)|\[([^\]]+)\]")
 
 
 class NonFiniteValueError(ValueError):
@@ -476,26 +477,26 @@ class CSVProcessor:
         return column_name
 
     def extract_unit(self, column_name: str) -> Optional[str]:
-        """Extract the unit symbol from the first parenthetical in a column header.
+        """Extract the unit symbol from the first parenthetical or bracket in a column header.
 
         The text is clamped to 50 characters, the width of both columns that store it
         (``measurements_raw.unit_raw`` and ``metric_mappings.unit_symbol_raw``); a longer
         one is longer than every alias, so it resolves to nothing either way.
         """
-        match = re.search(r"\(([^)]+)\)", column_name)
-        return match.group(1)[:50] if match else None
+        match = HEADER_UNIT.search(column_name)
+        return (match.group(1) or match.group(2))[:50] if match else None
 
     def _standardize_name(self, column_name: str) -> str:
         """Convert column name to snake_case identifier, stripping units."""
-        name = re.sub(r"\([^)]+\)", "", column_name)
+        name = HEADER_UNIT.sub("", column_name)
         name = name.strip().lower()
         name = re.sub(r"[^\w\s]", "", name)
         name = re.sub(r"\s+", "_", name)
         return name
 
     def _normalize_alias(self, column_name: str) -> str:
-        """Normalize column name for alias matching (strip trailing parenthetical)."""
-        normalized = re.sub(r"\s*\([^)]*\)\s*$", "", column_name)
+        """Normalize column name for alias matching (strip a trailing unit)."""
+        normalized = TRAILING_HEADER_UNIT.sub("", column_name)
         return normalized.strip()
 
     def _build_alternative_names(self, column_name: str) -> list[str]:
