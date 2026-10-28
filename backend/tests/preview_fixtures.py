@@ -11,12 +11,14 @@ import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
+from time import monotonic, sleep
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
+from starlette.requests import Request
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -186,12 +188,16 @@ def _consume(fixture, storage_root, *, exit_confirmed=True):
     return claim, report
 
 
-def _consume_on_first_poll(monkeypatch, fixture, storage_root, *, then=None, **consume) -> None:
-    """Be the consumer on the route's first poll, then run ``then`` before it reads the outcome."""
+def _consume_on_first_poll(
+    monkeypatch, fixture, storage_root, *, before=None, then=None, **consume
+) -> None:
+    """Be the consumer on the route's first poll, between the ``before`` and ``then`` hooks."""
     consumed = []
 
     def poll(db, preview_id, token):
         if not consumed:
+            if before is not None:
+                before()
             consumed.append(_consume(fixture, storage_root, **consume))
             if then is not None:
                 then()
@@ -223,3 +229,65 @@ def _holding(engine, statement: str, **parameters):
 def _only_preview(engine) -> ScientificPreviewAttempt:
     with Session(engine) as db:
         return db.scalars(select(ScientificPreviewAttempt)).one()
+
+
+HOLD_MEMBERSHIP = (
+    "SELECT id FROM workspace_memberships"
+    " WHERE workspace_id = :workspace AND user_id = :user FOR UPDATE"
+)
+MEMBERSHIP = {"workspace": DEVELOPMENT_SANDBOX_ID, "user": DEVELOPER_USER_ID}
+
+
+def _await_lock_waiter(engine, relation: str, *, timeout: float = 10.0) -> None:
+    """Return once another backend is waiting on a lock in a statement naming ``relation``."""
+    deadline = monotonic() + timeout
+    with engine.connect() as observer:
+        while monotonic() < deadline:
+            waiting = observer.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                    " AND pid <> pg_backend_pid() AND query LIKE :pattern"
+                ),
+                {"pattern": f"%{relation}%"},
+            ).scalar_one()
+            observer.rollback()
+            if waiting:
+                return
+            sleep(0.005)
+    raise AssertionError(f"nothing waited on a lock over {relation}")
+
+
+def _hold_until_waited(engine, statement: str, relation: str, *, on_wait, **parameters):
+    """Hold ``statement``'s locks in a thread until a backend waits on them, then run ``on_wait``."""
+    held = threading.Event()
+
+    def hold():
+        with _holding(engine, statement, **parameters):
+            held.set()
+            _await_lock_waiter(engine, relation)
+            on_wait()
+
+    thread = threading.Thread(target=hold, daemon=True)
+    thread.start()
+    assert held.wait(10)
+    return thread
+
+
+def _disconnect_when(monkeypatch, *, first=lambda: None) -> None:
+    """Report the caller gone on the route's first check, after running ``first``."""
+
+    async def disconnected(_request):
+        first()
+        return True
+
+    monkeypatch.setattr(Request, "is_disconnected", disconnected)
+
+
+HOLD_PREVIEW_ROWS = "SELECT id FROM scientific_preview_attempts FOR UPDATE"
+
+
+def _assert_busy(response) -> None:
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": {"code": "preview_busy"}}
+    assert response.headers["Retry-After"] == "1"
+    assert response.headers["Cache-Control"] == "private, no-store"

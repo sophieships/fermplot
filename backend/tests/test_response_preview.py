@@ -247,7 +247,7 @@ def test_shared_core_refusals_map_onto_closed_preview_codes(raised, code):
         ("preview_busy", 503),
         ("preview_input_limit", 413),
         ("preview_payload_too_large", 413),
-        ("preview_authority_revoked", 403),
+        ("preview_cancelled", 499),
         ("preview_plan_changed", 409),
         ("preview_catalogue_changed", 409),
         ("preview_internal_error", 500),
@@ -255,9 +255,9 @@ def test_shared_core_refusals_map_onto_closed_preview_codes(raised, code):
 )
 def test_every_refusal_is_uncacheable_and_carries_only_its_code(code, status):
     refusal = preview_refusal(code)
-    assert refusal.status_code == status
+    assert refusal.status == status
     assert refusal.detail == {"code": code}
-    assert refusal.headers == {"Cache-Control": "private, no-store"}
+    assert refusal.headers["Cache-Control"] == "private, no-store"
 
 
 def _pipes():

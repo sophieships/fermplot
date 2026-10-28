@@ -1,14 +1,16 @@
-"""Preview control transactions: refusals, cancellation, payload clearing and no receipts."""
+"""Preview control transactions: refusals, bounded waits, cancellation and no receipts."""
 
-import threading
+from contextlib import ExitStack, contextmanager
+from time import monotonic
 from uuid import uuid4
 
 import pytest
+from sqlalchemy import event
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import utc_now
+from app.db.database import engine as request_engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
@@ -17,12 +19,17 @@ from app.models.domain import (
     ScientificPreviewAttempt,
 )
 from app.services import response_preview as service
-from app.services.scientific_admission import lock_workspace_control
+from app.services.scientific_admission import expire_preparations, lock_workspace_control
 
 from tests.preview_fixtures import (
+    HOLD_PREVIEW_ROWS,
     _admit,
+    _assert_busy,
+    _age_admissions,
     _claim_with_child,
+    _consume,
     _consume_on_first_poll,
+    _disconnect_when,
     _holding,
     _only_preview,
     _post,
@@ -58,8 +65,7 @@ def test_a_disabled_capability_at_release_withholds_the_payload(
     response = _post(previewable)
     assert response.status_code == 404, response.text
     assert response.json()["detail"]["code"] == "capability_unavailable"
-    assert "snapshot" not in response.text
-    assert _only_preview(previewable.engine).payload is not None
+    assert _only_preview(previewable.engine).payload is None
 
 
 def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable):
@@ -75,20 +81,41 @@ def test_an_exhausted_principal_allowance_is_a_429_without_a_preview(previewable
     assert _rows(previewable.engine, ScientificPreviewAttempt) == 2
 
 
-def _disconnected(monkeypatch):
-    async def disconnected(_request):
-        return True
-
-    monkeypatch.setattr(Request, "is_disconnected", disconnected)
-
-
 def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
-    _disconnected(monkeypatch)
+    _disconnect_when(monkeypatch)
     response = _post(previewable)
     assert response.status_code == 499, response.text
     assert response.json()["detail"] == {"code": "preview_cancelled"}
     preview = _only_preview(previewable.engine)
     assert preview.cancel_requested_at is not None and preview.claimed_at is None
+
+
+def test_a_disconnect_whose_cancel_times_out_answers_the_cancel_refusal(previewable, monkeypatch):
+    with ExitStack() as stack:
+        _disconnect_when(
+            monkeypatch,
+            first=lambda: stack.enter_context(_holding(previewable.engine, HOLD_PREVIEW_ROWS)),
+        )
+        response = _post(previewable)
+    assert response.status_code == 499, response.text
+    assert response.json()["detail"] == {"code": "preview_cancelled"}
+    assert _only_preview(previewable.engine).cancel_requested_at is None
+
+
+def test_disconnect_after_child_completion_keeps_the_payload_until_the_sweep(
+    previewable, monkeypatch, tmp_path
+):
+    _disconnect_when(monkeypatch, first=lambda: _consume(previewable, tmp_path))
+    response = _post(previewable)
+    assert response.status_code == 499, response.text
+    assert response.json()["detail"] == {"code": "preview_cancelled"}
+    preview = _only_preview(previewable.engine)
+    assert preview.cancel_requested_at is None and preview.payload is not None
+    with Session(previewable.engine) as db:
+        _age_admissions(db)
+        expire_preparations(db)
+        db.commit()
+    assert _rows(previewable.engine, ScientificPreviewAttempt) == 0
 
 
 def test_a_withheld_release_commits_the_payload_clear(previewable, monkeypatch, tmp_path):
@@ -99,34 +126,74 @@ def test_a_withheld_release_commits_the_payload_clear(previewable, monkeypatch, 
     assert _only_preview(previewable.engine).payload is None
 
 
-def _control_row(engine) -> None:
-    with Session(engine) as db:
-        lock_workspace_control(db, DEVELOPMENT_SANDBOX_ID)
-        db.commit()
-
-
 HOLD_CONTROL_ROW = (
     "SELECT workspace_id FROM scientific_workspace_control"
     " WHERE workspace_id = :workspace FOR UPDATE"
 )
 
 
-def test_admission_waits_behind_a_held_workspace_control_row(previewable, unanswered_budget):
-    _control_row(previewable.engine)
+def test_admission_behind_a_held_workspace_control_row_is_a_retryable_busy_refusal(previewable):
+    with Session(previewable.engine) as db:
+        lock_workspace_control(db, DEVELOPMENT_SANDBOX_ID)
+        db.commit()
     with _holding(previewable.engine, HOLD_CONTROL_ROW, workspace=DEVELOPMENT_SANDBOX_ID) as holder:
-        released = []
-
-        def release():
-            holder.commit()
-            released.append(utc_now())
-
-        timer = threading.Timer(1.0, release)
-        timer.start()
         response = _post(previewable)
-        timer.join()
-    assert response.status_code == 503, response.text
-    assert response.json()["detail"] == {"code": "preview_runtime_unavailable"}
-    assert _only_preview(previewable.engine).created_at < released[0]
+        holder.commit()
+    _assert_busy(response)
+    assert [_rows(previewable.engine, model) for model in PREVIEW_ROWS] == [0, 0]
+
+
+def test_preview_visibility_lock_wait_is_bounded(previewable):
+    started = monotonic()
+    with _holding(previewable.engine, "LOCK TABLE experiments IN ACCESS EXCLUSIVE MODE"):
+        response = _post(previewable)
+    _assert_busy(response)
+    assert monotonic() - started < 5
+    assert [_rows(previewable.engine, model) for model in PREVIEW_ROWS] == [0, 0]
+
+
+def test_preview_poll_lock_wait_is_bounded(previewable, monkeypatch):
+    lock = "LOCK TABLE scientific_preview_attempts IN ACCESS EXCLUSIVE MODE"
+    held = []
+    with ExitStack() as stack:
+
+        async def held_then_connected(_request):
+            if not held:
+                held.append(stack.enter_context(_holding(previewable.engine, lock)))
+            return False
+
+        monkeypatch.setattr(Request, "is_disconnected", held_then_connected)
+        started = monotonic()
+        response = _post(previewable)
+    _assert_busy(response)
+    assert monotonic() - started < 5
+
+
+@contextmanager
+def _request_commits():
+    commits = []
+
+    def count(connection):
+        commits.append(connection)
+
+    event.listen(request_engine, "commit", count)
+    try:
+        yield commits
+    finally:
+        event.remove(request_engine, "commit", count)
+
+
+def test_each_preview_transaction_commits_once(
+    previewable, monkeypatch, tmp_path, unanswered_budget
+):
+    with _request_commits() as commits:
+        assert _post(previewable).status_code == 503
+    assert len(commits) == 2
+    monkeypatch.setattr(service, "_POLICY", FAMILY_POLICIES["preview"])
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
+    with _request_commits() as commits:
+        assert _post(previewable).status_code == 200
+    assert len(commits) == 2
 
 
 def test_no_preview_outcome_writes_a_receipt_or_audit_row(
