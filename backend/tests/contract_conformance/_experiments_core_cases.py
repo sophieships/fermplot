@@ -233,11 +233,22 @@ def _unassign_null_body(case, response):
     )
 
 
+
+def _unassign_list_body(case, response):
+    return (
+        case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
+        and isinstance(case.body, list) and response.status_code == 422
+        and response.json() == {"detail": {"code": "design_validation_failed",
+            "errors": [{"pointer": "/", "code": "model_attributes_type"}], "error_total": 1}}
+    )
+
+
 KNOWN = (
     ("undeclared-status", _malformed_create),
     ("server-error", _overflow), ("undeclared-status", _overflow),
     ("body-schema", _batch_validation), ("body-schema", _unassign_whitespace),
     ("body-schema", _unassign_invalid_json), ("body-schema", _unassign_null_body),
+    ("body-schema", _unassign_list_body),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
     ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
@@ -339,6 +350,7 @@ MALFORMED_COMMANDS_PINS = [
 
 MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
 FINAL_BRANCH_REQUESTS = {
+    'unassign-list-body': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', [], {}),
     'unassign-missing-reason-extra-key': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'': None}, {}),
     'patch-program-nul': ('PATCH /api/experiments/{experiment_id}', {'program': '\x00'}, {}),
     'unassign-null-body': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'null', {}),
