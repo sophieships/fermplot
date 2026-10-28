@@ -1,13 +1,13 @@
 """Golden-contract coverage for settings, templates and administrative queries."""
 
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 from hypothesis import given
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Role, WorkspaceMembership
+from app.models.domain import Experiment, Role, WorkspaceMembership
 from app.services import scientific_admission
 
 from tests.contract_conformance._harness import (
@@ -68,8 +68,44 @@ def _audit_overflow(case, response):
             and response.status_code == 500)
 
 
+def _has_nul(value):
+    if isinstance(value, str):
+        return "\0" in value
+    if isinstance(value, dict):
+        return any(_has_nul(key) or _has_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_nul(item) for item in value)
+    return False
+
+
+def _setting_nul(case, response):
+    return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
+            and isinstance(case.body, dict) and _has_nul(case.body.get("value"))
+            and response.status_code == 500)
+
+
+def _incomplete_template(case, response):
+    if (case.operation.path not in {"/api/templates/{key}/preview", "/api/templates/{key}/instantiate"}
+            or response.status_code != 422):
+        return False
+    detail = response.json().get("detail")
+    return (isinstance(detail, dict) and detail.get("code") == "template_binding_incomplete"
+            and isinstance(detail.get("slots"), list) and bool(detail["slots"])
+            and set(detail["slots"]) <= {"metric_id", "narrative", "run_ids", "title"})
+
+
+def _missing_experiment(case, response, study):
+    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
+            or response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}
+            or not isinstance(case.body, dict) or "experiment_id" not in case.body):
+        return False
+    with Session(study.engine) as db:
+        return db.get(Experiment, UUID(case.body["experiment_id"])) is None
+
+
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
-         ("undeclared-status", _audit_overflow))
+         ("undeclared-status", _audit_overflow), ("body-schema", _incomplete_template),
+         ("server-error", _setting_nul), ("undeclared-status", _setting_nul))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -82,6 +118,8 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         "missing-conformance-key",
     )
     headers = authorized_headers(actor)
+    known = (*KNOWN, ("undeclared-status", lambda case, response:
+                      _missing_experiment(case, response, series_study)))
 
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
@@ -89,17 +127,17 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
-        check_case(case, client, prepare=prepare, known=KNOWN)
+        check_case(case, client, prepare=prepare, known=known)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=known)
 
     valid()
     if operation.path_parameters:
@@ -108,7 +146,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         invalid()
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid workspace selector; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1555: invalid workspace selector response schema")
 def test_pin_invalid_workspace_capabilities(series_study, authed_client):
     operation = schema["/api/capabilities"]["get"]
     case = operation.Case(headers={**authorized_headers(series_study.actor),
@@ -116,13 +154,12 @@ def test_pin_invalid_workspace_capabilities(series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize("operation", [registered(schema["/api/settings/{key}"][method])
+@pytest.mark.parametrize("operation", [registered(schema["/api/settings/{key}"][method], marks=pytest.mark.xfail(strict=True, reason="#1556: undeclared missing setting404"))
                                         for method in ("get", "put")] + [
-    registered(schema["/api/templates/{key}"]["get"]),
-    registered(schema["/api/templates/{key}/preview"]["post"]),
-    registered(schema["/api/templates/{key}/instantiate"]["post"]),
+    registered(schema["/api/templates/{key}"]["get"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
+    registered(schema["/api/templates/{key}/preview"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
+    registered(schema["/api/templates/{key}/instantiate"]["post"], marks=pytest.mark.xfail(strict=True, reason="#1557: undeclared missing template404")),
 ])
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing key; issue TBD")
 def test_pin_missing_key(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
     kwargs = {"path_parameters": {"key": "missing-conformance-key"},
@@ -138,10 +175,43 @@ def test_pin_missing_key(operation, series_study, authed_client):
     "/api/audit-logs", "/api/workspace-audit-logs",
 )])
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-@pytest.mark.xfail(strict=True, reason="contract-conformance audit offset overflows bigint; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1558: audit offset overflows bigint")
 def test_pin_audit_offset(operation, defect_class, series_study, authed_client):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
     known = tuple((name, _audit_overflow) for name in ("server-error", "undeclared-status")
                   if name != defect_class)
     check_case(case, authed_client(series_study, actor), known=known)
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared missing experiment404; issue TBD")
+def test_pin_missing_query_experiment(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "responses", "experiment_id": str(uuid4())},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
+@pytest.mark.xfail(strict=True, reason="contract-conformance setting value NUL returns500; issue TBD")
+def test_pin_setting_nul(defect_class, series_study, authed_client):
+    operation = schema["/api/settings/{key}"]["put"]
+    actor = _principal(series_study, operation)
+    case = operation.Case(path_parameters={"key": "default_timezone"}, body={"value": {"\0": None}},
+                          media_type="application/json", headers=authorized_headers(actor))
+    known = tuple((name, _setting_nul) for name in ("server-error", "undeclared-status")
+                  if name != defect_class)
+    check_case(case, authed_client(series_study, actor), known=known)
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance template incomplete422 body schema; issue TBD")
+def test_pin_incomplete_template(operation, series_study, authed_client):
+    case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body={"bindings": {}},
+                          media_type="application/json", headers={**authorized_headers(series_study.actor),
+                                                                  "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(series_study))
