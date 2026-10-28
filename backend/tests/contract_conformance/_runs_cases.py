@@ -1,4 +1,4 @@
-"""Single-request run contract defect cases."""
+"""Single-request run response contract defect cases."""
 
 PINS = [
     {'id': 'runs-01', 'method': 'GET', 'path': '/api/runs/{run_id}', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True, 'issue': 1666, 'failure_class': 'undeclared-status'},
@@ -66,7 +66,6 @@ PINS = [
     {'id': 'runs-63', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'encoding': 'base64', 'data': 'gA=='}, 'status': 400, 'response': {'detail': 'There was an error parsing the body'}, 'missing': False, 'issue': 1561, 'failure_class': 'undeclared-status'},
     {'id': 'runs-64', 'method': 'GET', 'path': '/api/runs', 'query': [['product', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1693, 'failure_class': 'server-error'},
     {'id': 'runs-65', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['product', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1693, 'failure_class': 'server-error'},
-    {'id': 'runs-66', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'end_ts_utc': 30}, 'status': 200, 'response': {'receipt_id': '69ff2b77-78dd-4917-8e46-76384ca27a2c', 'operation': 'run.phase.update', 'idempotency_key': '5261d111-ec31-4ee2-9327-fe4a0ae37fb7', 'status_code': 200, 'committed_at': '2026-10-28T17:48:17.550323Z', 'result': {'kind': 'process_phase', 'id': 'ee427b94-db73-490d-8f21-795c666747c9', 'data_revision': '33'}}, 'missing': False, 'issue': 1702, 'failure_class': 'accepts-invalid'},
     {'id': 'runs-67', 'method': 'GET', 'path': '/api/runs', 'query': [['status', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1704, 'failure_class': 'server-error'},
     {'id': 'runs-68', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['program', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1693, 'failure_class': 'server-error'},
     {'id': 'runs-69', 'method': 'GET', 'path': '/api/runs', 'query': [['tag', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1705, 'failure_class': 'server-error'},

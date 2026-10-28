@@ -24,7 +24,10 @@ from tests.contract_conformance._harness import (
     settings,
 )
 
-from tests.contract_conformance._runs_cases import PINS
+from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
+from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
+
+PINS = sorted([*RESPONSE_PINS, *INVALID_BODY_PINS], key=lambda pin: int(pin["id"].split("-")[1]))
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
@@ -132,9 +135,13 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
-        return (isinstance(case.body, dict) and "end_ts_utc" in case.body
-                and isinstance(case.body["end_ts_utc"], (int, float))
-                and not isinstance(case.body["end_ts_utc"], bool)
+        if pin["id"] == "runs-72":
+            invalid_value = isinstance(case.body, dict) and isinstance(case.body.get("start_time_hours"), bool)
+        else:
+            invalid_value = (isinstance(case.body, dict) and "end_ts_utc" in case.body
+                             and isinstance(case.body["end_ts_utc"], (int, float))
+                             and not isinstance(case.body["end_ts_utc"], bool))
+        return (invalid_value
                 and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
                 and body.get("result", {}).get("kind") == "process_phase"
                 and body["result"].get("id") == (case.path_parameters or {}).get("phase_id"))
