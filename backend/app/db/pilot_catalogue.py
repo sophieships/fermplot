@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 
+from pydantic import ValidationError
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
@@ -90,7 +91,14 @@ def main() -> int:
     writing = args.register or args.activate
     if writing and (args.plan is None or not args.actor):
         parser.error("--register and --activate require --plan and --actor")
-    plan = _read_plan(args.plan) if args.plan else None
+    try:
+        plan = _read_plan(args.plan) if args.plan else None
+    except ValidationError as exc:
+        issues = [{"code": error["type"], "reference": ".".join(map(str, error["loc"])),
+                   "detail": error["msg"]} for error in exc.errors()]
+        print(json.dumps({"ready": False, "registered": False, "activated": False,
+                          "issues": issues}, indent=2, sort_keys=True, default=str))
+        return 1
     engine = create_engine(database_url)
     try:
         report = (

@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.db.seed_demo_corpus import (
     CORPUS_FILES,
     DemoCorpusError,
@@ -230,7 +231,7 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(
     tmp_path, capsys, header, wait
 ):
     paths = _corpus(tmp_path, names=("run_1001_clean.csv",))
-    api, _ = _api(
+    api, transport = _api(
         [
             _json_response(200, {"runs": []}),
             Response(429, {"Retry-After": header}, b'{"detail":"rate limit exceeded"}'),
@@ -244,6 +245,8 @@ def test_a_rate_limited_upload_waits_the_advertised_interval_and_retries(
     outcomes = seed_uploads(api, WORKSPACE_ID, paths, sleep=slept.append, pace_seconds=0)
 
     assert slept == [wait]
+    first, retried = (sent["headers"] for sent in transport.sent if sent["method"] == "POST")
+    assert first["Idempotency-Key"] == retried["Idempotency-Key"]
     if header == "tomorrow":
         output = capsys.readouterr().out
         assert "tomorrow" in output
@@ -340,6 +343,7 @@ def test_a_fresh_upload_ends_at_the_seed_time_once_ingested(tmp_path):
     assert "anchored at 2026-10-09T12:00:00+00:00" in outcomes[0].detail
     assert slept == [5, 5]
     assert transport.sent[-2]["url"] == "https://beta.example.com/api/ingestions/job-r1"
+    assert IDEMPOTENCY_KEY_PATTERN.fullmatch(transport.sent[-1]["headers"]["Idempotency-Key"])
     assert _patches(transport) == [
         (
             "https://beta.example.com/api/runs/r1",
