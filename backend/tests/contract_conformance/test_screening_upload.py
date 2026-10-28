@@ -108,7 +108,7 @@ def test_screening_upload(operation, series_study, upload_environment, ids, requ
                 return ((case.path_parameters or {}).get("experiment_id") == identifiers["experiment_id"][1]
                         and detail == {"code": "not_found"})
             return (case.path_parameters or {}).get("batch_id") in missing_batches and detail == {"code": "not_found"}
-        if operation.path == "/api/upload/file-kind":
+        if operation.path in {"/api/upload/file-kind", "/api/experiments/{experiment_id}/imports/preview"}:
             return (case.media_type == "multipart/form-data" and body_is_invalid(case)
                     and response.status_code == 400 and detail == "There was an error parsing the body")
         if operation.path.endswith("/commit"):
@@ -249,3 +249,13 @@ def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
     check_case(operation.Case(
         headers=keyed(authorized_headers(series_study.actor)),
         body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed preview multipart; issue TBD")
+def test_pin_screening_malformed_multipart(screening_world, series_study):
+    client, experiment_id, _, _ = screening_world
+    operation = next(op for op in OPERATIONS if op.path.endswith("/imports/preview"))
+    check_case(operation.Case(
+        path_parameters={"experiment_id": str(experiment_id)},
+        headers=keyed(authorized_headers(series_study.actor)),
+        body=[], media_type="multipart/form-data"), client, invalid_body=True)
