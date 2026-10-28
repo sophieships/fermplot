@@ -267,9 +267,9 @@ def test_pin_refresh_nul(artifact_study, authed_client):
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: empty factor version selection returns object detail; issue TBD")
 def test_pin_version_empty_factors(artifact_study, authed_client):
-    """An invalid empty factor selection returns the artifact validation detail object."""
+    """A schema-valid empty factor selection returns the artifact validation detail object."""
     artifact_id = _created_artifact(artifact_study, _markdown_spec())
     spec = _table_spec(artifact_study)
     spec["query"]["factor_version_ids"] = []
     case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4()), "If-Match": artifact_study.etag(artifact_id)})
-    check_case(case, authed_client(artifact_study), invalid_body=True)
+    check_case(case, authed_client(artifact_study))
