@@ -34,3 +34,29 @@ def test_early_multipart_response_records_the_uploaded_file(monkeypatch, tmp_pat
     part = next(item for item in repro["body"]["parts"] if item["name"] == "file")
     assert repro["body"]["encoding"] == "multipart-parts"
     assert base64.b64decode(part["base64"]) == b"time,od\n0,1\n"
+
+
+@pytest.mark.parametrize("extra,expected", [(0, ["0"]), (1.5, ["1.5"]), ([0, 1.5], ["0", "1.5"])])
+def test_multipart_numeric_fields_reach_the_application(monkeypatch, tmp_path, extra, expected):
+    received = {}
+
+    async def reject(request):
+        async with request.form() as form:
+            received["extra"] = form.getlist("extra")
+            received["file"] = await form["file"].read()
+        return JSONResponse({"detail": "upload refused"}, status_code=500)
+
+    application = Starlette(routes=[Route("/api/upload/file-kind", reject, methods=["POST"])])
+    monkeypatch.setattr(_harness, "ROOT", tmp_path)
+    (tmp_path / "backend").mkdir()
+    operation = _harness.schema["/api/upload/file-kind"]["post"]
+    case = operation.Case(
+        body={"file": b"time,od\n0,1\n", "extra": extra}, media_type="multipart/form-data"
+    )
+
+    with TestClient(application) as client:
+        with pytest.raises(AssertionError, match="server-error"):
+            _harness.check_case(case, client)
+
+    assert received["extra"] == expected
+    assert received["file"] == b"time,od\n0,1\n"

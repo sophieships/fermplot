@@ -212,6 +212,12 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
     if invalid_body:
         assert body_is_invalid(case), "Invalid-body pass requires a schema-invalid body"
     kwargs = case.as_transport_kwargs(base_url="http://testserver")
+    if files := kwargs.get("files"):
+        # HTTPX cannot encode integer payloads in Schemathesis's Requests-style file tuples.
+        kwargs["files"] = [
+            (name, (filename, str(value) if isinstance(value, int) else value, *details))
+            for name, (filename, value, *details) in files
+        ]
     request = client.build_request(**kwargs)
     # Early ASGI refusals may return without consuming a multipart stream.
     request.read()
