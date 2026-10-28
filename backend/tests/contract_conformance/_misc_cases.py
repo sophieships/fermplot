@@ -1,4 +1,4 @@
-"""Request conditions for confirmed scientific-query and template refusals."""
+"""Request conditions for confirmed settings, query and template failures."""
 
 from urllib.parse import unquote
 from uuid import UUID
@@ -21,7 +21,12 @@ def _template_slots(case, response):
         return detail == {"code": "invalid_template_request"}
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
         if (case.operation.path == "/api/templates/{key}/instantiate"
-                and case.body["bindings"].get("response_id") == ""
+                and set(case.body["bindings"]) == {"response_id"}
+                and isinstance(case.body["bindings"]["response_id"], str) and body_is_invalid(case)
+                and detail == {"code": "invalid_template_request"}):
+            return True
+        if (case.operation.path == "/api/templates/{key}/preview"
+                and "" in case.body["bindings"] and body_is_invalid(case)
                 and detail == {"code": "invalid_template_request"}):
             return True
         run_ids = case.body["bindings"].get("run_ids")
@@ -35,7 +40,6 @@ def _template_slots(case, response):
     return detail.get("code") in allowed and set(detail["slots"]) <= allowed[detail["code"]]
 
 
-
 def _query_validation(case, response):
     if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
             or not isinstance(case.body, dict)
@@ -45,6 +49,8 @@ def _query_validation(case, response):
     if case.body.get("kind") == "table":
         return (((isinstance(case.body.get("factor_version_ids"), list)
                   or case.body.get("group_by") == "treatment"
+                  or (isinstance(case.body.get("sort"), dict)
+                      and case.body["sort"].get("kind") == "factor")
                   or (isinstance(case.body.get("value_filter"), dict)
                       and case.body["value_filter"].get("kind") == "factor"))
                  and case.body.get("condition_kind") is None)
@@ -75,3 +81,34 @@ def _body_parser(case, response):
                 ("POST", "/api/templates/{key}/preview")}
             and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
+
+
+def _missing_key(case, response):
+    return (case.path_parameters or {}).get("key") == "missing-conformance-key" and response.status_code == 404
+
+
+def _audit_overflow(case, response):
+    return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
+            and int((case.query or {}).get("offset", 0)) > 9223372036854775807
+            and response.status_code == 500)
+
+
+def _has_nul(value):
+    if isinstance(value, str):
+        return "\0" in value
+    if isinstance(value, dict):
+        return any(_has_nul(key) or _has_nul(item) for key, item in value.items())
+    if isinstance(value, list):
+        return any(_has_nul(item) for item in value)
+    return False
+
+
+def _setting_nul(case, response):
+    return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
+            and isinstance(case.body, dict) and _has_nul(case.body.get("value"))
+            and response.status_code == 500)
+
+
+def _audit_target_nul(case, response):
+    return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
+            and _has_nul((case.query or {}).get("target_id")) and response.status_code == 500)

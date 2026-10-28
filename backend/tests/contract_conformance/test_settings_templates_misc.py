@@ -21,9 +21,13 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.contract_conformance._misc_cases import (
+    _audit_overflow,
+    _audit_target_nul,
     _body_parser,
+    _missing_key,
     _missing_query_resource,
     _query_validation,
+    _setting_nul,
     _template_slots,
 )
 from tests.factories.platform_admins import commit_platform_admin
@@ -62,37 +66,6 @@ def _principal(study, operation):
         actor = actor.model_copy(update={"roles": ["admin"], "active_workspace": access,
                                          "workspaces": [access]})
     return actor
-
-
-def _missing_key(case, response):
-    return (case.path_parameters or {}).get("key") == "missing-conformance-key" and response.status_code == 404
-
-
-def _audit_overflow(case, response):
-    return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
-            and int((case.query or {}).get("offset", 0)) > 9223372036854775807
-            and response.status_code == 500)
-
-
-def _has_nul(value):
-    if isinstance(value, str):
-        return "\0" in value
-    if isinstance(value, dict):
-        return any(_has_nul(key) or _has_nul(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_has_nul(item) for item in value)
-    return False
-
-
-def _setting_nul(case, response):
-    return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
-            and isinstance(case.body, dict) and _has_nul(case.body.get("value"))
-            and response.status_code == 500)
-
-
-def _audit_target_nul(case, response):
-    return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
-            and _has_nul((case.query or {}).get("target_id")) and response.status_code == 500)
 
 
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
@@ -359,6 +332,10 @@ def test_pin_query_factor_filter(operation, series_study, authed_client):
 @pytest.mark.parametrize("suffix,body", [
     pytest.param("instantiate", {"bindings": {"response_id": ""}}, id="invalid-response-id",
                  marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid binding UUID; #1606")),
+    pytest.param("instantiate", {"bindings": {"response_id": "0"}}, id="nonempty-invalid-response-id",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: invalid response binding; issue TBD")),
+    pytest.param("preview", {"bindings": {"": None}}, id="unknown-binding-field",
+                 marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown binding field; issue TBD")),
     pytest.param("preview", b"\x80", id="malformed-preview",
                  marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview parser400; #1561")),
 ])
@@ -367,3 +344,15 @@ def test_pin_template_binding_and_parser(suffix, body, series_study, authed_clie
         path_parameters={"key": "run-comparison:v1"}, body=body, media_type="application/json",
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())})
     check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor sort without condition kind; issue TBD")
+def test_pin_query_factor_sort(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
+                               "sort": {"kind": "factor", "direction": "asc",
+                                        "factor_version_id": str(uuid4())}},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
