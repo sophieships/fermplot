@@ -13,6 +13,7 @@ from app.services import scientific_admission
 
 from tests.contract_conformance._harness import (
     authorized_headers,
+    body_is_invalid,
     cases,
     check_case,
     operation_key,
@@ -91,7 +92,7 @@ def _template_slots(case, response):
             or response.status_code != 422):
         return False
     detail = response.json().get("detail")
-    if case.operation.path == "/api/templates/{key}/instantiate" and isinstance(case.body, bytes):
+    if isinstance(case.body, bytes) and body_is_invalid(case):
         return detail == {"code": "invalid_template_request"}
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
         run_ids = case.body["bindings"].get("run_ids")
@@ -123,9 +124,10 @@ def _audit_target_nul(case, response):
             and _has_nul((case.query or {}).get("target_id")) and response.status_code == 500)
 
 
-def _setting_parser(case, response):
-    return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
-            and isinstance(case.body, bytes) and response.status_code == 400
+def _body_parser(case, response):
+    return ((case.method, case.operation.path) in {
+                ("PUT", "/api/settings/{key}"), ("POST", "/api/templates/{key}/instantiate")}
+            and isinstance(case.body, bytes) and body_is_invalid(case) and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
@@ -136,7 +138,10 @@ def _query_validation(case, response):
             or response.json() != {"detail": {"code": "invalid_scientific_query"}}):
         return False
     if case.body.get("kind") == "table":
-        return isinstance(case.body.get("factor_version_ids"), list) and case.body.get("condition_kind") is None
+        return ((isinstance(case.body.get("factor_version_ids"), list)
+                 and case.body.get("condition_kind") is None)
+                or (isinstance(case.body.get("sort"), dict)
+                    and case.body.get("sort_response_id") is not None))
     quality = case.body.get("quality")
     return (case.body.get("kind") == "series" and isinstance(quality, list)
             and all(isinstance(value, str) for value in quality)
@@ -146,7 +151,7 @@ def _query_validation(case, response):
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
          ("undeclared-status", _audit_overflow), ("body-schema", _template_slots),
          ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
-         ("undeclared-status", _audit_target_nul), ("undeclared-status", _setting_parser), ("body-schema", _query_validation))
+         ("undeclared-status", _audit_target_nul), ("undeclared-status", _body_parser), ("body-schema", _query_validation))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -343,3 +348,29 @@ def test_pin_template_short_run_list(operation, series_study, authed_client):
                           media_type="application/json", headers={**authorized_headers(series_study.actor),
                                                                   "Idempotency-Key": str(uuid4())})
     check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; issue TBD")
+def test_pin_query_competing_sort(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
+                               "sort": {"kind": "block", "direction": "asc"},
+                               "sort_response_id": str(uuid4())},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("suffix,payload", [
+    pytest.param("instantiate", b"\0" * 13, id="instantiate", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance undeclared-status: template parser400; issue TBD")),
+    pytest.param("preview", b"\0", id="preview", marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance body-schema: malformed template preview422; issue TBD")),
+])
+def test_pin_template_parser_branches(suffix, payload, series_study, authed_client):
+    operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
+    case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body=payload,
+                          media_type="application/json", headers={**authorized_headers(series_study.actor),
+                                                                  "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(series_study), invalid_body=True)
