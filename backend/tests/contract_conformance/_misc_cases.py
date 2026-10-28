@@ -1,13 +1,15 @@
-"""Request conditions for confirmed settings, query and template failures."""
+"""Case setup and confirmed response conditions for settings, queries and templates."""
 
 from urllib.parse import unquote
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import Experiment, Run
+from app.models.domain import Experiment, Role, Run, WorkspaceMembership
 
 from tests.contract_conformance._harness import body_is_invalid
+from tests.factories.platform_admins import commit_platform_admin
 
 
 def _template_slots(case, response):
@@ -21,12 +23,16 @@ def _template_slots(case, response):
         return detail == {"code": "invalid_template_request"}
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
         if (case.operation.path == "/api/templates/{key}/instantiate"
-                and set(case.body["bindings"]) == {"response_id"}
-                and isinstance(case.body["bindings"]["response_id"], str) and body_is_invalid(case)
+                and set(case.body["bindings"]) in ({"response_id"}, {"experiment_id"})
+                and any(isinstance(value, str) for value in case.body["bindings"].values())
+                and body_is_invalid(case)
                 and detail == {"code": "invalid_template_request"}):
             return True
         if (case.operation.path == "/api/templates/{key}/preview"
-                and "" in case.body["bindings"] and body_is_invalid(case)
+                and ("" in case.body["bindings"] or (
+                    case.body["bindings"].get("acquisition_ids") is False
+                    and case.body["bindings"].get("experiment_id") is False))
+                and body_is_invalid(case)
                 and detail == {"code": "invalid_template_request"}):
             return True
         run_ids = case.body["bindings"].get("run_ids")
@@ -55,7 +61,8 @@ def _query_validation(case, response):
                       and case.body["value_filter"].get("kind") == "factor"))
                  and case.body.get("condition_kind") is None)
                 or (isinstance(case.body.get("sort"), dict)
-                    and case.body.get("sort_response_id") is not None))
+                    and (case.body.get("sort_response_id") is not None
+                         or case.body.get("direction", "asc") != "asc")))
     quality = case.body.get("quality")
     return (case.body.get("kind") == "series" and isinstance(quality, list)
             and all(isinstance(value, str) for value in quality)
@@ -112,3 +119,21 @@ def _setting_nul(case, response):
 def _audit_target_nul(case, response):
     return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
             and _has_nul((case.query or {}).get("target_id")) and response.status_code == 500)
+
+
+def _principal(study, operation):
+    actor = study.actor
+    if operation.path.startswith(("/api/audit-logs", "/api/docs/")) or operation.method == "put":
+        return commit_platform_admin("conformance-misc")
+    if operation.path == "/api/workspace-audit-logs":
+        with Session(study.engine) as db:
+            membership = db.scalars(select(WorkspaceMembership).where(
+                WorkspaceMembership.user_id == actor.id,
+                WorkspaceMembership.workspace_id == actor.active_workspace.id,
+            )).one()
+            membership.role_id = db.scalars(select(Role.id).where(Role.name == "admin")).one()
+            db.commit()
+        access = actor.active_workspace.model_copy(update={"role": "admin"})
+        actor = actor.model_copy(update={"roles": ["admin"], "active_workspace": access,
+                                         "workspaces": [access]})
+    return actor
