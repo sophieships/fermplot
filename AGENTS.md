@@ -108,6 +108,8 @@ study and revision names, and timestamp column defaults.
   Global writes (settings, units, metrics, users, access requests) go through
   `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
   instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").
+  `make lint-session-commits` fails any other commit in `backend/app` that
+  `backend/session-commit-allowlist.txt` does not list; that list only shrinks.
 - Tests assert behaviour through the public API, the database or rendered output. Do not
   assert constants, enum values, model field lists or generated SQL text. Put shared
   doubles and factories in `backend/tests/conftest.py` or an existing helper module.
