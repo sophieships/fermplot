@@ -180,13 +180,14 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
 
     Callers must outer-join the normalized row and count exclusions before reduction.
     Neither finite values nor quality choose which acquisition is eligible. A review
-    can establish missing historical evidence; it cannot override an unresolved unit,
-    a substituted default, a different generation's metric/unit identity or a mapping
-    that was neither an exact match nor confirmed. Evidence that does not record the
-    mapping's resolution method proves no exact match. A metric default adopted for a
-    source that gave no unit is admitted only when the active plan's approval adopts that
-    canonical unit and the creation evidence records the default as the unit's origin; a
-    plain fingerprint mapping that is not ``UnitFingerprints`` adopts nothing.
+    can establish missing historical evidence; it cannot override a missing or
+    unresolved unit, a substituted default, a different generation's metric/unit
+    identity or a mapping that was neither an exact match nor confirmed. Evidence that
+    does not record the mapping's resolution method proves no exact match. A metric
+    default adopted for a source that gave no unit is admitted only when the active
+    plan's approval adopts that canonical unit and the creation evidence records the
+    default as the unit's origin; a plain fingerprint mapping that is not
+    ``UnitFingerprints`` adopts nothing.
     """
     evidence = normalized.norm_metadata[EVIDENCE_KEY]
     review = measurement.measurement_metadata[REVIEW_KEY]
@@ -246,14 +247,6 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         == fingerprints[cast(measurement.measurement_type_id, String)].astext,
         review["manifest_digest"].astext.op("~")(DIGEST_PATTERN),
     )
-    reviewed_dimensionless = and_(
-        reviewed,
-        review["dimensionless"] == cast(literal("true"), JSONB),
-        normalized.unit_resolution == "absent",
-        normalized.original_unit_id.is_(None),
-        normalized.unit_id.is_(None),
-        normalized.norm_metadata["unit_assumption"].astext.is_(None),
-    )
     return case(
         (and_(same_review_target, review["decision"].astext == "withheld"), "observation_withheld"),
         (
@@ -274,7 +267,6 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         (measurement.unit_id.is_distinct_from(normalized.unit_id), "unit_lineage_mismatch"),
         (mapping_unconfirmed, MAPPING_UNCONFIRMED),
         (adopted_default, null()),
-        (reviewed_dimensionless, null()),
         (normalized.unit_resolution == "explicit_unresolved", "reported_unit_unresolved"),
         (normalized.unit_resolution == "incompatible", "reported_unit_incompatible"),
         (normalized.unit_resolution.in_(("absent", "absent_default")), "reported_unit_missing"),

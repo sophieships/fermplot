@@ -476,13 +476,14 @@ def test_review_is_generation_pinned_and_cannot_override_unknown_units(ingest_en
 
 
 @pytest.mark.integration
-def test_dimensionless_identity_needs_an_explicit_pinned_review(ingest_env, client):
-    run_id = create_run("dimensionless-unit-evidence")
-    ingest(client, ingest_env, "dimensionless.csv", "Time (h),OD 600\n0,0.1\n", run_id)
+def test_a_stored_unitless_review_does_not_admit_a_row_without_a_unit(ingest_env, client):
+    run_id = create_run("stored-unitless-review")
+    ingest(client, ingest_env, "unitless.csv", "Time (h),OD 600\n0,0.1\n", run_id)
     with SessionLocal() as db:
-        assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]
         measurement = db.query(Measurement).filter(Measurement.run_id == run_id).one()
-        review = {
+        normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
+        assert (normalized.unit_resolution, normalized.unit_id) == ("absent", None)
+        measurement.measurement_metadata = {"scientific_unit_review": {
             "schema_version": 1,
             "decision": "safe",
             "manifest_digest": "b" * 64,
@@ -492,12 +493,6 @@ def test_dimensionless_identity_needs_an_explicit_pinned_review(ingest_env, clie
             "metric_id": str(measurement.measurement_type_id),
             "metric_version": measurement.measurement_type_version,
             "dimensionless": True,
-        }
-        measurement.measurement_metadata = {"scientific_unit_review": review}
-        db.flush()
-        assert _scientific_unit_reasons(db, run_id) == [None]
-        measurement.measurement_metadata = {
-            "scientific_unit_review": {**review, "dimensionless": False}
-        }
+        }}
         db.flush()
         assert _scientific_unit_reasons(db, run_id) == ["reported_unit_missing"]

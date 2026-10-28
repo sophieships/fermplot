@@ -8,7 +8,6 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 from app.core.listing import OffsetPage
 from app.models.domain import UnitResolutionState
-from app.schemas.common import Digest
 
 MappingResolutionMethod = Literal[
     "exact",
@@ -157,39 +156,3 @@ class MetricMappingConfirmRequest(BaseModel):
 
     note: Optional[str] = Field(None, max_length=500)
 
-
-class DimensionlessReviewAvailability(BaseModel):
-    """Metrics the active reviewed catalogue approves as dimensionless."""
-
-    metric_ids: list[UUID]
-
-
-class DimensionlessReviewPreview(BaseModel):
-    """Identity and size of the exact source-unit batch shown for confirmation."""
-
-    manifest_digest: Digest
-    observation_count: int = Field(ge=1, le=1000)
-    sources: list[str] = Field(min_length=1, max_length=1000)
-
-
-class DimensionlessReviewConfirm(BaseModel):
-    """Explicit unitless consent bound to the server's reviewed manifest."""
-
-    model_config = {"extra": "forbid"}
-    manifest_digest: Digest
-    dimensionless: bool
-
-    @field_validator("dimensionless", mode="before")
-    @classmethod
-    def explicit_confirmation(cls, value):
-        """Refuse missing, false or coercible consent."""
-        if value is not True:
-            raise ValueError("Explicit unitless confirmation is required")
-        return value
-
-
-class DimensionlessReviewResult(BaseModel):
-    """Published revision after an atomic unit review."""
-
-    data_revision: str = Field(pattern=r"^(0|[1-9][0-9]*)$")
-    changed_observations: int = Field(ge=1, le=1000)

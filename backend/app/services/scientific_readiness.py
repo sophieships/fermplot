@@ -92,7 +92,7 @@ def _identity(value: UUID | None) -> str | None:
 
 
 def _unit_never_reported(record: ReadinessRecord) -> bool:
-    """Whether a curated row has no reported, effective or assumed unit and no unit review."""
+    """Whether a curated row has no reported, effective or assumed unit."""
     normalized, raw, observation = record.normalized, record.raw, record.observation
     return (
         normalized.unit_resolution == "absent"
@@ -102,7 +102,6 @@ def _unit_never_reported(record: ReadinessRecord) -> bool:
         and (normalized.norm_metadata or {}).get("unit_assumption") is None
         and raw is not None
         and not raw.unit_raw
-        and REVIEW_KEY not in (observation.measurement_metadata or {})
     )
 
 
@@ -475,8 +474,8 @@ class ReadinessInventory:
         The recorded mapping decision must still describe the row and the current
         catalogue, and the retained raw value must re-resolve and re-convert to the
         stored value under the approved current units. A row whose source never reported
-        a unit and that carries no unit review is withheld as ``reported_unit_missing``
-        under every canonical target, so a changed target does not change its admission.
+        a unit is withheld under every canonical target, so a changed target does not
+        change its admission.
         """
         normalized = record.normalized
         approval = self.approvals.get(normalized.measurement_type_id)
@@ -659,7 +658,6 @@ def apply_readiness_batch(
                     if observation.unit_id is not None
                     else None,
                     "metric_version": observation.measurement_type_version,
-                    "dimensionless": False,
                 }
             )
             observation.measurement_metadata = {
