@@ -77,11 +77,15 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
+        if operation.path == "/api/data/normalized":
+            case.query = {**(case.query or {}), "run_id": identifiers["run_id"][0]}
         check_case(case, client, prepare=prepare, known=_known(identifiers))
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
+        if operation.path == "/api/data/normalized":
+            case.query = {**(case.query or {}), "run_id": identifiers["run_id"][1]}
         check_case(case, client, prepare=prepare, known=_known(identifiers))
 
     @settings
@@ -90,7 +94,7 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
         check_case(case, client, invalid_body=True, prepare=prepare, known=_known(identifiers))
 
     valid()
-    if operation.path_parameters:
+    if operation.path_parameters or operation.path == "/api/data/normalized":
         missing()
     if any(body.is_negatable for body in operation.body):
         invalid()
