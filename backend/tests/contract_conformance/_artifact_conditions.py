@@ -88,24 +88,32 @@ def known_artifact_defect(case, response, study, identifiers):
 def validation_case(study, example):
     """Construct one minimized artifact validation or citation request."""
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
+
+    def build(path, body, artifact_id=None, *, request_headers=None):
+        arguments = {"body": body, "media_type": "application/json",
+                     "headers": headers if request_headers is None else request_headers}
+        if artifact_id is not None:
+            arguments["path_parameters"] = {"artifact_id": str(artifact_id)}
+        return schema[path]["post"].Case(**arguments)
+
     if example == "create-parser-body":
-        return schema["/api/artifacts"]["post"].Case(body=b"\x00" * 9, media_type="application/json", headers=headers)
+        return build("/api/artifacts", b"\x00" * 9)
     if example == "version-parser-body":
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
-        return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=b"\x80", media_type="application/json", headers=headers)
+        return build("/api/artifacts/{artifact_id}/versions", b"\x80", artifact_id)
     if example == "create-markdown-missing-citation":
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts", {"spec": spec})
     if example == "version-markdown-nul-title":
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
         spec = _markdown_spec()
         spec["title"] = "\x00"
-        return schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id)
     if example == "create-async-markdown":
-        return schema["/api/artifacts"]["post"].Case(body={"spec": _markdown_spec(), "preparation": "async"}, media_type="application/json", headers=headers)
+        return build("/api/artifacts", {"spec": _markdown_spec(), "preparation": "async"})
     if example in {"refresh-async-markdown", "version-async-markdown"}:
         spec = _markdown_spec()
         artifact_id = _created_artifact(study, spec)
@@ -114,24 +122,20 @@ def validation_case(study, example):
         if example == "version-async-markdown":
             suffix = "versions"
             body["spec"] = spec
-        return schema[f"/api/artifacts/{{artifact_id}}/{suffix}"]["post"].Case(
-            path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json",
-            headers={**headers, "If-Match": study.etag(artifact_id)},
-        )
+        return build(f"/api/artifacts/{{artifact_id}}/{suffix}", body, artifact_id, request_headers={**headers, "If-Match": study.etag(artifact_id)})
     if example == 'create-kpi-missing-experiment':
         spec = _kpi_spec(study)
         spec["query"]["experiment_id"] = str(uuid4())
-        case = schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
-        return case
+        return build("/api/artifacts", {"spec": spec}, request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
     if example == "create-kpi-treatment-without-condition":
         spec = _kpi_spec(study)
         spec["query"]["group_by"] = "treatment"
-        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts", {"spec": spec})
     if example == "preview-two-factors-without-condition":
         spec = _table_spec(study)
         spec["query"]["condition_kind"] = None
         spec["query"]["factor_version_ids"] = [str(uuid4()), str(uuid4())]
-        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts/preview", {"spec": spec})
     if example in {"refresh-empty-field", "version-block-sort-with-legacy-direction"}:
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
@@ -144,30 +148,27 @@ def validation_case(study, example):
             spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
             spec["query"]["direction"] = "desc"
             body = {"spec": spec}
-        return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)
+        return build(path, body, artifact_id)
     if example == "create-table-missing-experiment":
         spec = _table_spec(study)
         spec["query"]["experiment_id"] = str(uuid4())
-        case = schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
-        return case
+        return build("/api/artifacts", {"spec": spec}, request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
     if example == 'version-empty-factors':
         artifact_id = _created_artifact(study, _markdown_spec())
         spec = _table_spec(study)
         spec["query"]["factor_version_ids"] = []
-        case = schema["/api/artifacts/{artifact_id}/versions"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"spec": spec}, media_type="application/json", headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)})
-        return case
+        return build("/api/artifacts/{artifact_id}/versions", {"spec": spec}, artifact_id, request_headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)})
     if example == 'preview-kpi-range-without-block':
-        case = schema["/api/artifacts/preview"]["post"].Case(body={"spec": _kpi_spec(study, statistic="above_range_count")}, media_type="application/json", headers=authorized_headers(study.actor))
-        return case
+        return build("/api/artifacts/preview", {"spec": _kpi_spec(study, statistic="above_range_count")}, request_headers=authorized_headers(study.actor))
     if example == "create-table-treatment-without-condition":
         spec = _table_spec(study)
         spec["query"]["group_by"] = "treatment"
-        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts", {"spec": spec})
     if example == "preview-nonempty-factors-without-condition":
         spec = _table_spec(study)
         spec["query"]["condition_kind"] = None
         spec["query"]["factor_version_ids"] = [str(uuid4())]
-        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts/preview", {"spec": spec})
     if example in {"refresh-zero-preparation", "version-block-sort-with-response"}:
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
@@ -180,15 +181,15 @@ def validation_case(study, example):
             spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
             spec["query"]["sort_response_id"] = str(uuid4())
             body = {"spec": spec}
-        return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)
+        return build(path, body, artifact_id)
     if example in {"create-kpi-condition", "create-kpi-recorded-condition"}:
         spec = _kpi_spec(study)
         spec["query"]["condition_kind"] = "recorded" if example == "create-kpi-recorded-condition" else "planned"
-        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts", {"spec": spec})
     if example == "preview-missing-citation":
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts/preview", {"spec": spec})
     if example in {"preview-empty-factors", "preview-factor-sort-without-condition"}:
         spec = _table_spec(study)
         if example == "preview-empty-factors":
@@ -196,7 +197,7 @@ def validation_case(study, example):
             spec["query"]["factor_version_ids"] = []
         else:
             spec["query"]["sort"] = {"kind": "factor", "factor_version_id": str(uuid4()), "direction": "asc"}
-        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+        return build("/api/artifacts/preview", {"spec": spec})
     artifact_id = _created_artifact(study, _markdown_spec())
     headers["If-Match"] = study.etag(artifact_id)
     if example in {"refresh-invalid-preparation", "refresh-empty-preparation"}:
@@ -213,7 +214,7 @@ def validation_case(study, example):
         else:
             spec["query"]["sort"] = {"kind": "factor", "factor_version_id": str(uuid4()), "direction": "asc"}
         body = {"spec": spec}
-    return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)
+    return build(path, body, artifact_id)
 
 
 def missing_artifact_case(method, path, parameter, body, study):
