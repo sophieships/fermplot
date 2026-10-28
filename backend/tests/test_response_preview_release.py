@@ -1,0 +1,152 @@
+"""Preview release: bounded waits, the original deadline, plan serialization and the clear."""
+
+import threading
+from contextlib import ExitStack
+from time import sleep
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.orm import Session
+
+from app.api.endpoints import response_preview as endpoint
+from app.core.clock import utc_now
+from app.schemas.response_preview import ResponsePreview
+from app.services import response_preview as service
+
+from tests.preview_fixtures import (
+    HOLD_MEMBERSHIP,
+    HOLD_PREVIEW_ROWS,
+    MEMBERSHIP,
+    _assert_busy,
+    _await_lock_waiter,
+    _consume_on_first_poll,
+    _holding,
+    _only_preview,
+    _post,
+    previewable as previewable,
+    unanswered_budget as unanswered_budget,
+)
+from tests.response_fixtures import _activate_plan, responses as responses
+
+pytestmark = pytest.mark.integration
+
+
+def test_release_behind_a_held_preview_row_is_a_retryable_busy_refusal(
+    previewable, monkeypatch, tmp_path
+):
+    with ExitStack() as stack:
+        _consume_on_first_poll(
+            monkeypatch,
+            previewable,
+            tmp_path,
+            then=lambda: stack.enter_context(_holding(previewable.engine, HOLD_PREVIEW_ROWS)),
+        )
+        response = _post(previewable)
+    _assert_busy(response)
+    assert _only_preview(previewable.engine).payload is not None
+
+
+def test_release_serializes_with_plan_activation(previewable, monkeypatch, tmp_path):
+    activations = []
+    locked_plan = service.active_plan
+
+    def activate(rationale):
+        _activate_plan(previewable.engine, previewable.catalogue, rationale=rationale)
+
+    def plan_then_activate(db, *, lock=False):
+        plan = locked_plan(db, lock=lock)
+        if lock and not activations:
+            activations.append(
+                threading.Thread(target=activate, args=("Replanned",), daemon=True)
+            )
+            activations[0].start()
+            _await_lock_waiter(previewable.engine, "active_pilot_catalogue_plan")
+        return plan
+
+    monkeypatch.setattr(service, "active_plan", plan_then_activate)
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path)
+    delivered = _post(previewable)
+    activations[0].join(10)
+    assert delivered.status_code == 200, delivered.text
+
+    _consume_on_first_poll(
+        monkeypatch, previewable, tmp_path, then=lambda: activate("Replanned again")
+    )
+    replanned = _post(previewable)
+    assert replanned.status_code == 409, replanned.text
+    assert replanned.json()["detail"] == {"code": "preview_plan_changed"}
+    with Session(previewable.engine) as db:
+        assert db.execute(
+            text("SELECT count(*) FROM scientific_preview_attempts WHERE payload IS NOT NULL")
+        ).scalar_one() == 0
+
+
+def test_release_cannot_deliver_after_the_original_deadline(
+    previewable, monkeypatch, tmp_path, unanswered_budget
+):
+    with ExitStack() as stack:
+
+        def hold_membership_across_the_deadline():
+            left = (_only_preview(previewable.engine).deadline_at - utc_now()).total_seconds()
+            sleep(max(left - 0.1, 0))
+            holder = stack.enter_context(
+                _holding(previewable.engine, HOLD_MEMBERSHIP, **MEMBERSHIP)
+            )
+            timer = threading.Timer(0.18, holder.commit)
+            stack.callback(timer.join)
+            timer.start()
+
+        _consume_on_first_poll(
+            monkeypatch, previewable, tmp_path, then=hold_membership_across_the_deadline
+        )
+        response = _post(previewable)
+    assert response.status_code in {503, 504}, response.text
+    assert "snapshot" not in response.text
+
+
+class _SlowDecode:
+    @staticmethod
+    def model_validate_json(data):
+        sleep(0.5)
+        return ResponsePreview.model_validate_json(data)
+
+
+@pytest.mark.parametrize("timeout", ["authority_lock", "decode_budget"])
+def test_release_timeouts_after_the_clear_roll_it_back(
+    previewable, monkeypatch, tmp_path, timeout
+):
+    with ExitStack() as stack:
+        if timeout == "decode_budget":
+            monkeypatch.setattr(endpoint, "TRANSACTION_MS", 300)
+            monkeypatch.setattr(service, "ResponsePreview", _SlowDecode)
+            then = None
+        else:
+            def then():
+                stack.enter_context(_holding(previewable.engine, HOLD_MEMBERSHIP, **MEMBERSHIP))
+
+        _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=then)
+        response = _post(previewable)
+    _assert_busy(response)
+    assert _only_preview(previewable.engine).payload is not None
+
+
+def test_release_of_an_invalid_stored_payload_commits_the_clear(previewable, monkeypatch):
+    def prepared_with_an_invalid_payload(db, preview_id, token):
+        with Session(previewable.engine) as control:
+            control.execute(
+                text(
+                    "UPDATE scientific_preview_attempts SET finished_at = now(),"
+                    " terminal_reason = 'prepared', exit_confirmed_at = now(),"
+                    " payload = cast(:payload AS jsonb), payload_bytes = 30"
+                    " WHERE id = :id AND finished_at IS NULL"
+                ),
+                {"payload": '{"kind": "response_preview"}', "id": preview_id},
+            )
+            control.commit()
+        return service.preview_terminal_reason(db, preview_id, token)
+
+    monkeypatch.setattr(endpoint, "preview_terminal_reason", prepared_with_an_invalid_payload)
+    response = _post(previewable)
+    assert response.status_code == 500, response.text
+    assert response.json()["detail"] == {"code": "preview_internal_error"}
+    assert _only_preview(previewable.engine).payload is None

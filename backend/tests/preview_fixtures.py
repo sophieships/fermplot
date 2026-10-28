@@ -5,19 +5,30 @@ preview fixture and the helpers that stand in for a consumer live here and are i
 by every suite that drives a preview.
 """
 
+import os
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
+from dataclasses import replace
+from time import monotonic, sleep
 from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
+from starlette.requests import Request
 
-from app.models.domain import ScientificPreviewAttempt
+from app.core.attempt_policies import FAMILY_POLICIES
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import ScientificPreviewAttempt, WorkspaceMembership
 from app.schemas.response_preview import ResponsePreviewRequest
+from app.services import response_preview as service
 from app.services.response_preview import admit_preview
-from app.workers.process_identity import process_start_ticks
+from app.workers.preview_child import run_preview
+from app.workers.preview_control import claim_next_preview, finalize_preview
+from app.workers.process_identity import HostIdentity, process_start_ticks
 
 from tests.response_fixtures import _activate_plan, _experiment_with_runs, _spec
 
@@ -114,7 +125,7 @@ def _post(fixture, run_id=None, spec=None, experiment_id=None):
 
 def _rows(engine, model):
     with Session(engine) as db:
-        return db.scalar(select(func.count(model.id)))
+        return db.scalar(select(func.count()).select_from(model))
 
 
 def _admit(fixture, count=1) -> None:
@@ -133,3 +144,150 @@ def _admit(fixture, count=1) -> None:
                 ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
             )
         db.commit()
+
+
+@pytest.fixture
+def unanswered_budget(monkeypatch) -> int:
+    """Shorten the budget a route waits out when no consumer ever claims its preview."""
+    monkeypatch.setattr(
+        service, "_POLICY", replace(FAMILY_POLICIES["preview"], wall_deadline_seconds=1)
+    )
+    return 1
+
+
+def _consume(fixture, storage_root, *, exit_confirmed=True):
+    """Claim, evaluate and finalise one preview exactly as the real consumer does."""
+
+    url = str(fixture.engine.url.render_as_string(hide_password=False))
+    with Session(fixture.engine) as db:
+        claim = claim_next_preview(
+            db,
+            host=HostIdentity(uuid4(), 4026531836, uuid4()),
+            supervisor_pid=os.getpid(),
+            supervisor_start_ticks=0,
+        )
+    assert claim is not None
+    report = run_preview(
+        claim,
+        database_url=url,
+        storage_root=storage_root,
+        stop=threading.Event(),
+    )
+    prepared = report.outcome == "prepared"
+    with Session(fixture.engine) as db:
+        finalize_preview(
+            db,
+            preview_id=claim.preview_id,
+            token=claim.token,
+            code="prepared" if prepared else report.code,
+            payload=report.preview if prepared else None,
+            exit_confirmed=exit_confirmed,
+            backend_confirmed=True,
+        )
+        db.commit()
+    return claim, report
+
+
+def _consume_on_first_poll(
+    monkeypatch, fixture, storage_root, *, before=None, then=None, **consume
+) -> None:
+    """Be the consumer on the route's first poll, between the ``before`` and ``then`` hooks."""
+    consumed = []
+
+    def poll(db, preview_id, token):
+        if not consumed:
+            if before is not None:
+                before()
+            consumed.append(_consume(fixture, storage_root, **consume))
+            if then is not None:
+                then()
+        return service.preview_terminal_reason(db, preview_id, token)
+
+    monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
+
+
+def _set_membership(engine, *, active: bool) -> None:
+    with Session(engine) as db:
+        db.query(WorkspaceMembership).filter(
+            WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+            WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+        ).update({"is_active": active})
+        db.commit()
+
+
+@contextmanager
+def _holding(engine, statement: str, **parameters):
+    """Hold the locks ``statement`` takes in another session until the block exits."""
+    with Session(engine) as holder:
+        holder.execute(text(statement), parameters)
+        try:
+            yield holder
+        finally:
+            holder.commit()
+
+
+def _only_preview(engine) -> ScientificPreviewAttempt:
+    with Session(engine) as db:
+        return db.scalars(select(ScientificPreviewAttempt)).one()
+
+
+HOLD_MEMBERSHIP = (
+    "SELECT id FROM workspace_memberships"
+    " WHERE workspace_id = :workspace AND user_id = :user FOR UPDATE"
+)
+MEMBERSHIP = {"workspace": DEVELOPMENT_SANDBOX_ID, "user": DEVELOPER_USER_ID}
+
+
+def _await_lock_waiter(engine, relation: str, *, timeout: float = 10.0) -> None:
+    """Return once another backend is waiting on a lock in a statement naming ``relation``."""
+    deadline = monotonic() + timeout
+    with engine.connect() as observer:
+        while monotonic() < deadline:
+            waiting = observer.execute(
+                text(
+                    "SELECT count(*) FROM pg_stat_activity WHERE wait_event_type = 'Lock'"
+                    " AND pid <> pg_backend_pid() AND query LIKE :pattern"
+                ),
+                {"pattern": f"%{relation}%"},
+            ).scalar_one()
+            observer.rollback()
+            if waiting:
+                return
+            sleep(0.005)
+    raise AssertionError(f"nothing waited on a lock over {relation}")
+
+
+def _hold_until_waited(engine, statement: str, relation: str, *, on_wait, **parameters):
+    """Hold ``statement``'s locks in a thread until a backend waits on them, then run ``on_wait``."""
+    held = threading.Event()
+
+    def hold():
+        with _holding(engine, statement, **parameters):
+            held.set()
+            _await_lock_waiter(engine, relation)
+            on_wait()
+
+    thread = threading.Thread(target=hold, daemon=True)
+    thread.start()
+    assert held.wait(10)
+    return thread
+
+
+def _disconnect_when(monkeypatch, *, first=lambda: None) -> None:
+    """Report the caller gone on the route's first check, after running ``first``."""
+
+    async def disconnected(_request):
+        first()
+        return True
+
+    monkeypatch.setattr(Request, "is_disconnected", disconnected)
+
+
+HOLD_PREVIEW_ROWS = "SELECT id FROM scientific_preview_attempts FOR UPDATE"
+
+
+def _assert_busy(response) -> None:
+    assert response.status_code == 503, response.text
+    assert response.json() == {"detail": {"code": "preview_busy"}}
+    assert response.headers["Retry-After"] == "1"
+    assert response.headers["Cache-Control"] == "private, no-store"

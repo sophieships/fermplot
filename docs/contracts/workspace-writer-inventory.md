@@ -852,3 +852,46 @@ The two remap routes and the reverse route keep their audit-log replay; they tak
 same key pattern, and the same key with a different request stays a `409` curation
 conflict. The run detail page sends every mapping and curation write through
 `useReceiptCommand`, which keeps the key of an unconfirmed attempt for its retry.
+
+## Preview control transactions (2026-10-27)
+
+`POST /api/experiments/{experiment_id}/responses/preview` stays outside
+`run_scoped_command`. Its admission must commit before the contained consumer, on another
+connection, can claim it; the request then waits up to ten seconds with no transaction
+open; delivery and cancellation are separate token-fenced transactions; and a preview
+writes no receipt. One command transaction around all of it would leave every preview
+unclaimable and hold the workspace control row and the authority locks through the wait.
+
+Instead the route runs **preparation control transactions**, in
+`app/api/endpoints/response_preview.py`, under these rules:
+
+1. **Live authority inside the transaction.** Admit and release each re-check live
+   workspace authority inside themselves. Release also locks the active plan
+   (`active_plan(db, lock=True)`), so a plan activation cannot commit between its
+   comparison and the release, and runs the final credential-expiry check
+   (`assert_command_credential_current`) after the strict decode, immediately before its
+   commit. Cancel only narrows what happens and is not gated.
+2. **One commit.** Admit, release and cancel each commit exactly once. The visibility
+   check and each poll are read-only and end in a rollback.
+3. **Bounded waits.** Each transaction runs under `transaction_budget`. Admit waits at
+   most 2,000 ms for a lock under a 5,000 ms total; release, cancel, the nested
+   visibility check and each poll wait at most 250 ms for a lock under a 5,000 ms total,
+   and release's total is capped at the time left to the preview's deadline, so it can
+   never deliver after it. A lock or statement timeout or an exhausted budget rolls the
+   transaction back and answers `503 {"code": "preview_busy"}` with `Retry-After: 1`.
+   A cancel that cannot be written in its budget answers the refusal the route was
+   already giving (`499 preview_cancelled` on disconnect, `503
+   preview_runtime_unavailable` at the deadline); the child then stops at its own
+   deadline.
+4. **No receipt or audit row.** The durable trace is the admission row and the preview
+   row; `expire_preparations` sweeps both.
+5. **The payload clear is published with every refusal.** Release clears the payload and
+   commits that clear whatever it answers: withheld outcomes, a disabled capability, lost
+   authority, a workspace or principal mismatch, an expired credential and a stored
+   payload that fails strict decoding (`500 preview_internal_error`). A release
+   transaction that times out commits nothing, so its payload stays until the sweep, as
+   does the payload of a preview whose child finished before a disconnect or the
+   deadline cancelled it.
+
+Membership lost while the child runs answers the same generic `404 {"code":
+"not_found"}` as membership lost at admission or release.

@@ -18,8 +18,10 @@ class RefusalKind(StrEnum):
     TOO_LARGE = "too_large"
     PRECONDITION_REQUIRED = "precondition_required"
     RATE_LIMITED = "rate_limited"
+    CLIENT_CLOSED = "client_closed"
     FAILED = "failed"
     UNAVAILABLE = "unavailable"
+    DEADLINE_EXCEEDED = "deadline_exceeded"
 
 
 _STATUS = {
@@ -32,8 +34,10 @@ _STATUS = {
     RefusalKind.TOO_LARGE: 413,
     RefusalKind.PRECONDITION_REQUIRED: 428,
     RefusalKind.RATE_LIMITED: 429,
+    RefusalKind.CLIENT_CLOSED: 499,
     RefusalKind.FAILED: 500,
     RefusalKind.UNAVAILABLE: 503,
+    RefusalKind.DEADLINE_EXCEEDED: 504,
 }
 
 

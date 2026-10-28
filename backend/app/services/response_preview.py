@@ -4,7 +4,7 @@ import json
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from fastapi import HTTPException
+from pydantic import ValidationError
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
@@ -12,10 +12,11 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.core.authorization import (
     active_workspace,
+    assert_command_credential_current,
     assert_live_workspace_authority,
-    workspace_not_found,
 )
 from app.core.capabilities import require_capability_enabled
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
@@ -36,15 +37,34 @@ from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
-from app.services.scientific_admission import admit_preparation
+from app.services.scientific_admission import AdmissionRefused, admit_preparation
 
 _POLICY = FAMILY_POLICIES["preview"]
+_REFUSAL_KINDS = {
+    "preview_deadline_exceeded": RefusalKind.DEADLINE_EXCEEDED,
+    "preview_runtime_unavailable": RefusalKind.UNAVAILABLE,
+    "preview_input_limit": RefusalKind.TOO_LARGE,
+    "preview_payload_too_large": RefusalKind.TOO_LARGE,
+    "preview_cancelled": RefusalKind.CLIENT_CLOSED,
+    "preview_capability_disabled": RefusalKind.CONFLICT,
+    "preview_plan_changed": RefusalKind.CONFLICT,
+    "preview_context_changed": RefusalKind.CONFLICT,
+    "preview_catalogue_changed": RefusalKind.CONFLICT,
+    "preview_containment_unproven": RefusalKind.UNAVAILABLE,
+}
 
 
-def _conflict(code: str) -> HTTPException:
-    return HTTPException(
-        409, detail={"code": code}, headers=NO_STORE
-    )
+class PreviewBusy(Refusal):
+    """A preview transaction hit its lock, statement or total bound and wrote nothing."""
+
+    def __init__(self) -> None:
+        super().__init__(
+            RefusalKind.UNAVAILABLE, "preview_busy", headers={**NO_STORE, "Retry-After": "1"}
+        )
+
+
+def _conflict(code: str) -> Refusal:
+    return Refusal(RefusalKind.CONFLICT, code, headers=NO_STORE)
 
 
 def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: UUID) -> None:
@@ -67,12 +87,12 @@ def _visible_run(db: Session, workspace_id: UUID, experiment_id: UUID, run_id: U
         )
     )
     if found is None:
-        raise workspace_not_found()
+        raise NotVisible()
 
 
 def _visible_instance(db: Session, model, identity: UUID, run_id: UUID) -> None:
     if db.scalar(select(model.id).where(model.id == identity, model.run_id == run_id)) is None:
-        raise workspace_not_found()
+        raise NotVisible()
 
 
 def check_preview_visibility(
@@ -122,20 +142,24 @@ def admit_preview(
     would refuse for the same reason.
 
     Raises:
-        AdmissionRefused: The workspace or principal preparation limits are exhausted.
-        HTTPException: The active plan is absent or does not cover this specification.
+        Refusal: 429 when the workspace or principal preparation limits are exhausted, or
+            409 when the active plan is absent or does not cover this specification.
     """
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
     moment = now or utc_now()
-    admission = admit_preparation(
-        db,
-        workspace_id=workspace_id,
-        principal_id=actor.id,
-        ttl_seconds=_POLICY.wall_deadline_seconds,
-        now=moment,
-    )
+    try:
+        admission = admit_preparation(
+            db,
+            workspace_id=workspace_id,
+            principal_id=actor.id,
+            ttl_seconds=_POLICY.wall_deadline_seconds,
+            now=moment,
+        )
+    except AdmissionRefused as exc:
+        fields = {key: value for key, value in exc.detail.items() if key != "code"}
+        raise Refusal(RefusalKind.RATE_LIMITED, exc.code, headers=NO_STORE, **fields) from exc
     plan = active_plan(db)
     if plan is None:
         raise _conflict("preview_plan_changed")
@@ -207,7 +231,9 @@ def release_preview_payload(
     withheld: an unproven preview may still be reading, and its result is not evidence.
 
     Raises:
-        HTTPException: The responses capability or the caller's live authority is gone.
+        HTTPException: The responses capability or the caller's live authority is gone, or
+            the credential expired before publication.
+        Refusal: The stored payload no longer decodes strictly.
     """
     preview = db.execute(
         select(ScientificPreviewAttempt)
@@ -236,31 +262,28 @@ def release_preview_payload(
     require_capability_enabled("responses")
     assert_live_workspace_authority(db, actor, "scientist")
     if active_workspace(actor).id != preview.workspace_id or actor.id != preview.principal_id:
-        raise workspace_not_found()
-    plan = active_plan(db)
+        raise NotVisible()
+    plan = active_plan(db, lock=True)
     if plan is None or plan.registration.id != preview.plan_registration_id:
         return None, "preview_plan_changed"
-    # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
-    # timestamps as strings, which a strict model rejects.
-    return ResponsePreview.model_validate_json(json.dumps(payload)), None
+    try:
+        # Strict decoding from JSON, not from the driver's dict: JSONB gives back UUIDs and
+        # timestamps as strings, which a strict model rejects.
+        released = ResponsePreview.model_validate_json(json.dumps(payload))
+    except ValidationError as exc:
+        raise preview_refusal("preview_internal_error") from exc
+    assert_command_credential_current(actor)
+    return released, None
 
 
-def preview_refusal(code: str) -> HTTPException:
-    """Map a closed preview refusal to its status and safe body."""
-    status = {
-        "preview_deadline_exceeded": 504,
-        "preview_runtime_unavailable": 503,
-        "preview_busy": 503,
-        "preview_input_limit": 413,
-        "preview_payload_too_large": 413,
-        "preview_cancelled": 499,
-        "preview_authority_revoked": 403,
-        "preview_capability_disabled": 409,
-        "preview_plan_changed": 409,
-        "preview_context_changed": 409,
-        "preview_catalogue_changed": 409,
-        "preview_containment_unproven": 503,
-    }.get(code, 500)
-    return HTTPException(
-        status, detail={"code": code}, headers=NO_STORE
-    )
+def preview_refusal(code: str) -> Refusal:
+    """Map a closed preview refusal to its status and safe body.
+
+    Authority lost while the child ran is the same generic not-found the route answers
+    when it finds the membership gone itself.
+    """
+    if code == "preview_authority_revoked":
+        return NotVisible()
+    if code == "preview_busy":
+        return PreviewBusy()
+    return Refusal(_REFUSAL_KINDS.get(code, RefusalKind.FAILED), code, headers=NO_STORE)
