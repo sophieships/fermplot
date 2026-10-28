@@ -15,6 +15,7 @@ from tests.unit_resolution_support import (
     mapping_for,
     normalized_rows,
     prepare_ingest_env,
+    run_data_admission,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
@@ -25,21 +26,6 @@ FUZZY_HEADER = "Glucosee (mg/L)"
 @pytest.fixture
 def api_key(requires_postgres, monkeypatch, tmp_path):
     return prepare_ingest_env(monkeypatch, tmp_path)
-
-
-def _exclusions(client, api_key, run_id):
-    response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-        headers={"X-Api-Key": api_key},
-    )
-    assert response.status_code == 200, response.text
-    data = response.json()
-    values = {row["variable_name"]: row["values"] for row in data["variables"]}
-    exclusions = [
-        (row["variable_name"], row["ineligibility_reason"], row["count"])
-        for row in data["eligibility_exclusions"]
-    ]
-    return values, exclusions
 
 
 def _reasons(run_id):
@@ -81,7 +67,7 @@ def test_an_exact_match_is_admitted_without_confirmation(api_key, client):
         "exact",
         False,
     )
-    assert _exclusions(client, api_key, run_id) == ({"glucose": [1.0]}, [])
+    assert run_data_admission(client, api_key, run_id) == ({"glucose": [1.0]}, [])
 
 
 def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(api_key, client):
@@ -93,7 +79,7 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(api_key, client):
     with SessionLocal() as db:
         assert db.get(MeasurementType, mapping.measurement_type_id).code == "glucose"
     assert (mapping.resolution_method, mapping.is_confirmed) == ("fuzzy", False)
-    assert _exclusions(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
+    assert run_data_admission(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
 
     confirmed = client.post(
         f"/api/metric-mappings/{mapping.id}/confirm",
@@ -101,10 +87,10 @@ def test_a_fuzzy_match_waits_for_confirmation_and_a_reprocess(api_key, client):
         headers=keyed({"X-Api-Key": api_key}),
     )
     assert confirmed.status_code == 200, confirmed.text
-    assert _exclusions(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
+    assert run_data_admission(client, api_key, run_id) == ({}, [("glucose", "mapping_unconfirmed", 1)])
 
     _reprocess(client, api_key, detail["data_source_id"])
-    assert _exclusions(client, api_key, run_id) == ({"glucose": [1.0]}, [])
+    assert run_data_admission(client, api_key, run_id) == ({"glucose": [1.0]}, [])
 
 
 @pytest.mark.parametrize(("confirmed", "expected"), [(False, "mapping_unconfirmed"), (True, None)])

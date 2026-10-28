@@ -10,7 +10,13 @@ from app.models.domain import MeasurementNormalized, MeasurementType, Unit, Unit
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from tests.unit_resolution_support import create_run, ingest, normalized_rows, prepare_ingest_env
+from tests.unit_resolution_support import (
+    create_run,
+    ingest,
+    normalized_rows,
+    prepare_ingest_env,
+    run_data_admission,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -47,21 +53,6 @@ def _activate(absent_unit: str) -> None:
         db.commit()
 
 
-def _read(client, api_key, run_id):
-    response = client.get(
-        f"/api/runs/{run_id}/data?series_representation=acquisition-v1",
-        headers={"X-Api-Key": api_key},
-    )
-    assert response.status_code == 200, response.text
-    data = response.json()
-    values = {row["variable_name"]: row["values"] for row in data["variables"]}
-    exclusions = [
-        (row["variable_name"], row["ineligibility_reason"], row["count"])
-        for row in data["eligibility_exclusions"]
-    ]
-    return values, exclusions
-
-
 def _unconfirmed_fuzzy(run_id: str, column: str) -> None:
     with SessionLocal() as db:
         for row in normalized_rows(run_id, column):
@@ -78,11 +69,11 @@ def test_a_blank_ph_unit_with_an_exact_mapping_is_admitted_when_the_plan_adopts_
 ):
     run_id = create_run("blank-ph-adopted")
     ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run_id)
-    assert _read(client, api_key, run_id) == ({}, [("ph", "reported_unit_missing", 2)])
+    assert run_data_admission(client, api_key, run_id) == ({}, [("ph", "reported_unit_missing", 2)])
 
     _activate("adopt_canonical")
 
-    assert _read(client, api_key, run_id) == ({"ph": [6.8, 6.9]}, [])
+    assert run_data_admission(client, api_key, run_id) == ({"ph": [6.8, 6.9]}, [])
 
 
 def test_a_blank_ph_unit_from_an_unconfirmed_fuzzy_mapping_stays_unconfirmed(api_key, client):
@@ -92,7 +83,7 @@ def test_a_blank_ph_unit_from_an_unconfirmed_fuzzy_mapping_stays_unconfirmed(api
 
     _activate("adopt_canonical")
 
-    assert _read(client, api_key, run_id) == ({}, [("ph", "mapping_unconfirmed", 1)])
+    assert run_data_admission(client, api_key, run_id) == ({}, [("ph", "mapping_unconfirmed", 1)])
 
 
 def test_a_blank_unit_on_a_withhold_metric_stays_withheld(api_key, client):
@@ -101,4 +92,4 @@ def test_a_blank_unit_on_a_withhold_metric_stays_withheld(api_key, client):
 
     _activate("withhold")
 
-    assert _read(client, api_key, run_id) == ({}, [("ph", "reported_unit_missing", 1)])
+    assert run_data_admission(client, api_key, run_id) == ({}, [("ph", "reported_unit_missing", 1)])
