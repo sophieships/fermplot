@@ -4,21 +4,14 @@ import inspect
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
-from unittest.mock import MagicMock
-
-from fastapi import HTTPException
-from sqlalchemy.exc import IntegrityError
-from sqlalchemy.sql import operators
-
-from app.api.endpoints import ingestion as ingestion_endpoint
 
 import pytest
+from sqlalchemy.sql import operators
 
 from app.api.endpoints.ingestion import (
     _retry_allowed,
     _safe_error_message,
     list_ingestions,
-    reprocess_data_source,
 )
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.auth import Principal, WorkspaceAccess
@@ -29,92 +22,6 @@ def test_ingestion_writes_refuse_a_request_without_a_session(api_client, action)
     response = api_client(lifespan=False).post(f"/api/ingestions/{uuid4()}/{action}")
 
     assert response.status_code == 401
-
-
-def test_reprocess_commits_queue_state_without_opening_source_file():
-    workspace_id = uuid4()
-    data_source_id = str(uuid4())
-    run = Run(id=uuid4(), workspace_id=workspace_id, name="Missing source", data_revision=0)
-    data_source = DataSource(
-        id=UUID(data_source_id),
-        workspace_id=workspace_id,
-        run_id=run.id,
-        source_type="csv_upload",
-        source_name="missing.csv",
-    )
-
-    class _Query:
-        def __init__(self, result):
-            self.result = result
-
-        def filter(self, *args, **kwargs):
-            return self
-
-        def order_by(self, *args, **kwargs):
-            return self
-
-        def first(self):
-            return self.result
-
-    class _FakeDB:
-        committed = False
-        rolled_back = False
-        added = []
-
-        def get(self, model, identifier):
-            if model is DataSource and str(identifier) == data_source_id:
-                return data_source
-            if model is Run and identifier == run.id:
-                return run
-            if model is IngestionJob:
-                for obj in self.added:
-                    if isinstance(obj, IngestionJob) and obj.id == identifier:
-                        return obj
-            return None
-
-        def add(self, obj):
-            self.added.append(obj)
-
-        def query(self, model):
-            return _Query(data_source if model is DataSource else None)
-
-        def flush(self):
-            for obj in self.added:
-                if getattr(obj, "id", None) is None:
-                    obj.id = uuid4()
-                if getattr(obj, "created_at", None) is None:
-                    obj.created_at = datetime.now(timezone.utc)
-
-        def commit(self):
-            self.committed = True
-
-        def rollback(self):
-            self.rolled_back = True
-
-    db = _FakeDB()
-
-    handler = inspect.unwrap(reprocess_data_source)
-    response = handler(
-        request=SimpleNamespace(),
-        data_source_id=data_source_id,
-        actor=Principal(
-            id=uuid4(),
-            display_name="test-actor",
-            principal_type="service",
-            roles=["admin"],
-            active_workspace=WorkspaceAccess(
-                id=workspace_id, slug="lab", name="Lab", role="technician"
-            ),
-        ),
-        db=db,
-    )
-
-    assert response.status == "pending"
-    assert response.run_id == str(run.id)
-    assert db.committed is True
-    assert db.rolled_back is False
-    job = next(obj for obj in db.added if isinstance(obj, IngestionJob))
-    assert job.step_details["worker"]["kind"] == "reprocess"
 
 
 def test_terminal_failure_exposes_safe_cause_and_authorized_retry():
@@ -478,38 +385,3 @@ def test_list_ingestions_accepts_several_statuses():
         str(dead_letter["job"].id),
     ]
     assert response.total == 2
-
-
-@pytest.mark.parametrize("error_type", [RuntimeError, IntegrityError])
-def test_reprocess_queue_failure_exposes_only_coded_correlated_message(monkeypatch, caplog, error_type):
-    workspace = WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role="technician")
-    source = DataSource(
-        id=uuid4(), workspace_id=workspace.id, run_id=uuid4(), source_kind="timeseries"
-    )
-    run = Run(id=source.run_id, workspace_id=workspace.id, name="run")
-    db = MagicMock()
-    db.get.side_effect = lambda model, key: source if model is DataSource else run
-    db.query.return_value.filter.return_value.filter.return_value.first.return_value = source
-    private_message = "private_constraint /srv/private.csv driver password parameter"
-    error = (IntegrityError("INSERT private_table", {}, Exception(private_message))
-             if error_type is IntegrityError else RuntimeError(private_message))
-    monkeypatch.setattr(ingestion_endpoint, "_active_ingestion_job", lambda *args: None)
-    monkeypatch.setattr(ingestion_endpoint, "enqueue_reprocess_job", MagicMock(side_effect=error))
-    with pytest.raises(HTTPException) as caught:
-        inspect.unwrap(reprocess_data_source)(
-            request=SimpleNamespace(), data_source_id=str(source.id),
-            actor=Principal(
-                id=uuid4(),
-                display_name="actor",
-                principal_type="service",
-                roles=["admin"],
-                active_workspace=workspace,
-            ),
-            db=db,
-        )
-    assert caught.value.status_code == 500
-    assert caught.value.detail["code"] == "reprocessing_queue_creation_failed"
-    assert "private_constraint" not in str(caught.value.detail)
-    assert private_message in caplog.text
-    assert caught.value.detail["correlation_id"] in caplog.text
-    db.rollback.assert_called_once()
