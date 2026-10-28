@@ -969,3 +969,40 @@ pilot plan's `absent_unit` rule and the mapping writers in
 `app/api/endpoints/metric_mappings.py`, followed by a reprocess. The operator writer in
 "Historical scientific unit review (2026-09-05)" is the only writer of
 `metadata.scientific_unit_review`.
+
+## Access-request decisions are platform commands (2026-10-28)
+
+`POST /api/access-requests/{request_id}/approve` and `/decline`
+(`app/api/endpoints/access_requests.py`, with the flush-only service
+`app/services/access_requests.py`) are global writers. They run on the platform command
+rule with no serializer and no receipt. The exactly-once key is the request's own
+`pending` to `approved` or `declined` claim, a conditional `UPDATE`: a repeated approval
+answers `409 email_already_exists`, because the email check runs before the claim, and
+any decision after a decline answers `409 access_request_not_pending`. Neither writes a
+row.
+
+Inside the command, approval loads the request, claims it, creates the password-less
+user, its workspace and memberships, any platform-admin grant and any default
+retained-storage budget, mints the invite, and stages its identity audit rows with
+`strict=True`: account creation, the decision and the invite. Decline claims the request
+and stages the decision row with `strict=True`. An audit failure or an
+`audit_chain_head` timeout therefore rolls the decision back whatever `AUDIT_STRICT`
+says. The serialized response, the profile read and the invite URL are built after the
+commit, outside the budget, and the invite email is queued after the commit. A failed
+email commits its own `notification` audit row afterwards, apart from the decision.
+
+The decider must be a user: `decided_by_user_id` references `users`, so a service
+principal holding platform admin answers `403 platform_admin_required` and writes
+nothing. Under `AUTH_MODE=api_key`, where every principal is a service principal,
+decisions are unavailable. `AUTH_MODE=disabled` keeps admitting the registered
+development persona, which has no credential, when its `user_roles` grant is live.
+
+Refusals carry codes: `access_request_not_found`, `access_request_not_pending`,
+`email_already_exists`, `unknown_role` and `access_request_conflict`. Only an integrity
+failure from the account and workspace inserts is `access_request_conflict`; one raised
+later in the decision, for example while staging audit rows, answers `500`. Every
+refusal leaves the request pending, or as it was, with no row written.
+
+The decision audit rows are recorded under target type `access_request`, not `user` as
+the 2026-09-02 correction states. The account-creation and invite rows of an approval
+are under target type `user`.
