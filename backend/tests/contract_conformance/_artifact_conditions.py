@@ -102,10 +102,11 @@ def validation_case(study, example):
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
         return build("/api/artifacts/{artifact_id}/versions", b"\x80", artifact_id)
-    if example == "create-markdown-missing-citation":
+    if example in {"create-markdown-missing-citation", "preview-missing-citation"}:
         spec = _markdown_spec(uuid4())
         spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-        return build("/api/artifacts", {"spec": spec})
+        path = "/api/artifacts" if example == "create-markdown-missing-citation" else "/api/artifacts/preview"
+        return build(path, {"spec": spec})
     if example == "version-markdown-nul-title":
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
@@ -136,17 +137,20 @@ def validation_case(study, example):
         spec["query"]["condition_kind"] = None
         spec["query"]["factor_version_ids"] = [str(uuid4()), str(uuid4())]
         return build("/api/artifacts/preview", {"spec": spec})
-    if example in {"refresh-empty-field", "version-block-sort-with-legacy-direction"}:
+    if example in {"refresh-empty-field", "refresh-zero-preparation", "version-block-sort-with-legacy-direction", "version-block-sort-with-response"}:
         artifact_id = _created_artifact(study, _markdown_spec())
         headers["If-Match"] = study.etag(artifact_id)
-        if example == "refresh-empty-field":
+        if example in {"refresh-empty-field", "refresh-zero-preparation"}:
             path = "/api/artifacts/{artifact_id}/refresh"
-            body = {"": None}
+            body = {"": None} if example == "refresh-empty-field" else {"preparation": "0"}
         else:
             path = "/api/artifacts/{artifact_id}/versions"
             spec = _table_spec(study)
             spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
-            spec["query"]["direction"] = "desc"
+            if example == "version-block-sort-with-legacy-direction":
+                spec["query"]["direction"] = "desc"
+            else:
+                spec["query"]["sort_response_id"] = str(uuid4())
             body = {"spec": spec}
         return build(path, body, artifact_id)
     if example == "create-table-missing-experiment":
@@ -169,27 +173,10 @@ def validation_case(study, example):
         spec["query"]["condition_kind"] = None
         spec["query"]["factor_version_ids"] = [str(uuid4())]
         return build("/api/artifacts/preview", {"spec": spec})
-    if example in {"refresh-zero-preparation", "version-block-sort-with-response"}:
-        artifact_id = _created_artifact(study, _markdown_spec())
-        headers["If-Match"] = study.etag(artifact_id)
-        if example == "refresh-zero-preparation":
-            path = "/api/artifacts/{artifact_id}/refresh"
-            body = {"preparation": "0"}
-        else:
-            path = "/api/artifacts/{artifact_id}/versions"
-            spec = _table_spec(study)
-            spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
-            spec["query"]["sort_response_id"] = str(uuid4())
-            body = {"spec": spec}
-        return build(path, body, artifact_id)
     if example in {"create-kpi-condition", "create-kpi-recorded-condition"}:
         spec = _kpi_spec(study)
         spec["query"]["condition_kind"] = "recorded" if example == "create-kpi-recorded-condition" else "planned"
         return build("/api/artifacts", {"spec": spec})
-    if example == "preview-missing-citation":
-        spec = _markdown_spec(uuid4())
-        spec["blocks"][0]["content"] = [spec["blocks"][1]["content"].pop()]
-        return build("/api/artifacts/preview", {"spec": spec})
     if example in {"preview-empty-factors", "preview-factor-sort-without-condition"}:
         spec = _table_spec(study)
         if example == "preview-empty-factors":
