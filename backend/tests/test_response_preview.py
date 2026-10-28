@@ -3,7 +3,6 @@
 import os
 import threading
 from contextlib import nullcontext
-from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import monotonic
 from types import SimpleNamespace
@@ -39,7 +38,7 @@ from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
 )
-from app.services import response_preview, response_preview as service
+from app.services import response_preview as service
 from app.services.response_preview import cancel_preview, preview_refusal, release_preview_payload
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import (
@@ -50,7 +49,7 @@ from app.services.scientific_admission import (
 )
 from app.services.scientific_methods import Outcome
 from app.workers import preview_child, preview_supervisor
-from app.workers.preview_child import _read_bounded_line, run_preview
+from app.workers.preview_child import _read_bounded_line
 from app.workers.preview_control import (
     PreviewGuard,
     claim_next_preview,
@@ -68,9 +67,12 @@ from tests.preview_fixtures import (
     _age_admissions,
     _claim_with_backend,
     _claim_with_child,
+    _consume,
+    _consume_on_first_poll,
     _post,
     _rows,
     previewable as previewable,
+    unanswered_budget as unanswered_budget,
 )
 from tests.response_fixtures import _spec, clock_after, responses as responses
 
@@ -106,15 +108,6 @@ def _claim(seconds: float = 10, *, now: datetime | None = None) -> PreviewClaim:
         run_id=uuid4(),
         deadline_at=(now or datetime.now(timezone.utc)) + timedelta(seconds=seconds),
     )
-
-
-@pytest.fixture
-def unanswered_budget(monkeypatch) -> int:
-    """Shorten the budget a route waits out when no consumer ever claims its preview."""
-    monkeypatch.setattr(
-        response_preview, "_POLICY", replace(FAMILY_POLICIES["preview"], wall_deadline_seconds=1)
-    )
-    return 1
 
 
 def test_a_preview_can_never_report_itself_as_committed_or_carry_extra_identities():
@@ -862,39 +855,6 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
         assert held.backend_pid is not None and held.released_at is None
 
 
-def _consume(fixture, storage_root):
-    """Claim, evaluate and finalise one preview exactly as the real consumer does."""
-
-    url = str(fixture.engine.url.render_as_string(hide_password=False))
-    with Session(fixture.engine) as db:
-        claim = claim_next_preview(
-            db,
-            host=HostIdentity(uuid4(), 4026531836, uuid4()),
-            supervisor_pid=os.getpid(),
-            supervisor_start_ticks=0,
-        )
-    assert claim is not None
-    report = run_preview(
-        claim,
-        database_url=url,
-        storage_root=storage_root,
-        stop=threading.Event(),
-    )
-    prepared = report.outcome == "prepared"
-    with Session(fixture.engine) as db:
-        finalize_preview(
-            db,
-            preview_id=claim.preview_id,
-            token=claim.token,
-            code="prepared" if prepared else report.code,
-            payload=report.preview if prepared else None,
-            exit_confirmed=True,
-            backend_confirmed=True,
-        )
-        db.commit()
-    return claim, report
-
-
 def _be_the_consumer(fixture, storage_root):
     claim, report = _consume(fixture, storage_root)
     assert report.outcome == "prepared", report
@@ -995,17 +955,6 @@ def test_a_child_that_exits_without_a_report_is_classified_by_the_original_deadl
         _claim(seconds=remaining, now=FROZEN_NOW),
     )
     assert outcome == (None, expected)
-
-
-def _consume_on_first_poll(monkeypatch, fixture, storage_root) -> None:
-    consumed = []
-
-    def poll(db, preview_id, token):
-        if not consumed:
-            consumed.append(_consume(fixture, storage_root))
-        return service.preview_terminal_reason(db, preview_id, token)
-
-    monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
 
 
 @pytest.mark.integration

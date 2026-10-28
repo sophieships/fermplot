@@ -5,8 +5,12 @@ preview fixture and the helpers that stand in for a consumer live here and are i
 by every suite that drives a preview.
 """
 
+import os
 import subprocess
 import sys
+import threading
+from contextlib import contextmanager
+from dataclasses import replace
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -14,10 +18,15 @@ import pytest
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
-from app.models.domain import ScientificPreviewAttempt
+from app.core.attempt_policies import FAMILY_POLICIES
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
+from app.models.domain import ScientificPreviewAttempt, WorkspaceMembership
 from app.schemas.response_preview import ResponsePreviewRequest
+from app.services import response_preview as service
 from app.services.response_preview import admit_preview
-from app.workers.process_identity import process_start_ticks
+from app.workers.preview_child import run_preview
+from app.workers.preview_control import claim_next_preview, finalize_preview
+from app.workers.process_identity import HostIdentity, process_start_ticks
 
 from tests.response_fixtures import _activate_plan, _experiment_with_runs, _spec
 
@@ -114,7 +123,7 @@ def _post(fixture, run_id=None, spec=None, experiment_id=None):
 
 def _rows(engine, model):
     with Session(engine) as db:
-        return db.scalar(select(func.count(model.id)))
+        return db.scalar(select(func.count()).select_from(model))
 
 
 def _admit(fixture, count=1) -> None:
@@ -133,3 +142,84 @@ def _admit(fixture, count=1) -> None:
                 ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
             )
         db.commit()
+
+
+@pytest.fixture
+def unanswered_budget(monkeypatch) -> int:
+    """Shorten the budget a route waits out when no consumer ever claims its preview."""
+    monkeypatch.setattr(
+        service, "_POLICY", replace(FAMILY_POLICIES["preview"], wall_deadline_seconds=1)
+    )
+    return 1
+
+
+def _consume(fixture, storage_root, *, exit_confirmed=True):
+    """Claim, evaluate and finalise one preview exactly as the real consumer does."""
+
+    url = str(fixture.engine.url.render_as_string(hide_password=False))
+    with Session(fixture.engine) as db:
+        claim = claim_next_preview(
+            db,
+            host=HostIdentity(uuid4(), 4026531836, uuid4()),
+            supervisor_pid=os.getpid(),
+            supervisor_start_ticks=0,
+        )
+    assert claim is not None
+    report = run_preview(
+        claim,
+        database_url=url,
+        storage_root=storage_root,
+        stop=threading.Event(),
+    )
+    prepared = report.outcome == "prepared"
+    with Session(fixture.engine) as db:
+        finalize_preview(
+            db,
+            preview_id=claim.preview_id,
+            token=claim.token,
+            code="prepared" if prepared else report.code,
+            payload=report.preview if prepared else None,
+            exit_confirmed=exit_confirmed,
+            backend_confirmed=True,
+        )
+        db.commit()
+    return claim, report
+
+
+def _consume_on_first_poll(monkeypatch, fixture, storage_root, *, then=None, **consume) -> None:
+    """Be the consumer on the route's first poll, then run ``then`` before it reads the outcome."""
+    consumed = []
+
+    def poll(db, preview_id, token):
+        if not consumed:
+            consumed.append(_consume(fixture, storage_root, **consume))
+            if then is not None:
+                then()
+        return service.preview_terminal_reason(db, preview_id, token)
+
+    monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
+
+
+def _set_membership(engine, *, active: bool) -> None:
+    with Session(engine) as db:
+        db.query(WorkspaceMembership).filter(
+            WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+            WorkspaceMembership.user_id == DEVELOPER_USER_ID,
+        ).update({"is_active": active})
+        db.commit()
+
+
+@contextmanager
+def _holding(engine, statement: str, **parameters):
+    """Hold the locks ``statement`` takes in another session until the block exits."""
+    with Session(engine) as holder:
+        holder.execute(text(statement), parameters)
+        try:
+            yield holder
+        finally:
+            holder.commit()
+
+
+def _only_preview(engine) -> ScientificPreviewAttempt:
+    with Session(engine) as db:
+        return db.scalars(select(ScientificPreviewAttempt)).one()
