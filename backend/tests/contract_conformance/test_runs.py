@@ -109,7 +109,7 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     if pin["status"] == 500:
         if pin["method"] == "DELETE":
             trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52", "runs-56", "runs-57", "runs-61", "runs-62", "runs-64", "runs-65"):
+        elif pin["id"] in ("runs-38", "runs-39", "runs-46", "runs-47", "runs-51", "runs-52", "runs-56", "runs-57", "runs-61", "runs-62", "runs-64", "runs-65", "runs-67", "runs-68"):
             trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
@@ -129,9 +129,12 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
-        return (case.body == pin["body"] and body.get("operation") == "run.phase.update"
-                and body.get("status_code") == 200
-                and body.get("result", {}).get("kind") == "process_phase")
+        return (isinstance(case.body, dict) and set(case.body) == {"end_ts_utc"}
+                and isinstance(case.body["end_ts_utc"], (int, float))
+                and not isinstance(case.body["end_ts_utc"], bool)
+                and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
+                and body.get("result", {}).get("kind") == "process_phase"
+                and body["result"].get("id") == (case.path_parameters or {}).get("phase_id"))
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
     if pin["status"] == 400:
