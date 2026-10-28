@@ -15,14 +15,15 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.screening_fixtures import _commit, _culture_csv, _mapping, _preview, _publish, _study
+from tests.upload_fixtures import PLAIN_CSV, _upload_capacity
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="screening") + operations(tag="upload")
 
 
 @pytest.fixture
-def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_station_zip, write_csv):
-    """Retain a real plate preview and upload both supported source containers."""
+def upload_environment(series_study, authed_client, monkeypatch, tmp_path):
+    """Configure retained storage through the shared upload capacity helper."""
     import magic
 
     import app.api.endpoints.upload as upload
@@ -33,7 +34,14 @@ def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_sta
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     monkeypatch.setattr(upload_storage, "DEFAULT_UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setattr(upload, "UPLOAD_STORAGE_DIR", tmp_path)
-    client = authed_client(series_study)
+    _upload_capacity(series_study.engine, tmp_path)
+    return authed_client(series_study)
+
+
+@pytest.fixture
+def screening_world(series_study, upload_environment):
+    """Retain independent previewed and published plate imports."""
+    client = upload_environment
     experiment_id = _study(series_study.engine, placements=["P1/A01"])
     preview = _preview(
         client, experiment_id, _culture_csv(["A01"]), _mapping(series_study.catalogue)
@@ -51,7 +59,14 @@ def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_sta
     assert accepted.status_code == 202, accepted.text
     outcome = _publish(series_study.engine)
     assert outcome.state == "published", outcome
-    csv_path = write_csv("timestamp,temperature\n2026-01-01T00:00:00Z,25\n")
+    return client, experiment_id, body, published_body
+
+
+@pytest.fixture
+def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
+    """Upload real CSV and station ZIP sources independently of screening."""
+    client = upload_environment
+    csv_path = write_csv(PLAIN_CSV.decode())
     for path, kind, media in (
         (Path(csv_path), "timeseries", "text/csv"),
         (ambr_station_zip(), "ambr250_station", "application/zip"),
@@ -62,14 +77,19 @@ def screening_world(series_study, authed_client, monkeypatch, tmp_path, ambr_sta
             data={"file_kind": kind, "timezone": "UTC"},
         )
         assert response.status_code == 202, response.text
-    return client, experiment_id, body, published_body
+    return client
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
-def test_screening_upload(operation, series_study, screening_world, ids):
-    client, experiment_id, preview, published = screening_world
-    batch = published if operation.path.endswith("/result") else preview
-    identifiers = ids(series_study, experiment_id=experiment_id, batch_id=batch["batch_id"])
+def test_screening_upload(operation, series_study, upload_environment, ids, request):
+    client = upload_environment
+    identifiers = ids(series_study)
+    if "screening" in operation.definition.raw.get("tags", []):
+        client, experiment_id, preview, published = request.getfixturevalue("screening_world")
+        batch = published if operation.path.endswith("/result") else preview
+        identifiers = ids(series_study, experiment_id=experiment_id, batch_id=batch["batch_id"])
+    elif operation.path == "/api/upload":
+        client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
 
     def prepare(case, client):
