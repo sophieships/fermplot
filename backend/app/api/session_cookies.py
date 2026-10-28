@@ -2,26 +2,17 @@
 
 from __future__ import annotations
 
-import logging
 import os
 from uuid import UUID
 
 from fastapi import HTTPException, Response, status
 from fastapi.responses import JSONResponse
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from app.core.auth import (
-    AUTH_SERVICE_UNAVAILABLE_DETAIL,
-    JWT_ACCESS_COOKIE,
-    JWT_CHALLENGE,
-    AuthMode,
-    get_auth_mode,
-)
+from app.core.auth import JWT_ACCESS_COOKIE, JWT_CHALLENGE, AuthMode, get_auth_mode
+from app.core.identity_reads import identity_read
 from app.core.tokens import access_ttl, issue_access_token, refresh_ttl
 from app.models.domain import User
-
-logger = logging.getLogger(__name__)
 
 JWT_REFRESH_COOKIE = "fermplot_refresh"
 ACCESS_COOKIE_PATH = "/"
@@ -120,14 +111,9 @@ def find_user_by_email(db: Session, email: str) -> User | None:
     """Look up a sign-in candidate by its normalized email address.
 
     Raises:
+        AuthServiceBusy: If the read timed out.
         HTTPException: 503 if the identity store cannot be read.
     """
-    try:
+    with identity_read("Failed to resolve a sign-in candidate"):
         return db.query(User).filter(User.email == email).first()
-    except SQLAlchemyError:
-        logger.exception("Failed to resolve a sign-in candidate")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=AUTH_SERVICE_UNAVAILABLE_DETAIL,
-        ) from None
 

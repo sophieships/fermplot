@@ -5,11 +5,12 @@ from __future__ import annotations
 from collections.abc import Callable
 
 import pytest
-from sqlalchemy import update
+from sqlalchemy import text, update
 
 from app.core.clock import utc_now
 from app.db.database import SessionLocal
 from app.models.domain import User, UserSession
+from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
 from tests.factories.credentials import (
     INVALID_CREDENTIALS,
     INVALID_REFRESH,
@@ -24,6 +25,7 @@ from tests.factories.credentials import (
     cookie_headers,
     credential_client as credential_client,
     families,
+    held,
     recovery_token,
     redeem,
     refresh_with,
@@ -82,3 +84,14 @@ def test_credential_write_is_refused_when_the_account_is_deactivated_before_comm
     assert {family.id: family.current_token_id for family in families(user_id)} == family_tokens
     assert all(family.revoked_at is not None for family in families(user_id))
     assert audit_events(user_id) == []
+
+
+def test_delegated_principal_lookup_timeout_answers_delegated_authority_busy(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client)
+
+    with held(lambda db: db.execute(text("LOCK TABLE user_roles IN ACCESS EXCLUSIVE MODE"))):
+        response = client.get("/api/runs", headers=_bearer(secret))
+
+    assert coded(response) == (503, "delegated_authority_busy")
+    assert response.headers["Retry-After"] == "1"

@@ -25,8 +25,8 @@ from app.api.session_cookies import (
     set_session_cookies,
 )
 from app.core import mail
+from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL
 from app.core.auth import (
-    AUTH_SERVICE_UNAVAILABLE_DETAIL,
     _resolve_user_principal,
     resolve_workspace_context,
 )

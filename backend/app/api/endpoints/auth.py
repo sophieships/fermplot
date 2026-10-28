@@ -22,8 +22,8 @@ from app.api.session_cookies import (
     require_session_mode,
     set_session_cookies,
 )
+from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL
 from app.core.auth import (
-    AUTH_SERVICE_UNAVAILABLE_DETAIL,
     AuthMode,
     InactiveUserError,
     _load_token_user,
