@@ -47,13 +47,26 @@ const SAMPLE_ID = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const unitsResponse = [
-  { id: GRAMS_PER_LITRE_ID, symbol: 'g/L', name: 'Grams per litre', unit_type: 'concentration' },
-  { id: 'dddddddd-dddd-dddd-dddd-dddddddddddd', symbol: '%', name: 'Percent', unit_type: 'ratio' },
+  {
+    id: GRAMS_PER_LITRE_ID,
+    symbol: 'g/L',
+    name: 'Grams per litre',
+    unit_type: 'concentration',
+    base_unit_id: null,
+  },
+  {
+    id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+    symbol: '%',
+    name: 'Percent',
+    unit_type: 'ratio',
+    base_unit_id: null,
+  },
   {
     id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
     symbol: '1',
     name: 'Dimensionless',
     unit_type: 'dimensionless',
+    base_unit_id: null,
   },
 ];
 

@@ -24,7 +24,13 @@ vi.mock(
     ({
       unitsAPI: {
         list: vi.fn(async () => [
-          { id: GRAMS_PER_LITRE_ID, symbol: 'g/L', name: 'Grams per litre', unit_type: 'concentration' },
+          {
+            id: GRAMS_PER_LITRE_ID,
+            symbol: 'g/L',
+            name: 'Grams per litre',
+            unit_type: 'concentration',
+            base_unit_id: null,
+          },
         ]),
       },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>
