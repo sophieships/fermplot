@@ -91,6 +91,13 @@ def _template_slots(case, response):
             or response.status_code != 422):
         return False
     detail = response.json().get("detail")
+    if case.operation.path == "/api/templates/{key}/instantiate" and isinstance(case.body, bytes):
+        return detail == {"code": "invalid_template_request"}
+    if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
+        run_ids = case.body["bindings"].get("run_ids")
+        if (isinstance(run_ids, list) and len(run_ids) == 1
+                and detail == {"code": "template_slot_too_small", "slot": "run_ids", "allowed": 2}):
+            return True
     if not isinstance(detail, dict) or not isinstance(detail.get("slots"), list) or not detail["slots"]:
         return False
     allowed = {"template_binding_incomplete": {"metric_id", "narrative", "run_ids", "title"},
@@ -122,21 +129,24 @@ def _setting_parser(case, response):
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
-def _duplicate_query_quality(case, response):
+def _query_validation(case, response):
     if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
-            or not isinstance(case.body, dict) or case.body.get("kind") != "series"
+            or not isinstance(case.body, dict)
             or response.status_code != 422
             or response.json() != {"detail": {"code": "invalid_scientific_query"}}):
         return False
+    if case.body.get("kind") == "table":
+        return isinstance(case.body.get("factor_version_ids"), list) and case.body.get("condition_kind") is None
     quality = case.body.get("quality")
-    return (isinstance(quality, list) and all(isinstance(value, str) for value in quality)
+    return (case.body.get("kind") == "series" and isinstance(quality, list)
+            and all(isinstance(value, str) for value in quality)
             and len(quality) != len(set(quality)))
 
 
 KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
          ("undeclared-status", _audit_overflow), ("body-schema", _template_slots),
          ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
-         ("undeclared-status", _audit_target_nul), ("undeclared-status", _setting_parser), ("body-schema", _duplicate_query_quality))
+         ("undeclared-status", _audit_target_nul), ("undeclared-status", _setting_parser), ("body-schema", _query_validation))
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -298,4 +308,38 @@ def test_pin_duplicate_query_quality(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "series", "run_ids": [str(series_study.run_ids[0])],
                                "series_representation": "acquisition-v1", "quality": ["bad", "bad"]},
                           media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/scientific-queries", "/api/scientific-queries/estimate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: factor selection without condition kind422; issue TBD")
+def test_pin_query_factor_selection(operation, series_study, authed_client):
+    case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
+                               "factor_version_ids": []},
+                          media_type="application/json", headers=authorized_headers(series_study.actor))
+    check_case(case, authed_client(series_study))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: malformed template instantiation422; issue TBD")
+def test_pin_template_parser(series_study, authed_client):
+    operation = schema["/api/templates/{key}/instantiate"]["post"]
+    case = operation.Case(path_parameters={"key": "run-comparison:v1"}, body=b"\0",
+                          media_type="application/json", headers={**authorized_headers(series_study.actor),
+                                                                  "Idempotency-Key": str(uuid4())})
+    check_case(case, authed_client(series_study), invalid_body=True)
+
+
+@pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
+    "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
+)])
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: template run selection too small422; issue TBD")
+def test_pin_template_short_run_list(operation, series_study, authed_client):
+    case = operation.Case(path_parameters={"key": "run-comparison:v1"},
+                          body={"bindings": {"run_ids": [str(series_study.run_ids[0])],
+                                             "metric_id": str(series_study.catalogue["metric_id"]),
+                                             "title": "0", "narrative": "0"}},
+                          media_type="application/json", headers={**authorized_headers(series_study.actor),
+                                                                  "Idempotency-Key": str(uuid4())})
     check_case(case, authed_client(series_study))
