@@ -185,9 +185,9 @@ def test_assay_create_stores_the_canonical_value_and_bumps_the_revision(client, 
             "Unknown measurement type code: nothing",
         ),
         (
-            {"measurement_type_code": "glucose", "unit_symbol": "AU", "value_numeric": 1},
+            {"measurement_type_code": "glucose", "unit_symbol": "furlong", "value_numeric": 1},
             422,
-            {"code": "unknown_unit", "unit": "AU"},
+            {"code": "unknown_unit", "unit": "furlong"},
         ),
         (
             {"measurement_type_code": "glucose", "unit_symbol": "RPM", "value_numeric": 1},

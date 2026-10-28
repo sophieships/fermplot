@@ -39,7 +39,7 @@ TEMPERATURE = "01/Temperature ( deg C) 723D3D8724C9547CED46278DE940191323BD8CAE.
 PH = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
 DO = "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv"
 OUR = "01/OUR (simple) (mmol per L per h) REDACTED.all.csv"
-CANONICAL_UNITS = {"temperature": "C", "ph": "1", "do": "%"}
+CANONICAL_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 
 
 @pytest.fixture
@@ -136,11 +136,11 @@ def test_the_default_channels_import_and_temperature_plots_under_its_source_name
     assert {
         key: mapping_for(run_id, _token(member, key)).unit_resolution
         for member, key in ((PH, PH_KEY), (DO, DO_KEY))
-    } == {PH_KEY: "explicit_unresolved", DO_KEY: "explicit_unresolved"}
-    assert curated_codes(run_id) == {"temperature"}
+    } == {PH_KEY: "resolved", DO_KEY: "explicit_unresolved"}
+    assert curated_codes(run_id) == {"temperature", "ph"}
 
     plotted = _run_data(client, ingest_env, run_id)
-    assert set(plotted) == {"temperature"}
+    assert set(plotted) == {"temperature", "ph"}
     assert plotted["temperature"]["variable_display_name"] == TEMPERATURE_KEY
     assert plotted["temperature"]["original_point_count"] == 298
 
@@ -178,20 +178,19 @@ def test_every_segment_carries_the_descriptor_of_its_member(ingest_env, client, 
     ]
 
 
-def test_ph_and_do_curate_once_their_units_are_confirmed_and_the_source_reprocessed(
+def test_do_curates_once_its_unit_is_confirmed_and_the_source_reprocessed(
     ingest_env, client, ambr_station_zip
 ):
     run_id = create_run("ambr-confirm-units")
     detail = _import(client, ingest_env, ambr_station_zip(), run_id)
 
-    for member, key, unit in ((PH, PH_KEY, "1"), (DO, DO_KEY, "%")):
-        mapping = mapping_for(run_id, _token(member, key))
-        response = client.patch(
-            f"/api/metric-mappings/{mapping.id}",
-            json={"unit_symbol": unit, "confirm": True},
-            headers=keyed({"X-Api-Key": ingest_env}),
-        )
-        assert response.status_code == 200, response.text
+    mapping = mapping_for(run_id, _token(DO, DO_KEY))
+    response = client.patch(
+        f"/api/metric-mappings/{mapping.id}",
+        json={"unit_symbol": "%", "confirm": True},
+        headers=keyed({"X-Api-Key": ingest_env}),
+    )
+    assert response.status_code == 200, response.text
 
     response = client.post(
         f"/api/ingestions/{detail['data_source_id']}/reprocess",
