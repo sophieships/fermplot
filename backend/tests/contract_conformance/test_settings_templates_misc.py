@@ -239,7 +239,7 @@ def test_pin_incomplete_template(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["get"]) for path in (
     "/api/audit-logs", "/api/workspace-audit-logs",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance audit target_id NUL returns500; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1682: audit target_id NUL returns500")
 def test_pin_audit_target_nul(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"target_id": "\0"}, headers=authorized_headers(actor))
@@ -249,7 +249,7 @@ def test_pin_audit_target_nul(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance missing series run404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1573: undeclared missing series run404")
 def test_pin_missing_query_run(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "series", "run_ids": [str(uuid4())],
                                "series_representation": "acquisition-v1"},
@@ -257,7 +257,7 @@ def test_pin_missing_query_run(operation, series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance setting malformed JSON400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1561: undeclared malformed JSON400")
 def test_pin_setting_parser(series_study, authed_client):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
@@ -269,7 +269,7 @@ def test_pin_setting_parser(series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/templates/{key}/preview", "/api/templates/{key}/instantiate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance unknown template slot422 schema; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1594: unknown template slot422 response schema")
 def test_pin_unknown_template_slot(operation, series_study, authed_client):
     case = operation.Case(path_parameters={"key": "run-comparison:v1"},
                           body={"bindings": {"experiment_id": str(uuid4())}},
