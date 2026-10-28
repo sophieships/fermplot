@@ -46,7 +46,7 @@ from app.services.curation_errors import (
 )
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
 
 SOURCE_CSV = "Time (h),Glucose (g/L),OD 600,pH\n0,13.0,0.10,7.0\n2,15.0,0.25,6.8\n"
@@ -1185,7 +1185,7 @@ def test_failed_remap_reprocess_keeps_internal_exception_text_private(
         "column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity",
     }
     if operation == "reverse":
-        applied = client.post(remap_path, json=remap_body, headers=headers)
+        applied = client.post(remap_path, json=remap_body, headers=keyed(headers))
         assert applied.status_code == 200, applied.text
         path, body = (
             f"/api/curation/actions/{applied.json()['id']}/reverse",
@@ -1199,7 +1199,7 @@ def test_failed_remap_reprocess_keeps_internal_exception_text_private(
 
     with monkeypatch.context() as fault:
         fault.setattr(IngestionPipeline, "reprocess", fail_reprocess)
-        response = client.post(path, json=body, headers=headers)
+        response = client.post(path, json=body, headers=keyed(headers))
 
     assert response.status_code == 500
     assert response.json()["detail"]["status"] == "failed"

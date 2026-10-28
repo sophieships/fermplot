@@ -317,15 +317,16 @@ versioning rules: `docs/contracts/metric-identity.md`.
 
 `GET /api/runs/{run_id}/metric-mappings`, `GET /api/data-sources/{id}/metric-mappings`,
 `PATCH /api/metric-mappings/{id}` (choose an existing `MeasurementType.code` and `Unit`),
-`POST /api/metric-mappings/{id}/confirm`. Confirmed mappings survive reprocessing.
+`POST /api/metric-mappings/{id}/confirm`. Both writes take a technician and
+`Idempotency-Key`. Confirmed mappings survive reprocessing.
 
 `/api/curation/measurements/{mark-invalid,mark-suspect,restore-quality,deviation-note}`,
 `/api/curation/measurements/{id}/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
 `/api/curation/data-sources/{id}/columns/remap-metric`,
 `/api/curation/actions/{id}/reverse`, `GET /api/runs/{run_id}/curation-actions`, and
 `GET /api/runs/{run_id}/curation-metrics` (the run's metrics with curatable rows). All
-mutations go through `CorrectionService`; remaps update the mapping and reprocess the
-data source. Rules: `docs/contracts/measurement-rw.md`.
+mutations take a scientist and `Idempotency-Key` and go through `CorrectionService`;
+remaps update the mapping and reprocess the data source. Rules: `docs/contracts/measurement-rw.md`.
 
 ### Analysis
 

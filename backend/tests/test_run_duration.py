@@ -5,7 +5,7 @@ import pytest
 from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
 from app.models.domain import Measurement, Run
-from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
 
@@ -49,7 +49,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
         response = client.post(
             f"/api/curation/measurements/{route}",
             json={"measurement_ids": [ids[hour]], "reason": "Probe drift"},
-            headers=headers,
+            headers=keyed(headers),
         )
         assert response.status_code == 200, response.text
         actions[route] = response.json()["id"]
@@ -91,7 +91,7 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     reversed_invalid = client.post(
         f"/api/curation/actions/{actions['mark-invalid']}/reverse",
         json={"reason": "Probe was fine"},
-        headers=headers,
+        headers=keyed(headers),
     )
     assert reversed_invalid.status_code == 200, reversed_invalid.text
     restored = client.get(f"/api/runs/{relative_run}", headers=headers)

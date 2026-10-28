@@ -17,6 +17,7 @@ from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
 )
 
@@ -77,7 +78,7 @@ def test_curation_write_is_refused_when_membership_is_removed_before_commit(
         overrides={require_workspace_scientist: _membership_removed_after_admission},
         client=client,
     )
-    response = client.post(path, json=body, headers=headers)
+    response = client.post(path, json=body, headers=keyed(headers))
 
     assert response.status_code == 404, response.text
     assert response.json() == {"detail": {"code": "not_found"}}

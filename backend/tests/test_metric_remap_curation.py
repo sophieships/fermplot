@@ -1,6 +1,7 @@
 """Tests for remap_metric curation actions."""
 
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
@@ -17,6 +18,7 @@ from app.models.domain import (
     Unit,
 )
 from tests.db_doubles import FakePipeline, FakeRemapSession
+from tests.unit_resolution_support import keyed
 
 
 @pytest.fixture(autouse=True)
@@ -132,11 +134,9 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api
     from app.api.endpoints import curation
 
     FakeCorrectionService.instances = []
-    db = SimpleNamespace(
-        commit=lambda: None,
-        rollback=lambda: None,
-        query=lambda _model: SimpleNamespace(filter=lambda *_criteria: []),
-    )
+    db = MagicMock()
+    db.query.return_value.filter.return_value.__iter__.return_value = iter([])
+    db.query.return_value.filter.return_value.first.return_value = None
     monkeypatch.setattr(curation, "CorrectionService", FakeCorrectionService)
     monkeypatch.setattr(
         curation,
@@ -155,6 +155,7 @@ def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api
             "unit_symbol": "AU",
             "reason": "Column review",
         },
+        headers=keyed({}),
     )
 
     assert response.status_code == 200
