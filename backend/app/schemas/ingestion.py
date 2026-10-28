@@ -38,6 +38,7 @@ class IngestionJobDetail(BaseModel):
     safe_error_message: Optional[str] = None
     retry_allowed: bool = False
     result: Optional["IngestionResult"] = None
+    curation_action_id: str | None = None
     job_attempt: int = 0
     last_error_at: Optional[datetime] = None
     started_at: Optional[datetime] = None

@@ -43,6 +43,7 @@ from app.workers.ingestion import (
     IngestionWorker,
     enqueue_reprocess_job,
     processed_row_count,
+    single_attempt_job,
 )
 
 router = APIRouter(dependencies=[Depends(require_auth)])
@@ -90,7 +91,7 @@ def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
     """Return whether a terminal failure can be explicitly retried here."""
     if job.status not in TERMINAL_FAILURE_STATUSES or not _principal_can_retry(principal):
         return False
-    return policy_for(_error_code(job)).operator_retry
+    return policy_for(_error_code(job)).operator_retry and not single_attempt_job(job)
 
 
 def _job_detail(
@@ -117,6 +118,7 @@ def _job_detail(
         safe_error_message=_safe_error_message(job),
         retry_allowed=_retry_allowed(job, principal),
         result=result,
+        curation_action_id=(job.step_details or {}).get("worker", {}).get("curation_action_id"),
         job_attempt=getattr(job, "job_attempt", 0) or 0,
         last_error_at=getattr(job, "last_error_at", None),
         started_at=job.started_at,

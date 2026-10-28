@@ -5,13 +5,14 @@ from __future__ import annotations
 from collections.abc import Callable
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from pydantic import BaseModel
-from sqlalchemy import func, text
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
-from app.api.command_routes import run_scoped_command
+from app.api.command_routes import command_receipt, run_scoped_command
 from app.api.endpoints.data import curation_rows_query
+from app.api.ingestion_queue import refuse_active_generation, run_queue_command
 from app.core.authorization import (
     active_workspace,
     require_workspace_scientist,
@@ -20,16 +21,15 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
-from app.core.digests import ASCII_SPACED, canonical_digest, sha256_hex, signed_lock_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
     AuditAction,
-    AuditLog,
     CurationAction,
     IngestionJob,
     Measurement,
     MeasurementType,
+    MetricMapping,
     Run,
     TargetType,
 )
@@ -38,6 +38,8 @@ from app.schemas.auth import Principal
 from app.schemas.curation import (
     CurationActionListResponse,
     CurationActionResponse,
+    CurationJobReceiptRead,
+    CurationJobResultRead,
     CurationMetric,
     CurationMetricListResponse,
     CurationMutationResponse,
@@ -48,12 +50,14 @@ from app.schemas.curation import (
     MetricRemapRequest,
     ReverseActionRequest,
 )
-from app.services.audit_context import AuditContext
-from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
-from app.services.correction_service import CorrectionService
-from app.services.curation_errors import (
-    CurationConflictError, CurationError, RemapMetricError, SynchronousRemapError,
+from app.services.command_receipts import (
+    CommandContext,
+    CommandOutcome,
+    CommandRequest,
+    CommandResult,
 )
+from app.services.correction_service import CorrectionService
+from app.services.curation.remap_handler import RemapTarget
 from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
@@ -165,99 +169,97 @@ def _run_curation_command(
         minimum_role="scientist",
         capability=None,
     )
+    return _curation_answer(db, response, outcome, written)
+
+
+def _curation_answer(
+    db: Session,
+    response: Response,
+    outcome: CommandOutcome,
+    written: list[CurationActionResponse],
+) -> CurationActionResponse:
+    """Answer a committed correction, or a replayed one as it now stands."""
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
     if outcome.replayed:
         return _replayed_response(db, outcome.receipt.result_id)
     return written[0]
 
 
-def _execute_remap_request(
+def _queued_job(
+    db: Session, context: CommandContext, job: IngestionJob, kind: str
+) -> CommandResult:
+    """Stage the strict audit row of a queued remap job and name it on the receipt."""
+    log_event(
+        db,
+        ctx=context.audit,
+        action=AuditAction.CREATE,
+        target_type=TargetType.INGESTION_JOB,
+        target_id=str(job.id),
+        after={"data_source_id": str(job.data_source_id), "kind": kind, "status": job.status},
+        workspace_id=context.workspace_id,
+        strict=True,
+    )
+    return CommandResult(202, "ingestion_job", job.id, None, None)
+
+
+def _job_receipt(response: Response, outcome: CommandOutcome) -> CurationJobReceiptRead:
+    """Answer the receipt of a queued remap job, which its ingestion resource reports on."""
+    receipt = outcome.receipt
+    apply_receipt_headers(
+        response,
+        receipt,
+        replayed=outcome.replayed,
+        location=f"/api/ingestions/{receipt.result_id}",
+    )
+    return command_receipt(
+        receipt,
+        CurationJobReceiptRead,
+        result=CurationJobResultRead(kind=receipt.result_kind, id=receipt.result_id),
+    )
+
+
+def _remap_command(
+    request: Request,
+    response: Response,
     db: Session,
-    *,
     actor: Principal,
-    ctx: AuditContext,
-    idempotency_key: str,
+    key: str,
     operation: str,
-    payload: MetricRemapRequest | ReverseActionRequest,
-    perform: Callable[[], CurationAction],
-) -> CurationMutationResponse:
-    """Replay keyed remap outcomes without reprocessing or advancing revisions."""
-    workspace_id = active_workspace(actor).id
-    identity = f"{workspace_id}:{actor.principal_type}:{actor.id}:{idempotency_key}"
-    digest = sha256_hex(identity.encode())
-    key = f"curation-request:{digest}"
-    fingerprint = canonical_digest(
-        [operation, payload.model_dump(mode="json")], ASCII_SPACED
+    payload: MetricRemapRequest,
+    *,
+    path: dict[str, str],
+    load: Callable[[], MetricMapping],
+    selection_query: dict[str, str],
+) -> CurationJobReceiptRead:
+    """Admit one remap on the scoped runner and queue the job that applies it."""
+    target = RemapTarget(
+        measurement_type_code=payload.measurement_type_code,
+        unit_id=payload.unit_id,
+        unit_symbol=payload.unit_symbol,
+        clear_unit=payload.clear_unit,
+        confirm_mapping=payload.confirm_mapping,
+        selection_query=selection_query,
     )
-    db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {
-        "key": signed_lock_key(identity.encode()),
-    })
-    record = db.query(AuditLog).filter(AuditLog.idempotency_key == key).first()
-    if record is not None:
-        outcome = record.after_json
-        if outcome["fingerprint"] != fingerprint:
-            raise CurationConflictError("Idempotency-Key was already used for another request")
-        if outcome["status"] == "job_failed":
-            raise SynchronousRemapError(UUID(record.target_id))
-        action = db.get(CurationAction, UUID(record.target_id))
-        if outcome["status"] == "failed":
-            raise RemapMetricError("The remap failed and no changes were applied.", action)
-        response = CurationMutationResponse(
-            **(_action_response(action).model_dump() | outcome["response_state"]),
-            run_data_revisions=outcome["run_data_revisions"],
-        )
-        db.commit()
-        return response
-    try:
-        action = perform()
-        response = _mutation_response(db, action)
-        _record_remap_request(
-            db, ctx=ctx, key=key, workspace_id=action.workspace_id,
-            target_type=TargetType.CURATION_ACTION, target_id=str(action.id),
-            outcome={
-                "fingerprint": fingerprint, "status": "applied",
-                "response_state": response.model_dump(mode="json", include={
-                    "status", "updated_at", "reversed_by_action_id",
-                }),
-                "run_data_revisions": [
-                    {"run_id": str(item.run_id), "data_revision": item.data_revision}
-                    for item in response.run_data_revisions
-                ],
-            },
-        )
-        db.commit()
-        return response
-    except (RemapMetricError, SynchronousRemapError) as exc:
-        if isinstance(exc, RemapMetricError):
-            target_type, target_id = TargetType.CURATION_ACTION, str(exc.action.id)
-            workspace_id, status = exc.action.workspace_id, "failed"
-        else:
-            job = db.get(IngestionJob, exc.job_id)
-            workspace_id = UUID(job.step_details["worker"]["workspace_id"])
-            target_type, target_id = TargetType.INGESTION_JOB, str(exc.job_id)
-            status = "job_failed"
-        _record_remap_request(
-            db, ctx=ctx, key=key, workspace_id=workspace_id,
-            target_type=target_type, target_id=target_id,
-            outcome={"fingerprint": fingerprint, "status": status},
-        )
-        db.commit()
-        raise
-    except CurationError:
-        db.rollback()
-        raise
 
+    def handler(context: CommandContext) -> CommandResult:
+        mapping = load()
+        refuse_active_generation(db, mapping.data_source_id)
+        job = _correction_service(db, actor).queue_remap(
+            mapping, ctx=context.audit, reason=payload.reason, target=target
+        )
+        return _queued_job(db, context, job, "remap_metric")
 
-def _record_remap_request(
-    db: Session, *, ctx: AuditContext, key: str, workspace_id: UUID,
-    target_type: TargetType, target_id: str, outcome: dict[str, object],
-) -> None:
-    staged = log_event(
-        db, ctx=ctx, action=AuditAction.UPDATE, target_type=target_type,
-        target_id=target_id, workspace_id=workspace_id, after=outcome, idempotency_key=key,
+    outcome = run_queue_command(
+        request,
+        db,
+        actor,
+        CommandRequest(operation, key, path=path, body=payload.model_dump(mode="json")),
+        handler=handler,
+        check_visibility=load,
+        source_of=lambda: load().data_source_id,
+        minimum_role="scientist",
     )
-    if not staged:
-        raise RuntimeError("Remap request outcome was not recorded")
+    return _job_receipt(response, outcome)
 
 
 @router.post(
@@ -397,94 +399,104 @@ def edit_measurement_value(
 
 @router.post(
     "/curation/metric-mappings/{mapping_id}/remap",
-    response_model=CurationMutationResponse,
+    response_model=CurationJobReceiptRead,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 def remap_metric_mapping(
     request: Request,
+    response: Response,
     mapping_id: UUID,
     payload: MetricRemapRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
 ):
-    """Remap one persisted metric mapping through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    return _execute_remap_request(
-        db, actor=actor, ctx=ctx, idempotency_key=idempotency_key,
-        operation=f"mapping:{mapping_id}", payload=payload,
-        perform=lambda: _correction_service(db, actor).remap_metric(
-            mapping_id,
-            ctx=ctx,
-            reason=payload.reason,
-            measurement_type_code=payload.measurement_type_code,
-            unit_id=payload.unit_id,
-            unit_symbol=payload.unit_symbol,
-            clear_unit=payload.clear_unit,
-            confirm_mapping=payload.confirm_mapping,
-        ),
+    """Queue the remap of one persisted metric mapping."""
+    return _remap_command(
+        request, response, db, actor, key, "curation.remap_mapping", payload,
+        path={"mapping_id": str(mapping_id)},
+        load=lambda: _correction_service(db, actor).load_mapping(mapping_id),
+        selection_query={"metric_mapping_id": str(mapping_id)},
     )
 
 
 @router.post(
     "/curation/data-sources/{data_source_id}/columns/remap-metric",
-    response_model=CurationMutationResponse,
+    response_model=CurationJobReceiptRead,
+    status_code=status.HTTP_202_ACCEPTED,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 def remap_data_source_column_metric(
     request: Request,
+    response: Response,
     data_source_id: UUID,
     payload: DataSourceColumnMetricRemapRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
 ):
-    """Remap the metric mapping for one data-source column."""
-    ctx = AuditContext.from_request(request, actor)
-    return _execute_remap_request(
-        db, actor=actor, ctx=ctx, idempotency_key=idempotency_key,
-        operation=f"source:{data_source_id}", payload=payload,
-        perform=lambda: _correction_service(db, actor).remap_data_source_column(
-            data_source_id,
-            payload.column_name,
-            ctx=ctx,
-            reason=payload.reason,
-            measurement_type_code=payload.measurement_type_code,
-            unit_id=payload.unit_id,
-            unit_symbol=payload.unit_symbol,
-            clear_unit=payload.clear_unit,
-            confirm_mapping=payload.confirm_mapping,
+    """Queue the remap of the metric mapping for one data-source column."""
+    return _remap_command(
+        request, response, db, actor, key, "curation.remap_column", payload,
+        path={"data_source_id": str(data_source_id)},
+        load=lambda: _correction_service(db, actor).load_column_mapping(
+            data_source_id, payload.column_name
         ),
+        selection_query={"data_source_id": str(data_source_id), "column_name": payload.column_name},
     )
 
 
 @router.post(
     "/curation/actions/{action_id}/reverse",
-    response_model=CurationMutationResponse,
+    response_model=CurationMutationResponse | CurationJobReceiptRead,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
 def reverse_curation_action(
     request: Request,
+    response: Response,
     action_id: UUID,
     payload: ReverseActionRequest,
+    key: str = Depends(require_idempotency_key),
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
-    idempotency_key: str = Depends(require_idempotency_key),
 ):
-    """Reverse a prior correction through CorrectionService."""
-    ctx = AuditContext.from_request(request, actor)
-    return _execute_remap_request(
-        db, actor=actor, ctx=ctx, idempotency_key=idempotency_key,
-        operation=f"reverse:{action_id}", payload=payload,
-        perform=lambda: _correction_service(db, actor).reverse_action(
-            action_id,
-            ctx=ctx,
-            reason=payload.reason,
+    """Reverse a prior correction, or queue the job that reverses a remap."""
+    service = _correction_service(db, actor)
+    written: list[CurationActionResponse] = []
+
+    def handler(context: CommandContext) -> CommandResult:
+        action = service.load_action(action_id)
+        source_id = (action.audit_target_metadata or {}).get("data_source_id")
+        if action.action_type == "remap_metric" and source_id:
+            refuse_active_generation(db, source_id)
+        result = service.reverse_action(action_id, ctx=context.audit, reason=payload.reason)
+        if isinstance(result, IngestionJob):
+            return _queued_job(db, context, result, "reverse_remap")
+        written.append(_mutation_response(db, result))
+        return CommandResult(200, "curation_action", result.id, None, None)
+
+    outcome = run_queue_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            "curation.reverse",
+            key,
+            path={"action_id": str(action_id)},
+            body=payload.model_dump(mode="json"),
         ),
+        handler=handler,
+        check_visibility=lambda: service.load_action(action_id),
+        source_of=lambda: service.load_action(action_id).audit_target_metadata["data_source_id"],
+        minimum_role="scientist",
     )
+    if outcome.receipt.result_kind == "ingestion_job":
+        return _job_receipt(response, outcome)
+    return _curation_answer(db, response, outcome, written)
 
 
 @router.get(

@@ -1,15 +1,19 @@
-"""Tests for remap_metric curation actions."""
+"""Tests for remap_metric curation actions queued by the service and run by the worker."""
 
 from types import SimpleNamespace
-from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
 import pytest
 
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.services.audit_context import AuditContext
-from app.services.correction_service import CorrectionService, RemapMetricError
-from app.services.run_data_revisions import RunDataRevision
+from app.services.correction_service import CorrectionService
+from app.services.curation.remap_handler import RemapTarget
+from app.services.curation_errors import (
+    CurationNotFoundError,
+    CurationValidationError,
+    RemapMetricError,
+)
 from app.workers.ingestion import IngestionWorker
 from app.models.domain import (
     DataSource,
@@ -18,27 +22,20 @@ from app.models.domain import (
     Unit,
 )
 from tests.db_doubles import FakePipeline, FakeRemapSession
-from tests.unit_resolution_support import keyed
+
+CTX = AuditContext(actor_name="curator", source="test")
 
 
 @pytest.fixture(autouse=True)
-def _patch_audit_and_pipeline(monkeypatch):
+def _reset_pipeline():
     FakePipeline.reset()
-    monkeypatch.setattr(
-        "app.services.correction_service.log_event",
-        lambda *args, **kwargs: True,
-    )
-    monkeypatch.setattr(
-        "app.services.correction_service.IngestionPipeline",
-        FakePipeline,
-    )
 
 
-def _fixture():
+def _fixture(workspace_id=LEGACY_QUARANTINE_ID):
     data_source_id = uuid4()
     data_source = DataSource(
         id=data_source_id,
-        workspace_id=LEGACY_QUARANTINE_ID,
+        workspace_id=workspace_id,
         run_id=uuid4(),
         source_type="csv_upload",
         source_name="remap.csv",
@@ -77,6 +74,7 @@ def _fixture():
     )
     return SimpleNamespace(
         db=db,
+        service=CorrectionService(db, workspace_id=workspace_id),
         data_source=data_source,
         mapping=mapping,
         old_metric=old_metric,
@@ -85,91 +83,57 @@ def _fixture():
     )
 
 
-def _action(**overrides):
-    workspace_id = uuid4()
-    run_id = uuid4()
-    values = {
-        "id": uuid4(),
-        "action_type": "remap_metric",
-        "status": "applied",
-        "actor": "curator",
-        "reason": "Column review",
-        "note": None,
-        "affected_measurement_ids": [],
-        "target_identity": None,
-        "selection_query": {"metric_mapping_id": str(uuid4())},
-        "before_state": {"mapping": {}},
-        "after_state": {"mapping": {}, "reprocess_job": {"status": "completed"}},
-        "audit_target_metadata": {
-            "mapping_id": str(uuid4()),
-            "run_ids": [str(run_id)],
-        },
-        "workspace_id": workspace_id,
-        "reversed_action_id": None,
-        "reversed_by_action_id": None,
-        "created_at": None,
-        "updated_at": None,
-    }
-    values.update(overrides)
-    return SimpleNamespace(**values)
+def _run(fixture, job):
+    return IngestionWorker(fixture.db, pipeline_cls=FakePipeline).run_job(job, actor="worker")
 
 
-class FakeCorrectionService:
-    """Fake service used by remap API tests."""
-
-    instances = []
-
-    def __init__(self, db, workspace_id=None):
-        self.db = db
-        self.workspace_id = workspace_id
-        self.calls = []
-        FakeCorrectionService.instances.append(self)
-
-    def remap_metric(self, mapping_id, **kwargs):
-        self.calls.append(("remap_metric", mapping_id, kwargs))
-        return _action(selection_query={"metric_mapping_id": str(mapping_id)})
-
-
-def test_remap_metric_mapping_endpoint_calls_correction_service(monkeypatch, api_client, principal_factory):
-    from app.api.endpoints import curation
-
-    FakeCorrectionService.instances = []
-    db = MagicMock()
-    db.query.return_value.filter.return_value.__iter__.return_value = iter([])
-    db.query.return_value.filter.return_value.first.return_value = None
-    monkeypatch.setattr(curation, "CorrectionService", FakeCorrectionService)
-    monkeypatch.setattr(
-        curation,
-        "bump_run_data_revisions",
-        lambda db, *, workspace_id, run_ids: tuple(
-            RunDataRevision(run_id=run_id, data_revision=1) for run_id in run_ids
+def _remap(fixture, reason="Column was OD 600", **target):
+    job = fixture.service.queue_remap(
+        fixture.mapping,
+        ctx=CTX,
+        reason=reason,
+        target=RemapTarget(
+            measurement_type_code=target.pop("measurement_type_code", "new_metric"),
+            selection_query={"metric_mapping_id": str(fixture.mapping.id)},
+            **target,
         ),
     )
-    mapping_id = uuid4()
-    actor = principal_factory("scientist", display_name="curator")
-    client = api_client(principal=actor, authorization=actor, db=db)
-    response = client.post(
-        f"/api/curation/metric-mappings/{mapping_id}/remap",
-        json={
-            "measurement_type_code": "new_metric",
-            "unit_symbol": "AU",
-            "reason": "Column review",
-        },
-        headers=keyed({}),
+    return job, _run(fixture, job)
+
+
+def test_queueing_a_remap_changes_nothing_until_the_job_runs():
+    fixture = _fixture()
+
+    job = fixture.service.queue_remap(
+        fixture.mapping,
+        ctx=CTX,
+        reason="Column was OD 600",
+        target=RemapTarget(measurement_type_code="new_metric", unit_symbol="AU"),
     )
 
-    assert response.status_code == 200
-    body = response.json()
-    assert body["action_type"] == "remap_metric"
-    assert body["run_data_revisions"][0]["data_revision"] == "1"
-    service = FakeCorrectionService.instances[0]
-    assert service.workspace_id == actor.active_workspace.id
-    call_name, call_mapping_id, kwargs = service.calls[0]
-    assert call_name == "remap_metric"
-    assert call_mapping_id == mapping_id
-    assert kwargs["measurement_type_code"] == "new_metric"
-    assert kwargs["unit_symbol"] == "AU"
-    assert kwargs["confirm_mapping"] is True
+    assert (job.status, job.max_attempts, job.actor) == ("pending", 1, "curator")
+    assert fixture.mapping.measurement_type_id == fixture.old_metric.id
+    assert fixture.db.actions == {}
+    assert FakePipeline.calls == []
+
+
+@pytest.mark.parametrize("target,refusal", [
+    ({"unit_symbol": "furlong"}, CurationNotFoundError),
+    ({"unit_symbol": "AU", "clear_unit": True}, CurationValidationError),
+    ({"confirm_mapping": False}, CurationValidationError),
+])
+def test_queueing_refuses_a_remap_the_job_would_fail_on(target, refusal):
+    fixture = _fixture()
+
+    with pytest.raises(refusal):
+        fixture.service.queue_remap(
+            fixture.mapping,
+            ctx=CTX,
+            reason="Review",
+            target=RemapTarget(measurement_type_code="new_metric", **target),
+        )
+
+    assert fixture.db.jobs == {}
 
 
 def test_remap_metric_updates_mapping_and_reprocesses_data_source():
@@ -179,13 +143,7 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         "orphaned_action_ids": ["orphaned-action"],
     }
 
-    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
-        fixture.mapping.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Column was OD 600",
-        measurement_type_code="new_metric",
-        unit_symbol="AU",
-    )
+    job, action = _remap(fixture, unit_symbol="AU")
 
     assert fixture.mapping.measurement_type_id == fixture.new_metric.id
     assert fixture.mapping.unit_id == fixture.unit.id
@@ -194,6 +152,7 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
     assert fixture.mapping.candidates_json == []
     assert fixture.mapping.is_confirmed is True
     assert action.action_type == "remap_metric"
+    assert action.actor == "curator"
     assert action.target_identity == [
         {
             "kind": "column",
@@ -202,6 +161,7 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         }
     ]
     assert action.status == "applied"
+    assert action.selection_query == {"metric_mapping_id": str(fixture.mapping.id)}
     assert action.before_state["mapping"]["measurement_type_code"] == "old_metric"
     assert action.after_state["mapping"]["measurement_type_code"] == "new_metric"
     assert action.after_state["reprocess_job"]["status"] == "completed"
@@ -214,66 +174,34 @@ def test_remap_metric_updates_mapping_and_reprocesses_data_source():
         "raw_rows": 3,
         "curated_rows": 3,
     }
+    assert job.step_details["worker"]["curation_action_id"] == str(action.id)
     assert FakePipeline.calls[0]["data_source_id"] == str(fixture.data_source.id)
 
 
 def test_remap_records_action_and_job_in_the_service_workspace():
-    fixture = _fixture()
     workspace_id = uuid4()
-    fixture.data_source.workspace_id = workspace_id
+    fixture = _fixture(workspace_id)
 
-    action = CorrectionService(fixture.db, workspace_id=workspace_id).remap_metric(
-        fixture.mapping.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Owner inheritance",
-        measurement_type_code=fixture.new_metric.code,
-        confirm_mapping=True,
-    )
+    job, action = _remap(fixture, reason="Owner inheritance")
 
     assert action.workspace_id == workspace_id
-    job = next(iter(fixture.db.jobs.values()))
     assert job.step_details["worker"]["workspace_id"] == str(workspace_id)
 
 
 def test_retrying_completed_remap_job_does_not_duplicate_curation_action():
     fixture = _fixture()
+    job, action = _remap(fixture)
 
-    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
-        fixture.mapping.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Column was OD 600",
-        measurement_type_code="new_metric",
-    )
-    job = next(iter(fixture.db.jobs.values()))
-
-    result = IngestionWorker(fixture.db, pipeline_cls=FakePipeline).run_job(
-        job,
-        actor="curator",
-    )
-
-    assert result is job
-    assert len(fixture.db.actions) == 1
-    assert next(iter(fixture.db.actions.values())) is action
+    assert _run(fixture, job) is job
+    assert list(fixture.db.actions.values()) == [action]
 
 
-def test_remap_data_source_column_selects_mapping_by_source_column():
+def test_column_mapping_is_selected_by_source_and_column():
     fixture = _fixture()
 
-    action = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_data_source_column(
-        fixture.data_source.id,
-        "OD 600 (AU)",
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Column review",
-        measurement_type_code="new_metric",
-    )
+    mapping = fixture.service.load_column_mapping(fixture.data_source.id, "OD 600 (AU)")
 
-    assert action.selection_query == {
-        "data_source_id": str(fixture.data_source.id),
-        "column_name": "OD 600 (AU)",
-    }
-    assert fixture.mapping.measurement_type_id == fixture.new_metric.id
-    assert fixture.mapping.is_confirmed is True
-    assert FakePipeline.calls
+    assert mapping is fixture.mapping
 
 
 def test_remap_metric_failure_records_failed_action_without_silent_success():
@@ -281,12 +209,7 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
     FakePipeline.should_fail = True
 
     with pytest.raises(RemapMetricError) as exc_info:
-        CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID).remap_metric(
-            fixture.mapping.id,
-            ctx=AuditContext(actor_name="curator", source="test"),
-            reason="Bad remap",
-            measurement_type_code="new_metric",
-        )
+        _remap(fixture, reason="Bad remap")
 
     action = exc_info.value.action
     assert action.action_type == "remap_metric"
@@ -312,21 +235,13 @@ def test_remap_metric_failure_records_failed_action_without_silent_success():
 @pytest.mark.acceptance
 def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
     fixture = _fixture()
-    service = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID)
-    remap_action = service.remap_metric(
-        fixture.mapping.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Column was OD 600",
-        measurement_type_code="new_metric",
-        unit_symbol="AU",
-    )
+    _, remap_action = _remap(fixture, unit_symbol="AU")
 
-    reversal = service.reverse_action(
-        remap_action.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Wrong target metric",
-    )
+    job = fixture.service.reverse_action(remap_action.id, ctx=CTX, reason="Wrong target metric")
+    assert remap_action.status == "applied"
+    reversal = _run(fixture, job)
 
+    assert (job.max_attempts, job.step_details["worker"]["kind"]) == (1, "reverse_remap")
     assert fixture.mapping.measurement_type_id == fixture.old_metric.id
     assert fixture.mapping.unit_id is None
     assert fixture.mapping.resolution_method == "auto_created"
@@ -340,22 +255,12 @@ def test_reverse_remap_metric_restores_previous_mapping_and_reprocesses():
 
 def test_reverse_remap_metric_failure_records_failed_reversal():
     fixture = _fixture()
-    service = CorrectionService(fixture.db, workspace_id=LEGACY_QUARANTINE_ID)
-    remap_action = service.remap_metric(
-        fixture.mapping.id,
-        ctx=AuditContext(actor_name="curator", source="test"),
-        reason="Column was OD 600",
-        measurement_type_code="new_metric",
-        unit_symbol="AU",
-    )
+    _, remap_action = _remap(fixture, unit_symbol="AU")
+    job = fixture.service.reverse_action(remap_action.id, ctx=CTX, reason="Wrong target metric")
     FakePipeline.should_fail = True
 
     with pytest.raises(RemapMetricError) as exc_info:
-        service.reverse_action(
-            remap_action.id,
-            ctx=AuditContext(actor_name="curator", source="test"),
-            reason="Wrong target metric",
-        )
+        _run(fixture, job)
 
     failed_reversal = exc_info.value.action
     assert failed_reversal.action_type == "reverse_action"
