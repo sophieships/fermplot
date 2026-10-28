@@ -172,3 +172,30 @@ creation evidence keeps its existing reason.
 
 Assay results have no metric mapping, so the gate does not apply to them.
 `RESOLVER_VERSION` is 3 from this amendment.
+
+## Unit origin, pH and absorbance (2026-10-27)
+
+Normalization creation evidence records `unit_origin`, where the row's unit came from:
+`header` when the column header's symbol resolves to the reported unit, `mapping` when
+the reported unit was declared on the column mapping instead, `metric_default` when the
+source gave no unit and the metric's canonical unit was adopted, and null when no unit
+applies (no unit and no canonical unit, or an unresolved symbol). With `metric_default`
+the reported `source_unit_id` stays null, so evidence never claims a unit the source did
+not write. Admission does not read the field. Assay evidence has no `unit_origin`: an
+assay's unit is always the one its file or request reported. Rows written before the
+field existed keep their evidence as written; no backfill adds it.
+
+The catalogue holds `pH` and `AU` (absorbance, alias `OD`) as root units. Neither
+converts to `1`, to `%` or to the other, so a pH value never becomes a fraction. `-` is
+no alias, so a dash on a column stays unresolved. `L/min` is a root unit as well. The
+migration that adds them reuses an existing root unit of the same symbol and refuses to
+run while the catalogue gives one of these spellings another meaning. It sets the
+canonical unit of `ph` (pH), `od_600` (AU), `airflow_lpm` (L/min), `sampled_volume`
+(L), `amino_acids` (g/L) and `amino_acids_delivered` (kg) where the metric has none,
+with a metric revision and version bump; a metric that already holds another unit keeps
+it. A freshly seeded catalogue receives the same units from
+`docs/ops/canonical-unit-plan-20261027.json`. Existing observations of these metrics
+keep their evidence, which no longer matches the metric's fingerprint, until their
+source is reprocessed. The new units change the global catalogue digest, so an active
+pilot plan reads as stale and is registered again.
+`RESOLVER_VERSION` is 4 from this amendment.

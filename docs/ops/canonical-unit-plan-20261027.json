@@ -1,0 +1,11 @@
+{
+  "workspace_scope": "all",
+  "units": {
+    "airflow_lpm": "L/min",
+    "amino_acids": "g/L",
+    "amino_acids_delivered": "kg",
+    "od_600": "AU",
+    "ph": "pH",
+    "sampled_volume": "L"
+  }
+}
