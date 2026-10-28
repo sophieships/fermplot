@@ -142,6 +142,7 @@ def _nonnumeric_edit(case, response):
     return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
             and response.status_code == 500 and response.text == "Internal Server Error"
             and isinstance(case.body, dict)
+            and not _contains_nul(case.body)
             and case.body.get("value_numeric") is None
             and (case.body.get("value_json") is not None or case.body.get("value_text") is not None))
 
@@ -264,4 +265,20 @@ def test_pin_selection_nul(path, curation_world):
     check_case(operation.Case(body={"measurement_ids": [str(resources["measurement_id"])],
                                    "reason": "0", "selection_query": {"\0": None}},
                               media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.parametrize("path", [
+    "/api/curation/metric-mappings/{mapping_id}/remap",
+    "/api/curation/data-sources/{data_source_id}/columns/remap-metric",
+])
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing remap metric or column returns 404; issue TBD")
+def test_pin_missing_remap_target(path, curation_world):
+    study, client, resources = curation_world
+    operation = _operation(path)
+    parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
+    body = {"measurement_type_code": "0", "reason": "0"}
+    if "columns" in path:
+        body["column_name"] = "0"
+    check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
                               headers=keyed(authorized_headers(study.actor))), client)
