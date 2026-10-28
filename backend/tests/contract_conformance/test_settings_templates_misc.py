@@ -353,7 +353,7 @@ def test_pin_template_short_run_list(operation, series_study, authed_client):
 @pytest.mark.parametrize("operation", [registered(schema[path]["post"]) for path in (
     "/api/scientific-queries", "/api/scientific-queries/estimate",
 )])
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing query sort fields422; #1606")
 def test_pin_query_competing_sort(operation, series_study, authed_client):
     case = operation.Case(body={"kind": "table", "experiment_id": str(series_study.experiment_id),
                                "sort": {"kind": "block", "direction": "asc"},
@@ -364,9 +364,9 @@ def test_pin_query_competing_sort(operation, series_study, authed_client):
 
 @pytest.mark.parametrize("suffix,payload", [
     pytest.param("instantiate", b"\0" * 13, id="instantiate", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance undeclared-status: template parser400; issue TBD")),
+        strict=True, reason="contract-conformance undeclared-status: template parser400; #1561")),
     pytest.param("preview", b"\0", id="preview", marks=pytest.mark.xfail(
-        strict=True, reason="contract-conformance body-schema: malformed template preview422; issue TBD")),
+        strict=True, reason="contract-conformance body-schema: malformed template preview422; #1606")),
 ])
 def test_pin_template_parser_branches(suffix, payload, series_study, authed_client):
     operation = schema[f"/api/templates/{{key}}/{suffix}"]["post"]
