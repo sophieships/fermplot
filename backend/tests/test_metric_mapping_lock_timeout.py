@@ -6,7 +6,7 @@ from sqlalchemy.orm import Session
 
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, CommandReceipt, MetricMapping
-from tests.unit_resolution_support import prepare_ingest_env, seed_mapping
+from tests.unit_resolution_support import keyed, prepare_ingest_env, seed_mapping
 
 pytestmark = pytest.mark.integration
 
@@ -27,7 +27,7 @@ def _patch(client, headers, mapping_id):
     return client.patch(
         f"/api/metric-mappings/{mapping_id}",
         json={"measurement_type_code": "glucose"},
-        headers=headers,
+        headers=keyed(headers),
     )
 
 

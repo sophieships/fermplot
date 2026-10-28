@@ -1,0 +1,308 @@
+import { act, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { MappingReviewPanel } from '../components/mapping-review-panel';
+import { APIError } from '@/lib/api/errors';
+import { renderWithProviders as render } from './test-utils';
+
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+
+vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
+  metricMappingsAPI: {
+    listForRun: vi.fn(),
+    confirm: vi.fn(),
+    update: vi.fn(),
+  },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
+
+import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+
+function metric(code: string, displayName: string) {
+  return {
+    id: `id-${code}`,
+    code,
+    display_name: displayName,
+    measurement_category: null,
+    default_unit_id: null,
+    is_timeseries: true,
+    is_active: true,
+    is_reviewed: true,
+    updated_at: '2026-08-01T00:00:00Z',
+  };
+}
+
+const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+
+beforeAll(() => {
+  Element.prototype.hasPointerCapture = vi.fn(() => false);
+  Element.prototype.setPointerCapture = vi.fn();
+  Element.prototype.releasePointerCapture = vi.fn();
+});
+
+const mapping = {
+  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+  run_id: runId,
+  original_column: 'OD 600 (AU)',
+  current_metric: {
+    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
+    code: 'od_600',
+    display_name: 'OD 600',
+    version: 1,
+    is_reviewed: true,
+  },
+  unit: {
+    id: '11111111-1111-1111-1111-111111111111',
+    symbol: 'AU',
+    name: 'absorbance unit',
+    unit_type: 'signal',
+  },
+  unit_resolution: 'resolved',
+  unit_symbol_raw: 'AU',
+  resolution_method: 'auto_created',
+  confidence: 0,
+  candidates: [],
+  is_confirmed: false,
+  data_source: {
+    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+    run_id: runId,
+    source_type: 'csv_upload',
+  },
+  source_data_context: {
+    raw_count: 2,
+    unit_raw_values: ['AU'],
+    sample_values: [],
+  },
+  created_at: '2026-05-10T00:00:00Z',
+  updated_at: '2026-05-10T00:00:00Z',
+};
+
+describe('MappingReviewPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [mapping],
+      total: 1,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    } as never);
+    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
+      ...mapping,
+      is_confirmed: true,
+    } as never);
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [metric('od_600', 'OD 600'), metric('glucose', 'Glucose')],
+      total: 2,
+    } as never);
+  });
+
+  it('loads mappings and confirms an unconfirmed mapping', async () => {
+    const user = userEvent.setup();
+    render(<MappingReviewPanel runId={runId} />);
+
+    await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
+    expect(screen.getByText('Auto created')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id, expect.any(String));
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Reprocess the source to update existing data and plots.');
+    expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a lost confirmation with its key and sends a new key after a refusal', async () => {
+    const user = userEvent.setup();
+    vi.mocked(metricMappingsAPI.confirm)
+      .mockRejectedValueOnce(new APIError(503, 'Service Unavailable'))
+      .mockRejectedValueOnce(
+        new APIError(422, 'Unprocessable Content', { detail: { code: 'mapping_unresolved' } })
+      )
+      .mockResolvedValueOnce({ ...mapping, is_confirmed: true } as never);
+    render(<MappingReviewPanel runId={runId} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('The result could not be confirmed.');
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Assign a metric to this column before confirming it.'
+    );
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+    const keys = vi.mocked(metricMappingsAPI.confirm).mock.calls.map(([, key]) => key);
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[1]);
+  });
+
+  it('assigns a metric to an unresolved column, which used to be a dead end', async () => {
+    const user = userEvent.setup();
+    const unresolved = { ...mapping, current_metric: null, unit: null };
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [unresolved],
+      total: 1,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    } as never);
+    vi.mocked(metricMappingsAPI.update).mockResolvedValue({
+      ...unresolved,
+      current_metric: mapping.current_metric,
+      resolution_method: 'manual',
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
+    await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
+
+    expect(metricMappingsAPI.update).toHaveBeenCalledWith(
+      unresolved.id,
+      { measurement_type_code: 'glucose' },
+      expect.any(String)
+    );
+    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
+  });
+
+  it('says the catalogue is empty when the server has no metric to offer', async () => {
+    const user = userEvent.setup();
+    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
+    expect(await screen.findByText('No metrics in the catalogue.')).toBeInTheDocument();
+  });
+
+  it('pages a run with 101 mappings and confirms the one on page 2', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation(async (_runId, params) => {
+      const offset = params?.offset ?? 0;
+      const limit = params?.limit ?? 100;
+      return {
+        mappings: rows.slice(offset, offset + limit),
+        total: rows.length,
+        limit,
+        offset,
+        has_more: offset + limit < rows.length,
+      } as never;
+    });
+    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
+      ...rows[100],
+      is_confirmed: true,
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    expect(await screen.findByText('Column 101')).toBeInTheDocument();
+    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Confirm' }));
+
+    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id, expect.any(String));
+    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
+  });
+
+  it('keeps the page last asked for when an earlier page answers late', async () => {
+    const user = userEvent.setup();
+    const rows = Array.from({ length: 101 }, (_, index) => ({
+      ...mapping,
+      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
+      original_column: `Column ${index + 1}`,
+    }));
+    const page = (offset: number) =>
+      ({
+        mappings: rows.slice(offset, offset + 100),
+        total: 101,
+        limit: 100,
+        offset,
+        has_more: offset === 0,
+      }) as never;
+    let answerPageTwo: (value: never) => void = () => undefined;
+    vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
+      params?.offset === 100
+        ? new Promise((resolve) => {
+            answerPageTwo = resolve;
+          })
+        : Promise.resolve(page(0))
+    );
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Next/ }));
+    await user.click(screen.getByRole('button', { name: /Previous/ }));
+    expect(await screen.findByText('Column 100')).toBeInTheDocument();
+    await act(async () => answerPageTwo(page(100)));
+
+    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
+    expect(screen.getByText('Column 1')).toBeInTheDocument();
+    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
+  });
+
+  it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
+    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
+      mappings: [
+        {
+          ...mapping,
+          id: 'unitless',
+          original_column: 'pH',
+          unit: null,
+          unit_resolution: 'absent',
+          unit_symbol_raw: null,
+          source_data_context: { ...mapping.source_data_context, unit_raw_values: [] },
+        },
+        {
+          ...mapping,
+          id: 'celsius',
+          original_column: 'Temp',
+          unit: { ...mapping.unit, symbol: 'C' },
+          unit_symbol_raw: 'C',
+        },
+        {
+          ...mapping,
+          id: 'unknown',
+          original_column: 'Glucose (mystery)',
+          unit: null,
+          unit_resolution: 'explicit_unresolved',
+          unit_symbol_raw: 'mystery',
+        },
+        {
+          ...mapping,
+          id: 'default',
+          original_column: 'OD 600',
+          unit_resolution: 'absent_default',
+          unit_symbol_raw: null,
+        },
+      ],
+      total: 2,
+      limit: 200,
+      offset: 0,
+      has_more: false,
+    } as never);
+
+    render(<MappingReviewPanel runId={runId} />);
+
+    expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
+    expect(screen.getByText('Resolved')).toBeInTheDocument();
+    expect(screen.getByText('Unknown unit')).toBeInTheDocument();
+    expect(screen.getByText('Metric default')).toBeInTheDocument();
+    expect(screen.getByText('File: mystery')).toBeInTheDocument();
+    expect(screen.getByText('File: C')).toBeInTheDocument();
+    expect(screen.getByText('°C')).toBeInTheDocument();
+    expect(screen.queryByLabelText(/Dimensionless/)).not.toBeInTheDocument();
+  });
+});

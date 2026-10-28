@@ -334,10 +334,12 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
                 client.patch(
                     f"/api/metric-mappings/{company_mapping.id}",
                     json={"measurement_type_code": "glucose"},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/metric-mappings/{company_mapping.id}/confirm",
                     json={},
+                    headers=_keyed(),
                 ),
                 client.post(
                     f"/api/ingestions/{company_source_id}/reprocess",
@@ -349,6 +351,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
 
             mixed_curation = client.post(
                 "/api/curation/measurements/mark-invalid",
+                headers=_keyed(),
                 json={
                     "measurement_ids": [
                         str(sandbox_measurement.id),
@@ -362,7 +365,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
 
             company_action_response = client.post(
                 "/api/curation/measurements/mark-suspect",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={
                     "measurement_ids": [str(company_measurement.id)],
                     "reason": "Company review",
@@ -373,6 +376,7 @@ def test_upload_and_mutation_paths_preserve_workspace_isolation(
 
             hidden_reverse = client.post(
                 f"/api/curation/actions/{company_action_id}/reverse",
+                headers=_keyed(),
                 json={"reason": "Cross-workspace probe"},
             )
             assert hidden_reverse.status_code == 404
@@ -582,7 +586,7 @@ def test_curation_write_below_scientist_is_refused(
 
             refused = client.post(
                 "/api/curation/measurements/mark-suspect",
-                headers=COMPANY_HEADERS,
+                headers=_keyed(COMPANY_HEADERS),
                 json={"measurement_ids": [str(measurement_id)], "reason": "Review"},
             )
             assert refused.status_code == 403, refused.text

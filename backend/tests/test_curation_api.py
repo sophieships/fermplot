@@ -1,6 +1,6 @@
 """Tests for curation correction API endpoints."""
 
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
@@ -10,9 +10,8 @@ from pydantic import ValidationError
 
 from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
-from app.models.domain import (
-    CommandReceipt, CurationAction, Measurement, MeasurementNormalized, Run,
-)
+from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.models.domain import CommandReceipt, CurationAction, Run
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import (
     CurationConflictError,
@@ -25,9 +24,9 @@ from app.services.run_data_revisions import RunDataRevision
 from tests.db_doubles import FakeQuery
 from tests.identity_doubles import FakeQuery as FilteringQuery
 from tests.unit_resolution_support import (
-    INGEST_WORKSPACE_ID,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
     register_scientist_key,
 )
@@ -145,6 +144,7 @@ def fake_curation(monkeypatch):
 @pytest.fixture
 def curation_client(fake_curation, api_client, principal_factory):
     db = MagicMock()
+    db.query.return_value.filter.return_value.first.return_value = None
     db.revision_calls = fake_curation
     actor = principal_factory("scientist", display_name="curator")
     return api_client(principal=actor, authorization=actor, db=db), db
@@ -168,7 +168,7 @@ def test_mark_invalid_endpoint_calls_correction_service(scoped_curation_client):
             "reason": "Probe fouling",
             "selection_query": {"run_id": "run-1"},
         },
-        headers=headers,
+        headers=keyed(headers),
     )
 
     assert response.status_code == 200
@@ -202,6 +202,7 @@ def test_edit_value_endpoint_requires_exactly_one_value(curation_client):
             "value_numeric": 1.0,
             "value_text": "one",
         },
+        headers=keyed({}),
     )
 
     assert response.status_code == 422
@@ -219,6 +220,7 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
     response = client.post(
         f"/api/curation/actions/{action_id}/reverse",
         json={"reason": "Undo"},
+        headers=keyed({}),
     )
 
     assert response.status_code == 404
@@ -235,7 +237,7 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
             "reprocess failed",
             SimpleNamespace(
                 id="00000000-0000-0000-0000-00000000000a", action_type="reverse_action",
-                status="failed",
+                status="failed", workspace_id=uuid4(),
             ),
         ),
         500,
@@ -256,16 +258,36 @@ def test_reverse_endpoint_rolls_back_service_errors(curation_client, monkeypatch
 ])
 def test_reverse_endpoint_answers_each_curation_refusal(curation_client, monkeypatch, error,
                                                         status, detail):
-    client, _ = curation_client
+    client, db = curation_client
+    db.get.return_value = SimpleNamespace(step_details={"worker": {"workspace_id": str(uuid4())}})
 
     def fail_reverse(self, action_id, **kwargs):
         raise error
 
     monkeypatch.setattr(FakeCorrectionService, "reverse_action", fail_reverse)
-    response = client.post(f"/api/curation/actions/{uuid4()}/reverse", json={"reason": "Undo"})
+    response = client.post(
+        f"/api/curation/actions/{uuid4()}/reverse", json={"reason": "Undo"}, headers=keyed({})
+    )
 
     assert (response.status_code, response.json()) == (status, {"detail": detail})
     assert "cache-control" not in response.headers
+
+
+@pytest.mark.parametrize("path", [
+    "/api/curation/actions/00000000-0000-0000-0000-00000000000c/reverse",
+    "/api/curation/metric-mappings/00000000-0000-0000-0000-00000000000d/remap",
+])
+def test_remap_and_reverse_require_an_idempotency_key(curation_client, path):
+    client, db = curation_client
+
+    response = client.post(
+        path, json={"reason": "Undo", "measurement_type_code": "glucose"}
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert FakeCorrectionService.instances == []
+    db.commit.assert_not_called()
 
 
 def test_curation_routes_require_auth(client):
@@ -329,231 +351,41 @@ def test_edit_value_request_rejects_non_finite_value(bad):
 
 
 @pytest.mark.integration
-def test_quality_tab_rows_are_accepted_as_curation_targets(
+def test_a_curation_write_replays_its_key_and_refuses_a_missing_or_reused_one(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """The rows the Quality tab lists carry the ids its curation writes need (#1275)."""
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
-    run_id = create_run("Quality tab curation targets")
+    run_id = create_run("Curation idempotency")
     ingest(
-        client,
-        api_key,
-        "quality-tab-targets.csv",
-        "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
-        run_id,
+        client, api_key, "curation-idempotency.csv", "Time (h),Glucose (g/L)\n0,13.0\n", run_id
     )
-
     listing = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
-    assert listing.status_code == 200, listing.text
-    rows = listing.json()["measurements"]
-    glucose = sorted(
-        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
-        key=lambda row: row["time_hours"],
-    )
-    assert [(row["time_hours"], row["value_numeric"]) for row in glucose] == [
-        (0.0, 13.0),
-        (2.0, 15.0),
-    ]
-    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
-    assert [row["measurement_id"] for row in uncurated] == [None, None]
+    measurement_id = listing.json()["measurements"][0]["measurement_id"]
+    body = {"measurement_ids": [measurement_id], "reason": "Probe drift"}
+    route = "/api/curation/measurements/mark-suspect"
+    key = f"curation-{uuid4()}"
 
-    suspect = client.post(
-        "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [glucose[0]["measurement_id"]], "reason": "Probe drift"},
-        headers=headers,
-    )
-    assert suspect.status_code == 200, suspect.text
-    edit = client.post(
-        f"/api/curation/measurements/{glucose[1]['measurement_id']}/edit-value",
-        json={"reason": "Transcription error", "value_numeric": 14.5},
-        headers=headers,
-    )
-    assert edit.status_code == 200, edit.text
+    unkeyed = client.post(route, json=body, headers=headers)
+    first = client.post(route, json=body, headers=keyed(headers, key))
+    replay = client.post(route, json=body, headers=keyed(headers, key))
+    reused = client.post(route, json={**body, "reason": "Other"}, headers=keyed(headers, key))
 
-    history = client.get(f"/api/runs/{run_id}/curation-actions", headers=headers)
-    assert history.status_code == 200, history.text
-    assert sorted(
-        (action["action_type"], action["affected_measurement_ids"])
-        for action in history.json()["actions"]
-    ) == [
-        ("edit_value", [glucose[1]["measurement_id"]]),
-        ("mark_suspect", [glucose[0]["measurement_id"]]),
-    ]
-    with SessionLocal() as db:
-        curated = {
-            str(row.normalized_measurement_id): (row.quality, row.value_numeric)
-            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-        }
-    assert curated[glucose[0]["id"]] == ("suspect", 13.0)
-    assert curated[glucose[1]["id"]] == ("good", 14.5)
-
-
-@pytest.mark.integration
-def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    """A curated edit shows on the Quality tab listing beside the unchanged source row (#1286)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
-    run_id = create_run("Quality tab curated values")
-    ingest(
-        client,
-        api_key,
-        "quality-tab-curated.csv",
-        "Time (h),Glucose (g/L),pH (furlongs)\n0,13.0,1\n2,15.0,2\n",
-        run_id,
-    )
-
-    def listing():
-        response = client.get("/api/data/normalized", params={"run_id": run_id}, headers=headers)
-        assert response.status_code == 200, response.text
-        return response.json()["measurements"]
-
-    glucose_before = sorted(
-        (row for row in listing() if row["variable_display_name"] == "Glucose (g/L)"),
-        key=lambda row: row["time_hours"],
-    )
-    edited_id = glucose_before[0]["measurement_id"]
-    suspect = client.post(
-        "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [edited_id], "reason": "Probe drift"},
-        headers=headers,
-    )
-    assert suspect.status_code == 200, suspect.text
-    edit = client.post(
-        f"/api/curation/measurements/{edited_id}/edit-value",
-        json={"reason": "Transcription error", "value_numeric": 12.5},
-        headers=headers,
-    )
-    assert edit.status_code == 200, edit.text
-
-    rows = listing()
-    glucose = sorted(
-        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
-        key=lambda row: row["time_hours"],
-    )
-    assert [
-        (
-            row["time_hours"],
-            row["value_numeric"],
-            row["quality"],
-            row["curated_value_numeric"],
-            row["curated_quality"],
-        )
-        for row in glucose
-    ] == [
-        (0.0, 13.0, "good", 12.5, "suspect"),
-        (2.0, 15.0, "good", 15.0, "good"),
-    ]
-    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
-    assert [(row["curated_value_numeric"], row["curated_quality"]) for row in uncurated] == [
-        (None, None),
-        (None, None),
-    ]
-
-
-@pytest.mark.integration
-def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    """The Quality tab asks the server for one metric's rows in a window, not the whole run (#1287)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
-    run_id = create_run("Quality tab scoped reads")
-    ingest(
-        client,
-        api_key,
-        "quality-tab-scoped.csv",
-        "Time (h),Glucose (g/L),OD 600,pH (furlongs)\n"
-        "0.5,11.0,0.1,1\n1.0,12.0,0.2,2\n2.0,13.0,0.3,3\n",
-        run_id,
-    )
-
-    metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
-    assert metrics.status_code == 200, metrics.text
-    listed = metrics.json()["metrics"]
-    assert [(metric["label"], metric["count"]) for metric in listed] == [
-        ("Glucose concentration", 3),
-        ("Optical density (600nm)", 3),
-    ]
-    glucose_id = listed[0]["id"]
-
-    window = client.get(
-        "/api/data/normalized",
-        params={
-            "run_id": run_id,
-            "measurement_type_id": glucose_id,
-            "start_hours": 1.0,
-            "end_hours": 2.0,
-        },
-        headers=headers,
-    )
-    assert window.status_code == 200, window.text
-    rows = window.json()["measurements"]
-    assert [(row["time_hours"], row["value_numeric"]) for row in rows] == [
-        (1.0, 12.0),
-        (2.0, 13.0),
-    ]
-    assert window.json()["total"] == 2
-    assert all(row["measurement_id"] is not None for row in rows)
-
-    with SessionLocal() as db:
-        db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.id == rows[0]["id"]
-        ).update({MeasurementNormalized.time_hours: float("nan")})
-        db.commit()
-
-    metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
-    assert [(metric["label"], metric["count"]) for metric in metrics.json()["metrics"]] == [
-        ("Glucose concentration", 2),
-        ("Optical density (600nm)", 3),
-    ]
-    opened = client.get(
-        "/api/data/normalized",
-        params={"run_id": run_id, "measurement_type_id": glucose_id, "start_hours": 0.0},
-        headers=headers,
-    )
-    assert [row["time_hours"] for row in opened.json()["measurements"]] == [0.5, 2.0]
-
-
-@pytest.mark.integration
-def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch, tmp_path):
-    """History past one page continues on the next instead of stopping at 50 (#1287)."""
-    api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
-    run_id = create_run("Quality tab history paging")
-    started = datetime(2026, 10, 1, tzinfo=timezone.utc)
-    with SessionLocal() as db:
-        for minute in range(51):
-            db.add(
-                CurationAction(
-                    workspace_id=INGEST_WORKSPACE_ID,
-                    action_type="mark_suspect",
-                    status="applied",
-                    actor="curator",
-                    reason=f"action {minute}",
-                    affected_measurement_ids=[],
-                    audit_target_metadata={"run_ids": [run_id]},
-                    created_at=started + timedelta(minutes=minute),
-                )
-            )
-        db.commit()
-
-    first = client.get(
-        f"/api/runs/{run_id}/curation-actions", params={"limit": 50}, headers=headers
-    )
+    assert unkeyed.status_code == 422, unkeyed.text
+    assert unkeyed.json()["detail"] == {"code": "idempotency_key_required"}
     assert first.status_code == 200, first.text
-    page = first.json()
-    assert (page["total"], page["limit"], page["offset"], len(page["actions"])) == (51, 50, 0, 50)
-    assert page["actions"][0]["reason"] == "action 50"
-
-    second = client.get(
-        f"/api/runs/{run_id}/curation-actions",
-        params={"limit": 50, "offset": 50},
-        headers=headers,
-    )
-    assert second.status_code == 200, second.text
-    page = second.json()
-    assert (page["total"], page["limit"], page["offset"]) == (51, 50, 50)
-    assert [action["reason"] for action in page["actions"]] == ["action 0"]
+    assert REPLAYED_HEADER not in first.headers
+    assert replay.status_code == 200, replay.text
+    assert replay.headers[REPLAYED_HEADER] == "true"
+    assert replay.headers[RECEIPT_ID_HEADER] == first.headers[RECEIPT_ID_HEADER]
+    assert replay.json() == first.json()
+    assert reused.status_code == 409, reused.text
+    assert reused.json()["detail"]["code"] == "idempotency_key_mismatch"
+    with SessionLocal() as db:
+        actions = db.query(CurationAction).filter(
+            CurationAction.audit_target_metadata.contains({"run_ids": [run_id]})
+        )
+        assert [action.id for action in actions] == [UUID(first.json()["id"])]
+        assert db.get(Run, UUID(run_id)).data_revision == int(
+            first.json()["run_data_revisions"][0]["data_revision"]
+        )

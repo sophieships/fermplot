@@ -22,6 +22,7 @@ from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
     curated_codes,
+    keyed,
     mapping_for,
     prepare_ingest_env,
 )
@@ -188,7 +189,7 @@ def test_ph_and_do_curate_once_their_units_are_confirmed_and_the_source_reproces
         response = client.patch(
             f"/api/metric-mappings/{mapping.id}",
             json={"unit_symbol": unit, "confirm": True},
-            headers={"X-Api-Key": ingest_env},
+            headers=keyed({"X-Api-Key": ingest_env}),
         )
         assert response.status_code == 200, response.text
 

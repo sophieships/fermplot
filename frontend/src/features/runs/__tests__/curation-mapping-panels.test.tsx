@@ -1,8 +1,8 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent, { type UserEvent } from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CurationPanel } from '../components/curation-panel';
-import { MappingReviewPanel } from '../components/mapping-review-panel';
+import { APIError } from '@/lib/api/errors';
 import { renderWithProviders as render } from './test-utils';
 
 vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
@@ -21,34 +21,8 @@ vi.mock('@/lib/api/endpoints/curation', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
 
-vi.mock('@/lib/api/endpoints/metric-mappings', () => ({
-  metricMappingsAPI: {
-    listForRun: vi.fn(),
-    confirm: vi.fn(),
-    update: vi.fn(),
-  },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metric-mappings')>);
-
-vi.mock('@/lib/api/endpoints/metrics', () => ({ metricsAPI: { list: vi.fn() } }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
-
 import { curationAPI } from '@/lib/api/endpoints/curation';
-import { metricMappingsAPI } from '@/lib/api/endpoints/metric-mappings';
-import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
-
-function metric(code: string, displayName: string) {
-  return {
-    id: `id-${code}`,
-    code,
-    display_name: displayName,
-    measurement_category: null,
-    default_unit_id: null,
-    is_timeseries: true,
-    is_active: true,
-    is_reviewed: true,
-    updated_at: '2026-08-01T00:00:00Z',
-  };
-}
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
@@ -109,44 +83,6 @@ beforeAll(() => {
   Element.prototype.setPointerCapture = vi.fn();
   Element.prototype.releasePointerCapture = vi.fn();
 });
-
-const mapping = {
-  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-  run_id: runId,
-  original_column: 'OD 600 (AU)',
-  current_metric: {
-    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    code: 'od_600',
-    display_name: 'OD 600',
-    version: 1,
-    is_reviewed: true,
-  },
-  unit: {
-    id: '11111111-1111-1111-1111-111111111111',
-    symbol: 'AU',
-    name: 'absorbance unit',
-    unit_type: 'signal',
-  },
-  unit_resolution: 'resolved',
-  unit_symbol_raw: 'AU',
-  resolution_method: 'auto_created',
-  confidence: 0,
-  candidates: [],
-  is_confirmed: false,
-  data_source: {
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    run_id: runId,
-    source_type: 'csv_upload',
-  },
-  source_data_context: {
-    raw_count: 2,
-    unit_raw_values: ['AU'],
-    sample_values: [],
-  },
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-};
 
 const curationAction = {
   id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
@@ -245,12 +181,34 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(curationAPI.markSuspect).toHaveBeenCalledWith({
-      measurement_ids: [measurementId],
-      reason: 'Review point',
-      selection_query: earlyOdQuery,
-    });
+    expect(curationAPI.markSuspect).toHaveBeenCalledWith(
+      { measurement_ids: [measurementId], reason: 'Review point', selection_query: earlyOdQuery },
+      expect.any(String)
+    );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+  });
+
+  it('retries a quality action whose answer was lost with the same key', async () => {
+    const user = userEvent.setup();
+    const onRunDataChanged = vi.fn();
+    vi.mocked(curationAPI.markSuspect).mockRejectedValueOnce(
+      new APIError(502, 'Bad Gateway')
+    );
+    render(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+
+    await waitFor(() =>
+      expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
+    );
+    await selectEarlyOd(user);
+    await user.type(screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(await screen.findByText(/The result could not be confirmed\./)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
+    const keys = vi.mocked(curationAPI.markSuspect).mock.calls.map(([, key]) => key);
+    expect(keys).toHaveLength(2);
+    expect(keys[1]).toBe(keys[0]);
   });
 
   it.each([
@@ -269,11 +227,14 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(apiMethod).toHaveBeenCalledWith({
-      measurement_ids: [measurementId, lateMeasurementId],
-      reason: 'Review point',
-      selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
-    });
+    expect(apiMethod).toHaveBeenCalledWith(
+      {
+        measurement_ids: [measurementId, lateMeasurementId],
+        reason: 'Review point',
+        selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
+      },
+      expect.any(String)
+    );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -291,12 +252,15 @@ describe('CurationPanel', () => {
     await user.type(screen.getByLabelText('Reason'), 'Deviation review');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
-    expect(curationAPI.addDeviationNote).toHaveBeenCalledWith({
-      measurement_ids: [measurementId],
-      note: 'Fed-batch deviation observed',
-      reason: 'Deviation review',
-      selection_query: earlyOdQuery,
-    });
+    expect(curationAPI.addDeviationNote).toHaveBeenCalledWith(
+      {
+        measurement_ids: [measurementId],
+        note: 'Fed-batch deviation observed',
+        reason: 'Deviation review',
+        selection_query: earlyOdQuery,
+      },
+      expect.any(String)
+    );
     await waitFor(() => expect(screen.getByText('Curation action applied.')).toBeInTheDocument());
     expect(onRunDataChanged).not.toHaveBeenCalled();
   });
@@ -319,10 +283,11 @@ describe('CurationPanel', () => {
     await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
-    expect(curationAPI.editValue).toHaveBeenCalledWith(lateMeasurementId, {
-      reason: 'Calibration correction',
-      value_numeric: 42.5,
-    });
+    expect(curationAPI.editValue).toHaveBeenCalledWith(
+      lateMeasurementId,
+      { reason: 'Calibration correction', value_numeric: 42.5 },
+      expect.any(String)
+    );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
   });
 
@@ -344,205 +309,5 @@ describe('CurationPanel', () => {
       screen.getByText('Measurement, numeric value, and reason are required.')
     ).toBeInTheDocument();
     expect(onRunDataChanged).not.toHaveBeenCalled();
-  });
-});
-
-describe('MappingReviewPanel', () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [mapping],
-      total: 1,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    } as never);
-    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
-      ...mapping,
-      is_confirmed: true,
-    } as never);
-    vi.mocked(metricsAPI.list).mockResolvedValue({
-      metrics: [metric('od_600', 'OD 600'), metric('glucose', 'Glucose')],
-      total: 2,
-    } as never);
-  });
-
-  it('loads mappings and confirms an unconfirmed mapping', async () => {
-    const user = userEvent.setup();
-    render(<MappingReviewPanel runId={runId} />);
-
-    await waitFor(() => expect(screen.getByText('OD 600 (AU)')).toBeInTheDocument());
-    expect(screen.getByText('Auto created')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
-
-    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(mapping.id);
-    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Reprocess the source to update existing data and plots.');
-    expect(metricMappingsAPI.listForRun).toHaveBeenCalledTimes(1);
-  });
-
-  it('assigns a metric to an unresolved column, which used to be a dead end', async () => {
-    const user = userEvent.setup();
-    const unresolved = { ...mapping, current_metric: null, unit: null };
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [unresolved],
-      total: 1,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    } as never);
-    vi.mocked(metricMappingsAPI.update).mockResolvedValue({
-      ...unresolved,
-      current_metric: mapping.current_metric,
-      resolution_method: 'manual',
-    } as never);
-
-    render(<MappingReviewPanel runId={runId} />);
-
-    await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
-    await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
-    await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
-
-    expect(metricMappingsAPI.update).toHaveBeenCalledWith(unresolved.id, {
-      measurement_type_code: 'glucose',
-    });
-    expect(await screen.findByRole('button', { name: 'Confirm' })).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Confirm it, then reprocess the source');
-  });
-
-  it('says the catalogue is empty when the server has no metric to offer', async () => {
-    const user = userEvent.setup();
-    vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
-
-    render(<MappingReviewPanel runId={runId} />);
-
-    await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
-    expect(await screen.findByText('No metrics in the catalogue.')).toBeInTheDocument();
-  });
-
-  it('pages a run with 101 mappings and confirms the one on page 2', async () => {
-    const user = userEvent.setup();
-    const rows = Array.from({ length: 101 }, (_, index) => ({
-      ...mapping,
-      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
-      original_column: `Column ${index + 1}`,
-    }));
-    vi.mocked(metricMappingsAPI.listForRun).mockImplementation(async (_runId, params) => {
-      const offset = params?.offset ?? 0;
-      const limit = params?.limit ?? 100;
-      return {
-        mappings: rows.slice(offset, offset + limit),
-        total: rows.length,
-        limit,
-        offset,
-        has_more: offset + limit < rows.length,
-      } as never;
-    });
-    vi.mocked(metricMappingsAPI.confirm).mockResolvedValue({
-      ...rows[100],
-      is_confirmed: true,
-    } as never);
-
-    render(<MappingReviewPanel runId={runId} />);
-
-    expect(await screen.findByText('Column 100')).toBeInTheDocument();
-    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Next/ }));
-    expect(await screen.findByText('Column 101')).toBeInTheDocument();
-    expect(screen.getByText('Page 2 of 2')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Confirm' }));
-
-    expect(metricMappingsAPI.confirm).toHaveBeenCalledWith(rows[100].id);
-    expect(await screen.findByText('Confirmed')).toBeInTheDocument();
-  });
-
-  it('keeps the page last asked for when an earlier page answers late', async () => {
-    const user = userEvent.setup();
-    const rows = Array.from({ length: 101 }, (_, index) => ({
-      ...mapping,
-      id: `bbbbbbbb-bbbb-bbbb-bbbb-${String(index + 1).padStart(12, '0')}`,
-      original_column: `Column ${index + 1}`,
-    }));
-    const page = (offset: number) =>
-      ({
-        mappings: rows.slice(offset, offset + 100),
-        total: 101,
-        limit: 100,
-        offset,
-        has_more: offset === 0,
-      }) as never;
-    let answerPageTwo: (value: never) => void = () => undefined;
-    vi.mocked(metricMappingsAPI.listForRun).mockImplementation((_runId, params) =>
-      params?.offset === 100
-        ? new Promise((resolve) => {
-            answerPageTwo = resolve;
-          })
-        : Promise.resolve(page(0))
-    );
-
-    render(<MappingReviewPanel runId={runId} />);
-
-    expect(await screen.findByText('Column 100')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: /Next/ }));
-    await user.click(screen.getByRole('button', { name: /Previous/ }));
-    expect(await screen.findByText('Column 100')).toBeInTheDocument();
-    await act(async () => answerPageTwo(page(100)));
-
-    expect(screen.getByText('Page 1 of 2')).toBeInTheDocument();
-    expect(screen.getByText('Column 1')).toBeInTheDocument();
-    expect(screen.queryByText('Column 101')).not.toBeInTheDocument();
-  });
-
-  it('shows persisted unit resolution and original symbols without guessing dimensionlessness', async () => {
-    vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
-      mappings: [
-        {
-          ...mapping,
-          id: 'unitless',
-          original_column: 'pH',
-          unit: null,
-          unit_resolution: 'absent',
-          unit_symbol_raw: null,
-          source_data_context: { ...mapping.source_data_context, unit_raw_values: [] },
-        },
-        {
-          ...mapping,
-          id: 'celsius',
-          original_column: 'Temp',
-          unit: { ...mapping.unit, symbol: 'C' },
-          unit_symbol_raw: 'C',
-        },
-        {
-          ...mapping,
-          id: 'unknown',
-          original_column: 'Glucose (mystery)',
-          unit: null,
-          unit_resolution: 'explicit_unresolved',
-          unit_symbol_raw: 'mystery',
-        },
-        {
-          ...mapping,
-          id: 'default',
-          original_column: 'OD 600',
-          unit_resolution: 'absent_default',
-          unit_symbol_raw: null,
-        },
-      ],
-      total: 2,
-      limit: 200,
-      offset: 0,
-      has_more: false,
-    } as never);
-
-    render(<MappingReviewPanel runId={runId} />);
-
-    expect(await screen.findByText('No unit assigned')).toBeInTheDocument();
-    expect(screen.getByText('Resolved')).toBeInTheDocument();
-    expect(screen.getByText('Unknown unit')).toBeInTheDocument();
-    expect(screen.getByText('Metric default')).toBeInTheDocument();
-    expect(screen.getByText('File: mystery')).toBeInTheDocument();
-    expect(screen.getByText('File: C')).toBeInTheDocument();
-    expect(screen.getByText('°C')).toBeInTheDocument();
-    expect(screen.queryByLabelText(/Dimensionless/)).not.toBeInTheDocument();
   });
 });

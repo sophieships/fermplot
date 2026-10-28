@@ -20,6 +20,7 @@ import {
 } from '@/lib/validation/curation.schema';
 import { apiClient } from '../client';
 import { ValidationError } from '../errors';
+import type { RequestConfig } from '../types';
 
 function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
   try {
@@ -27,6 +28,10 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
   } catch (error) {
     throw new ValidationError('Request validation failed', error);
   }
+}
+
+function command(key: string, schema: RequestConfig['schema']): RequestConfig {
+  return { headers: { 'Idempotency-Key': key }, schema };
 }
 
 export const curationAPI = {
@@ -59,45 +64,45 @@ export const curationAPI = {
       schema: NormalizedMeasurementsResponseSchema,
     }),
 
-  markInvalid: (data: MeasurementSelectionRequest) =>
+  markInvalid: (data: MeasurementSelectionRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
       '/curation/measurements/mark-invalid',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationMutationResponseSchema }
+      command(key, CurationMutationResponseSchema)
     ),
 
-  markSuspect: (data: MeasurementSelectionRequest) =>
+  markSuspect: (data: MeasurementSelectionRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
       '/curation/measurements/mark-suspect',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationMutationResponseSchema }
+      command(key, CurationMutationResponseSchema)
     ),
 
-  restoreQuality: (data: MeasurementSelectionRequest) =>
+  restoreQuality: (data: MeasurementSelectionRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
       '/curation/measurements/restore-quality',
       parseRequest(MeasurementSelectionRequestSchema, data),
-      { schema: CurationMutationResponseSchema }
+      command(key, CurationMutationResponseSchema)
     ),
 
-  addDeviationNote: (data: DeviationNoteRequest) =>
+  addDeviationNote: (data: DeviationNoteRequest, key: string) =>
     apiClient.post<CurationAction>(
       '/curation/measurements/deviation-note',
       parseRequest(DeviationNoteRequestSchema, data),
-      { schema: CurationActionSchema }
+      command(key, CurationActionSchema)
     ),
 
-  editValue: (measurementId: string, data: EditValueRequest) =>
+  editValue: (measurementId: string, data: EditValueRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
       `/curation/measurements/${encodeURIComponent(measurementId)}/edit-value`,
       parseRequest(EditValueRequestSchema, data),
-      { schema: CurationMutationResponseSchema }
+      command(key, CurationMutationResponseSchema)
     ),
 
-  reverseAction: (actionId: string, data: ReverseActionRequest) =>
+  reverseAction: (actionId: string, data: ReverseActionRequest, key: string) =>
     apiClient.post<CurationMutationResponse>(
       `/curation/actions/${encodeURIComponent(actionId)}/reverse`,
       parseRequest(ReverseActionRequestSchema, data),
-      { schema: CurationMutationResponseSchema }
+      command(key, CurationMutationResponseSchema)
     ),
 };

@@ -96,10 +96,10 @@ describe('curation and metric mapping API clients', () => {
   it('validates and posts curation selection actions', async () => {
     mockFetch.mockResolvedValueOnce(jsonResponse(actionResponse));
 
-    const result = await curationAPI.markSuspect({
-      measurement_ids: [measurementId],
-      reason: 'Review point',
-    });
+    const result = await curationAPI.markSuspect(
+      { measurement_ids: [measurementId], reason: 'Review point' },
+      'ui-curation-key'
+    );
 
     expect(mockFetch).toHaveBeenCalledWith(
       'http://localhost:3100/api/curation/measurements/mark-suspect',
@@ -107,6 +107,9 @@ describe('curation and metric mapping API clients', () => {
         method: 'POST',
         body: JSON.stringify({ measurement_ids: [measurementId], reason: 'Review point' }),
       })
+    );
+    expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
+      'ui-curation-key'
     );
     expect(result.action_type).toBe('mark_suspect');
     expect(result.run_data_revisions).toEqual([{ run_id: runId, data_revision: '1' }]);
@@ -156,11 +159,11 @@ describe('curation and metric mapping API clients', () => {
 
   it('rejects invalid edit-value requests before sending', async () => {
     expect(() =>
-      curationAPI.editValue(measurementId, {
-        reason: 'Bad payload',
-        value_numeric: 1,
-        value_text: 'one',
-      })
+      curationAPI.editValue(
+        measurementId,
+        { reason: 'Bad payload', value_numeric: 1, value_text: 'one' },
+        'ui-edit-key'
+      )
     ).toThrow(ValidationError);
     expect(mockFetch).not.toHaveBeenCalled();
   });
@@ -179,10 +182,13 @@ describe('curation and metric mapping API clients', () => {
       .mockResolvedValueOnce(jsonResponse({ ...mappingResponse, is_confirmed: true }));
 
     const mappings = await metricMappingsAPI.listForRun(runId, { confirmation_state: 'all' });
-    const confirmed = await metricMappingsAPI.confirm(mappingId);
+    const confirmed = await metricMappingsAPI.confirm(mappingId, 'ui-confirm-key');
 
     expect(mappings.mappings[0].original_column).toBe('OD 600 (AU)');
     expect(confirmed.is_confirmed).toBe(true);
+    expect(new Headers(mockFetch.mock.lastCall![1].headers).get('Idempotency-Key')).toBe(
+      'ui-confirm-key'
+    );
     expect(mockFetch).toHaveBeenNthCalledWith(
       1,
       `http://localhost:3100/api/runs/${runId}/metric-mappings?confirmation_state=all`,
@@ -204,7 +210,7 @@ describe('curation and metric mapping API clients', () => {
       })
     );
 
-    const result = await metricMappingsAPI.update(mappingId, { clear_unit: true });
+    const result = await metricMappingsAPI.update(mappingId, { clear_unit: true }, 'ui-update-key');
     expect(result.unit_resolution).toBe(unitResolution);
     expect(result.unit_symbol_raw).toBe('source symbol');
   });
