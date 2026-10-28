@@ -231,8 +231,8 @@ def _minimal_case(operation, study, *, missing=False):
 
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1573" if op not in DISCOVERY and "/api/response-jobs/" not in op.path
-    else "contract-conformance undeclared-status: missing response resource404; issue TBD",
+    strict=True, reason="#1706" if op in DISCOVERY
+    else "#1707" if "/api/response-jobs/" in op.path else "#1573",
 )) for op in OPERATIONS])
 def test_pin_response_not_found(operation, response_world):
     study, client = response_world
@@ -240,8 +240,13 @@ def test_pin_response_not_found(operation, response_world):
     check_case(case, client, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: response list offset exceeds bigint; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in LISTS])
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason="#1694" if op in DISCOVERY else {
+        "list_experiment_response_jobs": "#1708",
+        "list_experiment_responses": "#1709",
+        "get_experiment_response_history": "#1710",
+    }[op.definition.raw["operationId"]],
+)) for op in LISTS])
 def test_pin_response_offset_overflow(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
@@ -249,7 +254,7 @@ def test_pin_response_offset_overflow(operation, response_world):
     check_case(case, client, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: discovery selection 422 detail object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1670")
 @pytest.mark.parametrize("operation", [registered(op) for op in DISCOVERY])
 def test_pin_response_discovery_validation(operation, response_world):
     study, client = response_world
@@ -260,7 +265,7 @@ def test_pin_response_discovery_validation(operation, response_world):
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
     strict=True, reason="#1571" if not op.path.endswith("/preview")
-    else "contract-conformance body-schema: preview422detail object; issue TBD",
+    else "#1606",
 )) for op in OPERATIONS if operation_key(op) in VALIDATION_CODES and op not in DISCOVERY])
 def test_pin_response_body_validation(operation, response_world):
     study, client = response_world
@@ -269,7 +274,7 @@ def test_pin_response_body_validation(operation, response_world):
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in response input search; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1711")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                        if op.definition.raw["operationId"] == "list_response_input_runs"])
 def test_pin_response_nul_search(operation, response_world):
@@ -288,7 +293,7 @@ def test_pin_response_malformed_body(operation, response_world):
     check_case(case, client, invalid_body=True, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: home run selected as reference404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="#1706")
 @pytest.mark.parametrize("operation", [registered(op) for op in NESTED_DISCOVERY])
 def test_pin_response_home_as_reference(operation, response_world):
     study, client = response_world
