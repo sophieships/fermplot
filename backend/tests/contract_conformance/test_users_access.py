@@ -8,6 +8,7 @@ from hypothesis import given
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
+from app.core.emails import normalize_email
 from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership
@@ -121,7 +122,15 @@ def test_users_access(operation, access_world):
                 and isinstance(case.body, dict) and case.body.get("resource_mode") == "runs"
                 and bool(set(map(str, case.body.get("run_ids", []))) & missing_run_ids))
 
-    known = (*KNOWN, ("undeclared-status", token_missing))
+    def duplicate_email(case, response):
+        if (case.method.upper() != "POST" or case.operation.path != "/api/users"
+                or not isinstance(case.body, dict) or not isinstance(case.body.get("email"), str)
+                or response.status_code != 409 or response.json() != {"detail": {"code": "email_already_exists"}}):
+            return False
+        with Session(series_study_engine) as db:
+            return db.query(User.id).filter(User.email == normalize_email(case.body["email"])).first() is not None
+
+    known = (*KNOWN, ("undeclared-status", token_missing), ("undeclared-status", duplicate_email))
 
     def prepare(case, client):
         missing_run_ids.clear()
@@ -246,3 +255,15 @@ def test_pin_update_user_nul_display_name(access_world):
     check_case(operation.Case(headers=access_world.headers,
                               path_parameters={"user_id": str(access_world.target_user())},
                               body={"display_name": "\x00"}, media_type="application/json"), access_world.client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate email; issue TBD")
+def test_pin_duplicate_email(access_world):
+    """Pin the undocumented conflict for an account email already stored in the database."""
+    user_id = access_world.target_user()
+    with Session(access_world.engine) as db:
+        email = db.get(User, user_id).email
+    operation = next(op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST")
+    check_case(operation.Case(headers=access_world.headers, body={
+        "display_name": "0", "email": email, "password": "PublicContractPassword-123!"},
+        media_type="application/json"), access_world.client)
