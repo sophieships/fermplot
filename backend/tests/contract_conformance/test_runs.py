@@ -27,7 +27,12 @@ from tests.contract_conformance._harness import (
 from tests.contract_conformance._runs_cases import PINS as RESPONSE_PINS
 from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_PINS
 
-PINS = sorted([*RESPONSE_PINS, *INVALID_BODY_PINS], key=lambda pin: int(pin["id"].split("-")[1]))
+PINS = sorted([
+    *RESPONSE_PINS, *INVALID_BODY_PINS,
+    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 1667, 'failure_class': 'body-schema'},
+    {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
+    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1698, 'failure_class': 'server-error'},
+], key=lambda pin: int(pin["id"].split("-")[1]))
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
@@ -117,14 +122,18 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
             trigger = any(_has_null_text((case.query or {}).get(field)) for field in DISCOVERY_STRING_FIELDS)
         elif pin["id"] in ("runs-67", "runs-69", "runs-70", "runs-71"):
             trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
+        elif pin["id"] == "runs-74":
+            trigger = (_has_null_text((case.query or {}).get("search"))
+                       and response.headers.get("content-type", "").startswith("text/plain"))
         elif pin["id"] == "runs-41":
             trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
-        elif pin["id"] in ("runs-43", "runs-49"):
+        elif pin["id"] in ("runs-43", "runs-49", "runs-77"):
             metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
             trigger = isinstance(metadata, dict) and _has_null_text(metadata)
-        elif pin["id"] == "runs-53":
-            value = case.body.get("time_source") if isinstance(case.body, dict) else None
-            trigger = isinstance(value, str) and len(value) > 20
+        elif pin["id"] in ("runs-53", "runs-76"):
+            field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
+            value = case.body.get(field) if isinstance(case.body, dict) else None
+            trigger = isinstance(value, str) and len(value) > maximum
         elif pin["id"] == "runs-50":
             trigger = isinstance(case.body, dict) and "phase_type" in case.body and case.body["phase_type"] is None
         else:
@@ -132,10 +141,15 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
             trigger = isinstance(case.body, dict) and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
         return trigger and response.text == pin["response"]
 
+    if pin["id"] == "runs-75":
+        query = case.query or {}
+        if ("scale_l_min" not in query or "scale_l_max" not in query
+                or float(query["scale_l_min"]) <= float(query["scale_l_max"])):
+            return False
     body = response.json()
     expected = pin["response"]
     if pin["failure_class"] == "accepts-invalid":
-        if pin["id"] == "runs-72":
+        if pin["id"] in ("runs-72", "runs-78"):
             invalid_value = isinstance(case.body, dict) and any(
                 isinstance(case.body.get(field), bool)
                 for field in ("start_time_hours", "end_time_hours")
@@ -146,10 +160,12 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
                 and not isinstance(case.body[field], bool)
                 for field in ("start_ts_utc", "end_ts_utc")
             )
+        operation = "run.phase.create" if pin["id"] == "runs-78" else "run.phase.update"
         return (invalid_value
-                and body.get("operation") == "run.phase.update" and body.get("status_code") == 200
+                and body.get("operation") == operation and body.get("status_code") == pin["status"]
                 and body.get("result", {}).get("kind") == "process_phase"
-                and body["result"].get("id") == (case.path_parameters or {}).get("phase_id"))
+                and (pin["id"] == "runs-78"
+                     or body["result"].get("id") == (case.path_parameters or {}).get("phase_id")))
     if pin["status"] == 409:
         return body.get("detail", {}).get("code") == expected["detail"]["code"]
     if pin["status"] == 400:

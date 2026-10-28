@@ -152,10 +152,16 @@ def _storage_nul(case, response):
 
 
 def _selection_nul(case, response):
-    return (case.operation.path in SELECTION_PATHS
-            and response.status_code == 500 and response.text == "Internal Server Error"
-            and isinstance(case.body, dict)
-            and _contains_nul(case.body.get("selection_query")))
+    if (response.status_code != 500 or response.text != "Internal Server Error"
+            or not isinstance(case.body, dict)):
+        return False
+    if case.operation.path in SELECTION_PATHS:
+        return _contains_nul(case.body.get("selection_query"))
+    return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
+            and not _contains_nul(case.body.get("reason"))
+            and case.body.get("value_numeric") is None
+            and case.body.get("value_text") is None
+            and _contains_nul(case.body.get("value_json")))
 
 
 def _nonnumeric_edit(case, response):
@@ -179,7 +185,7 @@ NUL_PATHS = {
     "/api/curation/measurements/mark-suspect": ("reason",),
     "/api/curation/measurements/restore-quality": ("reason",),
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
-    "/api/curation/measurements/deviation-note": ("note",),
+    "/api/curation/measurements/deviation-note": ("note", "reason"),
     "/api/curation/measurements/{measurement_id}/edit-value": ("value_text", "reason"),
     "/api/curation/metric-mappings/{mapping_id}/remap": ("measurement_type_code",),
 }
@@ -338,3 +344,22 @@ def test_pin_missing_remap_target(path, curation_world):
         body["column_name"] = "0"
     check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
                               headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in edit JSON; #1658")
+def test_pin_edit_json_nul(curation_world):
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
+                              body={"reason": "0", "value_json": {"\0": None}},
+                              media_type="application/json",
+                              headers=keyed(authorized_headers(study.actor))), client)
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in deviation reason; #1658")
+def test_pin_deviation_reason_nul(curation_world):
+    study, client, resources = curation_world
+    check_case(_operation("/api/curation/measurements/deviation-note").Case(
+        body={"measurement_ids": [str(resources["measurement_id"])], "note": "0", "reason": "\0"},
+        media_type="application/json", headers=keyed(authorized_headers(study.actor)),
+    ), client)

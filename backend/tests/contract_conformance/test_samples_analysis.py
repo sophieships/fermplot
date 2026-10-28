@@ -157,7 +157,17 @@ def _sample_name_nul(case, response):
             and response.status_code == 500 and response.text == "Internal Server Error")
 
 
+def _sample_numeric_timestamp(case, response):
+    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
+            and isinstance(case.body, dict)
+            and type(case.body.get("sample_ts_utc")) in (int, float)
+            and response.status_code == 201
+            and response.json().get("operation") == "sample.create"
+            and response.json().get("result", {}).get("kind") == "sample")
+
+
 KNOWN = (
+    ("accepts-invalid", _sample_numeric_timestamp),
     ("undeclared-status", _invalid_utf8),
     ("server-error", _sample_name_nul), ("undeclared-status", _sample_name_nul),
     ("server-error", _sample_time_source_length),
@@ -230,6 +240,8 @@ PIN_CASES = [
     ("assay-offset-overflow", "GET /api/samples/{sample_id}/assay-results", {"offset": 9223372036854775808}, None),
 ]
 PIN_CASES += [
+    ("sample-numeric-timestamp", "POST /api/runs/{run_id}/samples", {},
+     {"sample_code": "numeric-timestamp", "sample_ts_utc": 81}),
     ("sample-invalid-json", "POST /api/runs/{run_id}/samples", {}, b"\x00" * 13),
     ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
@@ -257,6 +269,7 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 
 
 PIN_REASONS = {
+    "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
     "sample-name-nul": "contract-conformance server-error: #1636",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
@@ -308,5 +321,7 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
         kwargs["body"] = {name: identifiers["run_id"][0] if value == "REAL_RUN" else value
                           for name, value in body.items()} if isinstance(body, dict) else body
         kwargs["media_type"] = "application/json"
+    if pin == "sample-numeric-timestamp":
+        kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
     case = operation.Case(**kwargs)
-    check_case(case, client)
+    check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")

@@ -71,4 +71,5 @@ PINS = [
     {'id': 'runs-69', 'method': 'GET', 'path': '/api/runs', 'query': [['tag', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1705, 'failure_class': 'server-error'},
     {'id': 'runs-70', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['status', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1704, 'failure_class': 'server-error'},
     {'id': 'runs-71', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['tag', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1705, 'failure_class': 'server-error'},
+    {'id': 'runs-74', 'method': 'GET', 'path': '/api/runs/{run_id}/acquisitions', 'query': [['search', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1711, 'failure_class': 'server-error'},
 ]

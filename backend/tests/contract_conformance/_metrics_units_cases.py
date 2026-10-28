@@ -2,10 +2,12 @@
 
 from uuid import uuid4
 
+import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import MeasurementType, Unit
-from tests.contract_conformance._harness import operation_key
+from tests.contract_conformance._harness import operation_key, operations
+from tests.factories.platform_admins import create_platform_admin
 
 def missing_catalogue(case, response, missing_ids):
     if response.status_code != 404:
@@ -144,13 +146,21 @@ def known_conditions(series_study, missing_ids):
         key = operation_key(case.operation)
         if key == "POST /api/metrics":
             return any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                       for field in ("display_name", "assay_type"))
+                       for field in ("display_name", "assay_type", "basis"))
         if key == "PUT /api/metrics/{code}":
             children = case.body.get("sub_metrics")
             return isinstance(children, list) and any(
                 isinstance(child, dict) and isinstance(child.get("code"), str) and "\x00" in child["code"]
                 for child in children)
         return False
+
+    def boolean_numeric_update(case, response):
+        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 200
+                and isinstance(case.body, dict)
+                and response.headers.get("content-type", "").startswith("application/json")
+                and any(type(case.body.get(field)) is bool
+                        and response.json().get(field) == float(case.body[field])
+                        for field in ("molar_mass", "wavelength")))
 
     return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
                   for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
@@ -161,7 +171,8 @@ def known_conditions(series_study, missing_ids):
                                                  ("undeclared-status", numeric_overflow),
                                                  ("body-schema", unknown_submetric),
                                                  ("server-error", nul_catalogue_text),
-                                                 ("undeclared-status", nul_catalogue_text))
+                                                 ("undeclared-status", nul_catalogue_text),
+                                                 ("accepts-invalid", boolean_numeric_update))
 
 
 MISSING_ISSUES = {'GET /api/metric-types/selected': 1608, 'GET /api/metric-types/{metric_id}/quality-rules': 1609, 'PUT /api/metric-types/{metric_id}/quality-rules': 1609, 'DELETE /api/metrics/{code}': 1610, 'GET /api/metrics/{code}': 1610, 'PUT /api/metrics/{code}': 1610, 'GET /api/metrics/{code}/history': 1610, 'POST /api/metrics/{code}/review': 1610, 'GET /api/units/{unit_id}': 1611, 'PUT /api/units/{unit_id}': 1611}
@@ -182,3 +193,15 @@ def _disposable_target(study, operation):
         db.add(target)
         db.commit()
         return ("metric_id", str(target.id)) if "metric_id" in operation.path else ("code", target.code)
+
+
+@pytest.fixture(name="catalogue_admin")
+def catalogue_admin_fixture(series_study):
+    """Persist the authority used by global catalogue writes."""
+    with Session(series_study.engine) as db:
+        actor = create_platform_admin(db, f"contract-catalogue-{uuid4().hex}")
+        db.commit()
+    return actor
+
+
+OPERATIONS = operations(tag="metrics") + operations(tag="units")

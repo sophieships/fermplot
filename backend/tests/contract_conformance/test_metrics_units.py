@@ -1,7 +1,5 @@
 """Golden-contract coverage for the global metric and unit catalogues."""
 
-from uuid import uuid4
-
 import pytest
 from hypothesis import given
 from sqlalchemy.orm import Session
@@ -11,26 +9,13 @@ from tests.contract_conformance._harness import (
     authorized_headers,
     cases,
     check_case,
-    operations,
     operation_key,
     registered,
     settings,
 )
-from tests.factories.platform_admins import create_platform_admin
-from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, _disposable_target, known_conditions
+from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, OPERATIONS, _disposable_target, catalogue_admin_fixture, known_conditions  # noqa: F401
 
 pytestmark = pytest.mark.integration
-OPERATIONS = operations(tag="metrics") + operations(tag="units")
-
-
-@pytest.fixture
-def catalogue_admin(series_study):
-    """Persist the authority used by global catalogue writes."""
-    with Session(series_study.engine) as db:
-        actor = create_platform_admin(db, f"contract-catalogue-{uuid4().hex}")
-        db.commit()
-    return actor
-
 
 
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
@@ -121,9 +106,16 @@ def test_pin_empty_metric_slug(series_study, catalogue_admin, authed_client):
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON 400; #1561")
-def test_pin_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics/resolve")
-    check_case(operation.Case(body=b"\x00" * 5, media_type="application/json",
+@pytest.mark.parametrize("key,body", [
+    pytest.param("POST /api/metrics/resolve", b"\x00" * 5, id="resolve"),
+    pytest.param("PUT /api/metric-types/{metric_id}/quality-rules", b"\x00" * 5, id="quality-rules"),
+    pytest.param("PUT /api/metrics/{code}", b"\x80", id="update"),
+    pytest.param("POST /api/metrics", b"\x80", id="create"),
+])
+def test_pin_malformed_json(key, body, series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == key)
+    parameters = {"path_parameters": dict([_disposable_target(series_study, operation)])} if operation.path_parameters else {}
+    check_case(operation.Case(**parameters, body=body, media_type="application/json",
                               headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
                invalid_body=True)
 
@@ -135,15 +127,6 @@ def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))
-
-
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: quality rules malformed JSON 400; #1561")
-def test_pin_quality_rules_malformed_json(series_study, catalogue_admin, authed_client):
-    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metric-types/{metric_id}/quality-rules")
-    name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body=b"\x00" * 5, media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)), authed_client(series_study, catalogue_admin),
-               invalid_body=True)
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616")
@@ -307,18 +290,21 @@ def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client)
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric update malformed JSON 400; #1561")
-def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client):
+@pytest.mark.xfail(strict=True, reason="contract-conformance accepts-invalid: boolean metric numeric field coerced; #1716")
+@pytest.mark.parametrize("field", ["molar_mass", "wavelength"])
+def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body=b"\x80", media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)),
+    check_case(operation.Case(path_parameters={name: value}, body={field: True},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric creation malformed JSON 400; #1561")
-def test_pin_create_malformed_json(series_study, catalogue_admin, authed_client):
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric basis contains NUL; #1690")
+def test_pin_create_nul_basis(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
-    check_case(operation.Case(body=b"\x80", media_type="application/json",
-                              headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin), invalid_body=True)
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_nul_basis_basis_0").first() is None
+    check_case(operation.Case(body={"display_name": "Contract NUL basis", "basis": "0\x00"},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
