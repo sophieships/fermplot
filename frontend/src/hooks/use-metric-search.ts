@@ -54,15 +54,19 @@ export function useMetricPage(search: string, offset: number, enabled: boolean) 
   });
 }
 
+export function metricQuery(scopeKey: string, code: string) {
+  return {
+    queryKey: ['metric', scopeKey, code],
+    queryFn: () => metricsAPI.get(code),
+    retry: retryUnlessRefused,
+  };
+}
+
 export function useMetricNamesByCode(codes: readonly string[]): ReadonlyMap<string, string> {
   const { scopeKey } = useCurrentUser();
   const unique = [...new Set(codes)].sort();
   const named = useQueries({
-    queries: unique.map((code) => ({
-      queryKey: ['metric', scopeKey, code],
-      queryFn: () => metricsAPI.get(code),
-      retry: retryUnlessRefused,
-    })),
+    queries: unique.map((code) => metricQuery(scopeKey, code)),
     combine: (results) =>
       results.flatMap((result) =>
         result.data ? [[result.data.code, result.data.display_name] as const] : []

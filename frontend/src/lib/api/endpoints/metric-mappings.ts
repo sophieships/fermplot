@@ -11,6 +11,7 @@ import { apiClient } from '../client';
 /** Only what is sent is changed. `confirm` is rejected unless the mapping ends up with a metric. */
 interface MetricMappingUpdateBody {
   measurement_type_code?: string;
+  unit_id?: string;
   unit_symbol?: string;
   clear_unit?: boolean;
   confirm?: boolean;
