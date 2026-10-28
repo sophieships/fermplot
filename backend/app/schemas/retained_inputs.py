@@ -250,26 +250,18 @@ class ConsumedApprovalV1(ClosedStrict):
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
 
 
-class RetainedPlanIdentityV1(_RetainedModel):
-    """Plan identity retained by results computed before approvals named ``absent_unit``."""
-
-    schema_version: Literal[1]
-    plan_digest: Digest
-    catalogue_digest: Digest
-    reviewer: str
-    reviewed_at: datetime
-    consumed_approval: ConsumedApprovalV1
-
-
 class RetainedPlanIdentity(_RetainedModel):
-    """Trusted operator approval identity, never a client-supplied authority grant."""
+    """Trusted operator approval identity, never a client-supplied authority grant.
 
-    schema_version: Literal[2]
+    Version 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.
+    """
+
+    schema_version: Literal[1, 2]
     plan_digest: Digest
     catalogue_digest: Digest
     reviewer: str
     reviewed_at: datetime
-    consumed_approval: PilotMetricApproval
+    consumed_approval: PilotMetricApproval | ConsumedApprovalV1
 
 
 class RetainedAccounting(_RetainedModel):
@@ -356,7 +348,7 @@ class ScalarSnapshotContext(_RetainedModel):
     run_origin_kind: Literal["declared", "derived"] | None
     catalogue_fingerprint: Digest
     catalogue_epoch: int = Field(ge=0)
-    plan: RetainedPlanIdentity | RetainedPlanIdentityV1
+    plan: RetainedPlanIdentity
     spec: ScientificSpecV1
     rate: RetainedRateContext | None = Field(default=None, exclude_if=lambda v: v is None)
     metric: dict[str, JsonValue]
@@ -374,7 +366,10 @@ class ScalarSnapshotContext(_RetainedModel):
     resolver_implementation_digest: Digest
 
     @model_validator(mode="after")
-    def _rate_correspondence(self):
+    def _correspondence(self):
+        current = isinstance(self.plan.consumed_approval, PilotMetricApproval)
+        if current != (self.plan.schema_version == 2):
+            raise ValueError("The consumed approval must match the plan identity version")
         if self.spec.calculation.method != "rate:v1":
             if self.rate is not None:
                 raise ValueError("Only rate contexts carry a rate relationship")

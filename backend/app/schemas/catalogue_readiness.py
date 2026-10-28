@@ -8,6 +8,7 @@ from uuid import UUID
 
 from pydantic import (
     BaseModel,
+    BeforeValidator,
     ConfigDict,
     Field,
     StringConstraints,
@@ -82,19 +83,6 @@ class PilotMetricApproval(BaseModel):
     conversions: list[ConversionExpectation] = Field(default_factory=list)
     rate_approvals: list[RateApproval] | None = Field(default=None, exclude_if=lambda v: v is None)
 
-    @model_validator(mode="before")
-    @classmethod
-    def refuse_dimensionless(cls, data):
-        """Name the removed ``dimensionless`` field and its value instead of a generic extra."""
-        if isinstance(data, dict) and "dimensionless" in data:
-            raise PydanticCustomError(
-                "dimensionless_approval_removed",
-                "Approval {metric_id} carries dimensionless={value}; name canonical_unit_id "
-                "and absent_unit instead",
-                {"metric_id": str(data.get("metric_id")), "value": repr(data["dimensionless"])},
-            )
-        return data
-
     @model_validator(mode="after")
     def consistent_sources(self):
         """Require unique sources and conversion checks that name an approved source."""
@@ -105,6 +93,17 @@ class PilotMetricApproval(BaseModel):
         return self
 
 
+def _refuse_dimensionless(data):
+    if isinstance(data, dict) and "dimensionless" in data:
+        raise PydanticCustomError(
+            "dimensionless_approval_removed",
+            "Approval {metric_id} carries dimensionless={value}; name canonical_unit_id "
+            "and absent_unit instead",
+            {"metric_id": str(data.get("metric_id")), "value": repr(data["dimensionless"])},
+        )
+    return data
+
+
 class PilotCataloguePlan(BaseModel):
     """A human-reviewed metric set bound to the complete inspected catalogue content."""
 
@@ -113,7 +112,9 @@ class PilotCataloguePlan(BaseModel):
     expected_catalogue_digest: Digest
     reviewer: NonBlank
     reviewed_at: datetime
-    metrics: list[PilotMetricApproval] = Field(min_length=1)
+    metrics: list[Annotated[PilotMetricApproval, BeforeValidator(_refuse_dimensionless)]] = Field(
+        min_length=1
+    )
     rate_units: list[RateUnitPin] | None = Field(default=None, exclude_if=lambda v: v is None)
 
     @field_validator("schema_version", mode="before")

@@ -11,7 +11,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
@@ -40,14 +40,6 @@ class CanonicalUnitPlan(BaseModel):
     units: dict[str, str | None]
     replaces: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
-    @model_validator(mode="after")
-    def replaced_metrics_get_a_unit(self):
-        """Require every replacement to name a metric the plan gives a unit."""
-        orphans = sorted(code for code in self.replaces if self.units.get(code) is None)
-        if orphans:
-            raise ValueError(f"Replacements need a target unit: {', '.join(orphans)}")
-        return self
-
 
 def adopt_canonical_units(
     db: Session, plan: CanonicalUnitPlan, *, actor: str, apply: bool = False,
@@ -62,6 +54,9 @@ def adopt_canonical_units(
         raise ValueError("An operator actor is required")
     if not plan.units:
         raise ValueError("The canonical-unit plan is empty")
+    orphans = sorted(code for code in plan.replaces if plan.units.get(code) is None)
+    if orphans:
+        raise ValueError(f"Replacements need a target unit: {', '.join(orphans)}")
     db.execute(text("SET LOCAL lock_timeout = '5s'"))
     if apply:
         db.execute(text(

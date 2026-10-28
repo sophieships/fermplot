@@ -18777,7 +18777,7 @@
       },
       "RetainedPlanIdentity": {
         "additionalProperties": false,
-        "description": "Trusted operator approval identity, never a client-supplied authority grant.",
+        "description": "Trusted operator approval identity, never a client-supplied authority grant.\n\nVersion 1 retains a ``ConsumedApprovalV1``; version 2 a ``PilotMetricApproval``.",
         "properties": {
           "catalogue_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -18785,7 +18785,15 @@
             "type": "string"
           },
           "consumed_approval": {
-            "$ref": "#/components/schemas/PilotMetricApproval"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PilotMetricApproval"
+              },
+              {
+                "$ref": "#/components/schemas/ConsumedApprovalV1"
+              }
+            ],
+            "title": "Consumed Approval"
           },
           "plan_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -18802,7 +18810,10 @@
             "type": "string"
           },
           "schema_version": {
-            "const": 2,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Schema Version",
             "type": "integer"
           }
@@ -18816,49 +18827,6 @@
           "consumed_approval"
         ],
         "title": "RetainedPlanIdentity",
-        "type": "object"
-      },
-      "RetainedPlanIdentityV1": {
-        "additionalProperties": false,
-        "description": "Plan identity retained by results computed before approvals named ``absent_unit``.",
-        "properties": {
-          "catalogue_digest": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Catalogue Digest",
-            "type": "string"
-          },
-          "consumed_approval": {
-            "$ref": "#/components/schemas/ConsumedApprovalV1"
-          },
-          "plan_digest": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Plan Digest",
-            "type": "string"
-          },
-          "reviewed_at": {
-            "format": "date-time",
-            "title": "Reviewed At",
-            "type": "string"
-          },
-          "reviewer": {
-            "title": "Reviewer",
-            "type": "string"
-          },
-          "schema_version": {
-            "const": 1,
-            "title": "Schema Version",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "schema_version",
-          "plan_digest",
-          "catalogue_digest",
-          "reviewer",
-          "reviewed_at",
-          "consumed_approval"
-        ],
-        "title": "RetainedPlanIdentityV1",
         "type": "object"
       },
       "RetainedRateContext": {
@@ -22653,15 +22621,7 @@
             ]
           },
           "plan": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/RetainedPlanIdentity"
-              },
-              {
-                "$ref": "#/components/schemas/RetainedPlanIdentityV1"
-              }
-            ],
-            "title": "Plan"
+            "$ref": "#/components/schemas/RetainedPlanIdentity"
           },
           "rate": {
             "anyOf": [
