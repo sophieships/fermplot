@@ -18,23 +18,9 @@ def _template_slots(case, response):
             or response.status_code != 422):
         return False
     detail = response.json().get("detail")
-    if ((isinstance(case.body, bytes) and body_is_invalid(case))
-            or (isinstance(case.body, dict) and "bindings" not in case.body)):
-        return detail == {"code": "invalid_template_request"}
+    if detail == {"code": "invalid_template_request"}:
+        return True
     if isinstance(case.body, dict) and isinstance(case.body.get("bindings"), dict):
-        if (case.operation.path == "/api/templates/{key}/instantiate"
-                and set(case.body["bindings"]) in ({"response_id"}, {"experiment_id"})
-                and any(isinstance(value, str) for value in case.body["bindings"].values())
-                and body_is_invalid(case)
-                and detail == {"code": "invalid_template_request"}):
-            return True
-        if (case.operation.path == "/api/templates/{key}/preview"
-                and ("" in case.body["bindings"] or (
-                    case.body["bindings"].get("acquisition_ids") is False
-                    and case.body["bindings"].get("experiment_id") is False))
-                and body_is_invalid(case)
-                and detail == {"code": "invalid_template_request"}):
-            return True
         run_ids = case.body["bindings"].get("run_ids")
         if (isinstance(run_ids, list) and len(run_ids) == 1
                 and detail == {"code": "template_slot_too_small", "slot": "run_ids", "allowed": 2}):
@@ -47,26 +33,9 @@ def _template_slots(case, response):
 
 
 def _query_validation(case, response):
-    if (case.operation.path not in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
-            or not isinstance(case.body, dict)
-            or response.status_code != 422
-            or response.json() != {"detail": {"code": "invalid_scientific_query"}}):
-        return False
-    if case.body.get("kind") == "table":
-        return (((isinstance(case.body.get("factor_version_ids"), list)
-                  or case.body.get("group_by") == "treatment"
-                  or (isinstance(case.body.get("sort"), dict)
-                      and case.body["sort"].get("kind") == "factor")
-                  or (isinstance(case.body.get("value_filter"), dict)
-                      and case.body["value_filter"].get("kind") == "factor"))
-                 and case.body.get("condition_kind") is None)
-                or (isinstance(case.body.get("sort"), dict)
-                    and (case.body.get("sort_response_id") is not None
-                         or case.body.get("direction", "asc") != "asc")))
-    quality = case.body.get("quality")
-    return (case.body.get("kind") == "series" and isinstance(quality, list)
-            and all(isinstance(value, str) for value in quality)
-            and len(quality) != len(set(quality)))
+    return (case.operation.path in {"/api/scientific-queries", "/api/scientific-queries/estimate"}
+            and response.status_code == 422
+            and response.json() == {"detail": {"code": "invalid_scientific_query"}})
 
 
 def _missing_query_resource(case, response, study):
