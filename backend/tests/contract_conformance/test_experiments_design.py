@@ -157,7 +157,7 @@ def _custom_validation(case, response):
     if code == "invalid_matrix_selection":
         return True
     query = case.query or {}
-    return code == "matrix_sort_response_not_selected" and query.get("sort_response_id") is not None and query["sort_response_id"] not in (query.get("response_ids") or [])
+    return response.json() == {"detail": {"code": "matrix_sort_response_not_selected"}} and query.get("sort_response_id") is not None and query["sort_response_id"] not in (query.get("response_ids") or [])
 
 
 BATCH_VALIDATION_OPERATIONS = {
