@@ -5,7 +5,7 @@ from __future__ import annotations
 from threading import Event, Thread
 
 import pytest
-from sqlalchemy import event
+from sqlalchemy import event, text
 
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL
 from app.db.database import SessionLocal, engine
@@ -128,6 +128,8 @@ def test_credential_deadlock_answers_busy_and_writes_nothing(credential_client, 
 
     def lock_in_the_reverse_order() -> None:
         with SessionLocal() as db:
+            # The refresh must be the victim: only its 1 s detector may run inside the test.
+            db.execute(text("SET LOCAL deadlock_timeout = '30s'"))
             lock_family_row(db, family.id)
             family_locked.set()
             wait_for_a_lock_waiter()
