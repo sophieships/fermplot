@@ -274,14 +274,14 @@ def test_pin_design_reference_remove_validation(series_study, design_world):
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON parser returns 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed JSON parser returns 400; #1561")
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS if operation_key(op) in BATCH_VALIDATION_OPERATIONS])
 def test_pin_design_malformed_json(operation, series_study, design_world):
     case, client = _pin_case(operation, series_study, design_world, body=b"\x80")
     check_case(case, client, invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unselected sort response detail is an object; #1570")
 def test_pin_design_matrix_sort_response(series_study, design_world):
     operation = next(op for op in OPERATIONS if op.path.endswith("/matrix"))
     case, client = _pin_case(operation, series_study, design_world, query={
