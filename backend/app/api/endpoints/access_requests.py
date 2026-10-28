@@ -51,8 +51,6 @@ from app.services.users import DuplicateEmailError, UnknownRoleError, load_user_
 
 logger = logging.getLogger(__name__)
 
-# Platform-admin only regardless of the rollout flag, as in users.py: these routes
-# create accounts and can grant platform admin.
 router = APIRouter(dependencies=[Depends(require_platform_admin)])
 
 

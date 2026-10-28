@@ -46302,7 +46302,7 @@
         ]
       },
       "post": {
-        "description": "Create an account with a password and its platform role grants.\n\nRaises:\n    HTTPException: 409 ``email_already_exists`` when the address is taken;\n        422 ``unknown_role`` when a requested role has no vocabulary row.",
+        "description": "Create an account with a password and its platform role grants.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 409 ``email_already_exists`` when the address\n        is taken; 422 ``unknown_role`` when a requested role has no vocabulary row.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "create_user_account_api_users_post",
         "parameters": [
           {
@@ -46378,7 +46378,7 @@
     },
     "/api/users/{user_id}": {
       "patch": {
-        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 404 ``user_not_found``; 409 ``last_platform_admin`` if\n        deactivation would remove the last active administrator with a password.",
+        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409\n        ``last_platform_admin`` if deactivation would remove the last active\n        administrator with a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "update_user_account_api_users__user_id__patch",
         "parameters": [
           {
@@ -46464,7 +46464,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 404 ``user_not_found``; 409 ``user_inactive``.",
+        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {
@@ -46540,7 +46540,7 @@
     },
     "/api/users/{user_id}/memberships": {
       "post": {
-        "description": "Grant or re-role one workspace membership.\n\nRaises:\n    HTTPException: 404 ``user_not_found`` or ``workspace_not_found``;\n        422 ``unknown_role``.",
+        "description": "Grant or re-role one workspace membership; a grant that changes nothing is not recorded.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``workspace_not_found``; 422 ``unknown_role``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "assign_user_membership_api_users__user_id__memberships_post",
         "parameters": [
           {
@@ -46626,7 +46626,7 @@
     },
     "/api/users/{user_id}/memberships/{workspace_id}": {
       "delete": {
-        "description": "Revoke one workspace membership by deactivating it.\n\nRaises:\n    HTTPException: 404 ``user_not_found`` or ``membership_not_found``.",
+        "description": "Revoke one workspace membership by deactivating it; revoking it again changes nothing.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``membership_not_found``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "revoke_user_membership_api_users__user_id__memberships__workspace_id__delete",
         "parameters": [
           {

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -16,6 +16,7 @@ from app.core.passwords import hash_password
 from app.db.bootstrap_admin import BootstrapResult, bootstrap_admin
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Role, User, UserRole, UserSession, WorkspaceMembership
+from tests.factories.access_requests import commit_workspace
 
 USERS = "/api/users"
 OPERATOR_EMAIL = "operator@example.com"
@@ -189,3 +190,60 @@ def operator_client(operator):
     """Return a client signed in as the bootstrapped operator."""
     with signed_in(OPERATOR_EMAIL, OPERATOR_PASSWORD) as client:
         yield client
+
+
+def set_password(user_id: UUID, password: str) -> None:
+    """Commit a new password for ``user_id`` from outside any request."""
+    with SessionLocal() as db:
+        db.get(User, user_id).password_hash = hash_password(password)
+        db.commit()
+
+
+@dataclass(frozen=True)
+class Targets:
+    """An account with a password, a workspace it belongs to and one it does not."""
+
+    user: UUID
+    member_of: UUID
+    open: UUID
+
+
+def commit_targets() -> Targets:
+    """Commit the rows every users write can act on."""
+    user = commit_user(password=MEMBER_PASSWORD)
+    member_of = commit_workspace("lab", "Lab")
+    commit_membership(user, member_of, "scientist")
+    return Targets(user=user, member_of=member_of, open=commit_workspace("annex", "Annex"))
+
+
+WRITES: dict[str, Callable[[TestClient, Targets], object]] = {
+    "create": lambda client, _: client.post(USERS, json=new_account()),
+    "update": lambda client, t: client.patch(user_path(t.user), json={"display_name": "Renamed"}),
+    "invite": lambda client, t: client.post(user_path(t.user, "/invite")),
+    "grant": lambda client, t: client.post(
+        user_path(t.user, "/memberships"), json={"workspace_id": str(t.open), "role": "viewer"}
+    ),
+    "revoke": lambda client, t: client.delete(user_path(t.user, f"/memberships/{t.member_of}")),
+}
+EACH_WRITE = pytest.mark.parametrize("write", list(WRITES))
+
+
+@dataclass(frozen=True)
+class TwoAccounts:
+    """Two accounts in two workspaces: with one row, a dropped ``user_id`` filter is invisible."""
+
+    alice: UUID
+    bob: UUID
+    lab: UUID
+    annex: UUID
+
+
+@pytest.fixture
+def two_accounts(requires_postgres) -> TwoAccounts:
+    """Commit Alice and Bob, both members of the lab and neither of the annex."""
+    alice = commit_user("alice@example.com", platform_roles=("scientist",))
+    bob = commit_user("bob@example.com", platform_roles=("viewer",))
+    lab, annex = commit_workspace("lab", "Lab"), commit_workspace("annex", "Annex")
+    commit_membership(alice, lab, "technician")
+    commit_membership(bob, lab, "viewer")
+    return TwoAccounts(alice=alice, bob=bob, lab=lab, annex=annex)

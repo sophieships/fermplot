@@ -27,6 +27,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.schemas.auth import Principal
 
 ROLE_IDS = {
     "admin": UUID("00000000-0000-0000-0000-0000000000a1"),
@@ -60,6 +61,18 @@ def make_user(
         display_name="Ada Lovelace",
         password_hash=password_hash,
         is_active=is_active,
+    )
+
+
+def synthetic_principal(platform_roles: list[str], registered: bool = True) -> Principal:
+    """Build a caller with no stored identity, for routes refused before any write."""
+    return Principal(
+        id=uuid4(),
+        display_name="caller",
+        principal_type="user",
+        roles=platform_roles,
+        platform_roles=platform_roles,
+        registered=registered,
     )
 
 

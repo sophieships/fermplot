@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
-from app.api.invites import invite_response, queue_invite_email
+from app.api.command_routes import run_platform_command
+from app.api.invites import InviteEmail, invite_email, invite_response
 from app.core.authorization import require_platform_admin
-from app.models.domain import User
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.models.domain import User
 from app.schemas.access_requests import InviteIssued
 from app.schemas.auth import Principal
 from app.services.access_requests import issue_invite
@@ -44,21 +47,57 @@ from app.services.users import (
     UnknownRoleError,
     UserNotFoundError,
     UserProfile,
+    UserServiceError,
     WorkspaceNotFoundError,
     assign_membership,
     create_user,
     get_user,
     list_user_profiles,
     load_user_profile,
+    lock_identity_writes,
+    lock_user,
     revoke_membership,
     update_user,
 )
 
 logger = logging.getLogger(__name__)
 
-# Platform-admin only regardless of the rollout flag: the staged require_platform_admin
-# no-ops until the flag flips, and a user directory must not be readable meanwhile.
 router = APIRouter(dependencies=[Depends(require_platform_admin)])
+
+_REFUSALS: dict[type[UserServiceError], tuple[int, str]] = {
+    DuplicateEmailError: (status.HTTP_409_CONFLICT, "email_already_exists"),
+    UnknownRoleError: (status.HTTP_422_UNPROCESSABLE_CONTENT, "unknown_role"),
+    UserNotFoundError: (status.HTTP_404_NOT_FOUND, "user_not_found"),
+    LastPlatformAdminError: (status.HTTP_409_CONFLICT, "last_platform_admin"),
+    WorkspaceNotFoundError: (status.HTTP_404_NOT_FOUND, "workspace_not_found"),
+    MembershipNotFoundError: (status.HTTP_404_NOT_FOUND, "membership_not_found"),
+}
+_EXPLAINED = (UnknownRoleError, LastPlatformAdminError)
+
+
+@contextmanager
+def user_admin_errors() -> Iterator[None]:
+    """Translate a users write's domain refusals after the command rolled back."""
+    try:
+        yield
+    except tuple(_REFUSALS) as exc:
+        status_code, code = _REFUSALS[type(exc)]
+        detail = {"code": code}
+        if isinstance(exc, _EXPLAINED):
+            detail["message"] = str(exc)
+        raise HTTPException(status_code=status_code, detail=detail) from None
+
+
+def _run_identity_command[ResultT](
+    db: Session, principal: Principal, stage: Callable[[float], ResultT]
+) -> ResultT:
+    return run_platform_command(
+        db,
+        principal,
+        handler=stage,
+        serializer=lambda: lock_identity_writes(db),
+        errors=user_admin_errors(),
+    )
 
 
 def _serialize(profile: UserProfile) -> UserRead:
@@ -82,19 +121,8 @@ def _serialize(profile: UserProfile) -> UserRead:
     )
 
 
-def _load_user_or_404(db: Session, user_id: UUID) -> User:
-    """Load one account or raise the 404 the endpoints share.
-
-    Raises:
-        HTTPException: 404 ``user_not_found``.
-    """
-    try:
-        return get_user(db, user_id)
-    except UserNotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "user_not_found"},
-        ) from None
+def _read(db: Session, user: User) -> UserRead:
+    return _serialize(load_user_profile(db, user))
 
 
 @router.get("/users", response_model=UserListResponse)
@@ -119,10 +147,14 @@ def create_user_account(
     """Create an account with a password and its platform role grants.
 
     Raises:
-        HTTPException: 409 ``email_already_exists`` when the address is taken;
-            422 ``unknown_role`` when a requested role has no vocabulary row.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 409 ``email_already_exists`` when the address
+            is taken; 422 ``unknown_role`` when a requested role has no vocabulary row.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    try:
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> UserRead:
         user = create_user(
             db,
             email=payload.email,
@@ -130,28 +162,19 @@ def create_user_account(
             password=payload.password,
             platform_roles=payload.platform_roles,
         )
-    except DuplicateEmailError:
-        # The rollback lives here, not in the service: the endpoint owns the transaction.
-        db.rollback()
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "email_already_exists"},
-        ) from None
-    except UnknownRoleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unknown_role", "message": str(exc)},
-        ) from None
-    record_user_created(
-        db,
-        AuditContext.from_request(request, principal),
-        user,
-        platform_roles=list(payload.platform_roles),
-        via="admin_create",
-    )
-    db.commit()
-    logger.info("Created user %s", user.id)
-    return _serialize(load_user_profile(db, user))
+        record_user_created(
+            db,
+            ctx,
+            user,
+            platform_roles=list(payload.platform_roles),
+            via="admin_create",
+            strict=True,
+        )
+        return _read(db, user)
+
+    created = _run_identity_command(db, principal, stage)
+    logger.info("Created user %s", created.id)
+    return created
 
 
 @router.patch("/users/{user_id}", response_model=UserRead)
@@ -166,42 +189,42 @@ def update_user_account(
     """Rename an account, activate or deactivate it, or set its password.
 
     Raises:
-        HTTPException: 404 ``user_not_found``; 409 ``last_platform_admin`` if
-            deactivation would remove the last active administrator with a password.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 404 ``user_not_found``; 409
+            ``last_platform_admin`` if deactivation would remove the last active
+            administrator with a password.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    user = _load_user_or_404(db, user_id)
-    before = user_snapshot(user)
-    try:
-        update_user(
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> UserRead:
+        update = update_user(
             db,
-            user,
+            user_id,
             display_name=payload.display_name,
             is_active=payload.is_active,
             password=payload.password,
         )
-    except LastPlatformAdminError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "last_platform_admin", "message": str(exc)},
-        ) from None
-    record_user_updated(db, AuditContext.from_request(request, principal), user, before=before)
-    # A new password must not leave an old session renewable, and a deactivated account's
-    # refresh tokens have nothing left to renew.
-    if payload.password is not None:
-        revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
-    elif payload.is_active is False:
-        revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
-    db.commit()
-    # Logged before the read-back: if that read fails after the commit, this is the only
-    # record of the change.
+        user = update.user
+        if payload.password is not None or user_snapshot(user) != update.before:
+            record_user_updated(db, ctx, user, before=update.before, strict=True)
+        # A new password must not leave an old session renewable, and a deactivated account's
+        # refresh tokens have nothing left to renew.
+        if payload.password is not None:
+            revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+        elif payload.is_active is False:
+            revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+        return _read(db, user)
+
+    updated = _run_identity_command(db, principal, stage)
     logger.info(
         "Updated user %s (display_name=%s, is_active=%s, password_set=%s)",
-        user.id,
+        user_id,
         payload.display_name is not None,
         payload.is_active,
         payload.password is not None,
     )
-    return _serialize(load_user_profile(db, user))
+    return updated
 
 
 @router.post("/users/{user_id}/invite", response_model=InviteIssued)
@@ -219,23 +242,28 @@ def invite_user(
     not retire an older unused one; setting the password does.
 
     Raises:
-        HTTPException: 404 ``user_not_found``; 409 ``user_inactive``.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    user = _load_user_or_404(db, user_id)
-    if not user.is_active:
-        raise HTTPException(
-            status_code=status.HTTP_409_CONFLICT,
-            detail={"code": "user_inactive"},
-        )
-    invite = issue_invite(user)
-    # The audit row is this route's only write; it needs its own commit.
-    record_invite_issued(
-        db, AuditContext.from_request(request, principal), user, expires_at=invite.expires_at
-    )
-    db.commit()
-    queue_invite_email(background_tasks, user, invite)
-    logger.info("Issued an invite link for user %s", user.id)
-    return invite_response(invite)
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> tuple[InviteIssued, InviteEmail]:
+        user = lock_user(db, user_id)
+        if user is None:
+            raise UserNotFoundError(f"No user {user_id}")
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
+            )
+        invite = issue_invite(user)
+        record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
+        return invite_response(invite), invite_email(user, invite)
+
+    issued, email = _run_identity_command(db, principal, stage)
+    email.queue(background_tasks)
+    logger.info("Issued an invite link for user %s", user_id)
+    return issued
 
 
 @router.post("/users/{user_id}/memberships", response_model=UserRead)
@@ -247,41 +275,33 @@ def assign_user_membership(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
-    """Grant or re-role one workspace membership.
+    """Grant or re-role one workspace membership; a grant that changes nothing is not recorded.
 
     Raises:
-        HTTPException: 404 ``user_not_found`` or ``workspace_not_found``;
-            422 ``unknown_role``.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 404 ``user_not_found`` or
+            ``workspace_not_found``; 422 ``unknown_role``.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    user = _load_user_or_404(db, user_id)
-    try:
-        assign_membership(
-            db,
-            user,
-            workspace_id=payload.workspace_id,
-            role_name=payload.role,
-        )
-    except WorkspaceNotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "workspace_not_found"},
-        ) from None
-    except UnknownRoleError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            detail={"code": "unknown_role", "message": str(exc)},
-        ) from None
-    record_membership_changed(
-        db,
-        AuditContext.from_request(request, principal),
-        user,
-        event="membership_assigned",
-        workspace_id=payload.workspace_id,
-        role=payload.role,
-    )
-    db.commit()
-    logger.info("Granted user %s membership in workspace %s", user.id, payload.workspace_id)
-    return _serialize(load_user_profile(db, user))
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> UserRead:
+        user = get_user(db, user_id)
+        if assign_membership(db, user, workspace_id=payload.workspace_id, role_name=payload.role):
+            record_membership_changed(
+                db,
+                ctx,
+                user,
+                event="membership_assigned",
+                workspace_id=payload.workspace_id,
+                role=payload.role,
+                strict=True,
+            )
+        return _read(db, user)
+
+    granted = _run_identity_command(db, principal, stage)
+    logger.info("Granted user %s membership in workspace %s", user_id, payload.workspace_id)
+    return granted
 
 
 @router.delete("/users/{user_id}/memberships/{workspace_id}", response_model=UserRead)
@@ -293,27 +313,30 @@ def revoke_user_membership(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin),
 ) -> UserRead:
-    """Revoke one workspace membership by deactivating it.
+    """Revoke one workspace membership by deactivating it; revoking it again changes nothing.
 
     Raises:
-        HTTPException: 404 ``user_not_found`` or ``membership_not_found``.
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 404 ``user_not_found`` or
+            ``membership_not_found``.
+        CommandBusyError: A lock wait or the command budget ran out.
     """
-    user = _load_user_or_404(db, user_id)
-    try:
-        revoke_membership(db, user, workspace_id=workspace_id)
-    except MembershipNotFoundError:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail={"code": "membership_not_found"},
-        ) from None
-    record_membership_changed(
-        db,
-        AuditContext.from_request(request, principal),
-        user,
-        event="membership_revoked",
-        workspace_id=workspace_id,
-        role=None,
-    )
-    db.commit()
-    logger.info("Revoked user %s membership in workspace %s", user.id, workspace_id)
-    return _serialize(load_user_profile(db, user))
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> UserRead:
+        user = get_user(db, user_id)
+        if revoke_membership(db, user, workspace_id=workspace_id):
+            record_membership_changed(
+                db,
+                ctx,
+                user,
+                event="membership_revoked",
+                workspace_id=workspace_id,
+                role=None,
+                strict=True,
+            )
+        return _read(db, user)
+
+    revoked = _run_identity_command(db, principal, stage)
+    logger.info("Revoked user %s membership in workspace %s", user_id, workspace_id)
+    return revoked
