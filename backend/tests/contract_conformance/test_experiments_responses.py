@@ -153,7 +153,7 @@ def _minimal_case(operation, study, *, missing=False):
         "headers": authorized_headers(study.actor),
     }
     if operation.body:
-        if operation.method == "PUT":
+        if operation.method == "put":
             body = {"responses": [{"id": str(study.response_id), "label": "Mean"}]}
         elif operation.path.endswith("/preview"):
             body = {"run_id": str(study.run_ids[0]), "spec": _spec(study.catalogue)}
