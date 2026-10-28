@@ -126,8 +126,7 @@ def test_pin_cursor(path, artifact_study, authed_client):
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: markdown async refresh returns 409; #1599")
 def test_pin_async_markdown_refresh(artifact_study, authed_client):
     """A markdown artifact cannot use the schema-admitted async refresh mode."""
-    artifact_id = _created_artifact(artifact_study, _markdown_spec())
-    case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"preparation": "async"}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "If-Match": artifact_study.etag(artifact_id), "Idempotency-Key": str(uuid4())})
+    case = validation_case(artifact_study, "refresh-async-markdown")
     check_case(case, authed_client(artifact_study))
 
 
@@ -241,9 +240,7 @@ def test_pin_version_missing_citation(artifact_study, authed_client):
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: KPI create references absent experiment; #1573")
 def test_pin_create_missing_kpi_experiment(artifact_study, authed_client):
     """A KPI creation referencing an absent experiment returns an undeclared 404."""
-    spec = _kpi_spec(artifact_study)
-    spec["query"]["experiment_id"] = str(uuid4())
-    case = schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(artifact_study.actor), "Idempotency-Key": str(uuid4())})
+    case = validation_case(artifact_study, "create-kpi-missing-experiment")
     check_case(case, authed_client(artifact_study))
 
 
@@ -282,8 +279,12 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     pytest.param("preview-nonempty-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview nonempty factors; #1606")),
     pytest.param("refresh-zero-preparation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: zero preparation; #1606")),
     pytest.param("version-block-sort-with-response", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing sorts; #1606")),
+    pytest.param("create-kpi-treatment-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: KPI treatment grouping; issue TBD")),
+    pytest.param("preview-two-factors-without-condition", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: preview factor list; issue TBD")),
+    pytest.param("refresh-empty-field", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown refresh field; issue TBD")),
+    pytest.param("version-block-sort-with-legacy-direction", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing direction; issue TBD")),
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
     case = validation_case(artifact_study, example)
-    check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation"})
+    check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})

@@ -67,22 +67,22 @@ def known_artifact_defect(case, response, study, identifiers):
     if response.status_code == 422 and body == {"detail": {"code": "invalid_artifact_request"}}:
         if key == "POST /api/artifacts" and isinstance(case.body, dict):
             spec = case.body.get("spec")
-            return isinstance(spec, dict) and isinstance(spec.get("query"), dict) and ((spec.get("kind") == "kpi:v1" and spec["query"].get("condition_kind") in ("planned", "recorded")) or (spec.get("kind") == "response_table:v1" and spec["query"].get("group_by") == "treatment" and spec["query"].get("condition_kind") is None))
+            return isinstance(spec, dict) and isinstance(spec.get("query"), dict) and ((spec.get("kind") == "kpi:v1" and spec["query"].get("condition_kind") in ("planned", "recorded")) or (spec.get("kind") in ("response_table:v1", "kpi:v1") and spec["query"].get("group_by") == "treatment" and spec["query"].get("condition_kind") is None))
         if key == "POST /api/artifacts/preview" and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "response_table:v1":
                 query = spec.get("query")
-                return isinstance(query, dict) and query.get("condition_kind") is None and (query.get("factor_version_ids") == [] or (isinstance(query.get("factor_version_ids"), list) and len(query["factor_version_ids"]) == 1) or (isinstance(query.get("sort"), dict) and query["sort"].get("kind") == "factor"))
+                return isinstance(query, dict) and query.get("condition_kind") is None and (query.get("factor_version_ids") == [] or isinstance(query.get("factor_version_ids"), list) or (isinstance(query.get("sort"), dict) and query["sort"].get("kind") == "factor"))
             return isinstance(spec, dict) and spec.get("kind") == "kpi:v1" and spec.get("statistic") in {"below_range_count", "within_range_count", "above_range_count"} and spec.get("block_label") is None
         if key == "POST /api/artifacts/{artifact_id}/refresh":
-            return (isinstance(case.body, bytes) and body_is_invalid(case)) or (isinstance(case.body, dict) and "preparation" in case.body and any(not definition.is_valid({"preparation": case.body["preparation"]}) for definition in case.operation.body))
+            return case.body == {"": None} or (isinstance(case.body, bytes) and body_is_invalid(case)) or (isinstance(case.body, dict) and "preparation" in case.body and any(not definition.is_valid({"preparation": case.body["preparation"]}) for definition in case.operation.body))
         if key == "POST /api/artifacts/{artifact_id}/versions" and isinstance(case.body, dict):
             spec = case.body.get("spec")
             if isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict):
                 query = spec["query"]
-                if isinstance(query.get("sort"), dict) and query["sort"].get("kind") == "block" and query.get("sort_response_id") is not None:
+                if isinstance(query.get("sort"), dict) and query["sort"].get("kind") == "block" and (query.get("sort_response_id") is not None or query.get("direction") == "desc"):
                     return True
-            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and (spec["query"].get("factor_version_ids") == [] or (isinstance(spec["query"].get("factor_version_ids"), list) and len(spec["query"]["factor_version_ids"]) == 1 and spec["query"].get("condition_kind") is None) or (spec["query"].get("condition_kind") is None and (spec["query"].get("group_by") == "treatment" or (isinstance(spec["query"].get("sort"), dict) and spec["query"]["sort"].get("kind") == "factor"))))
+            return isinstance(spec, dict) and spec.get("kind") == "response_table:v1" and isinstance(spec.get("query"), dict) and (spec["query"].get("factor_version_ids") == [] or (isinstance(spec["query"].get("factor_version_ids"), list) and spec["query"].get("condition_kind") is None) or (spec["query"].get("condition_kind") is None and (spec["query"].get("group_by") == "treatment" or (isinstance(spec["query"].get("sort"), dict) and spec["query"]["sort"].get("kind") == "factor"))))
     if response.status_code == 422 and body == {"detail": {"code": "invalid_cursor"}}:
         return key in {"GET /api/artifacts", "GET /api/artifacts/{artifact_id}/versions", "GET /api/artifact-materialization-requests"} and "cursor" in (case.query or {})
     if response.status_code == 409 and body == {"detail": {"code": "artifact_async_preparation_unsupported"}}:
@@ -95,6 +95,37 @@ def known_artifact_defect(case, response, study, identifiers):
 def validation_case(study, example):
     """Construct one minimized artifact validation or citation request."""
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
+    if example == 'refresh-async-markdown':
+        artifact_id = _created_artifact(study, _markdown_spec())
+        case = schema["/api/artifacts/{artifact_id}/refresh"]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body={"preparation": "async"}, media_type="application/json", headers={**authorized_headers(study.actor), "If-Match": study.etag(artifact_id), "Idempotency-Key": str(uuid4())})
+        return case
+    if example == 'create-kpi-missing-experiment':
+        spec = _kpi_spec(study)
+        spec["query"]["experiment_id"] = str(uuid4())
+        case = schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())})
+        return case
+    if example == "create-kpi-treatment-without-condition":
+        spec = _kpi_spec(study)
+        spec["query"]["group_by"] = "treatment"
+        return schema["/api/artifacts"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+    if example == "preview-two-factors-without-condition":
+        spec = _table_spec(study)
+        spec["query"]["condition_kind"] = None
+        spec["query"]["factor_version_ids"] = [str(uuid4()), str(uuid4())]
+        return schema["/api/artifacts/preview"]["post"].Case(body={"spec": spec}, media_type="application/json", headers=headers)
+    if example in {"refresh-empty-field", "version-block-sort-with-legacy-direction"}:
+        artifact_id = _created_artifact(study, _markdown_spec())
+        headers["If-Match"] = study.etag(artifact_id)
+        if example == "refresh-empty-field":
+            path = "/api/artifacts/{artifact_id}/refresh"
+            body = {"": None}
+        else:
+            path = "/api/artifacts/{artifact_id}/versions"
+            spec = _table_spec(study)
+            spec["query"]["sort"] = {"kind": "block", "direction": "asc"}
+            spec["query"]["direction"] = "desc"
+            body = {"spec": spec}
+        return schema[path]["post"].Case(path_parameters={"artifact_id": str(artifact_id)}, body=body, media_type="application/json", headers=headers)
     if example == "create-table-missing-experiment":
         spec = _table_spec(study)
         spec["query"]["experiment_id"] = str(uuid4())
