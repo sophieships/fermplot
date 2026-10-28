@@ -88,6 +88,17 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
 
 
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters]
+MISSING_ISSUES = {
+    'GET /api/data-sources/{data_source_id}/metric-mappings': 1648,
+    'GET /api/data/{file_id}': 1640,
+    'POST /api/ingestions/{data_source_id}/reprocess': 1649,
+    'GET /api/ingestions/{job_id}': 1642,
+    'POST /api/metric-mappings/{mapping_id}/confirm': 1650,
+    'GET /api/runs/{run_id}/ingestions': 1645,
+    'GET /api/runs/{run_id}/metric-mappings': 1647,
+    'POST /api/ingestions/{job_id}/retry': 1643,
+    'PATCH /api/metric-mappings/{mapping_id}': 1650,
+}
 
 
 def _known(identifiers):
@@ -153,8 +164,9 @@ def _known(identifiers):
     )
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: missing resource 404; issue TBD")
-@pytest.mark.parametrize("operation", [registered(op) for op in MISSING_OPERATIONS])
+@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
+    strict=True, reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared missing resource 404",
+)) for op in MISSING_OPERATIONS])
 def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     study = ingestion_study
     identifiers = ids(study, run_id=study.run_id, metric_id=study.metric_id)
@@ -166,7 +178,7 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     check_case(operation.Case(**kwargs), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: quality refusal detail is a string; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: quality refusal detail is a string; #1639")
 @pytest.mark.parametrize("operation", [registered(schema[path]["get"]) for path in (
     "/api/data/normalized", "/api/data/{file_id}",
 )])
@@ -181,7 +193,7 @@ def test_pin_quality_filter(operation, ingestion_study, authed_client):
     check_case(operation.Case(query=query, headers=authorized_headers(study.actor), **kwargs), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping identity refusal detail is an object; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping identity refusal detail is an object; #1646")
 @pytest.mark.parametrize("field,value", [("unit_id", "00000000-0000-4000-8000-000000000099"),
                                         ("measurement_type_code", "missing-contract-metric")])
 def test_pin_mapping_identity(field, value, ingestion_study, authed_client):
@@ -193,7 +205,7 @@ def test_pin_mapping_identity(field, value, ingestion_study, authed_client):
     ), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: offset exceeds Postgres bigint; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: offset exceeds Postgres bigint; #1637")
 def test_pin_ingestion_offset(ingestion_study, authed_client):
     study = ingestion_study
     check_case(schema["/api/ingestions"]["get"].Case(
@@ -201,7 +213,7 @@ def test_pin_ingestion_offset(ingestion_study, authed_client):
     ), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: completed ingestion retry 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: completed ingestion retry 409; #1644")
 def test_pin_retry_completed(ingestion_study, authed_client):
     study = ingestion_study
     check_case(schema["/api/ingestions/{job_id}/retry"]["post"].Case(
@@ -210,7 +222,7 @@ def test_pin_retry_completed(ingestion_study, authed_client):
     ), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: normalized missing run 404; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: normalized missing run 404; #1638")
 def test_pin_normalized_missing_run(ingestion_study, authed_client):
     check_case(schema["/api/data/normalized"]["get"].Case(
         query={"run_id": "00000000-0000-4000-8000-000000000099"},
@@ -218,7 +230,7 @@ def test_pin_normalized_missing_run(ingestion_study, authed_client):
     ), authed_client(ingestion_study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: repeated reprocess 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: repeated reprocess 409; #1641")
 def test_pin_reprocess_active(ingestion_study, authed_client):
     study = ingestion_study
     client = authed_client(study)
@@ -240,7 +252,7 @@ def _invalid_utf8(body):
     return False
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invalid UTF-8 JSON parser 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: invalid UTF-8 JSON parser 400; #1561")
 @pytest.mark.parametrize("operation", [registered(schema[path][method]) for path, method in (
     ("/api/metric-mappings/{mapping_id}", "patch"),
     ("/api/metric-mappings/{mapping_id}/confirm", "post"),
@@ -253,7 +265,7 @@ def test_pin_mapping_utf8(operation, ingestion_study, authed_client):
     ), authed_client(study), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL ingestion status reaches Postgres; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL ingestion status reaches Postgres; #1651")
 def test_pin_ingestion_status_nul(ingestion_study, authed_client):
     study = ingestion_study
     check_case(schema["/api/ingestions"]["get"].Case(
