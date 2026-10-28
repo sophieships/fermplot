@@ -12,6 +12,7 @@ from app.services import scientific_admission
 from tests.artifact_fixtures import artifact_study  # noqa: F401
 from tests.contract_conformance._harness import (
     authorized_headers,
+    body_is_invalid,
     cases,
     check_case,
     operations,
@@ -83,7 +84,19 @@ def test_boards_reports(operation, report_world, ids):
                     "create_board", "update_board", "publish_board"}
                 and response.status_code == 422 and response.json() == {"detail": {"code": code}})
 
+    def known_nul_title(case, response):
+        return (operation.definition.raw["operationId"] in {"create_board", "update_board"}
+                and isinstance(case.body, dict) and "\x00" in case.body.get("title", "")
+                and response.status_code == 500 and response.text == "Internal Server Error")
+
     known = (
+        ("server-error", known_nul_title),
+        ("undeclared-status", known_nul_title),
+        ("undeclared-status", lambda case, response:
+            operation.definition.raw["operationId"] in {"publish_board", "create_report_export"}
+            and isinstance(case.body, bytes) and body_is_invalid(case)
+            and response.status_code == 400
+            and response.json() == {"detail": "There was an error parsing the body"}),
         ("undeclared-status", known_missing),
         ("body-schema", known_validation),
         ("body-schema", lambda case, response:
@@ -150,7 +163,13 @@ PIN_CASES = [
 ] + [
     (op, "cursor") for op in OPERATIONS
     if op.definition.raw["operationId"] in {"list_boards", "list_report_publications"}
-] + [(op, "queued") for op in OPERATIONS if op.definition.raw["operationId"] == "create_report_export"]
+] + [(op, "queued") for op in OPERATIONS if op.definition.raw["operationId"] == "create_report_export"] + [
+    (op, "nul-title") for op in OPERATIONS
+    if op.definition.raw["operationId"] in {"create_board", "update_board"}
+] + [
+    (op, "malformed-json") for op in OPERATIONS
+    if op.definition.raw["operationId"] in {"publish_board", "create_report_export"}
+]
 
 
 @pytest.mark.parametrize("operation,kind", [
@@ -158,7 +177,7 @@ PIN_CASES = [
                  marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance response mismatch"))
     for (op, kind), issue in zip(PIN_CASES, (
         1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607, "TBD", "TBD", "TBD", "TBD",
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
@@ -184,10 +203,14 @@ def test_pin_boards_reports(operation, kind, report_world):
             body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4())}]
         if kind == "invalid-body":
             body = {}
+        if kind == "nul-title":
+            body = {"mode": "grid", "title": "\x00"}
+        if kind == "malformed-json":
+            body = b"\x80"
         kwargs.update(body=body, media_type="application/json")
     if kind == "missing-path":
         for name in paths:
             paths[name] = str(uuid4())
     if kind == "cursor":
         kwargs["query"] = {"cursor": ""}
-    check_case(operation.Case(**kwargs), client, invalid_body=kind == "invalid-body")
+    check_case(operation.Case(**kwargs), client, invalid_body=kind in {"invalid-body", "malformed-json"})
