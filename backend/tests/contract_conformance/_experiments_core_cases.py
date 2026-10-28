@@ -322,4 +322,21 @@ MALFORMED_COMMANDS_PINS = [
 
 
 MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
-FINAL_BRANCH_REQUESTS = {'search-nul': ('GET /api/experiments', None, {'search': '\x00'}), 'predecessor-missing': ('POST /api/experiments', {'name': 'Conformance', 'experiment_type': 'other', 'predecessor_id': MISSING_REFERENCE_ID}, {}), 'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}), 'duplicate-unit-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': 'Conformance', 'unit_ids': [MISSING_REFERENCE_ID]}, {}), 'export-unit-missing': ('GET /api/experiments/{experiment_id}/export', None, {'unit_ids': [MISSING_REFERENCE_ID]}), 'unassign-whitespace': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': '\x85'}, {}), 'summary-response-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'response_ids': [MISSING_REFERENCE_ID]}), 'create-description-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'description': '\x00'}, {}), 'patch-name-nul': ('PATCH /api/experiments/{experiment_id}', {'name': '\x00'}, {}), 'duplicate-override-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': '0', 'sample_role_overrides': {MISSING_REFERENCE_ID: 'blank'}}, {}), 'unassign-invalid-json': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'\x00', {}), 'summary-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'condition_kind': 'planned', 'factor_id': MISSING_REFERENCE_ID}), 'create-objective-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'objective': '\x00'}, {}), 'patch-predecessor-missing': ('PATCH /api/experiments/{experiment_id}', {'predecessor_id': MISSING_REFERENCE_ID}, {}), 'unassign-reason-long': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': 'a' * 2001}, {}), 'summary-run-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'run_ids': [MISSING_REFERENCE_ID]})}
+FINAL_BRANCH_REQUESTS = {
+    'search-nul': ('GET /api/experiments', None, {'search': '\x00'}),
+    'predecessor-missing': ('POST /api/experiments', {'name': 'Conformance', 'experiment_type': 'other', 'predecessor_id': MISSING_REFERENCE_ID}, {}),
+    'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}),
+    'duplicate-unit-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': 'Conformance', 'unit_ids': [MISSING_REFERENCE_ID]}, {}),
+    'export-unit-missing': ('GET /api/experiments/{experiment_id}/export', None, {'unit_ids': [MISSING_REFERENCE_ID]}),
+    'unassign-whitespace': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': '\x85'}, {}),
+    'summary-response-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'response_ids': [MISSING_REFERENCE_ID]}),
+    'create-description-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'description': '\x00'}, {}),
+    'patch-name-nul': ('PATCH /api/experiments/{experiment_id}', {'name': '\x00'}, {}),
+    'duplicate-override-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': '0', 'sample_role_overrides': {MISSING_REFERENCE_ID: 'blank'}}, {}),
+    'unassign-invalid-json': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'\x00', {}),
+    'summary-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'condition_kind': 'planned', 'factor_id': MISSING_REFERENCE_ID}),
+    'create-objective-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'objective': '\x00'}, {}),
+    'patch-predecessor-missing': ('PATCH /api/experiments/{experiment_id}', {'predecessor_id': MISSING_REFERENCE_ID}, {}),
+    'unassign-reason-long': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': 'a' * 2001}, {}),
+    'summary-run-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'run_ids': [MISSING_REFERENCE_ID]}),
+}
