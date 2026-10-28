@@ -284,7 +284,7 @@ def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric timeseries flag 409; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric timeseries flag 409; #1616")
 def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -293,7 +293,7 @@ def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: validation bound exceeds numeric column; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: validation bound exceeds numeric column; #1690")
 def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
