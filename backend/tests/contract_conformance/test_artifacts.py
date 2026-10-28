@@ -144,7 +144,7 @@ def test_pin_terminal_cancel(artifact_study, authed_client):
     pytest.param("post", "/api/artifacts/{artifact_id}/archive", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
     pytest.param("post", "/api/artifacts/{artifact_id}/refresh", "artifact_id", {}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
     pytest.param("get", "/api/artifacts/{artifact_id}/versions", "artifact_id", None, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent artifact object returns 404; #1597")),
-    pytest.param("post", "/api/artifacts/{artifact_id}/versions", "artifact_id", {"spec": _markdown_spec()}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent version parent; issue TBD")),
+    pytest.param("post", "/api/artifacts/{artifact_id}/versions", "artifact_id", {"spec": _markdown_spec()}, marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: absent version parent; #1597")),
 ], ids=["cancel", "archive", "refresh", "versions", "create-version"])
 def test_pin_missing_command(method, path, parameter, body, artifact_study, authed_client):
     """An absent artifact command or version-list parent returns an undeclared 404."""
