@@ -56,6 +56,8 @@ def _decode_password_reset(token: str) -> TokenClaims:
 def _validate_password_reset(user: User | None, claims: TokenClaims) -> User:
     if user is None or not user.is_active:
         raise InvalidPasswordResetError("Reset names no active account")
+    if claims.expired:
+        raise InvalidPasswordResetError("Reset expired while it waited for the account")
     if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
         raise InvalidPasswordResetError("Reset was already used or superseded")
     return user

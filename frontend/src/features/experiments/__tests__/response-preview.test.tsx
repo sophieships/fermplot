@@ -149,7 +149,7 @@ function previewOf(
       catalogue_fingerprint: DIGEST,
       catalogue_epoch: 9,
       plan: {
-        schema_version: 1,
+        schema_version: 2,
         plan_digest: DIGEST,
         catalogue_digest: DIGEST,
         reviewer: 'Reviewer',
@@ -157,7 +157,7 @@ function previewOf(
         consumed_approval: {
           metric_id: METRIC_ID,
           canonical_unit_id: UNIT_ID,
-          dimensionless: false,
+          absent_unit: 'withhold',
           source_unit_ids: [UNIT_ID],
           rationale: 'Approved for the pilot.',
           conversions: [],

@@ -3,7 +3,8 @@
 Registration is a private operator database operation. The plan's reviewer field is a
 recorded human-review assertion; nothing here treats it as a permission. Admission and
 publication read the active registration under a shared lock and refuse when it is
-absent, superseded or pinned to a catalogue epoch that has since changed.
+absent, superseded or pinned to a catalogue epoch that has since changed. A registration
+written under an earlier plan schema stays stored and audited but reads as inactive.
 """
 
 import json
@@ -20,7 +21,7 @@ from app.models.domain import (
     PilotCatalogueRegistration,
     TargetType,
 )
-from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.schemas.catalogue_readiness import PLAN_SCHEMA_VERSION, PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1, evaluator_input_basis
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -170,8 +171,13 @@ def registered_plan(registration: PilotCatalogueRegistration) -> PilotCatalogueP
     return PilotCataloguePlan.model_validate_json(json.dumps(registration.plan))
 
 
+def current_schema(plan: dict) -> bool:
+    """Whether stored plan JSON has the schema this release admits under."""
+    return plan.get("schema_version") == PLAN_SCHEMA_VERSION
+
+
 def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
-    """Return the active registration, holding a shared lock on the control row when asked."""
+    """Return the active current-schema registration, share-locking the control row if asked."""
     statement = select(ActivePilotCataloguePlan).where(ActivePilotCataloguePlan.id == 1)
     if lock:
         statement = statement.with_for_update(read=True)
@@ -180,6 +186,8 @@ def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
         if active.registration_id is None:
             return None
         registration = db.get(PilotCatalogueRegistration, active.registration_id)
+    if not current_schema(registration.plan):
+        return None
     return ActivePlan(registration=registration, control_revision=active.control_revision)
 
 
@@ -190,9 +198,7 @@ def plan_admission_refusal(plan: dict, *, spec: ScientificSpecV1) -> str | None:
     if approval is None:
         return "metric_not_approved"
     basis = evaluator_input_basis(spec)
-    if basis.dimensionless != approval["dimensionless"]:
-        return "output_conversion_not_approved"
-    if not basis.dimensionless and str(basis.unit_id) not in {
+    if basis.dimensionless or str(basis.unit_id) not in {
         approval["canonical_unit_id"], *approval["source_unit_ids"]
     }:
         return "output_conversion_not_approved"

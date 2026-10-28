@@ -34,7 +34,7 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.models.domain import REPORT_EXPORT_FILE_MAX_BYTES
 from app.schemas.report_publication import PublicationManifest
 from app.core.digests import ARTIFACT_V1, canonical_digest, sha256_hex
-from app.services.command_receipts import is_bounded_wait_error
+from app.kernel.database_waits import is_bounded_wait_error
 from app.workers.child_process import FramedReader
 from app.workers.export_control import (
     RENDERED,

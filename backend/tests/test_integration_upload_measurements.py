@@ -10,12 +10,13 @@ import pytest
 
 from app.api.endpoints import upload as upload_endpoint
 from app.api.endpoints.upload import resolve_upload_path
+from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import AuditLog, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import INGEST_WORKSPACE_ID, register_ingest_principal
+from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed, register_ingest_principal
 
 
 def _post_upload(
@@ -40,7 +41,7 @@ def _post_upload(
         "/api/upload",
         data=data,
         files=files,
-        headers={"X-Api-Key": api_key},
+        headers=keyed({"X-Api-Key": api_key}),
     )
 
 
@@ -232,7 +233,7 @@ def test_upload_does_not_parse_in_request_and_worker_failure_preserves_file(
     def fail_parse(self, file_path: str):
         raise AssertionError("request handler parsed the upload")
 
-    monkeypatch.setattr(upload_endpoint.CSVProcessor, "parse_to_raw", fail_parse)
+    monkeypatch.setattr(CSVProcessor, "parse_to_raw", fail_parse)
 
     csv_content = """Time (h),Glucose (g/L)
 0,13.0

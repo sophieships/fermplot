@@ -11,7 +11,7 @@ from itertools import groupby
 from pathlib import Path
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
@@ -29,11 +29,16 @@ from app.services.unit_resolution import assay_canonical_value, load_unit_resolv
 
 
 class CanonicalUnitPlan(BaseModel):
-    """Explicit unit symbols for named metrics; null deliberately retains no canonical unit."""
+    """Explicit unit symbols for named metrics; null deliberately retains no canonical unit.
+
+    ``replaces`` names, per metric, the one current canonical unit the plan may replace.
+    Any other current unit still refuses.
+    """
 
     model_config = ConfigDict(extra="forbid", strict=True)
     workspace_scope: Literal["all"]
     units: dict[str, str | None]
+    replaces: dict[str, str] = Field(default_factory=dict, exclude_if=lambda v: not v)
 
 
 def adopt_canonical_units(
@@ -49,6 +54,9 @@ def adopt_canonical_units(
         raise ValueError("An operator actor is required")
     if not plan.units:
         raise ValueError("The canonical-unit plan is empty")
+    orphans = sorted(code for code in plan.replaces if plan.units.get(code) is None)
+    if orphans:
+        raise ValueError(f"Replacements need a target unit: {', '.join(orphans)}")
     db.execute(text("SET LOCAL lock_timeout = '5s'"))
     if apply:
         db.execute(text(
@@ -76,11 +84,17 @@ def adopt_canonical_units(
         if symbol is not None and (target is None or target.symbol != symbol):
             raise ValueError(f"Unknown canonical unit {symbol!r} for {code}")
         target_id = target.id if target is not None else None
+        change = {"code": code, "unit": symbol}
         if metric.default_unit_id not in (None, target_id):
-            raise ValueError(f"{code} already has another canonical unit; review a separate change")
+            current = resolver.by_id(metric.default_unit_id)
+            if current is None or plan.replaces.get(code) != current.symbol:
+                raise ValueError(
+                    f"{code} already has another canonical unit; review a separate change"
+                )
+            change["replaced"] = current.symbol
         targets[metric.id] = (metric, target)
         if metric.default_unit_id != target_id:
-            changes.append({"code": code, "unit": symbol})
+            changes.append(change)
     digest = sha256_hex(plan.model_dump_json().encode())
     ctx = AuditContext(actor_name=actor, source="system", request_id=digest[:32])
     counts: Counter = Counter()

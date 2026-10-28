@@ -455,7 +455,7 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
                 "aggregation": "last",
                 "unit": "g/L",
             },
-            {"code": "summary_vcd", "name": "Summary VCD", "aggregation": "max", "unit": None},
+            {"code": "summary_vcd", "name": "Summary VCD", "aggregation": "max", "unit": "1"},
         ]
 
         by_run = {entry["run_id"]: entry for entry in payload["runs"]}
@@ -899,7 +899,7 @@ def test_run_summary_cost_does_not_scale_with_the_page(
             )
         two_run_selects = _read_statements(two_runs)
 
-    assert len(one_run_selects) == 11
+    assert len(one_run_selects) == 12
     assert len(two_run_selects) == len(one_run_selects)
 
 

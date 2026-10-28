@@ -66,19 +66,18 @@ def rate_approval_error(rate: RateApproval, approval: PilotMetricApproval,
                         pin: RateUnitPin, units: dict[UUID, Unit]) -> str | None:
     """Check independently approved observation basis and exact result numerator."""
     basis = rate.input_basis
-    if basis.dimensionless != approval.dimensionless:
+    if basis.dimensionless or basis.unit_id not in {
+        approval.canonical_unit_id, *approval.source_unit_ids
+    }:
         return "rate_input_basis_not_approved"
-    if not basis.dimensionless:
-        if basis.unit_id not in {approval.canonical_unit_id, *approval.source_unit_ids}:
-            return "rate_input_basis_not_approved"
-        if _chain_identity(basis.unit_id, units)[0] != _chain_identity(
-            approval.canonical_unit_id, units
-        )[0]:
-            return "rate_input_basis_not_approved"
+    if _chain_identity(basis.unit_id, units)[0] != _chain_identity(
+        approval.canonical_unit_id, units
+    )[0]:
+        return "rate_input_basis_not_approved"
     numerator = basis.unit_id if rate.fit == "linear" else None
     if pin.output_unit_id != rate.output_unit_id or pin.numerator_unit_id != numerator:
         return "rate_unit_incompatible"
-    if rate.fit == "log_linear" and not basis.dimensionless:
+    if rate.fit == "log_linear":
         if not all(log_chain_compatible(unit_id, units)
                    for unit_id in (basis.unit_id, approval.canonical_unit_id)):
             return "log_unit_incompatible"

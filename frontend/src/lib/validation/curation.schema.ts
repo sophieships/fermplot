@@ -1,5 +1,11 @@
 import { z } from 'zod';
-import { CountSchema, QualitySchema, RunDataRevisionSchema, UuidSchema } from './common.schema';
+import {
+  CountSchema,
+  DatetimeSchema,
+  QualitySchema,
+  RunDataRevisionSchema,
+  UuidSchema,
+} from './common.schema';
 
 const CurationActionTypeSchema = z.enum([
   'mark_invalid',
@@ -54,6 +60,21 @@ export const CurationMutationResponseSchema = CurationActionSchema.extend({
   run_data_revisions: z.array(RunDataRevisionSchema),
 });
 
+/** A remap or a remap reversal answers this receipt; the ingestion job it names applies it. */
+const CurationJobReceiptSchema = z.object({
+  receipt_id: UuidSchema,
+  operation: z.enum(['curation.remap_mapping', 'curation.remap_column', 'curation.reverse']),
+  idempotency_key: z.string().min(1),
+  status_code: z.literal(202),
+  committed_at: DatetimeSchema,
+  result: z.object({ kind: z.literal('ingestion_job'), id: UuidSchema }).strict(),
+});
+
+export const CurationReverseResponseSchema = z.union([
+  CurationJobReceiptSchema,
+  CurationMutationResponseSchema,
+]);
+
 const NormalizedMeasurementSchema = z.object({
   id: UuidSchema,
   measurement_id: UuidSchema.nullable(),
@@ -102,6 +123,8 @@ export const ReverseActionRequestSchema = z.object({
 
 export type CurationAction = z.infer<typeof CurationActionSchema>;
 export type CurationMutationResponse = z.infer<typeof CurationMutationResponseSchema>;
+export type CurationJobReceipt = z.infer<typeof CurationJobReceiptSchema>;
+export type CurationReverseResponse = z.infer<typeof CurationReverseResponseSchema>;
 export type CurationActionListResponse = z.infer<typeof CurationActionListResponseSchema>;
 export type CurationMetric = z.infer<typeof CurationMetricSchema>;
 export type CurationMetricListResponse = z.infer<typeof CurationMetricListResponseSchema>;
