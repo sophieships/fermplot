@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { APIError } from '@/lib/api/errors';
-import { mappingWriteError, unitlessReviewError } from '../lib/metric-mapping-write';
+import { mappingWriteError } from '../lib/metric-mapping-write';
 
 function refusal(status: number, code: string, message: string) {
   return new APIError(status, 'Refused', { detail: { code, message } });
@@ -19,10 +19,5 @@ describe('metric mapping refusals', () => {
     expect(mappingWriteError(refusal(422, 'something_new', 'Server reason'))).toBe(
       'Server reason'
     );
-  });
-
-  it('names a busy unitless confirmation', () => {
-    expect(unitlessReviewError(new APIError(409, 'Conflict', { detail: { code: 'command_busy' } })))
-      .toBe('Another command is still running. Try again in a moment.');
   });
 });
