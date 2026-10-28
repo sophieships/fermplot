@@ -284,7 +284,7 @@ def test_pin_storage_nul(path, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL edit reason; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL edit reason; #1658")
 def test_pin_edit_reason_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
