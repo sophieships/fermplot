@@ -313,7 +313,7 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric assay type contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric assay type contains NUL; #1690")
 def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -323,7 +323,7 @@ def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client)
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric update malformed JSON 400; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: metric update malformed JSON 400; #1561")
 def test_pin_update_malformed_json(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
