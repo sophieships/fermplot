@@ -17,7 +17,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.factories.platform_admins import create_platform_admin
-from tests.contract_conformance._metrics_units_cases import KNOWN, missing_catalogue
+from tests.contract_conformance._metrics_units_cases import known_conditions
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="metrics") + operations(tag="units")
@@ -59,70 +59,7 @@ def test_metrics_units(operation, series_study, catalogue_admin, authed_client, 
     headers = authorized_headers(catalogue_admin)
     missing_ids = {name: pair[1] for name, pair in identifiers.items()}
 
-    def known_missing(case, response):
-        return missing_catalogue(case, response, missing_ids)
-
-    def missing_unit_reference(case, response):
-        if not isinstance(case.body, dict):
-            return False
-        key = operation_key(case.operation)
-        if key == "PUT /api/metrics/{code}" and response.status_code == 409:
-            field = "default_unit_id"
-            expected = {"detail": "Concurrent metric update detected; please retry"}
-        elif key == "PUT /api/units/{unit_id}" and response.status_code == 404:
-            field = "base_unit_id"
-            expected = {"detail": {"code": "base_unit_not_found"}}
-        else:
-            return False
-        reference = case.body.get(field)
-        if not reference or response.json() != expected:
-            return False
-        with Session(series_study.engine) as db:
-            return db.get(Unit, reference) is None
-
-    def duplicate_metric(case, response):
-        if operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409:
-            return False
-        detail = response.json().get("detail", "")
-        prefix, suffix = "Metric with code '", "' already exists"
-        if not detail.startswith(prefix) or not detail.endswith(suffix):
-            return False
-        with Session(series_study.engine) as db:
-            return db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is not None
-
-    def null_display_name(case, response):
-        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 409
-                and isinstance(case.body, dict) and any(field in case.body and case.body[field] is None
-                        for field in ("display_name", "is_timeseries"))
-                and response.json() == {"detail": "Concurrent metric update detected; please retry"})
-
-    def create_missing_unit(case, response):
-        if (operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409
-                or not isinstance(case.body, dict) or not case.body.get("default_unit_id")):
-            return False
-        detail = response.json().get("detail", "")
-        prefix, suffix = "Metric with code '", "' already exists"
-        if not detail.startswith(prefix) or not detail.endswith(suffix):
-            return False
-        with Session(series_study.engine) as db:
-            return (db.get(Unit, case.body["default_unit_id"]) is None
-                    and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
-
-    def numeric_overflow(case, response):
-        return (operation_key(case.operation) in {"POST /api/metrics", "PUT /api/metrics/{code}"}
-                and response.status_code == 500
-                and response.text == "Internal Server Error" and isinstance(case.body, dict)
-                and any(isinstance(case.body.get(field), (int, float))
-                        and abs(case.body[field]) >= 1000000000
-                        for field in ("validation_min", "validation_max")))
-
-    known = tuple((cls, known_missing if predicate is missing_catalogue else predicate)
-                  for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
-                                                 ("undeclared-status", duplicate_metric),
-                                                 ("undeclared-status", null_display_name),
-                                                 ("undeclared-status", create_missing_unit),
-                                                 ("server-error", numeric_overflow),
-                                                 ("undeclared-status", numeric_overflow))
+    known = known_conditions(series_study, missing_ids)
 
     def prepare(case, client):
         if operation.method.upper() in {"PUT", "DELETE", "POST"} and operation.path_parameters:
@@ -329,5 +266,29 @@ def test_pin_update_minimum_overflow(series_study, catalogue_admin, authed_clien
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
     check_case(operation.Case(path_parameters={name: value}, body={"validation_min": 1000000000},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: create missing submetric detail is string; issue TBD")
+def test_pin_create_missing_submetric(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_absent_submetric", is_active=True).first() is None
+        assert db.query(MeasurementType).filter_by(code="contract_submetric_parent").first() is None
+    check_case(operation.Case(body={"display_name": "Contract submetric parent",
+                              "sub_metrics": [{"code": "contract_absent_submetric"}]},
+                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
+               authed_client(series_study, catalogue_admin))
+
+
+@pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: update missing submetric detail is string; issue TBD")
+def test_pin_update_missing_submetric(series_study, catalogue_admin, authed_client):
+    operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
+    name, value = _disposable_target(series_study, operation)
+    with Session(series_study.engine) as db:
+        assert db.query(MeasurementType).filter_by(code="contract_absent_submetric", is_active=True).first() is None
+    check_case(operation.Case(path_parameters={name: value},
+                              body={"sub_metrics": [{"code": "contract_absent_submetric"}]},
                               media_type="application/json", headers=authorized_headers(catalogue_admin)),
                authed_client(series_study, catalogue_admin))

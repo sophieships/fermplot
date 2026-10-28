@@ -1,5 +1,8 @@
 """Precise response conditions for pinned metric and unit catalogue defects."""
 
+from sqlalchemy.orm import Session
+
+from app.models.domain import MeasurementType, Unit
 from tests.contract_conformance._harness import operation_key
 
 def missing_catalogue(case, response, missing_ids):
@@ -55,3 +58,90 @@ KNOWN = (("undeclared-status", missing_catalogue),
          ("server-error", _pagination_overflow), ("undeclared-status", _pagination_overflow),
          ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json),
          ("server-error", _nullable_names), ("undeclared-status", _nullable_names))
+
+
+def known_conditions(series_study, missing_ids):
+    """Bind precise exclusions to the catalogue state used by this lane."""
+    def known_missing(case, response):
+        return missing_catalogue(case, response, missing_ids)
+
+    def missing_unit_reference(case, response):
+        if not isinstance(case.body, dict):
+            return False
+        key = operation_key(case.operation)
+        if key == "PUT /api/metrics/{code}" and response.status_code == 409:
+            field = "default_unit_id"
+            expected = {"detail": "Concurrent metric update detected; please retry"}
+        elif key == "PUT /api/units/{unit_id}" and response.status_code == 404:
+            field = "base_unit_id"
+            expected = {"detail": {"code": "base_unit_not_found"}}
+        else:
+            return False
+        reference = case.body.get(field)
+        if not reference or response.json() != expected:
+            return False
+        with Session(series_study.engine) as db:
+            return db.get(Unit, reference) is None
+
+    def duplicate_metric(case, response):
+        if operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409:
+            return False
+        detail = response.json().get("detail", "")
+        prefix, suffix = "Metric with code '", "' already exists"
+        if not detail.startswith(prefix) or not detail.endswith(suffix):
+            return False
+        with Session(series_study.engine) as db:
+            return db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is not None
+
+    def null_display_name(case, response):
+        return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 409
+                and isinstance(case.body, dict) and any(field in case.body and case.body[field] is None
+                        for field in ("display_name", "is_timeseries"))
+                and response.json() == {"detail": "Concurrent metric update detected; please retry"})
+
+    def create_missing_unit(case, response):
+        if (operation_key(case.operation) != "POST /api/metrics" or response.status_code != 409
+                or not isinstance(case.body, dict) or not case.body.get("default_unit_id")):
+            return False
+        detail = response.json().get("detail", "")
+        prefix, suffix = "Metric with code '", "' already exists"
+        if not detail.startswith(prefix) or not detail.endswith(suffix):
+            return False
+        with Session(series_study.engine) as db:
+            return (db.get(Unit, case.body["default_unit_id"]) is None
+                    and db.query(MeasurementType).filter_by(code=detail[len(prefix):-len(suffix)]).first() is None)
+
+    def numeric_overflow(case, response):
+        return (operation_key(case.operation) in {"POST /api/metrics", "PUT /api/metrics/{code}"}
+                and response.status_code == 500
+                and response.text == "Internal Server Error" and isinstance(case.body, dict)
+                and any(isinstance(case.body.get(field), (int, float))
+                        and abs(case.body[field]) >= 1000000000
+                        for field in ("validation_min", "validation_max")))
+
+    def unknown_submetric(case, response):
+        if (operation_key(case.operation) not in {"POST /api/metrics", "PUT /api/metrics/{code}"}
+                or response.status_code != 422 or not isinstance(case.body, dict)):
+            return False
+        children = case.body.get("sub_metrics")
+        if not isinstance(children, list) or not all(isinstance(child, dict) for child in children):
+            return False
+        codes = [child.get("code") for child in children]
+        if not codes or not all(isinstance(code, str) for code in codes):
+            return False
+        with Session(series_study.engine) as db:
+            active = {row.code for row in db.query(MeasurementType).filter(
+                MeasurementType.code.in_(codes), MeasurementType.is_active.is_(True))}
+        missing = sorted(set(codes) - active)
+        return bool(missing) and response.json() == {
+            "detail": f"Unknown or inactive sub-metric codes: {', '.join(missing)}"}
+
+    return tuple((cls, known_missing if predicate is missing_catalogue else predicate)
+                  for cls, predicate in KNOWN) + (("undeclared-status", missing_unit_reference),
+                                                 ("undeclared-status", duplicate_metric),
+                                                 ("undeclared-status", null_display_name),
+                                                 ("undeclared-status", create_missing_unit),
+                                                 ("server-error", numeric_overflow),
+                                                 ("undeclared-status", numeric_overflow),
+                                                 ("body-schema", unknown_submetric))
+
