@@ -300,7 +300,7 @@ def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric basis contains NUL; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric basis contains NUL; #1690")
 def test_pin_create_nul_basis(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:

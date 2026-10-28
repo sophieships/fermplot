@@ -356,7 +356,7 @@ def test_pin_edit_json_nul(curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in deviation reason; issue TBD")
+@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in deviation reason; #1658")
 def test_pin_deviation_reason_nul(curation_world):
     study, client, resources = curation_world
     check_case(_operation("/api/curation/measurements/deviation-note").Case(

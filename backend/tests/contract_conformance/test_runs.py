@@ -29,9 +29,9 @@ from tests.contract_conformance._runs_invalid_cases import PINS as INVALID_BODY_
 
 PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
-    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 'TBD', 'failure_class': 'body-schema'},
-    {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 'TBD', 'failure_class': 'server-error'},
-    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 'TBD', 'failure_class': 'server-error'},
+    {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 1667, 'failure_class': 'body-schema'},
+    {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
+    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1698, 'failure_class': 'server-error'},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
 
 pytestmark = pytest.mark.integration
