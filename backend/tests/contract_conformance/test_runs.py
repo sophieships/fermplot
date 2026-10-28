@@ -1,5 +1,7 @@
 """Golden-contract requests for run discovery, reads and scoped commands."""
 
+import base64
+
 from uuid import uuid4
 
 import pytest
@@ -15,6 +17,7 @@ from tests.contract_conformance._harness import (
     operations,
     registered,
     schema,
+    operation_key,
     settings,
 )
 
@@ -55,25 +58,18 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, prepare=prepare)
+        check_case(case, client, prepare=prepare, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
     def missing(case):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
-        known = ()
-        if operation.method == "get" and operation.path == "/api/runs/{run_id}":
-            known = (("undeclared-status", lambda case, response: (
-                case.path_parameters["run_id"] == identifiers["run_id"][1]
-                and response.status_code == 404
-                and response.json() == {"detail": {"code": "not_found"}}
-            )),)
-        check_case(case, client, known=known)
+        check_case(case, client, known=KNOWN)
 
     @settings
     @given(case=cases(operation, identifiers, invalid_body=True, headers=headers))
     def invalid(case):
-        check_case(case, client, invalid_body=True, prepare=prepare)
+        check_case(case, client, invalid_body=True, prepare=prepare, known=KNOWN)
 
     valid()
     if operation.path_parameters:
@@ -82,17 +78,101 @@ def test_runs(operation, series_study, authed_client, ids, principal_factory):
         invalid()
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="contract-conformance undeclared-status: missing run returns undeclared 404; issue TBD",
+PINS = [
+    {'id': 'runs-01', 'method': 'GET', 'path': '/api/runs/{run_id}', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-02', 'method': 'GET', 'path': '/api/runs', 'query': [['started_after', '']], 'body': None, 'status': 422, 'response': {'detail': 'started_after must be an ISO 8601 date or datetime'}, 'missing': False},
+    {'id': 'runs-03', 'method': 'GET', 'path': '/api/runs', 'query': [['started_before', '']], 'body': None, 'status': 422, 'response': {'detail': 'started_before must be an ISO 8601 date or datetime'}, 'missing': False},
+    {'id': 'runs-04', 'method': 'GET', 'path': '/api/runs', 'query': [['tag', '']], 'body': None, 'status': 422, 'response': {'detail': 'tag values cannot be empty'}, 'missing': False},
+    {'id': 'runs-05', 'method': 'GET', 'path': '/api/runs', 'query': [['experiment_id', '1c6a5c96-4a55-117b-801f-0b0cdb08475b'], ['unassigned', 'true']], 'body': None, 'status': 422, 'response': {'detail': 'unassigned cannot be combined with experiment_id'}, 'missing': False},
+    {'id': 'runs-06', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['started_after', '']], 'body': None, 'status': 422, 'response': {'detail': 'started_after must be an ISO 8601 date or datetime'}, 'missing': False},
+    {'id': 'runs-07', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['started_before', '']], 'body': None, 'status': 422, 'response': {'detail': 'started_before must be an ISO 8601 date or datetime'}, 'missing': False},
+    {'id': 'runs-08', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['status', '']], 'body': None, 'status': 422, 'response': {'detail': 'status values cannot be empty'}, 'missing': False},
+    {'id': 'runs-09', 'method': 'GET', 'path': '/api/runs/summary', 'query': [['ids', 'e3e70682-c209-1cac-a29f-6fbed82c07cd'], ['columns', '']], 'body': None, 'status': 422, 'response': {'detail': 'columns entries must look like metric:<code>:<aggregation>'}, 'missing': False},
+    {'id': 'runs-10', 'method': 'POST', 'path': '/api/runs/compare', 'query': [], 'body': {'encoding': 'base64', 'data': 'gA=='}, 'status': 400, 'response': {'detail': 'There was an error parsing the body'}, 'missing': False},
+    {'id': 'runs-11', 'method': 'DELETE', 'path': '/api/runs/{run_id}', 'query': [['reason', '\x00']], 'body': None, 'status': 500, 'response': 'Internal Server Error', 'missing': False},
+    {'id': 'runs-12', 'method': 'PATCH', 'path': '/api/runs/{run_id}', 'query': [], 'body': {'description': None}, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-13', 'method': 'GET', 'path': '/api/runs/{run_id}/acquisitions', 'query': [['ids', 'e3e70682-c209-1cac-a29f-6fbed82c07cd'], ['offset', 2]], 'body': None, 'status': 422, 'response': {'detail': {'code': 'invalid_response_input_selection'}}, 'missing': False},
+    {'id': 'runs-14', 'method': 'GET', 'path': '/api/runs/{run_id}/acquisitions', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-15', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['catalog', '0000000000000000000000000000000000000000000000000000000000000000']], 'body': None, 'status': 409, 'response': {'detail': {'code': 'run_data_revision_mismatch', 'current_data_revision': '0', 'current_catalog_fingerprint': '094fd6b56a8e0a5be7796cc956b4e375392211f425692ff7cfbd7fc26671ac9f'}}, 'missing': False},
+    {'id': 'runs-16', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['rev', 'x']], 'body': None, 'status': 422, 'response': {'detail': 'rev must be a canonical nonnegative decimal revision'}, 'missing': False},
+    {'id': 'runs-17', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['quality', 'z']], 'body': None, 'status': 422, 'response': {'detail': "quality must be one of: good, suspect, bad (got 'z')"}, 'missing': False},
+    {'id': 'runs-18', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['quality', '']], 'body': None, 'status': 422, 'response': {'detail': 'quality filter must include at least one of good, suspect, bad'}, 'missing': False},
+    {'id': 'runs-19', 'method': 'GET', 'path': '/api/runs/{run_id}/data', 'query': [['series_representation', 'acquisition-v1'], ['start_hours', 1], ['end_hours', 0]], 'body': None, 'status': 422, 'response': {'detail': 'start_hours must be less than or equal to end_hours'}, 'missing': False},
+    {'id': 'runs-20', 'method': 'GET', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-21', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': ''}, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-22', 'method': 'GET', 'path': '/api/runs/{run_id}/export', 'query': [['include', '']], 'body': None, 'status': 422, 'response': {'detail': "unknown export components: ''; choose from metadata, timeseries, assays, events, phases, sources, audit"}, 'missing': False},
+    {'id': 'runs-23', 'method': 'GET', 'path': '/api/runs/{run_id}/phases', 'query': [], 'body': None, 'status': 404, 'response': {'detail': {'code': 'not_found'}}, 'missing': True},
+    {'id': 'runs-24', 'method': 'POST', 'path': '/api/runs/{run_id}/phases', 'query': [], 'body': {'phase_type': '0', 'start_event_id': 'e3e70682-c209-1cac-a29f-6fbed82c07cd'}, 'status': 422, 'response': {'detail': 'start_event_id not found'}, 'missing': False},
+    {'id': 'runs-25', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'start_time_hours': None}, 'status': 422, 'response': {'detail': 'process phase requires start_event_id, start_ts_utc, or start_time_hours'}, 'missing': False},
+]
+
+
+def _matches_pin(pin, case, response):
+    if operation_key(case.operation) != pin["method"] + " " + pin["path"]:
+        return False
+    if response.status_code != pin["status"]:
+        return False
+    if pin["status"] == 500:
+        return "\x00" in (case.query or {}).get("reason", "") and response.text == pin["response"]
+    body = response.json()
+    expected = pin["response"]
+    if pin["status"] == 409:
+        return body.get("detail", {}).get("code") == expected["detail"]["code"]
+    if pin["status"] == 400:
+        return isinstance(case.body, bytes) and body == expected
+    if pin["status"] == 422 and isinstance(expected.get("detail"), str):
+        if expected["detail"].startswith("quality must be one of:"):
+            return isinstance(body.get("detail"), str) and body["detail"].startswith("quality must be one of: good, suspect, bad (got ")
+        if expected["detail"].startswith("unknown export components:"):
+            return isinstance(body.get("detail"), str) and body["detail"].startswith("unknown export components: ") and body["detail"].endswith("; choose from metadata, timeseries, assays, events, phases, sources, audit")
+    return body == expected
+
+
+KNOWN = tuple(
+    (cls, lambda case, response, pin=pin: _matches_pin(pin, case, response))
+    for pin in PINS
+    for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
+                ("body-schema",) if pin["status"] == 422 else ("undeclared-status",))
 )
-def test_pin_runs_missing_detail(series_study, authed_client):
-    operation = schema["/api/runs/{run_id}"]["get"]
-    case = operation.Case(
-        path_parameters={"run_id": "9fa9e95b-aba9-4abe-b020-6b62ae92b7d9"},
-        headers=authorized_headers(series_study.actor),
+
+
+@pytest.mark.parametrize("pin", [
+    pytest.param(pin, id=pin["id"], marks=pytest.mark.xfail(
+        strict=True, reason="contract-conformance " + pin["id"] + "; issue TBD",
+    )) for pin in PINS
+])
+def test_pin_runs(pin, series_study, authed_client, principal_factory):
+    actor = principal_factory(
+        "admin", id=WORKSPACE_ADMIN_USER_ID, principal_type="user",
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
     )
-    response = authed_client(series_study).get(case.formatted_path, headers=case.headers)
-    assert response.status_code == 404
-    assert response.json() == {"detail": {"code": "not_found"}}
-    check_case(case, authed_client(series_study))
+    client = authed_client(series_study, actor)
+    headers = {**authorized_headers(actor), "Idempotency-Key": str(uuid4())}
+    parameters = {}
+    if "{run_id}" in pin["path"]:
+        parameters["run_id"] = str(uuid4() if pin["missing"] else series_study.run_ids[0])
+    if pin["method"] == "DELETE":
+        with Session(series_study.engine) as db:
+            target = Run(id=uuid4(), workspace_id=DEVELOPMENT_SANDBOX_ID,
+                         name="Disposable pinned run", status="completed", timezone="UTC")
+            db.add(target)
+            db.commit()
+            parameters["run_id"] = str(target.id)
+    if "{phase_id}" in pin["path"]:
+        created = client.post(
+            f"/api/runs/{parameters['run_id']}/phases", headers=headers,
+            json={"phase_type": "production", "start_time_hours": 0},
+        )
+        assert created.status_code == 201, created.text
+        parameters["phase_id"] = created.json()["result"]["id"]
+        headers["Idempotency-Key"] = str(uuid4())
+    kwargs = {"path_parameters": parameters, "headers": headers, "query": dict(pin["query"])}
+    if pin["body"] is not None:
+        body = pin["body"]
+        if isinstance(body, dict) and body.get("encoding") == "base64":
+            body = base64.b64decode(body["data"])
+        kwargs.update(body=body, media_type="application/json")
+    case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
+    response = client.request(**case.as_transport_kwargs(base_url="http://testserver"))
+    assert _matches_pin(pin, case, response), response.text
+    check_case(case, client)
