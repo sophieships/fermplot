@@ -51,6 +51,7 @@ def ingestion_study(series_study, authed_client, monkeypatch, tmp_path, write_cs
     return study
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
     study = ingestion_study

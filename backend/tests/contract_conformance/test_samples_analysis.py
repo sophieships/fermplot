@@ -179,6 +179,7 @@ KNOWN = (
 )
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_samples_analysis(operation, lane_world):
     """Exercise schema-valid, schema-invalid and missing-resource requests."""

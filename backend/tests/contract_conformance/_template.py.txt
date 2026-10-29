@@ -16,6 +16,7 @@ pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_lane(operation, series_study, authed_client, ids, tmp_path):
     client = authed_client(series_study)

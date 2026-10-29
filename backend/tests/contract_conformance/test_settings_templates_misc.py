@@ -63,6 +63,7 @@ def known_other_classes(defect_class):
     return tuple(rule for rule in KNOWN if rule[0] != defect_class)
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_settings_templates_misc(operation, series_study, authed_client, ids):
     actor = _principal(series_study, operation)

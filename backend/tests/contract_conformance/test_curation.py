@@ -55,6 +55,7 @@ def curation_world(series_study, authed_client, tmp_path):
     )
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_curation(operation, curation_world, ids):
     study, client, resources = curation_world

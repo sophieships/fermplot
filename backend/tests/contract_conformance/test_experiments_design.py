@@ -63,6 +63,7 @@ def design_world(series_study, authed_client):
     return client, experiment_id, snapshots.json()["snapshots"][0]["id"]
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_design(operation, series_study, design_world, ids):
     client, experiment_id, snapshot_id = design_world

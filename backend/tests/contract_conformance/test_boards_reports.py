@@ -60,6 +60,7 @@ def report_world(study, authed_client, operation):
     return study, client, publication_id, export_id
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_boards_reports(operation, report_world, ids):
     study, client, publication_id, export_id = report_world

@@ -38,6 +38,7 @@ def preparation_budget(monkeypatch):
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_artifacts(operation, artifact_study, authed_client, ids):
     """Exercise valid, invalid-body and absent-resource artifact requests."""

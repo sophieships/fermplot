@@ -38,6 +38,7 @@ pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_runs(operation, series_study, authed_client, ids, principal_factory):
     actor = principal_factory(

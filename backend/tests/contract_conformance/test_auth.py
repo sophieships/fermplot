@@ -111,6 +111,7 @@ def auth_world(guarded_database, jwt_session_mode, monkeypatch):
     engine.dispose()
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 @pytest.mark.parametrize("mode", ["jwt", "disabled"])
 def test_auth(operation, mode, auth_world, api_client, monkeypatch):

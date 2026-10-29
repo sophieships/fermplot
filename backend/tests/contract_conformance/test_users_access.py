@@ -102,6 +102,7 @@ KNOWN = (("server-error", _known_user_nul), ("undeclared-status", _known_user_nu
          ("body-schema", _known_token_validation))
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_users_access(operation, access_world):
     """Exercise generated valid, invalid-body and missing-resource requests."""

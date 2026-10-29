@@ -85,6 +85,7 @@ def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
     return client
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_screening_upload(operation, series_study, upload_environment, ids, request):
     client = upload_environment

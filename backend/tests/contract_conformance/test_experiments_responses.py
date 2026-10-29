@@ -185,6 +185,7 @@ KNOWN = (
 )
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_responses(operation, response_world, ids):
     study, client = response_world
