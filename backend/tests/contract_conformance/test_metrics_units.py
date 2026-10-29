@@ -18,6 +18,7 @@ from tests.contract_conformance._metrics_units_cases import MISSING_ISSUES, OPER
 pytestmark = pytest.mark.integration
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_metrics_units(operation, series_study, catalogue_admin, authed_client, ids):
     client = authed_client(series_study, catalogue_admin)

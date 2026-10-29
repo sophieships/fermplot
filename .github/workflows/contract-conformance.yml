@@ -1,0 +1,157 @@
+name: Contract conformance
+
+on:
+  schedule:
+    - cron: '23 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: contract-conformance
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Golden OpenAPI conformance sweep
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    timeout-minutes: 90
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: fermplot_test
+          POSTGRES_USER: fermplot
+          POSTGRES_PASSWORD: fermplot_ci_9f8a2b3c7d
+        ports:
+          - 5432
+        options: >-
+          --health-cmd "pg_isready -U fermplot -d fermplot_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      CONTRACT_EXAMPLES: "100"
+      CI_INTEGRATION_WORKERS: ${{ vars.CI_HOSTED == 'true' && '2' || '4' }}
+    outputs:
+      failed: ${{ steps.failures.outputs.failed }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+
+      - name: Toolchain
+        uses: ./.github/actions/toolchain
+
+      - name: Relax durability on the disposable Postgres service
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for setting in fsync synchronous_commit full_page_writes; do
+            docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "ALTER SYSTEM SET $setting = off"
+          done
+          docker exec "$POSTGRES_CONTAINER" psql -U fermplot -d postgres -c "SELECT pg_reload_conf()"
+
+      - name: Run the conformance sweep
+        env:
+          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
+        run: make test-contract-conformance 2>&1 | tee "$RUNNER_TEMP/sweep.log"
+
+      - name: List the failing tests
+        id: failures
+        if: failure()
+        run: |
+          {
+            echo 'failed<<EOF'
+            if [ -f "$RUNNER_TEMP/sweep.log" ]; then
+              perl -ne 'print "$1\n" if /^(?:FAILED|ERROR) (\S+?(?:\[[^\]]*\])?)(?: - |$)/' "$RUNNER_TEMP/sweep.log"
+            fi
+            echo EOF
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Upload the repro files
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: contract-conformance-${{ github.run_id }}
+          path: backend/.contract-conformance/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+
+  report:
+    name: Track the sweep in an issue
+    needs: sweep
+    if: ${{ !cancelled() }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the contract-conformance issue
+        uses: actions/github-script@v9
+        env:
+          RESULT: ${{ needs.sweep.result }}
+          FAILED: ${{ needs.sweep.outputs.failed }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const LABEL = 'contract-conformance';
+            const runUrl = `${context.serverUrl}/${owner}/${repo}/actions/runs/${context.runId}`;
+            const run = `[${context.runId}](${runUrl})`;
+            const { data: [open] } = await github.rest.issues.listForRepo({
+              owner,
+              repo,
+              state: 'open',
+              labels: LABEL,
+              per_page: 1,
+            });
+
+            if (process.env.RESULT === 'success') {
+              if (!open) return;
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: open.number,
+                body: `Nightly run ${run} at \`${context.sha}\` passed.`,
+              });
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: open.number,
+                state: 'closed',
+                state_reason: 'completed',
+              });
+              core.notice(`The sweep passed; closed #${open.number}.`);
+              return;
+            }
+
+            const failed = (process.env.FAILED || '').split('\n').filter(Boolean);
+            const summary = failed.length
+              ? `${failed.length} failing tests.`
+              : 'it failed before pytest reported a test; see the job log.';
+            const body = [
+              `Nightly run ${run} at \`${context.sha}\`: ${summary}`,
+              ...(failed.length
+                ? ['', '<details><summary>Failing tests</summary>', '', ...failed.map((id) => `- \`${id}\``), '', '</details>']
+                : []),
+              '',
+              'The run keeps its repro files as an artifact for 7 days.',
+            ].join('\n');
+            if (open) {
+              await github.rest.issues.createComment({ owner, repo, issue_number: open.number, body });
+              core.notice(`The sweep failed; commented on #${open.number}.`);
+              return;
+            }
+            const { data: issue } = await github.rest.issues.create({
+              owner,
+              repo,
+              title: 'Nightly contract conformance sweep is failing',
+              labels: [LABEL],
+              body: [body, '', 'The next passing nightly run closes this issue.'].join('\n'),
+            });
+            core.notice(`The sweep failed; opened #${issue.number}.`);

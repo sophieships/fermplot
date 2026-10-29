@@ -40,6 +40,7 @@ PATHS = {
 OPERATIONS = [op for op in operations(tag="experiments") if op.path in PATHS]
 
 
+@pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_experiments_core(operation, series_study, authed_client, ids, principal_factory, tmp_path):
     """Exercise positive, schema-invalid body and missing-identifier requests."""
