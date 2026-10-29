@@ -46,6 +46,9 @@ jobs:
       - name: Toolchain
         uses: ./.github/actions/toolchain
 
+      - name: Backend environment
+        run: make backend-env
+
       - name: Relax durability on the disposable Postgres service
         env:
           POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
