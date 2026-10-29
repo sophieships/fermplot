@@ -17,7 +17,8 @@ root prints the same target list with one-line descriptions.
 | Backend unit | `backend` | `uv run pytest -m "not integration and not performance and not synth"` | Tests that need no PostgreSQL |
 | Synthetic data | root | `make test-synth` | The synthetic-data generator tests (`synth` marker); not part of `ci`, run nightly by `.github/workflows/synth-tests.yml` |
 | Backend lint | `backend` | `uv run ruff check .` | Lint and docstring rules from `pyproject.toml` |
-| Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification |
+| Focused integration | root | `make test-integration TEST_PATHS=tests/test_runs_api.py` | Selected PostgreSQL tests; skips the scientific-profile verification and the `conformance_sweep` tests |
+| Contract conformance | root | `make test-contract-conformance` | The golden-OpenAPI lanes including the generative `conformance_sweep` tests, which no other lane runs; `CONTRACT_EXAMPLES` (default 25) sets examples per pass, `CONFORMANCE_PATHS` selects lane files. Run nightly with 100 examples by `.github/workflows/contract-conformance.yml` |
 | Integration | root | `make ci-integration` | Creates the test database if absent, migrates one template per pytest worker, clones a database per case; includes the complete scientific regression profile, excludes `scale` |
 | Scientific regression | root | `make ci-scientific` | Independent scalar/specification/unit goldens plus the complete fixed corpus profile and required report inventory; see [scientific regression](scientific-regression.md) |
 | Scientific candidate verification | root | `make ci-scientific-candidate-verify` | Verify the exact candidate inventory/content for an explicit invocation without database work; environment setup in [scientific regression](scientific-regression.md) |
@@ -103,8 +104,11 @@ profile and verifies it complete. The backend dependency audit runs on pull requ
 that change `backend/pyproject.toml` or `backend/uv.lock`, and weekly on main
 (`.github/workflows/dependency-audit.yml`), never on other runs. The synthetic-data
 tests run on pull requests that change them and nightly
-(`.github/workflows/synth-tests.yml`). The containment jobs run on pushes to main and
-manual dispatch.
+(`.github/workflows/synth-tests.yml`). The generative contract-conformance sweep runs
+nightly and on manual dispatch, never on pull requests or main
+(`.github/workflows/contract-conformance.yml`): a failing night opens or
+comments on the one open `contract-conformance` issue, never `main-red`, and the next
+passing night closes it. The containment jobs run on pushes to main and manual dispatch.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The

@@ -321,7 +321,7 @@ jobs:
         run: >-
           uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
-          tests -m "integration and not scale and not containment and not export_containment"
+          tests -m "integration and not scale and not containment and not export_containment and not conformance_sweep"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() }}

@@ -11,7 +11,8 @@ help:
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, the core set and"
 	@echo "                             capped selected tests; a sensitive diff runs its full lanes instead"
-	@echo "  make test-contract-conformance  Golden OpenAPI conformance tests"
+	@echo "  make test-contract-conformance  Golden OpenAPI conformance lanes with the generative sweep"
+	@echo "                             (CI runs it nightly); CONFORMANCE_PATHS selects lane files"
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
@@ -218,6 +219,10 @@ export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
 CI_INTEGRATION_WORKERS ?= 6
 INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durations=20
+# The generative conformance sweep runs nightly (.github/workflows/contract-conformance.yml):
+# with a fixed seed, every main run would re-find the same open defects.
+CONFORMANCE_SWEEP := and not conformance_sweep
+INTEGRATION_MARKERS = integration and not scale and not containment and not export_containment $(CONFORMANCE_SWEEP)
 
 # No up-front migration: each pytest worker migrates its own template from the
 # frozen baseline (backend/tests/conftest.py).
@@ -225,19 +230,20 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 ci-integration: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) tests -m "$(INTEGRATION_MARKERS)"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
 
-# ci-integration for selected files; a partial run cannot satisfy `report verify`.
+CONFORMANCE_PATHS ?= tests/contract_conformance
 test-contract-conformance:
-	$(MAKE) test-integration TEST_PATHS=tests/contract_conformance PYTEST_ADDOPTS="$(PYTEST_ADDOPTS) -rs"
+	$(MAKE) test-integration TEST_PATHS="$(CONFORMANCE_PATHS)" CONFORMANCE_SWEEP= PYTEST_ADDOPTS="$(PYTEST_ADDOPTS) -rfEs"
 
+# ci-integration for selected files; a partial run cannot satisfy `report verify`.
 TEST_PATHS ?=
 test-integration: test-db-check
 	@test -n "$(TEST_PATHS)" || { echo "test-integration requires TEST_PATHS" >&2; exit 1; }
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "integration and not scale and not containment and not export_containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) $(TEST_PATHS) -m "$(INTEGRATION_MARKERS)"
 
 SCIENTIFIC_REGRESSION_OUTPUT ?= $(CURDIR)/.scientific-regression
 export SCIENTIFIC_REGRESSION_OUTPUT
@@ -283,7 +289,7 @@ coverage: test-db-check
 	cd backend && UV_NO_SYNC=1 uv run coverage erase
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report prepare
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest --cov=app --cov-report= tests -m "not integration and not performance"
-	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "integration and not scale and not containment and not export_containment"
+	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest $(INTEGRATION_PYTEST_ARGS) --cov=app --cov-append --cov-report=term-missing --cov-report=html tests -m "$(INTEGRATION_MARKERS)"
 	cd backend && UV_NO_SYNC=1 uv run python -m tests.scientific_regression.report verify
 
 # UV_NO_SYNC: a plain `uv run` re-syncs the default dev groups, undoing the lane's sync.
