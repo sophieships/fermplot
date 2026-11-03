@@ -35,7 +35,7 @@ export function StaleCatalogueBanner(): React.ReactElement | null {
         </AlertTitle>
         <Button variant="outline" size="sm" asChild>
           <a
-            href="https://github.com/sophieships/fermplot-redesign/blob/main/docs/ops/scientific-readiness.md#reviewed-apply-and-optional-repair"
+            href="https://github.com/sophieships/fermplot/blob/main/docs/ops/scientific-readiness.md#reviewed-apply-and-optional-repair"
             target="_blank"
             rel="noreferrer"
           >

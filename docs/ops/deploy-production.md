@@ -167,7 +167,7 @@ the standard `AWS/EC2` CPU and credit metrics before reducing the instance size.
 ## (c) Publishing images (on the Mac)
 
 ```bash
-cd ~/repos/fermplot-redesign
+cd ~/repos/fermplot
 git checkout main && git pull
 cp .env.publish.example .env.publish   # once; then set the production values
 make publish-images
@@ -262,7 +262,7 @@ ssh fermplot-alpha 'docker login ghcr.io -u sophieships --password-stdin' \
 From the repo root on the Mac. These are the only files the box needs:
 
 ```bash
-cd ~/repos/fermplot-redesign
+cd ~/repos/fermplot
 rsync -av --relative \
   ./docker-compose.base.yml \
   ./docker-compose.prod.yml \
@@ -642,7 +642,7 @@ printed:
 
 ```bash
 # Mac
-cd ~/repos/fermplot-redesign && git checkout main && git pull && make publish-images
+cd ~/repos/fermplot && git checkout main && git pull && make publish-images
 
 # box
 ssh fermplot-alpha 'cd /srv/fermplot/deploy \
@@ -826,7 +826,7 @@ would let a compromised box read its own backup history. The Mac's `aws` is
 authenticated as `arn:aws:iam::695259538164:user/<user>`.
 
 ```bash
-cd ~/repos/fermplot-redesign
+cd ~/repos/fermplot
 ./scripts/ops/pg-restore-rehearsal.sh
 ```
 

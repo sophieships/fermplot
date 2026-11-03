@@ -202,12 +202,12 @@ Exhaustion refuses new writes without deleting existing evidence. Cold storage,
 automatic deletion, longer-lived job authority and unattended principals remain
 deferred. Development and synthetic
 verification are authorized; real-pilot scientific approval and production activation
-retain their release gates in [#934](https://github.com/sophieships/fermplot-redesign/issues/934).
+retain their release gates in [#934](https://github.com/sophieships/fermplot/issues/934).
 
 ## Alpha owner answers for the #934 release gates (2026-10-14)
 
 Recorded from the owner's answers on
-[#934](https://github.com/sophieships/fermplot-redesign/issues/934). They apply to the
+[#934](https://github.com/sophieships/fermplot/issues/934). They apply to the
 alpha deployment, which has one user.
 
 | Gate input | Answer |

@@ -29,7 +29,7 @@ concurrency:
 # While those runners are down, jobs queue; they never fall back to GitHub-hosted
 # runners. Only Sophie moves CI to hosted runners, with the CI_HOSTED repository
 # variable, and deletes it to move back:
-#   gh variable set CI_HOSTED -R sophieships/fermplot-redesign --body true
+#   gh variable set CI_HOSTED -R sophieships/fermplot --body true
 # Steps that only make sense on a hosted runner (apt installs, Actions cache for uv)
 # are gated on runner.environment so a hosted run stays complete.
 

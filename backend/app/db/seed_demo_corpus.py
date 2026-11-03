@@ -141,7 +141,7 @@ class Transport(Protocol):
         """Perform the request, following the transport's own cookie policy."""
 
 
-USER_AGENT = "fermplot-seed-demo-corpus/1 (+https://github.com/sophieships/fermplot-redesign)"
+USER_AGENT = "fermplot-seed-demo-corpus/1 (+https://github.com/sophieships/fermplot)"
 
 
 class UrllibTransport:
