@@ -317,7 +317,7 @@ audit-contention-benchmark: test-db-check
 
 # --python: uvx alone picks the newest Python on the machine, which pip-audit may
 # not bootstrap on yet. The line-count guard catches an export that produced nothing.
-AUDIT_REQUIREMENTS ?= /tmp/fermplot-redesign-requirements.txt
+AUDIT_REQUIREMENTS ?= /tmp/fermplot-requirements.txt
 ci-security:
 	cd backend && uv export --locked --no-dev --no-emit-project -o "$(AUDIT_REQUIREMENTS)"
 	@count=$$(grep -cve '^\s*#' -e '^\s*$$' "$(AUDIT_REQUIREMENTS)" || true); \
@@ -342,7 +342,7 @@ BUILDX_BUILDER := fermplot-multiarch
 # the Dockerfile ARGs and .env.publish.example.
 PUBLISH_ENV_FILE ?= .env.publish
 PUBLISH_ENV_VARS := NEXT_PUBLIC_API_URL NEXT_PUBLIC_AUTH_MODE NEXT_PUBLIC_DOCS_URL
-REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot-redesign
+REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 EXPORT_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-export
@@ -406,7 +406,7 @@ publish-images:
 	@# Outside the FORCE block: FORCE=1 exists for a dirty tree, which has no commit to look up.
 	@if [ -z "$$(git status --porcelain --untracked-files=normal)" ]; then \
 		sha="$$(git rev-parse HEAD)" || exit 1; \
-		green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot-redesign" --workflow ci.yml --branch main \
+		green="$$(gh run list -R "$(IMAGE_OWNER)/fermplot" --workflow ci.yml --branch main \
 			--commit "$$sha" --status success --json event \
 			--jq '[.[] | select(.event == "push" or .event == "workflow_dispatch")] | length')" || { \
 			echo "publish-images: could not read the CI runs for $$sha; refusing." >&2; \

@@ -39,7 +39,7 @@ declares.
 **Run it from the Mac as one command:**
 
 ```bash
-cd ~/repos/fermplot-redesign/backend
+cd ~/repos/fermplot/backend
 uv run python -m app.db.seed_demo_corpus --profile company-full
 ```
 
