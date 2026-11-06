@@ -3,7 +3,7 @@
 import re
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import (
@@ -15,6 +15,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.study_limits import RESPONSE_DEFINITIONS
@@ -49,25 +50,22 @@ class ResponseUpsert(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: UUID | None = None
-    label: str | None = Field(None, min_length=1, max_length=120)
-    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
-    objective: ResponseObjective | None = None
+    label: str | MISSING = Field(MISSING, min_length=1, max_length=120)
+    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
+    objective: ResponseObjective | MISSING = MISSING
     target_value: str | None = Field(None, min_length=1, max_length=80)
     range_low: str | None = Field(None, min_length=1, max_length=80)
     range_high: str | None = Field(None, min_length=1, max_length=80)
-    is_primary: StrictBool | None = None
-    spec: ScientificSpecV1 | None = None
+    is_primary: StrictBool | MISSING = MISSING
+    spec: ScientificSpecV1 | MISSING = MISSING
 
     _finite = field_validator("target_value", "range_low", "range_high")(_finite_decimal)
 
     @model_validator(mode="after")
     def validate_required_values(self) -> "ResponseUpsert":
         """Require complete new responses and refuse clearing required fields."""
-        for field in ("label", "position", "objective", "is_primary", "spec"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
         if self.id is None and any(
-            getattr(self, field) is None for field in ("label", "position", "spec")
+            getattr(self, field) is MISSING for field in ("label", "position", "spec")
         ):
             raise ValueError("New responses require label, position and spec")
         return self
