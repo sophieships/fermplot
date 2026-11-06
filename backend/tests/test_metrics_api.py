@@ -111,12 +111,12 @@ class TestMetricsEndpointsWithMocks:
         self.request = http_request
 
     @pytest.mark.parametrize(
-        "payload, field",
+        "payload",
         [
-            ({"display_name": "x" * 51, "method": "HPLC"}, "display_name"),
-            ({"display_name": "X", "method": "x" * 50}, "method"),
-            ({"display_name": "X", "basis": "x" * 50}, "basis"),
-            ({
+            {"display_name": "x" * 51, "method": "HPLC"},
+            {"display_name": "X", "method": "x" * 50},
+            {"display_name": "X", "basis": "x" * 50},
+            {
                 "display_name": "",
                 "alternative_names": [],
                 "assay_type": "",
@@ -127,13 +127,11 @@ class TestMetricsEndpointsWithMocks:
                 "measurement_category": None,
                 "method": "000000000",
                 "wavelength": 4.039784372389151e+213,
-            }, "wavelength"),
-            ({"display_name": "X", "assay_type": "x" * 50}, "assay_type"),
+            },
+            {"display_name": "X", "assay_type": "x" * 50},
         ],
     )
-    def test_create_refuses_long_code_before_insert(
-        self, payload, field, api_client, principal_factory
-    ):
+    def test_create_refuses_long_code_before_insert(self, payload, api_client, principal_factory):
         db = MagicMock()
         client = api_client(db=db, principal=principal_factory(platform_roles=["admin"]))
 
@@ -141,7 +139,7 @@ class TestMetricsEndpointsWithMocks:
 
         assert response.status_code == 422, response.text
         assert response.json() == {
-            "detail": {"code": "metric_code_too_long", "limit": 50, "loc": ["body", field]}
+            "detail": {"code": "metric_code_too_long", "limit": 50}
         }
         db.add.assert_not_called()
         db.commit.assert_not_called()

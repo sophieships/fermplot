@@ -18,6 +18,7 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
+from app.api.refusals import coded_validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -51,6 +52,9 @@ def _slugify_code_part(value: str) -> str:
     return re.sub(r"_+", "_", code).strip("_")
 
 
+CODE_LENGTH = MeasurementType.__table__.c.code.type.length
+
+
 def _generate_code(
     display_name: str,
     *,
@@ -60,39 +64,30 @@ def _generate_code(
     assay_type: Optional[str] = None,
 ) -> str:
     """Generate a stable metric code from display_name and qualifier fields."""
-    code_parts = [("display_name", _slugify_code_part(display_name))]
+    code_parts = [_slugify_code_part(display_name)]
 
     if method:
         method_slug = _slugify_code_part(method)
         if method_slug:
-            code_parts.append(("method", f"method_{method_slug}"))
+            code_parts.append(f"method_{method_slug}")
     if basis:
         basis_slug = _slugify_code_part(basis)
         if basis_slug:
-            code_parts.append(("basis", f"basis_{basis_slug}"))
+            code_parts.append(f"basis_{basis_slug}")
     if wavelength is not None:
         wavelength_slug = _slugify_code_part(format(wavelength, "g"))
         if wavelength_slug:
-            code_parts.append(("wavelength", f"wavelength_{wavelength_slug}"))
+            code_parts.append(f"wavelength_{wavelength_slug}")
     if assay_type:
         assay_type_slug = _slugify_code_part(assay_type)
         if assay_type_slug:
-            code_parts.append(("assay_type", f"assay_type_{assay_type_slug}"))
+            code_parts.append(f"assay_type_{assay_type_slug}")
 
-    code = ""
-    for field, part in code_parts:
-        if not part:
-            continue
-        code = f"{code}_{part}" if code else part
-        if len(code) > 50:
-            raise Refusal(
-                RefusalKind.INVALID,
-                "metric_code_too_long",
-                limit=50,
-                loc=["body", field],
-            )
+    code = "_".join(part for part in code_parts if part)
     if not code:
         raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+    if len(code) > CODE_LENGTH:
+        raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
 
 
@@ -261,41 +256,9 @@ def update_metric_quality_rules(
     response_model=MetricResponse,
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
-    responses={
-        422: {
-            "description": "Validation Error",
-            "content": {
-                "application/json": {
-                    "schema": {
-                        "anyOf": [
-                            {"$ref": "#/components/schemas/HTTPValidationError"},
-                            {
-                                "type": "object",
-                                "required": ["detail"],
-                                "properties": {
-                                    "detail": {
-                                        "type": "object",
-                                        "required": ["code", "limit", "loc"],
-                                        "properties": {
-                                            "code": {
-                                                "type": "string",
-                                                "const": "metric_code_too_long",
-                                            },
-                                            "limit": {"type": "integer", "const": 50},
-                                            "loc": {
-                                                "type": "array",
-                                                "items": {"type": "string"},
-                                            },
-                                        },
-                                    },
-                                },
-                            },
-                        ],
-                    },
-                },
-            },
-        },
-    },
+    responses=coded_validation_responses(
+        "metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}
+    ),
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)

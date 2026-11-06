@@ -38,9 +38,7 @@ def test_pin_metric_code_length(method, expected_status, series_study, catalogue
 
     assert response.status_code == expected_status, response.text
     if expected_status == 422:
-        assert response.json() == {
-            "detail": {"code": "metric_code_too_long", "limit": 50, "loc": ["body", "wavelength"]}
-        }
+        assert response.json() == {"detail": {"code": "metric_code_too_long", "limit": 50}}
         code = "method_000000000_basis_00000_wavelength_4_03978e_213"
         with Session(series_study.engine) as db:
             assert db.query(MeasurementType).filter_by(code=code).first() is None

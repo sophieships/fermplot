@@ -39772,18 +39772,11 @@
                             "limit": {
                               "const": 50,
                               "type": "integer"
-                            },
-                            "loc": {
-                              "items": {
-                                "type": "string"
-                              },
-                              "type": "array"
                             }
                           },
                           "required": [
                             "code",
-                            "limit",
-                            "loc"
+                            "limit"
                           ],
                           "type": "object"
                         }
