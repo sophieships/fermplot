@@ -237,6 +237,8 @@ PIN_CASES += [
     ("sample-invalid-json", "POST /api/runs/{run_id}/samples", {}, b"\x00" * 13),
     ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
+    ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
+     {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}}),
     ("analysis-invalid-utf8", "POST /api/analysis-runs", {}, b"\x80"),
     ("recompute-invalid-utf8", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, b"\x80"),
     ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
@@ -263,7 +265,6 @@ PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"fil
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
-    "sample-name-nul": "contract-conformance server-error: #1636",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
     "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
     'sample-list-dates': "contract-conformance body-schema: #1628",
@@ -287,8 +288,6 @@ PIN_REASONS = {
     'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
     'missing-analysis-input': "contract-conformance undeclared-status: #1618",
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
-    'analysis-parameter-nul': "contract-conformance server-error: #1635",
-    'recompute-parameter-nul': "contract-conformance server-error: #1635",
 }
 
 
@@ -314,6 +313,11 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
         kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
     case = operation.Case(**kwargs)
     response = check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
-    if pin.endswith("offset-overflow"):
+    if pin == "sample-metadata-key-nul":
+        assert response.status_code == 422
+        assert response.json() == {"detail": {
+            "code": "nul_character", "location": ["body", "metadata", "\x00"],
+        }}
+    elif pin.endswith("offset-overflow"):
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["query", "offset"]

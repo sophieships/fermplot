@@ -251,16 +251,7 @@ COMMAND_STATUS_PINS = [
 ]
 
 
-STORAGE_NUL_PINS = [
-    pytest.param('create',
-                 id='create', marks=pytest.mark.xfail(strict=True, reason='#1579')),
-    pytest.param('facets',
-                 id='facets', marks=pytest.mark.xfail(strict=True, reason='#1585')),
-    pytest.param('owners',
-                 id='owners', marks=pytest.mark.xfail(strict=True, reason='#1588')),
-    pytest.param('unassign',
-                 id='unassign', marks=pytest.mark.xfail(strict=True, reason='#1582')),
-]
+STORAGE_NUL_PINS = ["create", "facets", "owners", "unassign"]
 
 
 MALFORMED_COMMANDS_PINS = [

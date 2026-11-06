@@ -252,12 +252,7 @@ def test_pin_malformed_body(operation, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client, invalid_body=True)
 
 
-@pytest.mark.parametrize("path", [pytest.param(path, marks=() if "edit-value" in path else pytest.mark.xfail(
-    strict=True, reason=("contract-conformance server-error: NUL in metric query; #1686"
-                         if "metric-mappings" in path
-                         else "#1659: NUL in column query returns 500" if "data-sources" in path
-                         else "#1658: NUL fails curation action insertion")
-)) for path in NUL_PATHS])
+@pytest.mark.parametrize("path", NUL_PATHS)
 def test_pin_storage_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
@@ -324,7 +319,6 @@ def test_pin_oversized_offset(curation_world):
 
 
 @pytest.mark.parametrize("path", SELECTION_PATHS)
-@pytest.mark.xfail(strict=True, reason="#1658: NUL in selection JSON fails curation action insertion")
 def test_pin_selection_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
@@ -360,7 +354,6 @@ def test_pin_edit_json_nul(curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in deviation reason; #1658")
 def test_pin_deviation_reason_nul(curation_world):
     study, client, resources = curation_world
     check_case(_operation("/api/curation/measurements/deviation-note").Case(

@@ -239,7 +239,6 @@ def test_pin_experiments_core_command_status(suffix, body, series_study, authed_
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason='#1580')
 def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
     """Pin a schema-valid name PostgreSQL cannot store."""
     client = authed_client(series_study)
@@ -320,24 +319,24 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 @pytest.mark.parametrize("candidate", [
     pytest.param("unassign-list-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
     pytest.param("unassign-missing-reason-extra-key", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("patch-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    pytest.param("patch-program-nul"),
     pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("create-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1579")),
-    pytest.param("patch-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    pytest.param("create-program-nul"),
+    pytest.param("patch-objective-nul"),
     pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
     pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
-    pytest.param("search-nul", marks=pytest.mark.xfail(strict=True, reason="#1683")),
+    pytest.param("search-nul"),
     pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("description-nul", marks=pytest.mark.xfail(strict=True, reason="#1684")),
+    pytest.param("description-nul"),
     pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
     pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
     pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL description; #1579")),
-    pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL name; #1684")),
+    pytest.param("create-description-nul"),
+    pytest.param("patch-name-nul"),
     pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
     pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
-    pytest.param("create-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL objective; #1579")),
+    pytest.param("create-objective-nul"),
     pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; #1573")),
     pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; #1571")),
     pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),

@@ -10,6 +10,7 @@ from fastapi import Depends, FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
@@ -58,6 +59,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
@@ -110,8 +112,35 @@ app = FastAPI(
     lifespan=lifespan,
     # scope="function": the guard's exit re-reads the credential and may refuse, and only
     # a function-scoped generator exits before FastAPI sends the response it would refuse.
-    dependencies=[Depends(enforce_delegated_policy, scope="function")],
+    dependencies=[
+        Depends(enforce_delegated_policy, scope="function"), Depends(refuse_nul_characters),
+    ],
 )
+
+
+def _openapi() -> dict:
+    if app.openapi_schema is None:
+        document = get_openapi(
+            title=app.title, version=app.version, openapi_version=app.openapi_version,
+            routes=app.routes,
+        )
+        validation = document["components"]["schemas"]["HTTPValidationError"]["properties"]
+        validation["detail"] = {"anyOf": [validation["detail"], {
+            "type": "object",
+            "required": ["code", "location"],
+            "properties": {
+                "code": {"type": "string", "const": "nul_character"},
+                "location": {"type": "array", "items": {
+                    "anyOf": [{"type": "string"}, {"type": "integer"}],
+                }},
+            },
+            "additionalProperties": False,
+        }]}
+        app.openapi_schema = document
+    return app.openapi_schema
+
+
+app.openapi = _openapi
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:

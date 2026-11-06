@@ -72,7 +72,6 @@ def test_pin_update_missing_submetric(series_study, catalogue_admin, authed_clie
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric display name contains NUL; #1690")
 def test_pin_create_nul_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -82,7 +81,6 @@ def test_pin_create_nul_name(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: submetric lookup code contains NUL; #1701")
 def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -91,7 +89,6 @@ def test_pin_update_nul_submetric(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric assay type contains NUL; #1690")
 def test_pin_create_nul_assay_type(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -111,7 +108,6 @@ def test_pin_boolean_numeric_update(field, series_study, catalogue_admin, authed
                authed_client(series_study, catalogue_admin), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: metric basis contains NUL; #1690")
 def test_pin_create_nul_basis(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:

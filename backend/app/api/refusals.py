@@ -1,14 +1,23 @@
 """Render domain refusals as HTTP responses."""
 
+from typing import Any
+
 from fastapi import Request
 from fastapi.responses import JSONResponse
 
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.kernel.refusals import Refusal
+
+
+class _AsciiJSONResponse(JSONResponse):
+    # A refusal can quote request text holding a lone surrogate, which UTF-8 cannot encode.
+    def render(self, content: Any) -> bytes:
+        return canonical_bytes(content, ASCII_COMPACT_FINITE)
 
 
 def refusal_response(refusal: Refusal, **body: object) -> JSONResponse:
     """Answer with the refusal's status, detail and headers, plus any top-level body fields."""
-    return JSONResponse(
+    return _AsciiJSONResponse(
         status_code=refusal.status,
         content={"detail": refusal.detail, **body},
         headers=refusal.headers or None,

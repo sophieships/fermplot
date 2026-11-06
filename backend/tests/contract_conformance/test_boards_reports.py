@@ -182,7 +182,7 @@ PIN_CASES = [
 
 @pytest.mark.parametrize("operation,kind", [
     pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}",
-                 marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
+                 marks=() if kind == "nul-title" else pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
                  f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'server-error' if kind == 'nul-title' else 'undeclared-status'}"))
     for (op, kind), issue in zip(PIN_CASES, (
         1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605, 1605,

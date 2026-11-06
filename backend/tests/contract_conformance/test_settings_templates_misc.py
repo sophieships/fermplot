@@ -134,7 +134,6 @@ def test_pin_missing_query_experiment(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-@pytest.mark.xfail(strict=True, reason="#1593: setting JSONB value NUL returns500")
 def test_pin_setting_nul(defect_class, series_study, authed_client, known_other_classes):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
@@ -151,7 +150,6 @@ def test_pin_incomplete_template(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1682 server-error: audit target_id NUL returns500")
 def test_pin_audit_target_nul(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"target_id": "\0"}, headers=authorized_headers(actor))

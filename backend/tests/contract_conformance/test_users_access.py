@@ -246,7 +246,6 @@ def test_pin_token_missing_run(access_world):
                               media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL email; #1688")
 def test_pin_create_user_nul_email(access_world):
     """Pin a schema-valid email containing NUL reaching the database lookup."""
     operation = next(op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST")
@@ -255,7 +254,6 @@ def test_pin_create_user_nul_email(access_world):
         media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL display name; #1689")
 def test_pin_update_user_nul_display_name(access_world):
     """Pin a schema-valid display name containing NUL reaching the database write."""
     operation = next(op for op in OPERATIONS if op.path == "/api/users/{user_id}" and op.method.upper() == "PATCH")
@@ -276,7 +274,6 @@ def test_pin_duplicate_email(access_world):
         media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL credential name; #1718")
 def test_pin_token_nul_name(access_world):
     """Pin a schema-valid credential name containing NUL reaching the database write."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")

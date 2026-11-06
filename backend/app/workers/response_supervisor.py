@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import database_now
+from app.core.null_text import nul_location
 from app.core.response_job_status import ResponseFailureCode
 from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
@@ -57,16 +58,6 @@ SUPERVISOR_ACTOR = "response-supervisor"
 # The child's work may map 512 MiB beyond what its imports hold. Evidence streams through
 # a 4 MiB chunk buffer, so needing more indicates accumulated data rather than streaming.
 CHILD_WORK_ADDRESS_SPACE_BYTES = 512 * 1024**2
-
-
-def _has_null_text(value: object) -> bool:
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_has_null_text(key) or _has_null_text(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_has_null_text(item) for item in value)
-    return False
 
 
 @dataclass(frozen=True)
@@ -411,7 +402,7 @@ def _stop_backend(engine: Engine, claimed: ClaimedAttempt, terminate: bool) -> b
 
 def _report_valid(report: dict) -> bool:
     detail = report.get("detail")
-    if _has_null_text(detail):
+    if nul_location(detail) is not None:
         return False
     if report.get("outcome") == PUBLISHED:
         return type(report.get("pointer_advanced")) is bool

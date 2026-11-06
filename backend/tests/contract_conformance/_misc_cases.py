@@ -7,7 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import Experiment, Role, Run, WorkspaceMembership
-from app.workers.response_supervisor import _has_null_text
+from app.core.null_text import nul_location
 
 from tests.contract_conformance._harness import authorized_headers, body_is_invalid, registered, schema
 from tests.factories.platform_admins import commit_platform_admin
@@ -97,13 +97,13 @@ def _missing_key(case, response):
 
 def _setting_nul(case, response):
     return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
-            and isinstance(case.body, dict) and _has_null_text(case.body.get("value"))
+            and isinstance(case.body, dict) and nul_location(case.body.get("value")) is not None
             and response.status_code == 500)
 
 
 def _audit_target_nul(case, response):
     return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
-            and _has_null_text((case.query or {}).get("target_id")) and response.status_code == 500)
+            and nul_location((case.query or {}).get("target_id")) is not None and response.status_code == 500)
 
 
 def _principal(study, operation):
