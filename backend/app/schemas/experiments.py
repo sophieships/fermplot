@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
@@ -44,8 +45,8 @@ class ExperimentPatch(BaseModel):
     """Explicit metadata edits; null clears only nullable fields."""
 
     model_config = ConfigDict(extra="forbid")
-    name: Name | None = None
-    experiment_type: ExperimentTypeInput | None = None
+    name: Name | MISSING = MISSING
+    experiment_type: ExperimentTypeInput | MISSING = MISSING
     objective: LongText = None
     description: LongText = None
     program: Program = None
@@ -57,9 +58,6 @@ class ExperimentPatch(BaseModel):
         """Reject empty edits and explicit null for required fields."""
         if not self.model_fields_set:
             raise ValueError("At least one field is required")
-        for field in ("name", "experiment_type"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
         return self
 
 

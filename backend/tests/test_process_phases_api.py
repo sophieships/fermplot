@@ -224,6 +224,7 @@ def test_update_run_phase_audits_description_and_metadata(monkeypatch, principal
     )
 
     assert phase.description == "new note"
+    assert phase.phase_type == "production"
     assert phase.phase_metadata == {"operator": "b"}
     assert result.record_revision == 1
     assert db.committed is False

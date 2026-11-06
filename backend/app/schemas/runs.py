@@ -12,6 +12,7 @@ from pydantic import (
     field_validator,
     model_validator,
 )
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
@@ -150,24 +151,17 @@ class RunUpdate(BaseModel):
     # owner must not reach the write.
     model_config = {"extra": "forbid"}
 
-    name: Optional[Annotated[str, Field(min_length=1, max_length=255)]] = None
+    name: Annotated[str, Field(min_length=1, max_length=255)] | MISSING = MISSING
     description: Optional[str] = None
-    status: Optional[RunPatchStatus] = None
+    status: RunPatchStatus | MISSING = MISSING
     origin_ts_utc: Optional[datetime] = None
 
     @field_validator("name")
     @classmethod
-    def _normalize_name(cls, value: Optional[str]) -> str:
-        if value is None or not value.strip():
+    def _normalize_name(cls, value: str) -> str:
+        if not value.strip():
             raise ValueError("name must be a non-blank string")
         return value.strip()
-
-    @field_validator("status")
-    @classmethod
-    def _reject_null_status(cls, value: Optional[str]) -> str:
-        if value is None:
-            raise ValueError("status must not be null")
-        return value
 
     @field_validator("origin_ts_utc")
     @classmethod
@@ -761,7 +755,7 @@ class ProcessPhaseCreate(BaseModel):
 class ProcessPhaseUpdate(BaseModel):
     """Schema for updating a process phase interval."""
 
-    phase_type: Optional[str] = Field(default=None, min_length=1, max_length=50)
+    phase_type: str | MISSING = Field(default=MISSING, min_length=1, max_length=50)
     start_event_id: Optional[UUID] = None
     end_event_id: Optional[UUID] = None
     start_ts_utc: Optional[datetime] = None
@@ -773,9 +767,7 @@ class ProcessPhaseUpdate(BaseModel):
 
     @field_validator("phase_type")
     @classmethod
-    def _normalize_phase_type(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return value
+    def _normalize_phase_type(cls, value: str) -> str:
         normalized = value.strip().lower()
         if not normalized:
             raise ValueError("phase_type must not be empty")
