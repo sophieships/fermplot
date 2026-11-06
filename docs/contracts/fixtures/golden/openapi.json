@@ -22248,6 +22248,7 @@
           "phase_label": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22257,6 +22258,7 @@
             "title": "Phase Label"
           },
           "sample_code": {
+            "maxLength": 100,
             "minLength": 1,
             "title": "Sample Code",
             "type": "string"
@@ -22264,6 +22266,7 @@
           "sample_name": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -22286,6 +22289,7 @@
           "sample_ts_raw": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22309,6 +22313,7 @@
           "source_type": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -22320,6 +22325,7 @@
           },
           "time_source": {
             "default": "manual",
+            "maxLength": 20,
             "minLength": 1,
             "title": "Time Source",
             "type": "string"
@@ -22327,6 +22333,7 @@
           "timezone": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
