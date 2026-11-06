@@ -91,8 +91,9 @@ def escape_like(text: str) -> str:
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
-Offset = Annotated[int, Query(ge=0, le=2**31 - 1)]
-Page = Annotated[int, Query(ge=1, le=(2**31 - 1) // 100)]
+MAX_OFFSET = 2**31 - 1
+Offset = Annotated[int, Query(ge=0, le=MAX_OFFSET)]
+Page = Annotated[int, Query(ge=1, le=MAX_OFFSET // 100)]
 
 
 class OffsetPage(BaseModel):

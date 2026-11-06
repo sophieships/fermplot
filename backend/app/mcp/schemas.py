@@ -14,6 +14,7 @@ from uuid import UUID
 
 from pydantic import Field, model_validator
 
+from app.core.listing import MAX_OFFSET
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunStatus
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
@@ -84,7 +85,7 @@ class PreparedQuery(Closed):
         default_factory=list, max_length=SELECTION_MAX_RESPONSES
     )
     limit: int = PAGE_DEFAULT
-    offset: int = Field(default=0, ge=0)
+    offset: int = Field(default=0, ge=0, le=MAX_OFFSET)
 
 
 class ResponsesQuery(PreparedQuery):
@@ -141,7 +142,9 @@ class ExperimentSearch(Closed):
     limit: int = Field(
         default=25, ge=1, le=DISCOVERY_PAGE_MAX, description="Studies per page, newest first."
     )
-    offset: int = Field(default=0, ge=0, description="Studies to skip before this page.")
+    offset: int = Field(
+        default=0, ge=0, le=MAX_OFFSET, description="Studies to skip before this page."
+    )
 
 
 class RunSearch(Closed):
@@ -174,7 +177,9 @@ class RunSearch(Closed):
         "are left out and every other status is returned.",
     )
     limit: int = Field(default=25, ge=1, le=DISCOVERY_PAGE_MAX, description="Runs per page.")
-    offset: int = Field(default=0, ge=0, description="Runs to skip before this page.")
+    offset: int = Field(
+        default=0, ge=0, le=MAX_OFFSET, description="Runs to skip before this page."
+    )
 
 
 DraftKey = Annotated[str, Field(pattern=IDEMPOTENCY_KEY_PATTERN.pattern)]

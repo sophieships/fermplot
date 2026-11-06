@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import Field, computed_field, model_validator
 
+from app.core.listing import MAX_OFFSET
 from app.core.quality import MeasurementQuality
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as PAYLOAD_BYTES
 from app.schemas._series_coordinates import validate_series_coordinates
@@ -120,7 +121,7 @@ class PreparedQuery(Closed):
         default_factory=list, max_length=SELECTION_MAX_RESPONSES
     )
     limit: int = PAGE_DEFAULT
-    offset: int = Field(default=0, ge=0)
+    offset: int = Field(default=0, ge=0, le=MAX_OFFSET)
 
     @model_validator(mode="after")
     def _validate_selection(self) -> "PreparedQuery":
