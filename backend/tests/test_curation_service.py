@@ -304,6 +304,29 @@ def test_reverse_deviation_note_requires_no_measurement_identity(monkeypatch):
     assert measurement.value_numeric == 7.2
 
 
+@pytest.mark.parametrize("current,update,unchanged", [
+    ({"value_numeric": 1.25}, {"value_json": []}, (1.25, None, None)),
+    ({"value_numeric": 1.25}, {"value_text": "0"}, (1.25, None, None)),
+    ({"value_numeric": None, "value_text": ""}, {"value_numeric": 2.5}, (None, "", None)),
+    ({"value_numeric": None, "value_text": ""}, {"value_json": []}, (None, "", None)),
+    ({"value_numeric": None, "value_json": []}, {"value_numeric": 2.5}, (None, None, [])),
+    ({"value_numeric": None, "value_json": []}, {"value_text": "0"}, (None, None, [])),
+])
+def test_edit_value_refuses_value_kind_changes(current, update, unchanged):
+    measurement = _measurement(**current)
+    db = FakeSession([measurement])
+
+    with pytest.raises(CurationValidationError) as refused:
+        CorrectionService(db, workspace_id=LEGACY_QUARANTINE_ID).edit_value(
+            measurement.id, ctx=_ctx(), reason="Change kind", **update,
+        )
+
+    assert refused.value.status == 422
+    assert refused.value.detail == {"code": "value_kind_change"}
+    assert (measurement.value_numeric, measurement.value_text, measurement.value_json) == unchanged
+    assert db.actions == {}
+
+
 @pytest.mark.acceptance
 def test_edit_value_preserves_before_state_and_reverse_restores(monkeypatch):
     measurement = _measurement(value_numeric=1.0, quality="good")
