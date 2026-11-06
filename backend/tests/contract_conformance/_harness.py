@@ -265,3 +265,9 @@ def check_case(case, client, *, invalid_body=False, known=(), prepare=None):
         record_failure(case.operation, response.request, response, cls)
     assert not failures, "\n".join(f"{cls}: {message}" for cls, message in failures)
     return response
+
+
+def assert_nul_refused(response, *location):
+    """Assert the request-boundary refusal of a NUL character at ``location``."""
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "nul_character", "location": list(location)}}

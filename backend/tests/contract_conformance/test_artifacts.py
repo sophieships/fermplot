@@ -18,6 +18,7 @@ from app.services import scientific_admission
 
 from tests.contract_conformance._artifact_conditions import known_artifact_defect, missing_artifact_case, validation_case
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -265,12 +266,14 @@ def test_pin_version_treatment_without_condition(artifact_study, authed_client):
     pytest.param("refresh-empty-field", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: unknown refresh field; #1606")),
     pytest.param("version-block-sort-with-legacy-direction", marks=pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: competing direction; #1606")),
     pytest.param("create-markdown-missing-citation", marks=pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: create missing citation; #1696")),
-    pytest.param("version-markdown-nul-title"),
+    "version-markdown-nul-title",
 ])
 def test_pin_validation_refusal(example, artifact_study, authed_client):
     """Minimized artifact requests expose validation shapes and missing citations."""
     case = validation_case(artifact_study, example)
-    check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})
+    response = check_case(case, authed_client(artifact_study), invalid_body=example in {"refresh-invalid-preparation", "refresh-empty-preparation", "refresh-zero-preparation", "refresh-empty-field"})
+    if example == "version-markdown-nul-title":
+        assert_nul_refused(response, "body", "spec", "title")
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: preview JSON parser400; #1561")

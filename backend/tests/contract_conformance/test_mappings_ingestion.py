@@ -12,7 +12,7 @@ from app.api.endpoints import upload
 from app.models.domain import DataSource, MetricMapping
 from app.workers.ingestion import IngestionWorker
 from tests.contract_conformance._harness import (
-    authorized_headers, cases, check_case, operation_key, operations, registered, schema, settings,
+    assert_nul_refused, authorized_headers, cases, check_case, operation_key, operations, registered, schema, settings,
 )
 from tests.upload_fixtures import _plain_upload, _upload_capacity
 
@@ -272,4 +272,4 @@ def test_pin_ingestion_status_nul(ingestion_study, authed_client):
     response = check_case(schema["/api/ingestions"]["get"].Case(
         query={"status": ["\x00"]}, headers=authorized_headers(study.actor),
     ), authed_client(study))
-    assert response.status_code == 422
+    assert_nul_refused(response, "query", "status")

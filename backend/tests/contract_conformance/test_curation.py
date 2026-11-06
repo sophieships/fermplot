@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.models.domain import DataSource, Measurement, MeasurementType, MetricMapping
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -136,51 +137,19 @@ def _malformed_body(case, response):
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
-def _contains_nul(value):
-    if isinstance(value, str):
-        return "\0" in value
-    if isinstance(value, dict):
-        return any(_contains_nul(key) or _contains_nul(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_contains_nul(item) for item in value)
-    return False
-
-
-def _storage_nul(case, response):
-    return (case.operation.path in NUL_PATHS
-            and response.status_code == 500 and response.text == "Internal Server Error"
-            and isinstance(case.body, dict)
-            and any(_contains_nul(case.body.get(field)) for field in NUL_PATHS[case.operation.path]))
-
-
-def _selection_nul(case, response):
-    if (response.status_code != 500 or response.text != "Internal Server Error"
-            or not isinstance(case.body, dict)):
-        return False
-    if case.operation.path in SELECTION_PATHS:
-        return _contains_nul(case.body.get("selection_query"))
-    return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
-            and not _contains_nul(case.body.get("reason"))
-            and case.body.get("value_numeric") is None
-            and case.body.get("value_text") is None
-            and _contains_nul(case.body.get("value_json")))
-
-
 NUL_PATHS = {
-    "/api/curation/measurements/mark-invalid": ("reason",),
-    "/api/curation/measurements/mark-suspect": ("reason",),
-    "/api/curation/measurements/restore-quality": ("reason",),
-    "/api/curation/data-sources/{data_source_id}/columns/remap-metric": ("column_name",),
-    "/api/curation/measurements/deviation-note": ("note", "reason"),
-    "/api/curation/measurements/{measurement_id}/edit-value": ("value_text", "reason"),
-    "/api/curation/metric-mappings/{mapping_id}/remap": ("measurement_type_code",),
+    "/api/curation/measurements/mark-invalid": "reason",
+    "/api/curation/measurements/mark-suspect": "reason",
+    "/api/curation/measurements/restore-quality": "reason",
+    "/api/curation/data-sources/{data_source_id}/columns/remap-metric": "column_name",
+    "/api/curation/measurements/deviation-note": "note",
+    "/api/curation/measurements/{measurement_id}/edit-value": "value_text",
+    "/api/curation/metric-mappings/{mapping_id}/remap": "measurement_type_code",
 }
-SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("reason",)]
+SELECTION_PATHS = [path for path, field in NUL_PATHS.items() if field == "reason"]
 KNOWN = (
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
-    *((cls, predicate) for predicate in (_storage_nul, _selection_nul)
-      for cls in ("server-error", "undeclared-status")),
 )
 
 
@@ -258,25 +227,24 @@ def test_pin_storage_nul(path, curation_world):
     operation = _operation(path)
     parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
     if "data-sources" in path:
-        body = {"column_name": "\0", "measurement_type_code": "0", "reason": "0"}
-    elif "metric-mappings" in path:
-        body = {"measurement_type_code": "\0", "reason": "0"}
-    elif "edit-value" in path:
-        body = {"reason": "0", "value_text": "\0"}
-    elif "deviation-note" in path:
-        body = {"measurement_ids": [str(resources["measurement_id"])], "note": "\0"}
+        body = {"measurement_type_code": "0", "reason": "0"}
+    elif "metric-mappings" in path or "edit-value" in path:
+        body = {"reason": "0"}
     else:
-        body = {"measurement_ids": [str(resources["measurement_id"])], "reason": "\0"}
-    check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+        body = {"measurement_ids": [str(resources["measurement_id"])]}
+    body[NUL_PATHS[path]] = "\0"
+    response = check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
+                                         headers=keyed(authorized_headers(study.actor))), client)
+    assert_nul_refused(response, "body", NUL_PATHS[path])
 
 
 def test_pin_edit_reason_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
-    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
-                              body={"reason": "\0", "value_json": []}, media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
+                                         body={"reason": "\0", "value_json": []}, media_type="application/json",
+                                         headers=keyed(authorized_headers(study.actor))), client)
+    assert_nul_refused(response, "body", "reason")
 
 
 @pytest.mark.parametrize("field,value", [("value_json", []), ("value_text", "0")], ids=["json", "text"])
@@ -322,10 +290,11 @@ def test_pin_oversized_offset(curation_world):
 def test_pin_selection_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
-    check_case(operation.Case(body={"measurement_ids": [str(resources["measurement_id"])],
-                                   "reason": "0", "selection_query": {"\0": None}},
-                              media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(operation.Case(body={"measurement_ids": [str(resources["measurement_id"])],
+                                              "reason": "0", "selection_query": {"\0": None}},
+                                         media_type="application/json",
+                                         headers=keyed(authorized_headers(study.actor))), client)
+    assert_nul_refused(response, "body", "selection_query", "\0")
 
 
 @pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
@@ -348,15 +317,17 @@ def test_pin_missing_remap_target(path, curation_world):
 def test_pin_edit_json_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
-    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
-                              body={"reason": "0", "value_json": {"\0": None}},
-                              media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
+                                         body={"reason": "0", "value_json": {"\0": None}},
+                                         media_type="application/json",
+                                         headers=keyed(authorized_headers(study.actor))), client)
+    assert_nul_refused(response, "body", "value_json", "\0")
 
 
 def test_pin_deviation_reason_nul(curation_world):
     study, client, resources = curation_world
-    check_case(_operation("/api/curation/measurements/deviation-note").Case(
+    response = check_case(_operation("/api/curation/measurements/deviation-note").Case(
         body={"measurement_ids": [str(resources["measurement_id"])], "note": "0", "reason": "\0"},
         media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
+    assert_nul_refused(response, "body", "reason")

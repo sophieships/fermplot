@@ -11,6 +11,7 @@ from hypothesis import given
 from app.services import scientific_admission
 from tests.artifact_fixtures import artifact_study  # noqa: F401
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     body_is_invalid,
     cases,
@@ -85,15 +86,7 @@ def test_boards_reports(operation, report_world, ids):
                     "create_board", "update_board", "publish_board"}
                 and response.status_code == 422 and response.json() == {"detail": {"code": code}})
 
-    def known_nul_title(case, response):
-        return (operation.definition.raw["operationId"] in {"create_board", "update_board"}
-                and isinstance(case.body, dict) and isinstance(case.body.get("title"), str)
-                and "\x00" in case.body["title"]
-                and response.status_code == 500 and response.text == "Internal Server Error")
-
     known = (
-        ("server-error", known_nul_title),
-        ("undeclared-status", known_nul_title),
         ("undeclared-status", lambda case, response:
             operation.definition.raw["operationId"] in {
                 "publish_board", "create_report_export", "create_board", "update_board"}
@@ -182,11 +175,11 @@ PIN_CASES = [
 
 @pytest.mark.parametrize("operation,kind", [
     pytest.param(op, kind, id=f"{op.definition.raw['operationId']}-{kind}",
-                 marks=() if kind == "nul-title" else pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
-                 f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'server-error' if kind == 'nul-title' else 'undeclared-status'}"))
+                 marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
+                 f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'undeclared-status'}") if issue else ())
     for (op, kind), issue in zip(PIN_CASES, (
         1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605, 1605,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1598, 1607, 1691, 1692, 1561, 1561, 1561, 1561,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1598, 1607, None, None, 1561, 1561, 1561, 1561,
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
@@ -223,4 +216,6 @@ def test_pin_boards_reports(operation, kind, report_world):
             paths[name] = str(uuid4())
     if kind == "cursor":
         kwargs["query"] = {"cursor": ""}
-    check_case(operation.Case(**kwargs), client, invalid_body=kind in {"invalid-body", "malformed-json"})
+    response = check_case(operation.Case(**kwargs), client, invalid_body=kind in {"invalid-body", "malformed-json"})
+    if kind == "nul-title":
+        assert_nul_refused(response, "body", "title")

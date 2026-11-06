@@ -12,6 +12,7 @@ from app.models.domain import ResponseJob
 from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.response_fixtures import _spec
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -147,20 +148,6 @@ def _custom_validation(case, response):
             and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)])
 
 
-def _nul_search(case, response):
-    return (case.operation.definition.raw["operationId"] in {
-        "list_response_input_runs", "list_response_input_acquisitions",
-    }
-            and "\x00" in (case.query or {}).get("search", "")
-            and response.status_code == 500 and response.text == "Internal Server Error")
-
-
-def _nul_event_type(case, response):
-    return (case.operation.definition.raw["operationId"] == "list_response_input_events"
-            and "\x00" in (case.query or {}).get("event_type", "")
-            and response.status_code == 500 and response.text == "Internal Server Error")
-
-
 def _malformed_body(case, response):
     return (bool(case.operation.body) and isinstance(case.body, bytes)
             and response.status_code == 400
@@ -169,10 +156,6 @@ def _malformed_body(case, response):
 
 KNOWN = (
     ("body-schema", _custom_validation),
-    ("server-error", _nul_search),
-    ("undeclared-status", _nul_search),
-    ("server-error", _nul_event_type),
-    ("undeclared-status", _nul_event_type),
     ("undeclared-status", _malformed_body),
 )
 
@@ -281,7 +264,7 @@ def test_pin_response_nul_search(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"search": "\x00"}
-    check_case(case, client)
+    assert_nul_refused(check_case(case, client), "query", "search")
 
 
 @pytest.mark.xfail(strict=True, reason="#1561")
@@ -308,4 +291,4 @@ def test_pin_response_nul_event_type(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"event_type": "\x00"}
-    check_case(case, client)
+    assert_nul_refused(check_case(case, client), "query", "event_type")

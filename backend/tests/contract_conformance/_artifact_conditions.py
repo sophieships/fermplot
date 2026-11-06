@@ -15,13 +15,6 @@ from tests.contract_conformance._harness import (
 
 def known_artifact_defect(case, response, study, identifiers):
     """Match pinned refusals and absent-resource conditions for their operations."""
-    if response.status_code == 500:
-        spec = case.body.get("spec") if isinstance(case.body, dict) else None
-        return (operation_key(case.operation) == "POST /api/artifacts/{artifact_id}/versions"
-                and isinstance(spec, dict) and spec.get("kind") == "markdown:v1"
-                and isinstance(spec.get("title"), str) and "\x00" in spec["title"]
-                and response.headers.get("content-type", "").startswith("text/plain")
-                and response.text == "Internal Server Error")
     if response.status_code not in {202, 400, 404, 409, 422}:
         return False
     key = operation_key(case.operation)
