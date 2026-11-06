@@ -165,16 +165,6 @@ def _selection_nul(case, response):
             and _contains_nul(case.body.get("value_json")))
 
 
-def _nonnumeric_edit(case, response):
-    return (case.operation.path == "/api/curation/measurements/{measurement_id}/edit-value"
-            and response.status_code == 500 and response.text == "Internal Server Error"
-            and isinstance(case.body, dict)
-            and not any(_contains_nul(case.body.get(field))
-                        for field in ("reason", "value_text", "value_json"))
-            and case.body.get("value_numeric") is None
-            and (case.body.get("value_json") is not None or case.body.get("value_text") is not None))
-
-
 def _oversized_offset(case, response):
     return (case.operation.path == "/api/runs/{run_id}/curation-actions"
             and response.status_code == 500 and response.text == "Internal Server Error"
@@ -194,7 +184,7 @@ SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("rea
 KNOWN = (
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
-    *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _nonnumeric_edit, _oversized_offset)
+    *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _oversized_offset)
       for cls in ("server-error", "undeclared-status")),
 )
 
@@ -267,7 +257,7 @@ def test_pin_malformed_body(operation, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client, invalid_body=True)
 
 
-@pytest.mark.parametrize("path", [pytest.param(path, marks=pytest.mark.xfail(
+@pytest.mark.parametrize("path", [pytest.param(path, marks=() if "edit-value" in path else pytest.mark.xfail(
     strict=True, reason=("contract-conformance server-error: NUL in metric query; #1686"
                          if "metric-mappings" in path
                          else "#1659: NUL in column query returns 500" if "data-sources" in path
@@ -291,7 +281,6 @@ def test_pin_storage_nul(path, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL edit reason; #1658")
 def test_pin_edit_reason_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
@@ -301,13 +290,32 @@ def test_pin_edit_reason_nul(curation_world):
 
 
 @pytest.mark.parametrize("field,value", [("value_json", []), ("value_text", "0")], ids=["json", "text"])
-@pytest.mark.xfail(strict=True, reason="#1660: nonnumeric edit violates measurement value condition")
 def test_pin_nonnumeric_edit(field, value, curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
-    check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
-                              body={"reason": "0", field: value}, media_type="application/json",
-                              headers=keyed(authorized_headers(study.actor))), client)
+    response = check_case(operation.Case(
+        path_parameters={"measurement_id": str(resources["measurement_id"])},
+        body={"reason": "0", field: value}, media_type="application/json",
+        headers=keyed(authorized_headers(study.actor)),
+    ), client)
+    assert response.status_code == 422
+    assert response.json() == {"detail": {"code": "value_kind_change"}}
+
+
+def test_numeric_edit_preserves_value_kind(curation_world):
+    study, client, resources = curation_world
+    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    response = check_case(operation.Case(
+        path_parameters={"measurement_id": str(resources["measurement_id"])},
+        body={"reason": "Transcription error", "value_numeric": 7.25},
+        media_type="application/json", headers=keyed(authorized_headers(study.actor)),
+    ), client)
+    assert response.status_code == 200
+    assert response.json()["action_type"] == "edit_value"
+    with Session(study.engine) as db:
+        measurement = db.get(Measurement, resources["measurement_id"])
+        assert measurement.value_numeric == 7.25
+        assert measurement.value_condition == "finite"
 
 
 @pytest.mark.xfail(strict=True, reason="#1661: curation action offset exceeds bigint")
@@ -347,7 +355,6 @@ def test_pin_missing_remap_target(path, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL in edit JSON; #1658")
 def test_pin_edit_json_nul(curation_world):
     study, client, resources = curation_world
     operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")

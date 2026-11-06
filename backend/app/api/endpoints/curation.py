@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
+from app.api.curation_value_responses import EDIT_VALUE_RESPONSES
 from app.api.endpoints.data import curation_rows_query
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
 from app.core.authorization import (
@@ -370,6 +371,7 @@ def add_deviation_note(
 @router.post(
     "/curation/measurements/{measurement_id}/edit-value",
     response_model=CurationMutationResponse,
+    responses=EDIT_VALUE_RESPONSES,
     dependencies=[Depends(require_workspace_scientist)],
 )
 @limiter.limit(WRITE_LIMIT)
