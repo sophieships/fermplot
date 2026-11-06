@@ -2,6 +2,7 @@
 
 from uuid import UUID
 
+from pydantic.experimental.missing_sentinel import MISSING
 from sqlalchemy.orm import Query, Session
 
 from app.core.authorization import workspace_not_found
@@ -159,7 +160,7 @@ def _apply_review_fields(
 ) -> bool:
     changed = False
     if (
-        payload.resolution_method is not None
+        payload.resolution_method is not MISSING
         and mapping.resolution_method != payload.resolution_method
     ):
         mapping.resolution_method = payload.resolution_method
@@ -167,7 +168,7 @@ def _apply_review_fields(
     elif identity_changed and mapping.resolution_method != "manual":
         mapping.resolution_method = "manual"
         changed = True
-    if payload.confidence is not None and mapping.confidence != payload.confidence:
+    if payload.confidence is not MISSING and mapping.confidence != payload.confidence:
         mapping.confidence = payload.confidence
         changed = True
     if payload.candidates is not None and payload.candidates != candidate_codes(mapping):

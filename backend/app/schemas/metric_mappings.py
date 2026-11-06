@@ -5,6 +5,7 @@ from typing import Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.models.domain import UnitResolutionState
@@ -122,8 +123,8 @@ class MetricMappingUpdate(BaseModel):
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(None, min_length=1)
     clear_unit: bool = False
-    resolution_method: Optional[MappingResolutionMethod] = None
-    confidence: Optional[float] = Field(None, ge=0, le=100)
+    resolution_method: MappingResolutionMethod | MISSING = MISSING
+    confidence: float | MISSING = Field(MISSING, ge=0, le=100)
     candidates: Optional[list[str]] = None
     confirm: bool = False
 

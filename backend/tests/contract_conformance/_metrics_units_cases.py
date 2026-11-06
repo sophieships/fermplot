@@ -50,18 +50,9 @@ def _malformed_json(case, response):
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
-def _nullable_names(case, response):
-    return (operation_key(case.operation) == "PUT /api/metrics/{code}" and response.status_code == 500
-            and isinstance(case.body, dict) and "alternative_names" in case.body
-            and case.body["alternative_names"] is None
-            and response.headers.get("content-type", "").startswith("application/json")
-            and response.json() == {"detail": f"Failed to load metric '{case.path_parameters['code']}'. Please contact support."})
-
-
 KNOWN = (("undeclared-status", missing_catalogue),
          ("server-error", _pagination_overflow), ("undeclared-status", _pagination_overflow),
-         ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json),
-         ("server-error", _nullable_names), ("undeclared-status", _nullable_names))
+         ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json))
 
 
 def known_conditions(series_study, missing_ids):

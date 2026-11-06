@@ -5,6 +5,7 @@ from typing import Annotated, Any, Literal, Optional, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.services.quality_rules import validate_rule_configs
@@ -106,7 +107,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: Optional[str] = Field(None, max_length=100)
+    display_name: str | MISSING = Field(MISSING, max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -115,8 +116,8 @@ class MetricUpdate(BaseModel):
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[float] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
-    is_timeseries: Optional[bool] = None
-    alternative_names: Optional[list[str]] = None
+    is_timeseries: bool | MISSING = MISSING
+    alternative_names: list[str] | MISSING = MISSING
     sub_metrics: Optional[list[SubMetricInput]] = None
     validation_min: RangeBound = None
     validation_max: RangeBound = None

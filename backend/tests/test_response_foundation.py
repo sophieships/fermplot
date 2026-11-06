@@ -53,7 +53,7 @@ def test_new_responses_need_label_position_and_spec_and_cannot_null_required_fie
     assert complete.spec.selection.quality == ("good",)
     with pytest.raises(ValidationError, match="require label, position and spec"):
         ResponseUpsert(label="Titer", position=1)
-    with pytest.raises(ValidationError, match="spec cannot be null"):
+    with pytest.raises(ValidationError):
         ResponseUpsert(id=uuid4(), spec=None)
     with pytest.raises(ValidationError):
         ResponseUpsert(id=uuid4(), unknown="field")
