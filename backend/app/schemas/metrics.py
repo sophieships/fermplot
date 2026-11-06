@@ -33,9 +33,9 @@ def _validate_sub_metric_codes_unique(
 class SubMetricInput(BaseModel):
     """Sub-metric reference for create/update requests."""
 
-    code: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=1, max_length=50)
     display_name: Optional[str] = None
-    priority: int = Field(default=0, ge=0)
+    priority: int = Field(default=0, ge=0, le=2147483647)
 
 
 class SubMetricResponse(BaseModel):
@@ -51,7 +51,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str
+    display_name: str = Field(..., max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -62,8 +62,8 @@ class MetricBase(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
-    validation_min: Optional[float] = None
-    validation_max: Optional[float] = None
+    validation_min: Optional[float] = Field(None, gt=-1e9, lt=1e9)
+    validation_max: Optional[float] = Field(None, gt=-1e9, lt=1e9)
 
     @field_validator("molar_mass")
     @classmethod
@@ -100,7 +100,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: Optional[str] = None
+    display_name: Optional[str] = Field(None, max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -112,8 +112,8 @@ class MetricUpdate(BaseModel):
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
     sub_metrics: Optional[list[SubMetricInput]] = None
-    validation_min: Optional[float] = None
-    validation_max: Optional[float] = None
+    validation_min: Optional[float] = Field(None, gt=-1e9, lt=1e9)
+    validation_max: Optional[float] = Field(None, gt=-1e9, lt=1e9)
 
     @field_validator("molar_mass")
     @classmethod
