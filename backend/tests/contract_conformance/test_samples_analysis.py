@@ -301,13 +301,13 @@ PIN_REASONS = {
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
     'analysis-parameter-nul': "contract-conformance server-error: #1635",
     'recompute-parameter-nul': "contract-conformance server-error: #1635",
-    'sample-time-source-length': "contract-conformance server-error: #1636",
 }
 
 
 @pytest.mark.parametrize("pin,key,query,body", [
     pytest.param(*case, id=case[0],
-                 marks=pytest.mark.xfail(strict=True, reason=PIN_REASONS[case[0]]))
+                 marks=pytest.mark.xfail(strict=True, reason=PIN_REASONS[case[0]])
+                 if case[0] in PIN_REASONS else ())
     for case in PIN_CASES
 ])
 def test_pin_samples_analysis(pin, key, query, body, lane_world):

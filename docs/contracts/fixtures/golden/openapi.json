@@ -10480,6 +10480,7 @@
             "title": "Description"
           },
           "display_name": {
+            "maxLength": 100,
             "title": "Display Name",
             "type": "string"
           },
@@ -10538,6 +10539,8 @@
           "validation_max": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -10549,6 +10552,8 @@
           "validation_min": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11733,6 +11738,7 @@
             "title": "Description"
           },
           "display_name": {
+            "maxLength": 100,
             "title": "Display Name",
             "type": "string"
           },
@@ -11797,6 +11803,8 @@
           "validation_max": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11808,6 +11816,8 @@
           "validation_min": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -22107,6 +22117,7 @@
           "phase_label": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22116,6 +22127,7 @@
             "title": "Phase Label"
           },
           "sample_code": {
+            "maxLength": 100,
             "minLength": 1,
             "title": "Sample Code",
             "type": "string"
@@ -22123,6 +22135,7 @@
           "sample_name": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -22145,6 +22158,7 @@
           "sample_ts_raw": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22168,6 +22182,7 @@
           "source_type": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -22179,6 +22194,7 @@
           },
           "time_source": {
             "default": "manual",
+            "maxLength": 20,
             "minLength": 1,
             "title": "Time Source",
             "type": "string"
@@ -22186,6 +22202,7 @@
           "timezone": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -24597,6 +24614,7 @@
         "description": "Sub-metric reference for create/update requests.",
         "properties": {
           "code": {
+            "maxLength": 50,
             "minLength": 1,
             "title": "Code",
             "type": "string"
@@ -24614,6 +24632,7 @@
           },
           "priority": {
             "default": 0,
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Priority",
             "type": "integer"

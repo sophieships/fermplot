@@ -1,7 +1,7 @@
 """Pydantic schemas for metrics API requests and responses."""
 
 from datetime import datetime
-from typing import Any, Literal, Optional, Self
+from typing import Annotated, Any, Literal, Optional, Self
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
@@ -31,12 +31,18 @@ def _validate_sub_metric_codes_unique(
     return v
 
 
+# The largest magnitude measurement_types.valid_range_* (Numeric(15, 6)) stores. A float
+# just under 1e9 would round up to 1e9 on insert and overflow, so the bound is this value.
+NUMERIC_15_6_MAX = 999_999_999.999999
+RangeBound = Annotated[Optional[float], Field(ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)]
+
+
 class SubMetricInput(BaseModel):
     """Sub-metric reference for create/update requests."""
 
-    code: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=1, max_length=50)
     display_name: Optional[str] = None
-    priority: int = Field(default=0, ge=0)
+    priority: int = Field(default=0, ge=0, le=2147483647)
 
 
 class SubMetricResponse(BaseModel):
@@ -52,7 +58,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str
+    display_name: str = Field(..., max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -63,8 +69,8 @@ class MetricBase(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
-    validation_min: Optional[float] = None
-    validation_max: Optional[float] = None
+    validation_min: RangeBound = None
+    validation_max: RangeBound = None
 
     @field_validator("molar_mass")
     @classmethod
@@ -101,7 +107,7 @@ class MetricUpdate(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str | MISSING = MISSING
+    display_name: str | MISSING = Field(MISSING, max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None
@@ -113,8 +119,8 @@ class MetricUpdate(BaseModel):
     is_timeseries: bool | MISSING = MISSING
     alternative_names: list[str] | MISSING = MISSING
     sub_metrics: Optional[list[SubMetricInput]] = None
-    validation_min: Optional[float] = None
-    validation_max: Optional[float] = None
+    validation_min: RangeBound = None
+    validation_max: RangeBound = None
 
     @field_validator("molar_mass")
     @classmethod
