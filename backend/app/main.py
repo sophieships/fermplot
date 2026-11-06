@@ -10,7 +10,6 @@ from fastapi import Depends, FastAPI, Request, status
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.openapi.utils import get_openapi
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from sqlalchemy import text
@@ -119,12 +118,10 @@ app = FastAPI(
 
 
 def _openapi() -> dict:
+    """Declare the nul_character refusal any route can answer beside FastAPI's validation detail."""
     if app.openapi_schema is None:
-        document = get_openapi(
-            title=app.title, version=app.version, openapi_version=app.openapi_version,
-            routes=app.routes,
-        )
-        validation = document["components"]["schemas"]["HTTPValidationError"]["properties"]
+        schemas = FastAPI.openapi(app)["components"]["schemas"]
+        validation = schemas["HTTPValidationError"]["properties"]
         validation["detail"] = {"anyOf": [validation["detail"], {
             "type": "object",
             "required": ["code", "location"],
@@ -136,7 +133,6 @@ def _openapi() -> dict:
             },
             "additionalProperties": False,
         }]}
-        app.openapi_schema = document
     return app.openapi_schema
 
 
