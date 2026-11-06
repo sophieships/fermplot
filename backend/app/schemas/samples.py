@@ -40,15 +40,15 @@ class SampleRead(BaseModel):
 class SampleCreateRequest(BaseModel):
     """Request body for one run-scoped sample; needs ``sample_time_hours`` or ``sample_ts_utc``."""
 
-    sample_code: str = Field(..., min_length=1)
-    sample_name: Optional[str] = None
+    sample_code: str = Field(..., min_length=1, max_length=100)
+    sample_name: Optional[str] = Field(None, max_length=255)
     sample_time_hours: Optional[FiniteFloat] = None
     sample_ts_utc: Optional[datetime] = None
-    sample_ts_raw: Optional[str] = None
-    timezone: Optional[str] = None
-    time_source: str = Field(default="manual", min_length=1)
-    source_type: Optional[str] = "manual"
-    phase_label: Optional[str] = None
+    sample_ts_raw: Optional[str] = Field(None, max_length=100)
+    timezone: Optional[str] = Field(None, max_length=64)
+    time_source: str = Field(default="manual", min_length=1, max_length=20)
+    source_type: Optional[str] = Field("manual", max_length=50)
+    phase_label: Optional[str] = Field(None, max_length=100)
     metadata: Optional[dict[str, Any]] = None
 
     @model_validator(mode="after")

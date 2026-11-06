@@ -7,6 +7,31 @@ import pytest
 
 
 @pytest.mark.parametrize(
+    "field,max_length",
+    [
+        ("sample_code", 100),
+        ("sample_name", 255),
+        ("sample_ts_raw", 100),
+        ("timezone", 64),
+        ("time_source", 20),
+        ("source_type", 50),
+        ("phase_label", 100),
+    ],
+)
+def test_overlong_sample_field_returns_422(field, max_length, api_client, principal_factory):
+    principal = principal_factory("technician")
+    client = api_client(principal=principal, authorization=principal, lifespan=False)
+    response = client.post(
+        f"/api/runs/{uuid4()}/samples",
+        json={"sample_code": "S-1", "sample_time_hours": 0, field: "a" * (max_length + 1)},
+        headers={"Idempotency-Key": "overlong-sample"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == ["body", field]
+
+
+@pytest.mark.parametrize(
     "kind,body",
     [
         ("samples", {"sample_code": "S-1"}),

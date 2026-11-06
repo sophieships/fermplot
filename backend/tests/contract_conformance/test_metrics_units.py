@@ -120,13 +120,21 @@ def test_pin_malformed_json(key, body, series_study, catalogue_admin, authed_cli
                invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: nullable alternative names cannot serialize; #1615")
 def test_pin_nullable_names(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
-    check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
-                              media_type="application/json", headers=authorized_headers(catalogue_admin)),
-               authed_client(series_study, catalogue_admin))
+    client = authed_client(series_study, catalogue_admin)
+    headers = authorized_headers(catalogue_admin)
+    response = check_case(operation.Case(path_parameters={name: value}, body={"alternative_names": None},
+                              media_type="application/json", headers=headers), client)
+    assert response.status_code == 422
+    response = client.put(f"/api/metrics/{value}", headers=headers,
+                          json={"alternative_names": ["Alias"], "is_timeseries": False})
+    assert response.status_code == 200, response.text
+    response = client.put(f"/api/metrics/{value}", headers=headers, json={"description": "Updated"})
+    assert response.status_code == 200, response.text
+    assert response.json()["alternative_names"] == ["Alias"]
+    assert response.json()["is_timeseries"] is False
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: duplicate metric code 409; #1616")
@@ -160,7 +168,6 @@ def test_pin_missing_base_unit(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric display name 409; #1616")
 def test_pin_null_display_name(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -190,7 +197,6 @@ def test_pin_create_missing_unit(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: null metric timeseries flag 409; #1616")
 def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -199,7 +205,6 @@ def test_pin_null_timeseries(series_study, catalogue_admin, authed_client):
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: validation bound exceeds numeric column; #1690")
 def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -209,7 +214,6 @@ def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: create maximum exceeds numeric column; #1690")
 def test_pin_create_maximum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -219,7 +223,6 @@ def test_pin_create_maximum_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update maximum exceeds numeric column; #1690")
 def test_pin_update_maximum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -228,7 +231,6 @@ def test_pin_update_maximum_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update minimum exceeds numeric column; #1690")
 def test_pin_update_minimum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)

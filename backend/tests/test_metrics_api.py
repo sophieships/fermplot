@@ -12,6 +12,31 @@ from tests.db_doubles import FakeQuery
 from tests.identity_doubles import matches_criterion
 
 
+BOUNDED = {"display_name": "Bounded metric"}
+
+
+@pytest.mark.parametrize("method,path", [("POST", "/api/metrics"), ("PUT", "/api/metrics/glucose")])
+@pytest.mark.parametrize("body,loc", [
+    *(
+        ({**BOUNDED, field: value}, ["body", field])
+        for field in ("validation_min", "validation_max")
+        for value in (-1e10, -1e9, -999999999.9999999, 999999999.9999999, 1e9, 1e10)
+    ),
+    ({"display_name": "m" * 101}, ["body", "display_name"]),
+    ({**BOUNDED, "sub_metrics": [{"code": "m" * 51}]}, ["body", "sub_metrics", 0, "code"]),
+    (
+        {**BOUNDED, "sub_metrics": [{"code": "glucose", "priority": 2147483648}]},
+        ["body", "sub_metrics", 0, "priority"],
+    ),
+])
+def test_metric_column_overflow_returns_422(method, path, body, loc, api_client, principal_factory):
+    client = api_client(principal=principal_factory(platform_roles=["admin"]), lifespan=False)
+    response = client.request(method, path, json=body)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"][0]["loc"] == loc
+
+
 class TestMetricSchemas:
     """Unit tests for Pydantic schema validators."""
 

@@ -289,7 +289,6 @@ PIN_REASONS = {
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
     'analysis-parameter-nul': "contract-conformance server-error: #1635",
     'recompute-parameter-nul': "contract-conformance server-error: #1635",
-    'sample-time-source-length': "contract-conformance server-error: #1636",
 }
 
 
