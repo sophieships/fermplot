@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import no_store_route
 from app.core.auth import require_auth
 from app.core.authorization import active_workspace, require_workspace_viewer
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
@@ -40,7 +41,7 @@ run_router = APIRouter(route_class=no_store_route("invalid_response_input_select
 def _selection(
     ids: list[UUID] | None = Query(None, min_length=1, max_length=200),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
 ) -> DiscoverySelection:
     try:
         return DiscoverySelection(ids=ids, limit=limit, offset=offset)

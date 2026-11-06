@@ -14,7 +14,6 @@ from tests.contract_conformance._metrics_units_cases import (
 pytestmark = pytest.mark.integration
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: validation bound exceeds numeric column; #1690")
 def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -24,7 +23,6 @@ def test_pin_create_numeric_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: create maximum exceeds numeric column; #1690")
 def test_pin_create_maximum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "POST /api/metrics")
     with Session(series_study.engine) as db:
@@ -34,7 +32,6 @@ def test_pin_create_maximum_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update maximum exceeds numeric column; #1690")
 def test_pin_update_maximum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)
@@ -43,7 +40,6 @@ def test_pin_update_maximum_overflow(series_study, catalogue_admin, authed_clien
                authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: update minimum exceeds numeric column; #1690")
 def test_pin_update_minimum_overflow(series_study, catalogue_admin, authed_client):
     operation = next(op for op in OPERATIONS if operation_key(op) == "PUT /api/metrics/{code}")
     name, value = _disposable_target(series_study, operation)

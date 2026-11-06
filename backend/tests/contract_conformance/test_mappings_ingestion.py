@@ -127,12 +127,6 @@ def _known(identifiers):
                 and isinstance(detail, dict)
                 and detail.get("code") in {"unit_not_found", "metric_not_found"})
 
-    def ingestion_offset(case, response):
-        return (operation_key(case.operation) == "GET /api/ingestions"
-                and response.status_code == 500
-                and response.text == "Internal Server Error"
-                and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
-
     def ingestion_conflict(case, response):
         expected = {
             "POST /api/ingestions/{job_id}/retry": "ingestion_not_retryable",
@@ -158,8 +152,7 @@ def _known(identifiers):
 
     return (
         ("undeclared-status", missing_resource), ("body-schema", quality_filter),
-        ("body-schema", mapping_identity), ("server-error", ingestion_offset),
-        ("undeclared-status", ingestion_offset), ("undeclared-status", ingestion_conflict),
+        ("body-schema", mapping_identity), ("undeclared-status", ingestion_conflict),
         ("undeclared-status", parser_error), ("server-error", ingestion_status),
         ("undeclared-status", ingestion_status),
     )
@@ -206,12 +199,27 @@ def test_pin_mapping_identity(field, value, ingestion_study, authed_client):
     ), authed_client(study))
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: offset exceeds Postgres bigint; #1637")
 def test_pin_ingestion_offset(ingestion_study, authed_client):
     study = ingestion_study
-    check_case(schema["/api/ingestions"]["get"].Case(
+    response = check_case(schema["/api/ingestions"]["get"].Case(
         query={"offset": 9223372036854775808}, headers=authorized_headers(study.actor),
     ), authed_client(study))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
+
+
+@pytest.mark.parametrize("path,parent", [
+    ("/api/runs/{run_id}/metric-mappings", "run_id"),
+    ("/api/data-sources/{data_source_id}/metric-mappings", "data_source_id"),
+])
+def test_pin_mapping_offset_overflow(path, parent, ingestion_study, authed_client):
+    study = ingestion_study
+    response = check_case(schema[path]["get"].Case(
+        path_parameters={parent: str(getattr(study, parent))},
+        query={"offset": 9223372036854775808}, headers=authorized_headers(study.actor),
+    ), authed_client(study))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: completed ingestion retry 409; #1644")

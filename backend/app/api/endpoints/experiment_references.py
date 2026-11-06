@@ -14,6 +14,7 @@ from app.core.authorization import (
     require_workspace_viewer,
 )
 from app.core.commands import require_idempotency_key
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db, get_scientific_db
@@ -142,7 +143,7 @@ def list_references(
     experiment_id: UUID,
     include_removed: bool = False,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):

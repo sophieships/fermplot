@@ -21,6 +21,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import (
@@ -509,7 +510,7 @@ def list_run_curation_actions(
     request: Request,
     run_id: UUID,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

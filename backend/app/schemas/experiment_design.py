@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, field_validator, model_validator
+from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.study_limits import PLANNING_LIMITS
@@ -25,11 +26,11 @@ class FactorUpsert(BaseModel):
 
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
     id: UUID | None = None
-    name: str | None = Field(None, min_length=1, max_length=120)
-    kind: FactorKindInput | None = None
-    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
+    name: str | MISSING = Field(MISSING, min_length=1, max_length=120)
+    kind: FactorKindInput | MISSING = MISSING
+    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
     unit_id: UUID | None = None
-    dimensionless: StrictBool | None = None
+    dimensionless: StrictBool | MISSING = MISSING
     levels: list[Annotated[str, Field(min_length=1, max_length=120)]] | None = Field(
         None, min_length=1, max_length=100
     )
@@ -37,11 +38,8 @@ class FactorUpsert(BaseModel):
     @model_validator(mode="after")
     def validate_required_values(self) -> "FactorUpsert":
         """Require complete new identities and reject clearing required metadata."""
-        for field in ("name", "kind", "position", "dimensionless"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
         if self.id is None and any(
-            getattr(self, field) is None for field in ("name", "kind", "position")
+            getattr(self, field) is MISSING for field in ("name", "kind", "position")
         ):
             raise ValueError("New factors require name, kind and position")
         if self.levels is not None and len(set(self.levels)) != len(self.levels):
@@ -80,10 +78,10 @@ class UnitUpsert(BaseModel):
     model_config = ConfigDict(extra="forbid")
     id: UUID | None = None
     label: Program = None
-    position: int | None = Field(None, ge=1, le=2147483647, strict=True)
-    sample_role: SampleRoleInput | None = None
-    design_role: DesignRoleInput | None = None
-    replicate_kind: ReplicateKindInput | None = None
+    position: Annotated[int, Field(ge=1, le=2147483647, strict=True)] | MISSING = MISSING
+    sample_role: SampleRoleInput | MISSING = MISSING
+    design_role: DesignRoleInput | MISSING = MISSING
+    replicate_kind: ReplicateKindInput | MISSING = MISSING
     block_label: Program = None
     replicate_group: Program = None
     placement: Program = None
@@ -92,10 +90,7 @@ class UnitUpsert(BaseModel):
     @model_validator(mode="after")
     def validate_required_values(self) -> "UnitUpsert":
         """Require an explicit role for a new unit and preserve required fields."""
-        for field in ("position", "sample_role", "design_role", "replicate_kind"):
-            if field in self.model_fields_set and getattr(self, field) is None:
-                raise ValueError(f"{field} cannot be null")
-        if self.id is None and (self.position is None or self.sample_role is None):
+        if self.id is None and (self.position is MISSING or self.sample_role is MISSING):
             raise ValueError("New units require position and an explicit sample role")
         return self
 

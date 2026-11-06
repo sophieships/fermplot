@@ -7957,35 +7957,21 @@
             "title": "Description"
           },
           "experiment_type": {
-            "anyOf": [
-              {
-                "enum": [
-                  "process_development",
-                  "optimization",
-                  "characterization",
-                  "comparison",
-                  "other"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "process_development",
+              "optimization",
+              "characterization",
+              "comparison",
+              "other"
             ],
-            "title": "Experiment Type"
+            "title": "Experiment Type",
+            "type": "string"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "objective": {
             "anyOf": [
@@ -8497,15 +8483,8 @@
         "description": "Create a factor or patch its current immutable definition content.",
         "properties": {
           "dimensionless": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dimensionless"
+            "title": "Dimensionless",
+            "type": "boolean"
           },
           "id": {
             "anyOf": [
@@ -8520,19 +8499,12 @@
             "title": "Id"
           },
           "kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "numeric",
-                  "categorical"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "numeric",
+              "categorical"
             ],
-            "title": "Kind"
+            "title": "Kind",
+            "type": "string"
           },
           "levels": {
             "anyOf": [
@@ -8553,30 +8525,16 @@
             "title": "Levels"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "position": {
-            "anyOf": [
-              {
-                "maximum": 2147483647.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Position"
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
           },
           "unit_id": {
             "anyOf": [
@@ -10581,6 +10539,8 @@
           "validation_max": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -10592,6 +10552,8 @@
           "validation_min": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11314,17 +11276,10 @@
             "type": "boolean"
           },
           "confidence": {
-            "anyOf": [
-              {
-                "maximum": 100.0,
-                "minimum": 0.0,
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Confidence"
+            "ge": 0,
+            "le": 100,
+            "title": "Confidence",
+            "type": "number"
           },
           "confirm": {
             "default": false,
@@ -11344,23 +11299,16 @@
             "title": "Measurement Type Code"
           },
           "resolution_method": {
-            "anyOf": [
-              {
-                "enum": [
-                  "exact",
-                  "fuzzy",
-                  "auto_created",
-                  "manual",
-                  "fallback",
-                  "unresolved"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "exact",
+              "fuzzy",
+              "auto_created",
+              "manual",
+              "fallback",
+              "unresolved"
             ],
-            "title": "Resolution Method"
+            "title": "Resolution Method",
+            "type": "string"
           },
           "unit_id": {
             "anyOf": [
@@ -11736,18 +11684,11 @@
         "description": "Schema for updating a metric. All fields optional.",
         "properties": {
           "alternative_names": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Alternative Names"
+            "items": {
+              "type": "string"
+            },
+            "title": "Alternative Names",
+            "type": "array"
           },
           "assay_type": {
             "anyOf": [
@@ -11797,26 +11738,13 @@
             "title": "Description"
           },
           "display_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Display Name"
+            "maxLength": 100,
+            "title": "Display Name",
+            "type": "string"
           },
           "is_timeseries": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Timeseries"
+            "title": "Is Timeseries",
+            "type": "boolean"
           },
           "measurement_category": {
             "anyOf": [
@@ -11875,6 +11803,8 @@
           "validation_max": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11886,6 +11816,8 @@
           "validation_min": {
             "anyOf": [
               {
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -14679,17 +14611,10 @@
             "title": "Metadata"
           },
           "phase_type": {
-            "anyOf": [
-              {
-                "maxLength": 50,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Phase Type"
+            "maxLength": 50,
+            "minLength": 1,
+            "title": "Phase Type",
+            "type": "string"
           },
           "start_event_id": {
             "anyOf": [
@@ -18295,51 +18220,24 @@
             "title": "Id"
           },
           "is_primary": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Primary"
+            "title": "Is Primary",
+            "type": "boolean"
           },
           "label": {
-            "anyOf": [
-              {
-                "maxLength": 120,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Label"
+            "maxLength": 120,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
           },
           "objective": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ResponseObjective"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ResponseObjective",
+            "title": "Objective"
           },
           "position": {
-            "anyOf": [
-              {
-                "maximum": 2147483647.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Position"
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
           },
           "range_high": {
             "anyOf": [
@@ -18368,14 +18266,8 @@
             "title": "Range Low"
           },
           "spec": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ScientificSpecV1-Input"
-              },
-              {
-                "type": "null"
-              }
-            ]
+            "$ref": "#/components/schemas/ScientificSpecV1-Input",
+            "title": "Spec"
           },
           "target_value": {
             "anyOf": [
@@ -18415,6 +18307,7 @@
           },
           "offset": {
             "default": 0,
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
@@ -22177,17 +22070,10 @@
             "title": "Description"
           },
           "name": {
-            "anyOf": [
-              {
-                "maxLength": 255,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Name"
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
           },
           "origin_ts_utc": {
             "anyOf": [
@@ -22202,20 +22088,13 @@
             "title": "Origin Ts Utc"
           },
           "status": {
-            "anyOf": [
-              {
-                "enum": [
-                  "draft",
-                  "running",
-                  "completed"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "draft",
+              "running",
+              "completed"
             ],
-            "title": "Status"
+            "title": "Status",
+            "type": "string"
           }
         },
         "title": "RunUpdate",
@@ -22239,6 +22118,7 @@
           "phase_label": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22248,6 +22128,7 @@
             "title": "Phase Label"
           },
           "sample_code": {
+            "maxLength": 100,
             "minLength": 1,
             "title": "Sample Code",
             "type": "string"
@@ -22255,6 +22136,7 @@
           "sample_name": {
             "anyOf": [
               {
+                "maxLength": 255,
                 "type": "string"
               },
               {
@@ -22277,6 +22159,7 @@
           "sample_ts_raw": {
             "anyOf": [
               {
+                "maxLength": 100,
                 "type": "string"
               },
               {
@@ -22300,6 +22183,7 @@
           "source_type": {
             "anyOf": [
               {
+                "maxLength": 50,
                 "type": "string"
               },
               {
@@ -22311,6 +22195,7 @@
           },
           "time_source": {
             "default": "manual",
+            "maxLength": 20,
             "minLength": 1,
             "title": "Time Source",
             "type": "string"
@@ -22318,6 +22203,7 @@
           "timezone": {
             "anyOf": [
               {
+                "maxLength": 64,
                 "type": "string"
               },
               {
@@ -24729,6 +24615,7 @@
         "description": "Sub-metric reference for create/update requests.",
         "properties": {
           "code": {
+            "maxLength": 50,
             "minLength": 1,
             "title": "Code",
             "type": "string"
@@ -24746,6 +24633,7 @@
           },
           "priority": {
             "default": 0,
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Priority",
             "type": "integer"
@@ -25230,6 +25118,7 @@
           },
           "offset": {
             "default": 0,
+            "maximum": 2147483647.0,
             "minimum": 0.0,
             "title": "Offset",
             "type": "integer"
@@ -26467,21 +26356,14 @@
             "title": "Block Label"
           },
           "design_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "factorial",
-                  "center_point",
-                  "validation",
-                  "unspecified"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "factorial",
+              "center_point",
+              "validation",
+              "unspecified"
             ],
-            "title": "Design Role"
+            "title": "Design Role",
+            "type": "string"
           },
           "id": {
             "anyOf": [
@@ -26532,17 +26414,10 @@
             "title": "Placement"
           },
           "position": {
-            "anyOf": [
-              {
-                "maximum": 2147483647.0,
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Position"
+            "maximum": 2147483647.0,
+            "minimum": 1.0,
+            "title": "Position",
+            "type": "integer"
           },
           "replicate_group": {
             "anyOf": [
@@ -26557,36 +26432,22 @@
             "title": "Replicate Group"
           },
           "replicate_kind": {
-            "anyOf": [
-              {
-                "enum": [
-                  "biological",
-                  "technical",
-                  "unspecified"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "biological",
+              "technical",
+              "unspecified"
             ],
-            "title": "Replicate Kind"
+            "title": "Replicate Kind",
+            "type": "string"
           },
           "sample_role": {
-            "anyOf": [
-              {
-                "enum": [
-                  "treatment",
-                  "control",
-                  "blank"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
+            "enum": [
+              "treatment",
+              "control",
+              "blank"
             ],
-            "title": "Sample Role"
+            "title": "Sample Role",
+            "type": "string"
           }
         },
         "title": "UnitUpsert",
@@ -27403,6 +27264,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -29543,6 +29405,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -32043,6 +31906,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -32580,6 +32444,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -32809,6 +32674,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -33040,6 +32906,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -33379,6 +33246,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -33494,6 +33362,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -33619,6 +33488,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Pin Offset",
               "type": "integer"
@@ -33788,6 +33658,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -34084,6 +33955,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -34611,6 +34483,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -34864,6 +34737,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -35278,6 +35152,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -35522,6 +35397,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -35980,6 +35856,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36175,6 +36052,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36350,6 +36228,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36525,6 +36404,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36673,6 +36553,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -36798,6 +36679,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -37567,6 +37449,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -38025,6 +37908,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -38648,6 +38532,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -39630,6 +39515,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -40119,6 +40005,7 @@
             "required": false,
             "schema": {
               "default": 1,
+              "maximum": 21474836,
               "minimum": 1,
               "title": "Page",
               "type": "integer"
@@ -41085,6 +40972,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -42578,6 +42466,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -42742,6 +42631,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -42884,6 +42774,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -43960,6 +43851,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -44411,6 +44303,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -44761,6 +44654,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"
@@ -46941,6 +46835,7 @@
             "required": false,
             "schema": {
               "default": 0,
+              "maximum": 2147483647,
               "minimum": 0,
               "title": "Offset",
               "type": "integer"

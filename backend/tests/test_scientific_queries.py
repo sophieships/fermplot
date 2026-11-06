@@ -397,6 +397,17 @@ def test_shape_ceilings_refuse_before_any_discovery_count(queries, monkeypatch):
     ]
 
 
+@pytest.mark.parametrize("kind", ["responses", "table"])
+def test_prepared_query_offset_above_the_listing_bound_is_refused(queries, kind):
+    query = {"kind": kind, "experiment_id": str(queries.experiment_id)}
+    at_bound = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**31 - 1})
+    assert at_bound.status_code == 200, at_bound.text
+
+    refused = queries.client.post("/api/scientific-queries", json={**query, "offset": 2**63})
+    assert refused.status_code == 422
+    assert refused.json() == {"detail": {"code": "invalid_scientific_query"}}
+
+
 def test_payload_byte_boundary_refuses_the_whole_operation(queries, monkeypatch):
     admitted = queries.client.post("/api/scientific-queries", json=_series_body(queries))
     assert admitted.status_code == 200, admitted.text

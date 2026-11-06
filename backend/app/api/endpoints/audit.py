@@ -18,6 +18,7 @@ from app.core.authorization import (
     require_platform_admin,
     require_workspace_admin,
 )
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, AuditLog, TargetType
@@ -106,7 +107,7 @@ def get_audit_logs(
     from_date: datetime | None = Query(None),
     to_date: datetime | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     response_format: str | None = Query(None, alias="format"),
     actor: Principal = Depends(require_auth),
     db: Session = Depends(get_db),
@@ -162,7 +163,7 @@ def get_workspace_audit_logs(
     from_date: datetime | None = Query(None),
     to_date: datetime | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     response_format: str | None = Query(None, alias="format"),
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
