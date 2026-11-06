@@ -21,6 +21,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
@@ -204,7 +205,7 @@ def _job_counts(job: IngestionJob) -> dict[str, int | None]:
 def list_ingestions(
     request: Request,
     limit: int = Query(20, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     since: datetime | None = Query(None),
     status: list[str] | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),

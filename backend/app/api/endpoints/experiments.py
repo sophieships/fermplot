@@ -17,7 +17,7 @@ from app.core.authorization import (
 )
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import NO_STORE
-from app.core.listing import escape_like
+from app.core.listing import Offset, escape_like
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.db.database import get_db
@@ -131,7 +131,7 @@ def list_experiments(
     status: list[ExperimentStatus] | None = Query(None),
     search: str | None = Query(None, min_length=1, max_length=255),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -195,7 +195,7 @@ def list_experiment_owners(
     response: Response,
     search: str | None = Query(None, min_length=1, max_length=255),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -243,7 +243,7 @@ def list_experiment_facets(
     response: Response,
     search: str | None = Query(None, min_length=1, max_length=120),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -425,7 +425,7 @@ def get_experiment_activity(
     response: Response,
     experiment_id: UUID,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

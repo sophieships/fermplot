@@ -10,15 +10,44 @@ from app.schemas.artifacts import ArtifactReceiptRead
 from app.schemas.boards import BoardItemLayout, BoardReceiptRead
 from app.schemas.common import Digest, Revision
 from app.schemas.experiment_moves import MoveCommandReceiptRead
-from app.schemas.experiment_responses import JobCommandReceiptRead
-from app.schemas.experiments import CommandReceiptRead
+from app.schemas.experiment_design import FactorUpsert, UnitUpsert
+from app.schemas.experiment_responses import JobCommandReceiptRead, ResponseUpsert
+from app.schemas.experiments import CommandReceiptRead, ExperimentPatch
+from app.schemas.metric_mappings import MetricMappingUpdate
+from app.schemas.metrics import MetricUpdate
 from app.schemas.report_exports import ReportExportReceiptRead
 from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
 from app.schemas.retained_inputs import RetainedProvenance
+from app.schemas.runs import ProcessPhaseUpdate, RunUpdate
 from app.schemas.screening_imports import ScreeningRevision
 
 IDENTITY = UUID("00000000-0000-4000-8000-000000000001")
+
+
+@pytest.mark.parametrize("model,body,fields", [
+    (MetricUpdate, {"description": None}, ("display_name", "is_timeseries", "alternative_names")),
+    (RunUpdate, {"description": None}, ("name", "status")),
+    (ProcessPhaseUpdate, {"description": None}, ("phase_type",)),
+    (ExperimentPatch, {"description": None}, ("name", "experiment_type")),
+    (FactorUpsert, {"id": IDENTITY}, ("name", "kind", "position", "dimensionless")),
+    (UnitUpsert, {"id": IDENTITY}, ("position", "sample_role", "design_role", "replicate_kind")),
+    (ResponseUpsert, {"id": IDENTITY}, ("label", "position", "objective", "is_primary", "spec")),
+    (MetricMappingUpdate, {}, ("resolution_method", "confidence")),
+])
+def test_update_fields_allow_omission_and_refuse_explicit_null(model, body, fields):
+    update = model.model_validate(body).model_dump(mode="json", exclude_unset=True)
+    for field in fields:
+        assert field not in update
+        with pytest.raises(ValidationError):
+            model.model_validate({**body, field: None})
+
+
+def test_nullable_update_fields_still_clear_with_explicit_null():
+    assert MetricUpdate(description=None).model_dump(exclude_unset=True) == {"description": None}
+    assert ProcessPhaseUpdate(description=None).model_dump(exclude_unset=True) == {
+        "description": None,
+    }
 
 
 def test_closed_models_keep_coercion_and_strict_input_distinct():

@@ -12,7 +12,7 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 
 from app.core.auth import require_auth
-from app.core.listing import escape_like
+from app.core.listing import Offset, Page, escape_like
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import MeasurementType, MetricHierarchy, MetricRevision
@@ -135,7 +135,7 @@ def list_metrics(
     include_inactive: bool = Query(False),
     include_unreviewed: bool = Query(True),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     db: Session = Depends(get_db),
 ):
     """List active metrics with filtering and pagination."""
@@ -197,7 +197,7 @@ def get_metric(
 def get_metric_history(
     request: Request,
     code: str,
-    page: int = Query(1, ge=1),
+    page: Page = 1,
     page_size: int = Query(20, ge=1, le=100),
     db: Session = Depends(get_db),
 ):

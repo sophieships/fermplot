@@ -168,13 +168,6 @@ def _missing_matrix_reference(case, response, reference_ids, response_ids, home_
     )
 
 
-def _offset_overflow(case, response):
-    if case.method != "GET" or case.operation.path not in OFFSET_ISSUES or response.status_code != 500 or response.text != "Internal Server Error":
-        return False
-    name = "pin_offset" if "{snapshot_id}" in case.operation.path else "offset"
-    return int((case.query or {}).get(name, 0)) > 9223372036854775807
-
-
 def _custom_validation(case, response):
     if response.status_code != 422:
         return False
@@ -210,8 +203,6 @@ def _malformed_json(case, response):
 
 KNOWN = (
     ("undeclared-status", _malformed_json),
-    ("server-error", _offset_overflow),
-    ("undeclared-status", _offset_overflow),
     ("body-schema", _custom_validation),
 )
 
@@ -253,27 +244,25 @@ def test_pin_design_missing_resource(operation, series_study, design_world):
     check_case(case, client)
 
 
-OFFSET_ISSUES = {
-    "/api/experiments/{experiment_id}/completion-snapshots": 1568,
-    "/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}": 1564,
-    "/api/experiments/{experiment_id}/conditions": 1565,
-    "/api/experiments/{experiment_id}/design-units": 1567,
-    "/api/experiments/{experiment_id}/factors": 1566,
-    "/api/experiments/{experiment_id}/reference-runs": 1569,
+OFFSET_PATHS = {
+    "/api/experiments/{experiment_id}/completion-snapshots",
+    "/api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}",
+    "/api/experiments/{experiment_id}/conditions",
+    "/api/experiments/{experiment_id}/design-units",
+    "/api/experiments/{experiment_id}/factors",
+    "/api/experiments/{experiment_id}/reference-runs",
 }
 
 
 @pytest.mark.parametrize("operation", [
-    registered(op, marks=pytest.mark.xfail(
-        strict=True,
-        reason=f"contract-conformance server-error: PostgreSQL offset exceeds bigint; #{OFFSET_ISSUES[op.path]}",
-    ))
-    for op in OPERATIONS if op.method == "get" and op.path in OFFSET_ISSUES
+    registered(op) for op in OPERATIONS if op.method == "get" and op.path in OFFSET_PATHS
 ])
 def test_pin_design_offset_overflow(operation, series_study, design_world):
     name = "pin_offset" if "{snapshot_id}" in operation.path else "offset"
     case, client = _pin_case(operation, series_study, design_world, query={name: 9223372036854775808})
-    check_case(case, client)
+    response = check_case(case, client)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", name]
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: batch validation detail is an object; #1571")

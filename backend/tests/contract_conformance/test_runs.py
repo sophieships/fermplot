@@ -36,6 +36,7 @@ PINS = sorted([
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
+VALIDATION_PINS = {"runs-37", "runs-41", "runs-50"}
 
 
 @pytest.mark.conformance_sweep
@@ -126,8 +127,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         elif pin["id"] == "runs-74":
             trigger = (_has_null_text((case.query or {}).get("search"))
                        and response.headers.get("content-type", "").startswith("text/plain"))
-        elif pin["id"] == "runs-41":
-            trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49", "runs-77"):
             metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
             trigger = isinstance(metadata, dict) and _has_null_text(metadata)
@@ -135,8 +134,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
             field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
             value = case.body.get(field) if isinstance(case.body, dict) else None
             trigger = isinstance(value, str) and len(value) > maximum
-        elif pin["id"] == "runs-50":
-            trigger = isinstance(case.body, dict) and "phase_type" in case.body and case.body["phase_type"] is None
         else:
             field = next(key for key, value in pin["body"].items() if isinstance(value, str) and "\x00" in value)
             trigger = isinstance(case.body, dict) and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
@@ -185,6 +182,7 @@ def _known(identifiers, acquisition_ids):
             pin, case, response, identifiers["run_id"][1], identifiers["run_id"][0], acquisition_ids,
         ))
         for pin in PINS
+        if pin["id"] not in VALIDATION_PINS
         for cls in (("server-error", "undeclared-status") if pin["status"] == 500 else
                     (pin["failure_class"],))
     )
@@ -193,7 +191,7 @@ def _known(identifiers, acquisition_ids):
 @pytest.mark.parametrize("pin", [
     pytest.param(pin, id=pin["id"], marks=pytest.mark.xfail(
         strict=True, reason=f"#{pin['issue']} contract-conformance {pin['failure_class']}: {pin['method']} {pin['path']}",
-    )) for pin in PINS
+    ) if pin["id"] not in VALIDATION_PINS else ()) for pin in PINS
 ])
 def test_pin_runs(pin, series_study, authed_client, principal_factory):
     actor = principal_factory(
@@ -227,4 +225,6 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
             body = base64.b64decode(body["data"])
         kwargs.update(body=body, media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    check_case(case, client, invalid_body=pin["failure_class"] == "accepts-invalid")
+    response = check_case(case, client, invalid_body=pin["failure_class"] == "accepts-invalid")
+    if pin["id"] in VALIDATION_PINS:
+        assert response.status_code == 422

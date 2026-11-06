@@ -137,6 +137,7 @@
               "offset": {
                 "default": 0,
                 "description": "Studies to skip before this page.",
+                "maximum": 2147483647,
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"
@@ -246,6 +247,7 @@
               "offset": {
                 "default": 0,
                 "description": "Runs to skip before this page.",
+                "maximum": 2147483647,
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"
@@ -563,6 +565,7 @@
               },
               "offset": {
                 "default": 0,
+                "maximum": 2147483647,
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"
@@ -859,6 +862,7 @@
               },
               "offset": {
                 "default": 0,
+                "maximum": 2147483647,
                 "minimum": 0,
                 "title": "Offset",
                 "type": "integer"

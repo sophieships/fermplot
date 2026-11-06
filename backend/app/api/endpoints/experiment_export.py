@@ -12,6 +12,7 @@ from app.api.admission import demo_preparation
 from app.api.command_routes import private_refusals
 from app.core.authorization import active_workspace, require_workspace_viewer
 from app.kernel.wire import NO_STORE
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_scientific_db
 from app.schemas.auth import Principal
@@ -44,7 +45,7 @@ def get_export(
     sort_response_id: UUID | None = Query(None),
     direction: Literal["asc", "desc"] = Query("asc"),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     include_retired: bool = Query(False),
     completion_snapshot_id: UUID | None = Query(None),
     factor_version_ids: str | None = Query(None, max_length=65536),
