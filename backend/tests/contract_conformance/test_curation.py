@@ -175,12 +175,6 @@ def _nonnumeric_edit(case, response):
             and (case.body.get("value_json") is not None or case.body.get("value_text") is not None))
 
 
-def _oversized_offset(case, response):
-    return (case.operation.path == "/api/runs/{run_id}/curation-actions"
-            and response.status_code == 500 and response.text == "Internal Server Error"
-            and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
-
-
 NUL_PATHS = {
     "/api/curation/measurements/mark-invalid": ("reason",),
     "/api/curation/measurements/mark-suspect": ("reason",),
@@ -194,7 +188,7 @@ SELECTION_PATHS = [path for path, fields in NUL_PATHS.items() if fields == ("rea
 KNOWN = (
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
-    *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _nonnumeric_edit, _oversized_offset)
+    *((cls, predicate) for predicate in (_storage_nul, _selection_nul, _nonnumeric_edit)
       for cls in ("server-error", "undeclared-status")),
 )
 
@@ -310,13 +304,14 @@ def test_pin_nonnumeric_edit(field, value, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-@pytest.mark.xfail(strict=True, reason="#1661: curation action offset exceeds bigint")
 def test_pin_oversized_offset(curation_world):
     study, client, _ = curation_world
     operation = _operation("/api/runs/{run_id}/curation-actions")
-    check_case(operation.Case(path_parameters={"run_id": str(study.run_ids[0])},
+    response = check_case(operation.Case(path_parameters={"run_id": str(study.run_ids[0])},
                               query={"offset": 9223372036854775808},
                               headers=authorized_headers(study.actor)), client)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
 @pytest.mark.parametrize("path", SELECTION_PATHS)

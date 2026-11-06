@@ -26,17 +26,6 @@ def missing_catalogue(case, response, missing_ids):
     return False
 
 
-def _pagination_overflow(case, response):
-    if response.status_code != 500 or response.text != "Internal Server Error":
-        return False
-    query = case.query or {}
-    if operation_key(case.operation) == "GET /api/metrics":
-        return int(query.get("offset", 0)) > 9223372036854775807
-    if operation_key(case.operation) == "GET /api/metrics/{code}/history":
-        return (int(query.get("page", 1)) - 1) * int(query.get("page_size", 20)) > 9223372036854775807
-    return False
-
-
 def _empty_slug(case, response):
     return (operation_key(case.operation) == "POST /api/metrics" and response.status_code == 400
             and response.json() == {"detail": "Cannot generate metric code: display_name produced an empty slug"})
@@ -51,7 +40,6 @@ def _malformed_json(case, response):
 
 
 KNOWN = (("undeclared-status", missing_catalogue),
-         ("server-error", _pagination_overflow), ("undeclared-status", _pagination_overflow),
          ("undeclared-status", _empty_slug), ("undeclared-status", _malformed_json))
 
 

@@ -21,7 +21,6 @@ from tests.contract_conformance._misc_cases import (
     AUDIT_OPERATIONS,
     QUERY_OPERATIONS,
     TEMPLATE_OPERATIONS,
-    _audit_overflow,
     _audit_target_nul,
     _body_parser,
     _missing_key,
@@ -52,8 +51,7 @@ def preparation_budget(monkeypatch):
         monkeypatch.setitem(scientific_admission.PREPARATION_MINUTE_LIMITS, scope, 100000)
 
 
-KNOWN = (("undeclared-status", _missing_key), ("server-error", _audit_overflow),
-         ("undeclared-status", _audit_overflow), ("body-schema", _template_slots),
+KNOWN = (("undeclared-status", _missing_key), ("body-schema", _template_slots),
          ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
          ("undeclared-status", _audit_target_nul), ("undeclared-status", _body_parser), ("body-schema", _query_validation))
 
@@ -120,11 +118,12 @@ def test_pin_missing_key(operation, series_study, authed_client):
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
 @pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-@pytest.mark.xfail(strict=True, reason="#1558: audit offset overflows bigint")
 def test_pin_audit_offset(operation, defect_class, series_study, authed_client, known_other_classes):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"offset": 9223372036854775808}, headers=authorized_headers(actor))
-    check_case(case, authed_client(series_study, actor), known=known_other_classes)
+    response = check_case(case, authed_client(series_study, actor), known=known_other_classes)
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)

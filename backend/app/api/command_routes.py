@@ -76,6 +76,14 @@ def private_refusals() -> Iterator[None]:
         raise
 
 
+def _pagination_out_of_bounds(exc: RequestValidationError) -> bool:
+    return any(
+        error["loc"] in {("query", "offset"), ("query", "pin_offset"), ("query", "page")}
+        and error["type"] in {"greater_than_equal", "less_than_equal"}
+        for error in exc.errors()
+    )
+
+
 def no_store_route(
     invalid_request_code: str | None,
     *,
@@ -95,7 +103,7 @@ def no_store_route(
                 try:
                     response = await handler(request)
                 except RequestValidationError as exc:
-                    if invalid_request_code is None:
+                    if invalid_request_code is None or _pagination_out_of_bounds(exc):
                         raise
                     raise HTTPException(
                         422, detail={"code": invalid_request_code}, headers=NO_STORE
@@ -147,6 +155,8 @@ def batch_validation_route(
             try:
                 return await handler(request)
             except RequestValidationError as exc:
+                if _pagination_out_of_bounds(exc):
+                    raise
                 raise _batch_refusal(exc, error_code, union_members) from exc
 
         return bounded_handler

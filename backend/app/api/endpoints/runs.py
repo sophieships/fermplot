@@ -38,6 +38,7 @@ from app.core.quality import (
     normalize_quality_filter,
     parse_quality_filter,
 )
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import (
     get_db,
@@ -267,7 +268,7 @@ def list_runs(
     sort: RunSortField = DEFAULT_RUN_SORT,
     order: RunSortOrder = DEFAULT_RUN_SORT_ORDER,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

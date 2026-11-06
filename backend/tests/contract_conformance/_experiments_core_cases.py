@@ -29,10 +29,6 @@ def _malformed_create(case, response):
     )
 
 
-OVERFLOW_PATHS = {
-    "/api/experiments", "/api/experiments/facets", "/api/experiments/owners",
-    "/api/experiments/{experiment_id}/activity",
-}
 NOT_FOUND_KEYS = {
     "GET /api/experiments/{experiment_id}", "POST /api/experiments",
     "PATCH /api/experiments/{experiment_id}",
@@ -45,14 +41,6 @@ NOT_FOUND_KEYS = {
     "POST /api/experiments/{experiment_id}/transitions",
     "POST /api/experiments/{experiment_id}/runs/{run_id}/unassign",
 }
-
-
-def _overflow(case, response):
-    return (
-        case.method == "GET" and case.operation.path in OVERFLOW_PATHS
-        and int((case.query or {}).get("offset", 0)) > 9223372036854775807
-        and response.status_code == 500 and response.text == "Internal Server Error"
-    )
 
 
 def _not_found(case, response, *, identifiers, engine):
@@ -193,7 +181,6 @@ def _export_validation(case, response):
 
 KNOWN = (
     ("undeclared-status", _malformed_create),
-    ("server-error", _overflow), ("undeclared-status", _overflow),
     ("body-schema", _batch_validation),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
@@ -211,14 +198,10 @@ MALFORMED_JSON_PINS = [
 
 
 OFFSET_PINS = [
-    pytest.param('/api/experiments',
-                 id='/api/experiments', marks=pytest.mark.xfail(strict=True, reason='#1577')),
-    pytest.param('/api/experiments/facets',
-                 id='/api/experiments/facets', marks=pytest.mark.xfail(strict=True, reason='#1575')),
-    pytest.param('/api/experiments/owners',
-                 id='/api/experiments/owners', marks=pytest.mark.xfail(strict=True, reason='#1576')),
-    pytest.param('/api/experiments/{experiment_id}/activity',
-                 id='/api/experiments/{experiment_id}/activity', marks=pytest.mark.xfail(strict=True, reason='#1574')),
+    '/api/experiments',
+    '/api/experiments/facets',
+    '/api/experiments/owners',
+    '/api/experiments/{experiment_id}/activity',
 ]
 
 

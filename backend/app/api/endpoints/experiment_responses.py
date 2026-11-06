@@ -24,6 +24,7 @@ from app.core.authorization import (
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.kernel.wire import NO_STORE
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import (
@@ -166,7 +167,7 @@ def get_responses(
     experiment_id: UUID,
     include_retired: bool = False,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -373,7 +374,7 @@ def get_response_jobs(
     batch_id: UUID | None = None,
     state: ResponseJobState | None = None,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -471,7 +472,7 @@ def get_experiment_matrix(
     reference_run_ids: list[UUID] | None = Query(None, max_length=12),
     response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     sort_response_id: UUID | None = None,
     direction: Literal["asc", "desc"] = "asc",
     factor_version_ids: str | None = Query(None, max_length=65536),
@@ -522,7 +523,7 @@ def get_experiment_summary(
     reference_run_ids: list[UUID] | None = Query(None, max_length=12),
     response_ids: list[UUID] | None = Query(None, min_length=1, max_length=12),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     factor_id: UUID | None = None,
     second_factor_id: UUID | None = None,
     condition_kind: ConditionKindInput | None = None,
@@ -576,7 +577,7 @@ def get_response_history(
     response_id: UUID,
     run_id: UUID,
     limit: int = Query(20, ge=1, le=100),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):

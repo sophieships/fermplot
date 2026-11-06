@@ -108,14 +108,6 @@ def _duplicate_sample(case, response):
             and response.json().get("detail", {}).get("code") == "sample_code_exists")
 
 
-def _offset_overflow(case, response):
-    return (operation_key(case.operation) in {
-                "GET /api/samples/{sample_id}/assay-results",
-                "GET /api/runs/{run_id}/samples", "GET /api/analysis-runs",
-            } and response.status_code == 500 and response.text == "Internal Server Error"
-            and int((case.query or {}).get("offset", 0)) > 9223372036854775807)
-
-
 def _invalid_utf8(case, response):
     return (operation_key(case.operation) in {
                 "POST /api/samples/{sample_id}/assay-results", "POST /api/analysis-runs",
@@ -175,7 +167,6 @@ KNOWN = (
     ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
     ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
     ("undeclared-status", _duplicate_sample),
-    ("server-error", _offset_overflow), ("undeclared-status", _offset_overflow),
 )
 
 
@@ -285,7 +276,6 @@ PIN_REASONS = {
     'analysis-quality-error': "contract-conformance body-schema: #1619",
     'assay-metric-error': "contract-conformance body-schema: #1625",
     'duplicate-sample': "contract-conformance undeclared-status: #1626",
-    'assay-offset-overflow': "contract-conformance server-error: #1622",
     'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
     'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
     'missing-list_run_derived_metrics_api_runs__run_id__derived_metrics_get': "contract-conformance undeclared-status: #1623",
@@ -296,8 +286,6 @@ PIN_REASONS = {
     'missing-list_sample_assay_results_api_samples__sample_id__assay_results_get': "contract-conformance undeclared-status: #1630",
     'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
     'missing-analysis-input': "contract-conformance undeclared-status: #1618",
-    'sample-offset-overflow': "contract-conformance server-error: #1633",
-    'analysis-offset-overflow': "contract-conformance server-error: #1634",
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
     'analysis-parameter-nul': "contract-conformance server-error: #1635",
     'recompute-parameter-nul': "contract-conformance server-error: #1635",
@@ -325,4 +313,7 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     if pin == "sample-numeric-timestamp":
         kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
     case = operation.Case(**kwargs)
-    check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
+    response = check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
+    if pin.endswith("offset-overflow"):
+        assert response.status_code == 422
+        assert response.json()["detail"][0]["loc"] == ["query", "offset"]

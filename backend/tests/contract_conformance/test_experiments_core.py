@@ -125,13 +125,14 @@ def test_pin_experiments_core_malformed_json(method, series_study, authed_client
 
 @pytest.mark.parametrize('path', OFFSET_PINS)
 def test_pin_experiments_core_offset(path, series_study, authed_client):
-    """Pin schema-valid offsets outside the database integer range."""
     operation = next(op for op in OPERATIONS if op.path == path and op.method == "get")
     case = operation.Case(
         path_parameters={"experiment_id": str(series_study.experiment_id)},
         query={"offset": 9223372036854775808}, headers=authorized_headers(series_study.actor),
     )
-    check_case(case, authed_client(series_study))
+    response = check_case(case, authed_client(series_study))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
 @pytest.mark.parametrize('key', NOT_FOUND_PINS)

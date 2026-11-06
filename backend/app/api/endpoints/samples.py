@@ -15,6 +15,7 @@ from app.core.authorization import (
 )
 from app.core.commands import require_idempotency_key
 from app.core.quality import parse_quality_filter
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AssayResult, MeasurementType, Run, Sample
@@ -100,7 +101,7 @@ def list_run_samples(
     request: Request,
     run_id: UUID,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     cursor: bool = Query(False),
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
@@ -208,7 +209,7 @@ def list_run_assay_results(
     metric_code: str | None = Query(None),
     quality: str | None = Query(None),
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     cursor: bool = Query(False),
     after_id: UUID | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
@@ -264,7 +265,7 @@ def list_sample_assay_results(
     request: Request,
     sample_id: UUID,
     limit: int = Query(100, ge=1, le=500),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

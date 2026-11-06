@@ -85,10 +85,7 @@ def test_pin_missing_catalogue(operation, series_study, catalogue_admin, authed_
     check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1612: pagination exceeds bigint" if op.path == "/api/metrics"
-    else "#1613: history pagination exceeds bigint"
-)) for op in OPERATIONS
+@pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS
                                        if operation_key(op) in {"GET /api/metrics", "GET /api/metrics/{code}/history"}])
 def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authed_client):
     kwargs = {"headers": authorized_headers(catalogue_admin)}
@@ -96,7 +93,9 @@ def test_pin_pagination_overflow(operation, series_study, catalogue_admin, authe
         kwargs.update(path_parameters={"code": "synthetic_artifact_titer"}, query={"page": 461168601842738792})
     else:
         kwargs["query"] = {"offset": 9223372036854775808}
-    check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+    response = check_case(operation.Case(**kwargs), authed_client(series_study, catalogue_admin))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "page" if operation.path.endswith("history") else "offset"]
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: empty metric slug 400; #1614")

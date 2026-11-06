@@ -36,7 +36,7 @@ PINS = sorted([
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
-VALIDATION_PINS = {"runs-37", "runs-50"}
+VALIDATION_PINS = {"runs-37", "runs-41", "runs-50"}
 
 
 @pytest.mark.conformance_sweep
@@ -127,8 +127,6 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         elif pin["id"] == "runs-74":
             trigger = (_has_null_text((case.query or {}).get("search"))
                        and response.headers.get("content-type", "").startswith("text/plain"))
-        elif pin["id"] == "runs-41":
-            trigger = int((case.query or {}).get("offset", 0)) > 9223372036854775807
         elif pin["id"] in ("runs-43", "runs-49", "runs-77"):
             metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
             trigger = isinstance(metadata, dict) and _has_null_text(metadata)
