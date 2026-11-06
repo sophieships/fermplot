@@ -282,3 +282,10 @@ lease bounds the job.
 
 Reversing any other action stays synchronous on the runner and answers `200` with the
 action, so the reverse route has two success shapes, predictable from `action_type`.
+
+## Value-kind preservation amendment (2026-10-28)
+
+Decided 2026-10-28 for #1660. A curated value edit keeps the measurement's value kind
+(numeric, text or JSON). An edit that changes the kind is refused before mutation with
+`422 {"detail": {"code": "value_kind_change"}}`. An edit within the same kind uses the
+existing correction journal and reversal path.

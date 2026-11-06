@@ -170,9 +170,13 @@ class CorrectionService:
             [measurement_id],
             lock_data_sources=True,
         )[0]
+        target_field = non_null_updates[0]
+        if getattr(measurement, target_field) is None:
+            raise CurationValidationError(
+                "An edit cannot change the measurement's value kind", "value_kind_change"
+            )
         with savepoint(self._db):
             before = [measurement_snapshot(measurement)]
-            target_field = non_null_updates[0]
             for field in ("value_numeric", "value_text", "value_json"):
                 if field == target_field:
                     setattr(measurement, field, updates[field])
