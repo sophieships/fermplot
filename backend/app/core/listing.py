@@ -2,9 +2,10 @@
 
 import base64
 from datetime import datetime
-from typing import Any, ClassVar
+from typing import Annotated, Any, ClassVar
 from uuid import UUID
 
+from fastapi import Query
 from pydantic import BaseModel
 from sqlalchemy import Select, tuple_
 from sqlalchemy.orm import InstrumentedAttribute, Session
@@ -88,6 +89,10 @@ def keyset_page(
 def escape_like(text: str) -> str:
     """Make user text match literally inside an ``ILIKE`` pattern escaped with a backslash."""
     return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+Offset = Annotated[int, Query(ge=0, le=2**31 - 1)]
+Page = Annotated[int, Query(ge=1, le=(2**31 - 1) // 100)]
 
 
 class OffsetPage(BaseModel):

@@ -95,12 +95,6 @@ def _missing_key(case, response):
     return (case.path_parameters or {}).get("key") == "missing-conformance-key" and response.status_code == 404
 
 
-def _audit_overflow(case, response):
-    return (case.operation.path in {"/api/audit-logs", "/api/workspace-audit-logs"}
-            and int((case.query or {}).get("offset", 0)) > 9223372036854775807
-            and response.status_code == 500)
-
-
 def _setting_nul(case, response):
     return (case.operation.path == "/api/settings/{key}" and case.method == "PUT"
             and isinstance(case.body, dict) and _has_null_text(case.body.get("value"))

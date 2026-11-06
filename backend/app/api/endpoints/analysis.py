@@ -16,6 +16,7 @@ from app.core.quality import (
     normalize_quality_filter,
     parse_quality_filter,
 )
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AnalysisRun, Run, UploadedFile
@@ -202,7 +203,7 @@ def list_analysis_runs(
     file_id: UUID | None = Query(None),
     run_id: UUID | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

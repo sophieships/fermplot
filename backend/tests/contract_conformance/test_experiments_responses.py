@@ -147,12 +147,6 @@ def _custom_validation(case, response):
             and response.json()["detail"].get("code") == VALIDATION_CODES[operation_key(case.operation)])
 
 
-def _offset_overflow(case, response):
-    return (case.operation in LISTS and response.status_code == 500
-            and int((case.query or {}).get("offset", 0)) > 9223372036854775807
-            and response.text == "Internal Server Error")
-
-
 def _nul_search(case, response):
     return (case.operation.definition.raw["operationId"] in {
         "list_response_input_runs", "list_response_input_acquisitions",
@@ -175,8 +169,6 @@ def _malformed_body(case, response):
 
 KNOWN = (
     ("body-schema", _custom_validation),
-    ("server-error", _offset_overflow),
-    ("undeclared-status", _offset_overflow),
     ("server-error", _nul_search),
     ("undeclared-status", _nul_search),
     ("server-error", _nul_event_type),
@@ -251,18 +243,14 @@ def test_pin_response_not_found(operation, response_world):
     check_case(case, client, prepare=partial(_prepare, study=study))
 
 
-@pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
-    strict=True, reason="#1694" if op in DISCOVERY else {
-        "list_experiment_response_jobs": "#1708",
-        "list_experiment_responses": "#1709",
-        "get_experiment_response_history": "#1710",
-    }[op.definition.raw["operationId"]],
-)) for op in LISTS])
+@pytest.mark.parametrize("operation", [registered(op) for op in LISTS])
 def test_pin_response_offset_overflow(operation, response_world):
     study, client = response_world
     case = _minimal_case(operation, study)
     case.query = {"offset": 9223372036854775808}
-    check_case(case, client, prepare=partial(_prepare, study=study))
+    response = check_case(case, client, prepare=partial(_prepare, study=study))
+    assert response.status_code == 422
+    assert response.json()["detail"][0]["loc"] == ["query", "offset"]
 
 
 @pytest.mark.xfail(strict=True, reason="#1670")

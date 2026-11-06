@@ -18,6 +18,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
+from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db, get_scientific_db
 from app.models.domain import ExperimentCompletionScalarPin, ExperimentCompletionSnapshot
@@ -120,7 +121,7 @@ def list_completion_snapshots(
     response: Response,
     experiment_id: UUID,
     limit: int = Query(50, ge=1, le=200),
-    offset: int = Query(0, ge=0),
+    offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
@@ -173,7 +174,7 @@ def get_completion_snapshot(
     experiment_id: UUID,
     snapshot_id: UUID,
     pin_limit: int = Query(50, ge=1, le=200),
-    pin_offset: int = Query(0, ge=0),
+    pin_offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_scientific_db),
 ):
