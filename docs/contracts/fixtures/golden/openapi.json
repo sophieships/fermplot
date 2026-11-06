@@ -10581,8 +10581,8 @@
           "validation_max": {
             "anyOf": [
               {
-                "exclusiveMaximum": 1000000000.0,
-                "exclusiveMinimum": -1000000000.0,
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -10594,8 +10594,8 @@
           "validation_min": {
             "anyOf": [
               {
-                "exclusiveMaximum": 1000000000.0,
-                "exclusiveMinimum": -1000000000.0,
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11880,8 +11880,8 @@
           "validation_max": {
             "anyOf": [
               {
-                "exclusiveMaximum": 1000000000.0,
-                "exclusiveMinimum": -1000000000.0,
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {
@@ -11893,8 +11893,8 @@
           "validation_min": {
             "anyOf": [
               {
-                "exclusiveMaximum": 1000000000.0,
-                "exclusiveMinimum": -1000000000.0,
+                "maximum": 999999999.999999,
+                "minimum": -999999999.999999,
                 "type": "number"
               },
               {

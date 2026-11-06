@@ -30,6 +30,11 @@ def _validate_sub_metric_codes_unique(
     return v
 
 
+# The largest magnitude measurement_types.valid_range_* (Numeric(15, 6)) stores. A float
+# just under 1e9 would round up to 1e9 on insert and overflow, so the bound is this value.
+NUMERIC_15_6_MAX = 999_999_999.999999
+
+
 class SubMetricInput(BaseModel):
     """Sub-metric reference for create/update requests."""
 
@@ -62,8 +67,8 @@ class MetricBase(BaseModel):
     assay_type: Optional[str] = Field(None, max_length=50)
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
-    validation_min: Optional[float] = Field(None, gt=-1e9, lt=1e9)
-    validation_max: Optional[float] = Field(None, gt=-1e9, lt=1e9)
+    validation_min: Optional[float] = Field(None, ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)
+    validation_max: Optional[float] = Field(None, ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)
 
     @field_validator("molar_mass")
     @classmethod
@@ -112,8 +117,8 @@ class MetricUpdate(BaseModel):
     is_timeseries: Optional[bool] = None
     alternative_names: Optional[list[str]] = None
     sub_metrics: Optional[list[SubMetricInput]] = None
-    validation_min: Optional[float] = Field(None, gt=-1e9, lt=1e9)
-    validation_max: Optional[float] = Field(None, gt=-1e9, lt=1e9)
+    validation_min: Optional[float] = Field(None, ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)
+    validation_max: Optional[float] = Field(None, ge=-NUMERIC_15_6_MAX, le=NUMERIC_15_6_MAX)
 
     @field_validator("molar_mass")
     @classmethod

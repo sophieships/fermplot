@@ -14,7 +14,7 @@ from tests.identity_doubles import matches_criterion
 
 @pytest.mark.parametrize("method,path", [("POST", "/api/metrics"), ("PUT", "/api/metrics/glucose")])
 @pytest.mark.parametrize("field", ["validation_min", "validation_max"])
-@pytest.mark.parametrize("value", [-1e10, -1e9, 1e9, 1e10])
+@pytest.mark.parametrize("value", [-1e10, -1e9, -999999999.9999999, 999999999.9999999, 1e9, 1e10])
 def test_metric_numeric_overflow_returns_422(method, path, field, value, api_client, principal_factory):
     client = api_client(principal=principal_factory(platform_roles=["admin"]), lifespan=False)
     response = client.request(method, path, json={"display_name": "Bounded metric", field: value})
