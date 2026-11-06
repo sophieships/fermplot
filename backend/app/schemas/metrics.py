@@ -51,7 +51,7 @@ class MetricBase(BaseModel):
 
     model_config = ConfigDict(populate_by_name=True)
 
-    display_name: str
+    display_name: str = Field(..., max_length=100)
     description: Optional[str] = None
     measurement_category: Optional[MeasurementCategoryType] = None
     default_unit_id: Optional[UUID] = None

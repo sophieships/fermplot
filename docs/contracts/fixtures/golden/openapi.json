@@ -10522,6 +10522,7 @@
             "title": "Description"
           },
           "display_name": {
+            "maxLength": 100,
             "title": "Display Name",
             "type": "string"
           },
@@ -39756,7 +39757,43 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_code_too_long",
+                              "type": "string"
+                            },
+                            "limit": {
+                              "const": 50,
+                              "type": "integer"
+                            },
+                            "loc": {
+                              "items": {
+                                "type": "string"
+                              },
+                              "type": "array"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "limit",
+                            "loc"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },

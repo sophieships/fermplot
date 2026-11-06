@@ -110,6 +110,53 @@ class TestMetricsEndpointsWithMocks:
         monkeypatch.setenv("AUDIT_STRICT", "false")
         self.request = http_request
 
+    @pytest.mark.parametrize(
+        "payload, field",
+        [
+            ({"display_name": "x" * 51, "method": "HPLC"}, "display_name"),
+            ({"display_name": "X", "method": "x" * 50}, "method"),
+            ({"display_name": "X", "basis": "x" * 50}, "basis"),
+            ({
+                "display_name": "",
+                "alternative_names": [],
+                "assay_type": "",
+                "basis": "00000",
+                "default_unit_id": None,
+                "description": None,
+                "is_timeseries": False,
+                "measurement_category": None,
+                "method": "000000000",
+                "wavelength": 4.039784372389151e+213,
+            }, "wavelength"),
+            ({"display_name": "X", "assay_type": "x" * 50}, "assay_type"),
+        ],
+    )
+    def test_create_refuses_long_code_before_insert(
+        self, payload, field, api_client, principal_factory
+    ):
+        db = MagicMock()
+        client = api_client(db=db, principal=principal_factory(platform_roles=["admin"]))
+
+        response = client.post("/api/metrics", json=payload)
+
+        assert response.status_code == 422, response.text
+        assert response.json() == {
+            "detail": {"code": "metric_code_too_long", "limit": 50, "loc": ["body", field]}
+        }
+        db.add.assert_not_called()
+        db.commit.assert_not_called()
+
+    def test_create_refuses_display_name_longer_than_column(self, api_client, principal_factory):
+        client = api_client(db=MagicMock(), principal=principal_factory(platform_roles=["admin"]))
+
+        response = client.post("/api/metrics", json={"display_name": "X" + " " * 100})
+
+        assert response.status_code == 422, response.text
+        error, = response.json()["detail"]
+        assert error["loc"] == ["body", "display_name"]
+        assert error["type"] == "string_too_long"
+        assert error["ctx"] == {"max_length": 100}
+
     def _create_mock_metric(self, code: str = "test_metric", name: str = "Test Metric", **kwargs):
         """Create a mock MeasurementType."""
         metric = MagicMock(spec=MeasurementType)
