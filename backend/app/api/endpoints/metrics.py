@@ -18,11 +18,13 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
+from app.api.refusals import coded_validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.rate_limit import WRITE_LIMIT, limiter
 from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, TargetType
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
@@ -48,6 +50,9 @@ def _slugify_code_part(value: str) -> str:
     """Normalize one code fragment."""
     code = re.sub(r"[^a-z0-9_]+", "_", value.strip().lower())
     return re.sub(r"_+", "_", code).strip("_")
+
+
+CODE_LENGTH = MeasurementType.__table__.c.code.type.length
 
 
 def _generate_code(
@@ -81,6 +86,8 @@ def _generate_code(
     code = "_".join(part for part in code_parts if part)
     if not code:
         raise ValueError("Cannot generate metric code: display_name produced an empty slug")
+    if len(code) > CODE_LENGTH:
+        raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
 
 
@@ -249,6 +256,9 @@ def update_metric_quality_rules(
     response_model=MetricResponse,
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
+    responses=coded_validation_responses(
+        "metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}
+    ),
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)
