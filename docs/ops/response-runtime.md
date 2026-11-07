@@ -108,12 +108,12 @@ List them from inside the running runtime, so the report compares against its id
 
 ```sh
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec response-runtime python -m app.db.stranded_attempts
+  exec response-runtime python -m app.db.stuck_states
 ```
 
-`make db-stranded-attempts STRANDED_ARGS='--boot-id UUID --pid-namespace-inode N'` runs
-the same report from an operator checkout. It reads in a read-only transaction and writes
-nothing. Each listed attempt still holds its workspace slot, and an artifact or preview
+`make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'` runs the same
+report from an operator checkout ([Stuck states](retained-storage.md#stuck-states)). They
+are its `contained_attempt` rows. Each listed attempt still holds its workspace slot, and an artifact or preview
 attempt its preparation admission. No command releases them yet; that needs the old
 namespace's absence proven on the host, which is tracked separately. Do not edit the
 rows by hand.

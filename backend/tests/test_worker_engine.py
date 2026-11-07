@@ -177,6 +177,12 @@ def test_main_runs_the_worker_on_the_worker_engine(
         purges_stopped.append(stopping.wait(5))
 
     monkeypatch.setattr(worker_main, "purge_sessions_until_stopped", _stub_purge)
+    sweeps: list[tuple[object, bool]] = []
+
+    def _stub_sweep(bind, stopping, **_settings):
+        sweeps.append((bind, stopping.wait(5)))
+
+    monkeypatch.setattr(worker_main.reservation_sweep, "run_until_stopped", _stub_sweep)
 
     assert worker_main.main() == 0
     assert fake_engine.disposed is True
@@ -192,6 +198,7 @@ def test_main_runs_the_worker_on_the_worker_engine(
     assert screening_finished.is_set()
     assert not built["thread"].is_alive()
     assert purges_stopped == [True]
+    assert sweeps == [(fake_engine, True)]
     sessions[2].close()
 
 
