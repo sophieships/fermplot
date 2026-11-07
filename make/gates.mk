@@ -30,7 +30,7 @@ metrics-baseline:
 	$(REPO_GATES) metrics tighten
 
 golden-openapi:
-	GOLDEN_UPDATE=1 $(MAKE) test-unit TEST_PATHS=tests/test_openapi_snapshot.py
+	GOLDEN_UPDATE=1 $(MAKE) test-unit TEST_PATHS="tests/test_openapi_snapshot.py tests/test_experiment_actions_golden.py"
 
 golden-exports:
 	GOLDEN_UPDATE=1 $(MAKE) test-integration TEST_PATHS=tests/test_golden_exports.py

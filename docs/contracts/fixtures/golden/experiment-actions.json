@@ -1,0 +1,22 @@
+{
+  "archive": [
+    "active",
+    "completed",
+    "planned"
+  ],
+  "classify_legacy": [
+    "legacy"
+  ],
+  "complete": [
+    "active"
+  ],
+  "reopen": [
+    "completed"
+  ],
+  "restore": [
+    "archived"
+  ],
+  "start": [
+    "planned"
+  ]
+}
