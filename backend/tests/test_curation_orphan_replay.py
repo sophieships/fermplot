@@ -1,0 +1,73 @@
+"""Curation history after a reprocess that orphans, then restores, an action's targets."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import uuid4
+
+import pytest
+
+from app.api.endpoints import upload as upload_endpoint
+from app.db.database import SessionLocal
+from tests.test_curation_reprocess import (
+    SOURCE_CSV,
+    _enqueue_reprocess,
+    _mark_first_glucose_invalid,
+    _measurement_for_source_cell,
+    _run_reprocess,
+    _upload_and_ingest,
+)
+from tests.unit_resolution_support import authorize_ingest_api_key
+
+WITHOUT_GLUCOSE_CSV = "Time (h),OD 600,pH\n0,0.10,7.0\n2,0.25,6.8\n"
+
+
+def _reprocess_with(source_id: str, content: str) -> None:
+    upload_endpoint.resolve_upload_path(f"{source_id}/curation-reprocess.csv").write_text(content)
+    job_id = _enqueue_reprocess(source_id)
+    completed = _run_reprocess()
+    assert (completed.id, completed.status) == (job_id, "completed")
+
+
+def _history_entry(client, monkeypatch, run_id: str, action_id: str) -> dict:
+    api_key = f"curation-history-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, api_key)
+    response = client.get(
+        f"/api/runs/{run_id}/curation-actions",
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 200, response.text
+    return next(entry for entry in response.json()["actions"] if entry["id"] == action_id)
+
+
+@pytest.mark.integration
+def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_returns(
+    requires_postgres,
+    client,
+    monkeypatch,
+    tmp_path: Path,
+):
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = payload["data_source_id"]
+    with SessionLocal() as db:
+        action_id = str(_mark_first_glucose_invalid(db, source_id).id)
+        db.commit()
+
+    entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
+    assert (entry["status"], entry["replay_outcome"]) == ("applied", None)
+
+    _reprocess_with(source_id, WITHOUT_GLUCOSE_CSV)
+    entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
+    assert (entry["status"], entry["replay_outcome"]) == ("applied", "orphaned")
+
+    _reprocess_with(source_id, SOURCE_CSV)
+    entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
+    assert (entry["status"], entry["replay_outcome"]) == ("applied", "replayed")
+    with SessionLocal() as db:
+        restored = _measurement_for_source_cell(
+            db,
+            source_id=source_id,
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        assert restored.quality == "invalid"
