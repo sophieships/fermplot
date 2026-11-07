@@ -76,7 +76,8 @@ supervisor error ends the supervisor after it finalises the attempt as `supervis
 and the runtime restarts it.
 
 Failure codes that retry automatically (at most three attempts): `supervisor_lost`,
-`lease_expired`, `busy_contention`, `catalogue_changed`. Every other code is terminal and
+`lease_expired`, `worker_stopped` (the child was signalled to stop without a cancellation),
+`busy_contention`, `catalogue_changed`. Every other code is terminal and
 needs a new explicit recompute command after the cause is fixed: `authority_revoked`,
 `capability_disabled`, `plan_changed`, `implementation_changed`, `spec_version_stale`,
 `response_retired`, `storage_refused`, `deadline_exceeded`, `sql_deadline_exceeded`,

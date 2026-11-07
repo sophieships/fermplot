@@ -606,3 +606,18 @@ the database clock. With the default 120 s lease and 20 s heartbeat, each missed
 costs about 22 s, so four consecutive missed beats leave the lease live and the fifth
 beat, about 108 s after the last renewal, must renew it. A publication that holds the row
 for its whole 60 s budget misses at most three beats.
+
+## The watchdog leaves a live supervisor's attempt (2026-11-07)
+
+This amends contained execution and the retry list. While the supervisor that claimed a
+response attempt is alive, the watchdog never signals that attempt's child and never
+finalises it, whatever selected the attempt: an expired lease, a deadline, a cancellation
+or an unreleased finish. That supervisor terminates its own child and records the outcome.
+The watchdog finalises such an attempt only once its child has exited. This is the rule the
+artifact and preview paths already followed.
+
+A child that receives a stop signal reports `worker_stopped`, not `cancelled`. A
+cancellation is recorded on the job and attempt, and a job with a cancellation request
+becomes `cancelled` whatever code its attempt reports, so the signal alone never means a
+user cancelled. `worker_stopped` retries like `supervisor_lost` and `lease_expired`, within
+the same three attempts.
