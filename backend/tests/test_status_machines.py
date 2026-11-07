@@ -4,24 +4,26 @@ from itertools import permutations
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 
+from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.run_status import RUN_STATUS
 from app.core.state_machine import MoveRefused
 from app.db.database import SessionLocal, engine
-from app.models.domain import IngestionJob, Run, UploadedFile, Workspace
+from app.models.domain import Experiment, IngestionJob, Run, UploadedFile, Workspace
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
-MACHINES = (RUN_STATUS, INGESTION_JOB, UPLOADED_FILE)
-TABLES = {
-    RUN_STATUS.name: "runs",
-    INGESTION_JOB.name: "ingestion_jobs",
-    UPLOADED_FILE.name: "uploaded_files",
+MACHINES = (RUN_STATUS, INGESTION_JOB, UPLOADED_FILE, EXPERIMENT_STATUS)
+MODELS = {
+    RUN_STATUS.name: Run,
+    INGESTION_JOB.name: IngestionJob,
+    UPLOADED_FILE.name: UploadedFile,
+    EXPERIMENT_STATUS.name: Experiment,
 }
-MODELS = {RUN_STATUS.name: Run, INGESTION_JOB.name: IngestionJob, UPLOADED_FILE.name: UploadedFile}
+TABLES = {name: model.__tablename__ for name, model in MODELS.items()}
 CASES = [
     pytest.param(machine, source, target, id=f"{machine.name}:{source}->{target}")
     for machine in MACHINES
@@ -76,8 +78,27 @@ def _job(connection, workspace_id, status: str):
     ).scalar_one()
 
 
+def _experiment(connection, workspace_id, status: str):
+    return connection.execute(
+        text(
+            "INSERT INTO experiments (workspace_id, name, status, legacy_status) "
+            "VALUES (:workspace_id, 'machine probe', :status, :legacy) RETURNING id"
+        ),
+        {
+            "workspace_id": workspace_id,
+            "status": status,
+            "legacy": "prototype" if status == "legacy" else None,
+        },
+    ).scalar_one()
+
+
 def _insert(machine, connection, workspace_id, status: str):
-    insert = {RUN_STATUS.name: _run, INGESTION_JOB.name: _job, UPLOADED_FILE.name: _upload}
+    insert = {
+        RUN_STATUS.name: _run,
+        INGESTION_JOB.name: _job,
+        UPLOADED_FILE.name: _upload,
+        EXPERIMENT_STATUS.name: _experiment,
+    }
     return insert[machine.name](connection, workspace_id, status)
 
 
@@ -95,14 +116,19 @@ def test_the_database_commits_listed_moves_and_refuses_the_rest(
     with engine.begin() as connection:
         row_id = _insert(machine, connection, workspace_id, source)
 
-    move = text(f"UPDATE {TABLES[machine.name]} SET status = :target WHERE id = :id")
-    listed = machine.move(source, target) is not None
+    model = MODELS[machine.name]
+    declared = machine.move(source, target)
+    companions = (
+        {name: compute(model) for name, compute in declared.sets.items()} if declared else {}
+    )
+    move = update(model).where(model.id == row_id).values(status=target, **companions)
+    listed = declared is not None
     if listed:
         with engine.begin() as connection:
-            connection.execute(move, {"target": target, "id": row_id})
+            connection.execute(move)
     else:
         with pytest.raises(IntegrityError), engine.begin() as connection:
-            connection.execute(move, {"target": target, "id": row_id})
+            connection.execute(move)
 
     assert _stored(machine, row_id) == (target if listed else source)
 
@@ -128,9 +154,13 @@ def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(
         row_id = _insert(machine, connection, workspace_id, source)
 
     with SessionLocal() as db:
-        row = db.get(MODELS[machine.name], row_id)
-        if machine.move(source, target) is not None:
+        model = MODELS[machine.name]
+        row = db.get(model, row_id)
+        declared = machine.move(source, target)
+        if declared is not None:
             row.status = target
+            for name, compute in declared.sets.items():
+                setattr(row, name, compute(model))
             db.commit()
             assert _stored(machine, row_id) == target
         else:
