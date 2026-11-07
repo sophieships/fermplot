@@ -19,10 +19,13 @@ from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_account_pr
 from app.core.emails import normalize_email
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
+from app.services.audit_context import AuditContext
+from app.services.delegated_credentials import USER_DEACTIVATED, revoke_ended_credentials
 from app.services.sessions import REASON_DEACTIVATED, revoke_all_sessions_for_user
 from app.services.users import lock_user
 
 DEMO_DISPLAY_NAME = "Demo visitor"
+DEACTIVATION_ACTOR = "ensure_demo_user --deactivate"
 
 
 class DemoUserError(RuntimeError):
@@ -114,7 +117,7 @@ def ensure_demo_user(
 
 
 def deactivate_demo_user(db: Session, *, email: str) -> int:
-    """Deactivate the demo account, revoke every session it holds, and commit.
+    """Deactivate the demo account, revoke every session and credential it holds, and commit.
 
     Returns:
         How many live sessions were revoked.
@@ -132,6 +135,12 @@ def deactivate_demo_user(db: Session, *, email: str) -> int:
         raise DemoUserError(f"No account holds {normalized}.")
     user.is_active = False
     revoked = revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+    revoke_ended_credentials(
+        db,
+        audit=AuditContext(actor_name=DEACTIVATION_ACTOR, source="system"),
+        reason=USER_DEACTIVATED,
+        user_id=user.id,
+    )
     db.commit()
     return revoked
 

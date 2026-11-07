@@ -60,6 +60,7 @@ def access_world(series_study, authed_client, ids, monkeypatch):
         return response.json()["credential"]["id"]
 
     return SimpleNamespace(client=client, headers=headers, engine=series_study.engine, identifiers=ids(series_study),
+                           admin_id=admin.id,
                            target_user=target_user, target_request=target_request,
                            target_token=target_token)
 
@@ -152,6 +153,8 @@ def test_users_access(operation, access_world):
             case.path_parameters["request_id"] = str(target_request())
         if "token_id" in (case.path_parameters or {}):
             case.path_parameters["token_id"] = str(target_token())
+            if "user_id" in case.path_parameters:
+                case.path_parameters["user_id"] = str(access_world.admin_id)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))

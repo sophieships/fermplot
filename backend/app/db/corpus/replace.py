@@ -28,6 +28,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.audit_context import AuditContext
+from app.services.delegated_credentials import WORKSPACE_ARCHIVED, revoke_ended_credentials
 from app.services.retained_storage_operations import grant_default_workspace_budget
 
 ARCHIVED_STATUS = "archived"
@@ -104,9 +105,10 @@ def retire_for_replacement(
     ``corpus_name`` or the ledger already has ``corpus_fingerprint``: a plain load or
     resume applies. Otherwise, in one transaction, the workspace is renamed to
     ``<slug>-retired-<YYYYMMDD>`` (``-2``, ``-3`` and so on for a later replacement the
-    same day) and archived, a new active workspace takes its slug
-    and name, every active membership is copied to it and deactivated on the old one,
-    and the deployment's default retained allowance is granted to it.
+    same day) and archived with every credential delegated in it revoked, a new active
+    workspace takes its slug and name, every active membership is copied to it and
+    deactivated on the old one, and the deployment's default retained allowance is
+    granted to it.
 
     Raises:
         CorpusReplacementRefused: If the workspace holds runs outside its corpus
@@ -202,6 +204,8 @@ def retire_for_replacement(
         db.rollback()
         return retirement
 
+    audit = AuditContext(actor_name=actor, source="system")
+    revoke_ended_credentials(db, audit=audit, reason=WORKSPACE_ARCHIVED, workspace_id=locked.id)
     locked.slug = retirement.retired_slug
     locked.name = retirement.retired_name
     locked.status = ARCHIVED_STATUS
@@ -220,9 +224,7 @@ def retire_for_replacement(
             )
         )
         membership.is_active = False
-    grant_default_workspace_budget(
-        db, AuditContext(actor_name=actor, source="system"), replacement.id
-    )
+    grant_default_workspace_budget(db, audit, replacement.id)
     db.commit()
     return WorkspaceRetirement(
         **{**retirement.__dict__, "replacement_workspace_id": replacement.id}

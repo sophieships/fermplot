@@ -46490,6 +46490,95 @@
         ]
       }
     },
+    "/api/users/{user_id}/api-tokens/{token_id}/revoke": {
+      "post": {
+        "description": "Revoke one of an account's delegated credentials in any workspace.\n\nRevoking a revoked credential changes nothing and answers it as it stands.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``not_found`` when the account holds no\n        credential with this id.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "operationId": "revoke_user_api_token_api_users__user_id__api_tokens__token_id__revoke_post",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "User Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegatedCredentialSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "The account holds no credential with this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Revoke User Api Token",
+        "tags": [
+          "users"
+        ]
+      }
+    },
     "/api/users/{user_id}/invite": {
       "post": {
         "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
@@ -46735,6 +46824,101 @@
         "summary": "Revoke User Membership",
         "tags": [
           "users"
+        ]
+      }
+    },
+    "/api/workspace-api-tokens/{token_id}/revoke": {
+      "post": {
+        "description": "Revoke any member's credential in the active workspace; a repeat replays it.\n\nNot gated on ``agent_access``: a credential an admin could not revoke while the\ncapability is off would authenticate again once it is on.",
+        "operationId": "revoke_workspace_api_token",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "token_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Token Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DelegatedCredentialSummary"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No credential in the active workspace has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Post Workspace Api Token Revocation",
+        "tags": [
+          "api-tokens"
         ]
       }
     },

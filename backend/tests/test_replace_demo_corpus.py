@@ -4,18 +4,21 @@ from __future__ import annotations
 
 import io
 import os
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import sessionmaker
 
+from app.core.digests import sha256_hex, short_fingerprint
 from app.db.corpus.loader import load_corpus
 from app.db.load_demo_corpus import DemoCorpusLoadError, load_demo_corpus
 from app.models.domain import (
+    AuditLog,
     CorpusLoad,
     DataSource,
+    DelegatedCredential,
     Role,
     Run,
     User,
@@ -287,3 +290,38 @@ def test_replace_with_the_same_corpus_resumes_in_place(session, tmp_path):
     assert session.scalar(select(Workspace.status).where(Workspace.id == workspace.id)) == (
         "active"
     )
+
+
+@pytest.mark.integration
+def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(session, tmp_path):
+    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+    digest = sha256_hex(b"fp_retired-workspace-credential")
+    credential = DelegatedCredential(
+        id=uuid4(),
+        workspace_id=old_id,
+        user_id=viewer_id,
+        name="retired agent",
+        secret_hash=digest,
+        fingerprint=short_fingerprint(digest.encode()),
+        role_ceiling="viewer",
+        resource_mode="workspace",
+        expires_at=datetime.now(UTC) + timedelta(days=30),
+    )
+    session.add(credential)
+    session.commit()
+
+    _replace(session, tmp_path, retire_user_content=True)
+
+    session.expire_all()
+    revoked = session.get(DelegatedCredential, credential.id)
+    assert revoked.revoked_at is not None
+    assert revoked.revoked_reason == "workspace_archived"
+    audited = session.scalars(
+        select(AuditLog).where(
+            AuditLog.target_type == "delegated_credential",
+            AuditLog.target_id == str(credential.id),
+        )
+    ).all()
+    assert [(row.actor, row.workspace_id, row.after_json["revoked_reason"]) for row in audited] == [
+        ("replacement", old_id, "workspace_archived")
+    ]
