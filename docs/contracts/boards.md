@@ -173,3 +173,20 @@ reverse transition is refused at the database boundary. Detaching a manual item 
 They carry no workspace row and are identical for every caller, so they are classified
 `global` / `authenticated_global` rather than workspace-scoped, matching
 `GET /api/artifact-kinds`.
+
+## Archived artifacts on a board (2026-11-07)
+
+A board write never newly places an archived artifact. `POST /api/boards` and `PUT
+/api/boards/{id}` refuse an item whose artifact is archived with
+`409 {"code": "artifact_archived", "item_key": ...}`, the code an archived artifact's own
+commands already answer, and nothing is written. Resolution share-locks every artifact the
+document names, so an archive that commits first is seen and refused, and one that
+commits second waits for the board write.
+
+Archiving an artifact that a board already places is not refused, and the item stays.
+The artifacts contract already lets a narrative cite archived evidence and reports it as
+`citation_removed`, and a citation can only name an item on the same board, so that item
+has to survive the archive. A `PUT` that keeps such an item under its key and artifact is
+accepted. Publication names it with `409 publication_artifact_archived` and its
+`item_key` ([report publication](report-publication.md)); the author removes the item,
+and rebinds any narrative that cites it, before publishing.

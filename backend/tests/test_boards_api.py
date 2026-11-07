@@ -19,6 +19,7 @@ from app.models.domain import (
 )
 from app.services.run_data_revisions import bump_run_data_revisions
 from tests.artifact_fixtures import (
+    _archive_artifact,
     _created_artifact,
     _detail,
     _kpi_spec,
@@ -734,3 +735,32 @@ def test_one_revision_adds_a_narrative_ahead_of_the_evidence_it_cites(artifact_s
             "state": "current",
         }
     ]
+
+
+def test_a_board_refuses_to_place_an_archived_artifact_and_names_the_item(series_study):
+    chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    kept_id = _created_artifact(series_study, _timeseries_spec(series_study))
+    created = _create_board(
+        series_study, title="Review", mode="grid", items=[_item("kept", kept_id)]
+    )
+    assert created.status_code == 201, created.text
+    board_id = created.json()["result"]["id"]
+    _archive_artifact(series_study, chart_id)
+    etag = _etag(series_study, board_id)
+
+    refused_create = _create_board(
+        series_study, title="New", mode="grid", items=[_item("chart", chart_id)]
+    )
+    refused_put = _put(
+        series_study,
+        board_id,
+        {"title": "Review", "mode": "grid", "items": [_item("kept", kept_id), _item("chart", chart_id)]},
+    )
+
+    for refused in (refused_create, refused_put):
+        assert refused.status_code == 409, refused.text
+        assert refused.json()["detail"] == {"code": "artifact_archived", "item_key": "chart"}
+    assert _etag(series_study, board_id) == etag
+    assert [item["item_key"] for item in _board_detail(series_study, board_id)["items"]] == ["kept"]
+    with Session(series_study.engine) as db:
+        assert db.query(Board).count() == 1

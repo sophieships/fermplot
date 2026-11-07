@@ -375,9 +375,10 @@ def resolve_document(
     shown = {}
     for item in document.items:
         artifact = db.scalar(
-            select(Artifact).where(
-                Artifact.id == item.artifact_id, Artifact.workspace_id == workspace_id
-            )
+            select(Artifact)
+            .where(Artifact.id == item.artifact_id, Artifact.workspace_id == workspace_id)
+            .with_for_update(read=True)
+            .execution_options(populate_existing=True)
         )
         if artifact is None:
             raise workspace_not_found()
@@ -417,6 +418,26 @@ def resolve_document(
             )
         )
     return resolved
+
+
+def _refuse_archived_placements(
+    resolved: list[ResolvedItem], kept: dict[str, UUID] | None = None
+) -> None:
+    """Refuse an item that newly places an archived artifact, naming that item.
+
+    An item that keeps its key and its artifact stays placed after the artifact is
+    archived, because a narrative may still cite it; publication names it instead.
+
+    Raises:
+        HTTPException: 409 ``artifact_archived`` with the item key.
+    """
+    kept = kept or {}
+    for item in resolved:
+        key = item.write.item_key
+        if item.artifact.state == "archived" and kept.get(key) != item.artifact.id:
+            raise HTTPException(
+                409, detail={"code": "artifact_archived", "item_key": key}, headers=NO_STORE
+            )
 
 
 def _new_item(
@@ -553,6 +574,7 @@ def create_board_command(
 ) -> CommandResult:
     """Create a draft board from a submitted document."""
     resolved = resolve_document(db, context.workspace_id, document)
+    _refuse_archived_placements(resolved)
     board = create_board(db, context, document, resolved)
     return CommandResult(
         status_code=201,
@@ -588,6 +610,9 @@ def update_board(
     """
     resolved = resolve_document(db, context.workspace_id, document)
     stored = {item.item_key: item for item in _read_items(db, board.id)}
+    _refuse_archived_placements(
+        resolved, {key: row.artifact_id for key, row in stored.items()}
+    )
     submitted = {item.write.item_key: item for item in resolved}
     retained = {
         key: row

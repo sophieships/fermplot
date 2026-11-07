@@ -27,7 +27,7 @@ from app.schemas.report_publication import PublicationManifest, manifest_digest
 from app.core.digests import payload_digest
 from app.services.run_data_revisions import bump_run_data_revisions
 
-from tests.artifact_fixtures import _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
+from tests.artifact_fixtures import _archive_artifact, _kpi_spec, _markdown_spec, _table_spec, _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
 from tests.report_publication_fixtures import (
     ACKNOWLEDGED,
@@ -141,15 +141,7 @@ def test_later_changes_never_move_old_pins(study):
     with Session(study.engine) as db:
         bump_run_data_revisions(db, workspace_id=DEVELOPMENT_SANDBOX_ID, run_ids=[study.run_ids[0]])
         db.commit()
-    kpi_id = items[2]["artifact_id"]
-    archived = study.client.post(
-        f"/api/artifacts/{kpi_id}/archive",
-        headers={
-            "Idempotency-Key": str(uuid4()),
-            "If-Match": study.client.get(f"/api/artifacts/{kpi_id}").headers["ETag"],
-        },
-    )
-    assert archived.status_code == 200, archived.text
+    _archive_artifact(study, items[2]["artifact_id"])
 
     after = _detail(study, publication_id)
     assert after["manifest"] == before["manifest"]
@@ -619,3 +611,19 @@ def test_revoked_membership_after_route_authorization_prevents_publication(study
     refused = _publish(study, items)
     assert refused.status_code == 404, refused.text
     assert _counts(study.engine) == (0, 0, 0)
+
+
+def test_an_artifact_archived_after_placement_stays_on_the_board_and_publication_names_it(study):
+    items = _document(study)
+    _place(study, items)
+    _archive_artifact(study, items[2]["artifact_id"])
+
+    _place(study, items, title="Titer study, revised")
+    refused = _publish(study, items, title="Titer study, revised")
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"] == {"code": "publication_artifact_archived", "item_key": "kpi"}
+    assert _counts(study.engine) == (0, 0, 0)
+
+    _place(study, [item for item in items if item["item_key"] != "kpi"])
+    published = _publish(study, [item for item in items if item["item_key"] != "kpi"])
+    assert published.status_code == 201, published.text
