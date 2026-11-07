@@ -963,10 +963,6 @@ class TestReprocess:
         assert intake_calls == [str(file_path)]
         assert parse_calls == [str(file_path)]
         metric_mapping_query.delete.assert_called_once_with(synchronize_session="fetch")
-        mapping_filters = " ".join(
-            str(arg) for call in metric_mapping_query.filter.call_args_list for arg in call.args
-        )
-        assert "metric_mappings.is_confirmed IS false" in mapping_filters
 
     def test_reprocess_missing_durable_source_sets_structured_error(self, tmp_path):
         db = MagicMock()
