@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { authAPI } from '@/lib/api/endpoints/auth';
 import { APIError } from '@/lib/api/errors';
@@ -19,6 +19,7 @@ vi.mock('@/providers/auth-provider', () => ({
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
 const principal = principalFixture();
+const preview = { email: 'ada@example.com', display_name: 'Ada' };
 
 const STRONG = 'a-perfectly-long-password';
 const setPasswords = (password: string) =>
@@ -29,10 +30,7 @@ describe('ResetPasswordForm', () => {
     vi.clearAllMocks();
     navigation.search = 'token=abc.def';
     mockCurrentUser();
-    vi.mocked(authAPI.passwordResetPreview).mockResolvedValue({
-      email: 'ada@example.com',
-      display_name: 'Ada',
-    });
+    vi.mocked(authAPI.passwordResetPreview).mockResolvedValue(preview);
   });
 
   afterEach(() => {
@@ -64,5 +62,27 @@ describe('ResetPasswordForm', () => {
       '/forgot-password'
     );
     expect(screen.getByRole('link', { name: 'Back to sign in' })).toHaveAttribute('href', '/login');
+  });
+
+  it('checks the link again from the unavailable state and then shows the form', async () => {
+    vi.mocked(authAPI.passwordResetPreview)
+      .mockRejectedValueOnce(new APIError(503, 'Service Unavailable'))
+      .mockResolvedValue(preview);
+    render(<ResetPasswordForm />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Try again' }));
+
+    expect(await screen.findByText('Choose a new password, Ada')).toBeInTheDocument();
+    expect(authAPI.passwordResetPreview).toHaveBeenCalledTimes(2);
+  });
+
+  it('offers sign-in from the unavailable state', async () => {
+    vi.mocked(authAPI.passwordResetPreview).mockRejectedValue(new TypeError('Failed to fetch'));
+    render(<ResetPasswordForm />);
+
+    expect(await screen.findByRole('link', { name: 'Back to sign in' })).toHaveAttribute(
+      'href',
+      '/login'
+    );
   });
 });

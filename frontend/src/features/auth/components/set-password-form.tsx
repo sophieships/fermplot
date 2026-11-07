@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { type FormEvent, type ReactNode, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/button';
@@ -72,6 +73,7 @@ export function SetPasswordForm({
   const token = searchParams.get('token') ?? '';
 
   const [state, setState] = useState<TokenState>({ kind: 'checking' });
+  const [attempt, setAttempt] = useState(0);
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +101,7 @@ export function SetPasswordForm({
     return () => {
       cancelled = true;
     };
-  }, [token, preview]);
+  }, [token, preview, attempt]);
 
   const handleSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -136,26 +138,34 @@ export function SetPasswordForm({
       </Card>
     );
   }
-  if (state.kind === 'invalid') {
+  if (state.kind === 'invalid' || state.kind === 'unavailable') {
+    const invalid = state.kind === 'invalid';
     return (
       <Card>
         <CardHeader>
-          <CardTitle>{copy.invalidTitle}</CardTitle>
-          <CardDescription>{copy.invalidMessage}</CardDescription>
+          <CardTitle>{invalid ? copy.invalidTitle : 'Could not check your link'}</CardTitle>
+          {invalid ? <CardDescription>{copy.invalidMessage}</CardDescription> : null}
         </CardHeader>
-        <CardFooter className="flex flex-col gap-3">{invalidActions}</CardFooter>
-      </Card>
-    );
-  }
-  if (state.kind === 'unavailable') {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle>Could not check your link</CardTitle>
-          <CardDescription>
-            fermPlot is not reachable right now. Try the link again shortly.
-          </CardDescription>
-        </CardHeader>
+        <CardFooter className="flex flex-col gap-3">
+          {invalid ? (
+            invalidActions
+          ) : (
+            <>
+              <Button
+                className="w-full"
+                onClick={() => {
+                  setState({ kind: 'checking' });
+                  setAttempt((count) => count + 1);
+                }}
+              >
+                Try again
+              </Button>
+              <Button asChild variant="outline" className="w-full">
+                <Link href="/login">Back to sign in</Link>
+              </Button>
+            </>
+          )}
+        </CardFooter>
       </Card>
     );
   }
