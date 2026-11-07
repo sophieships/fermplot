@@ -88,20 +88,11 @@ def apply_transition(experiment: Experiment, body: dict, now: datetime) -> tuple
             after["archived_from_status"] = experiment.archived_from_status
     elif action == "complete":
         experiment.status = ExperimentStatus.COMPLETED
-    if completes(body):
         before["completed_at"] = _iso(experiment.completed_at)
         experiment.completed_at = now
         after["completed_at"] = now.isoformat()
     after["status"] = experiment.status
     return before, after
-
-
-def completes(body: dict) -> bool:
-    """Whether a lifecycle command records a completion milestone."""
-    return body["action"] == "complete" or (
-        body["action"] == "classify_legacy"
-        and ExperimentStatus.COMPLETED in (body["target_status"], body["archived_from_status"])
-    )
 
 
 def _record_completion(
@@ -159,7 +150,7 @@ def transition_experiment(
     change_id = uuid4()
     before, after = apply_transition(experiment, body, datetime.now(timezone.utc))
     experiment.record_revision += 1
-    if completes(body):
+    if body["action"] == "complete":
         after.update(_record_completion(db, context, experiment, body, change_id))
     record_experiment_change(
         db, context, experiment, before, after, change_id=change_id, reason=body.get("reason")

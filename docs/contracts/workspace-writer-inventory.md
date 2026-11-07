@@ -1176,9 +1176,10 @@ audit row in the credential's workspace, gain these writers beside the holder's
 `docs/contracts/delegated-credentials.md`, "Lost authority revokes, and admins revoke
 (2026-11-06)", holds the rules and refusals.
 
-## Legacy classification records completion (2026-11-07)
+## Lifecycle moves through one table (2026-11-07)
 
-Classifying a legacy study as completed, or as archived from completed, publishes a
-completion snapshot with its change, audit and receipt, as `complete` does
-(`study-planning.md`, "Lifecycle moves through one table"). Binding and moving a run into
-a planned study start it through the same transition helper as `start`.
+Classifying a legacy study as archived records `archived_from_status` with its one change,
+audit row and receipt, and invents no milestone time (`study-planning.md`, "Lifecycle
+moves through one table"). Binding and moving a run into a planned study start it through
+the same transition helper as `start`, inside the binding's one change, audit row and
+receipt.

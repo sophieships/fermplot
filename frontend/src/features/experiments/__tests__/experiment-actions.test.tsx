@@ -247,7 +247,7 @@ it('classifies a legacy archive with the status it restores to', async () => {
   await user.selectOptions(screen.getByLabelText('Historical state'), 'archived');
   expect(screen.queryByLabelText('Conclusion')).toBeNull();
   await user.selectOptions(screen.getByLabelText('Restores to'), 'completed');
-  await user.type(screen.getByLabelText('Conclusion'), 'Feed B won');
+  expect(screen.queryByLabelText('Conclusion')).toBeNull();
   await user.type(screen.getByLabelText('Reason'), 'Archive reviewed');
   await user.click(screen.getByRole('button', { name: 'Classify experiment' }));
   await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
@@ -256,7 +256,6 @@ it('classifies a legacy archive with the status it restores to', async () => {
     reason: 'Archive reviewed',
     target_status: 'archived',
     archived_from_status: 'completed',
-    conclusion: 'Feed B won',
   });
 });
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {

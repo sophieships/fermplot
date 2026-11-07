@@ -89,55 +89,31 @@ def _classify(client, experiment_id, target, **fields):
     })
 
 
-_CONCLUDED = {"conclusion": "Historical outcome", "acknowledge_incomplete": True}
-
-
-@pytest.mark.parametrize(
-    "prior, fields",
-    [("planned", {}), ("active", {}), ("completed", _CONCLUDED)],
-)
-def test_a_legacy_study_classified_as_archived_restores_to_its_recorded_status(
-    planning, prior, fields
-):
+@pytest.mark.parametrize("prior", ["planned", "active", "completed"])
+def test_a_legacy_study_classified_as_archived_restores_to_its_recorded_status(planning, prior):
     client, engine, actor = planning
     _planning_role(engine, actor, "admin")
     legacy_id = _legacy_with_home_run(engine)
-    classified = _classify(client, legacy_id, "archived", archived_from_status=prior, **fields)
+    classified = _classify(client, legacy_id, "archived", archived_from_status=prior)
     assert classified.status_code == 200, classified.text
     archived = client.get(f"/api/experiments/{legacy_id}").json()
     assert (archived["status"], archived["archived_from_status"]) == ("archived", prior)
-    snapshots = client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()
-    assert snapshots["total"] == (prior == "completed")
-    assert (archived["completed_at"] is not None) == (prior == "completed")
     restored = _transition(client, legacy_id, {"action": "restore", "reason": "Back in use"})
     assert restored.status_code == 200, restored.text
-    assert client.get(f"/api/experiments/{legacy_id}").json()["status"] == prior
-
-
-def test_a_legacy_study_classified_as_completed_records_its_completion(planning):
-    client, engine, actor = planning
-    _planning_role(engine, actor, "admin")
-    legacy_id = _legacy_with_home_run(engine)
-    classified = _classify(client, legacy_id, "completed", **_CONCLUDED)
-    assert classified.status_code == 200, classified.text
-    completed = client.get(f"/api/experiments/{legacy_id}").json()
-    assert completed["status"] == "completed" and completed["completed_at"] is not None
+    study = client.get(f"/api/experiments/{legacy_id}").json()
+    assert study["status"] == prior
+    assert (study["archived_at"], study["completed_at"], study["started_at"]) == (None, None, None)
     snapshots = client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()
-    assert snapshots["total"] == 1
-    snapshot = snapshots["snapshots"][0]
-    assert snapshot["conclusion"] == "Historical outcome"
-    assert snapshot["reason"] == "Historical record reviewed"
-    assert snapshot["record_revision"] == completed["record_revision"]
+    assert snapshots["total"] == 0
 
 
 @pytest.mark.parametrize(
     "target, fields",
     [
         ("archived", {}),
-        ("completed", {}),
-        ("archived", {"archived_from_status": "completed"}),
         ("active", {"archived_from_status": "planned"}),
-        ("planned", {"conclusion": "Not a completion"}),
+        ("completed", {"conclusion": "Not taken"}),
+        ("archived", {"archived_from_status": "completed", "acknowledge_incomplete": True}),
     ],
 )
 def test_classification_refuses_fields_its_target_does_not_take(planning, target, fields):

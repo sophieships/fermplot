@@ -40,7 +40,7 @@ const descriptions: Partial<Record<TransitionAction, string>> = {
   complete: 'Completing fixes a record of this experiment.',
   reopen: 'Existing conclusions and completion milestones remain unchanged.',
   archive: 'The design, runs and history are retained.',
-  classify_legacy: 'A completed classification records a completion milestone dated now.',
+  classify_legacy: 'This does not invent start times, results or a completion milestone.',
 };
 function TransitionDialog({
   experiment,
@@ -61,10 +61,6 @@ function TransitionDialog({
   const [classification, setClassification] = useState(''),
     [restoreAs, setRestoreAs] = useState(''),
     [restoreTo, setRestoreTo] = useState('');
-  const completing =
-    action === 'complete' ||
-    (action === 'classify_legacy' &&
-      (classification === 'completed' || (classification === 'archived' && restoreTo === 'completed')));
   const command = useExperimentAction<ExperimentTransition>({
     allowed,
     write: (body, key, revisions, signal) =>
@@ -86,7 +82,7 @@ function TransitionDialog({
   }
   async function save() {
     if (!allowed) return;
-    if (completing && incomplete && !acknowledged) {
+    if (action === 'complete' && incomplete && !acknowledged) {
       command.localError('Acknowledge the incomplete response evidence listed above.');
       return;
     }
@@ -105,8 +101,6 @@ function TransitionDialog({
                 reason,
                 target_status: classification,
                 ...(classification === 'archived' ? { archived_from_status: restoreTo } : {}),
-                ...(completing ? { conclusion } : {}),
-                ...(completing && acknowledged ? { acknowledge_incomplete: true } : {}),
               }
             : action === 'restore'
               ? {
@@ -159,7 +153,7 @@ function TransitionDialog({
               onRetry={() => void capabilities.refresh()}
             />
             <fieldset disabled={command.busy || Boolean(command.pending)} className="space-y-4">
-              {completing && (
+              {action === 'complete' && (
                 <>
                   <div className="space-y-1">
                     <Label htmlFor="study-conclusion">Conclusion</Label>

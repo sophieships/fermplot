@@ -139,11 +139,9 @@ Completion refuses a study with no non-archived home run (409
 and shows that refusal.
 
 Classifying a legacy study as `archived` names `archived_from_status` (planned, active or
-completed), and restore returns it there. Classifying it as `completed`, or as archived
-from completed, requires a conclusion and publishes a completion snapshot under the
-acknowledgment rule of `complete`, with `completed_at` set to the classification time.
-This replaces the 2026-09-05 rule that historical classification never records a
-completion milestone.
+completed), and restore returns it there. The classification still invents no milestone
+time: `archived_at`, `started_at` and `completed_at` stay unset and no completion snapshot
+is taken.
 
 Planned and active are the only editable states. The experiment read carries this as
 `editable`, and every writer that refuses an edit to a closed study uses one predicate.

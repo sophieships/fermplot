@@ -4313,13 +4313,8 @@
       },
       "ClassifyLegacyExperiment": {
         "additionalProperties": false,
-        "description": "Classify an imported lifecycle; a completed one records its completion as of now.",
+        "description": "Classify an imported lifecycle explicitly without inventing a milestone time.",
         "properties": {
-          "acknowledge_incomplete": {
-            "default": false,
-            "title": "Acknowledge Incomplete",
-            "type": "boolean"
-          },
           "action": {
             "const": "classify_legacy",
             "title": "Action",
@@ -4340,19 +4335,6 @@
               }
             ],
             "title": "Archived From Status"
-          },
-          "conclusion": {
-            "anyOf": [
-              {
-                "maxLength": 20000,
-                "minLength": 1,
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conclusion"
           },
           "reason": {
             "maxLength": 2000,

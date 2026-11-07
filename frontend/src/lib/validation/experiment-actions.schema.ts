@@ -14,13 +14,12 @@ import {
 import { BoundUnitCreateSchema } from './experiment-membership.schema';
 
 const ReasonSchema = z.string().trim().min(1, 'Enter a reason.').max(2000);
-const ConclusionSchema = z.string().trim().min(1, 'Enter a conclusion.').max(20000);
 export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('start') }).strict(),
   z
     .object({
       action: z.literal('complete'),
-      conclusion: ConclusionSchema,
+      conclusion: z.string().trim().min(1, 'Enter a conclusion.').max(20000),
       acknowledge_incomplete: z.literal(true).optional(),
       reason: ReasonSchema.optional(),
     })
@@ -40,8 +39,6 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
       reason: ReasonSchema,
       target_status: z.enum(['planned', 'active', 'completed', 'archived']),
       archived_from_status: z.enum(['planned', 'active', 'completed']).optional(),
-      conclusion: ConclusionSchema.optional(),
-      acknowledge_incomplete: z.literal(true).optional(),
     })
     .strict(),
 ]);
