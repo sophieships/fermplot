@@ -227,8 +227,37 @@ it('completes on a conclusion alone while the server raises no incomplete eviden
     '1',
     expect.objectContaining({ signal: expect.any(AbortSignal) })
   );
-  expect(transitionAvailable({ ...experiment, run_count: 0 }, 'complete')).toBe(false);
   expect(transitionAvailable({ ...experiment, status: 'completed' }, 'reopen')).toBe(true);
+});
+it('offers completion without runs and shows the server refusal', async () => {
+  vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(
+    new APIError(409, 'Conflict', { detail: { code: 'completion_requires_home_execution' } })
+  );
+  renderWithProviders(<ExperimentLifecycle experiment={{ ...experiment, run_count: 0 }} />);
+  const user = await chooseLifecycle('Complete experiment');
+  await user.type(screen.getByLabelText('Conclusion'), 'Nothing ran');
+  await user.click(screen.getByRole('button', { name: 'Complete experiment' }));
+  expect(await screen.findByText(/needs at least one run that is not archived/)).toBeInTheDocument();
+});
+it('classifies a legacy archive with the status it restores to', async () => {
+  const legacy = { ...experiment, status: 'legacy' as const, legacy_status: 'old', editable: false };
+  vi.mocked(experimentsAPI.get).mockResolvedValue(legacy);
+  renderWithProviders(<ExperimentLifecycle experiment={legacy} />);
+  const user = await chooseLifecycle('Classify experiment');
+  await user.selectOptions(screen.getByLabelText('Historical state'), 'archived');
+  expect(screen.queryByLabelText('Conclusion')).toBeNull();
+  await user.selectOptions(screen.getByLabelText('Restores to'), 'completed');
+  await user.type(screen.getByLabelText('Conclusion'), 'Feed B won');
+  await user.type(screen.getByLabelText('Reason'), 'Archive reviewed');
+  await user.click(screen.getByRole('button', { name: 'Classify experiment' }));
+  await waitFor(() => expect(experimentActionsAPI.transition).toHaveBeenCalledTimes(1));
+  expect(vi.mocked(experimentActionsAPI.transition).mock.calls[0][1]).toEqual({
+    action: 'classify_legacy',
+    reason: 'Archive reviewed',
+    target_status: 'archived',
+    archived_from_status: 'completed',
+    conclusion: 'Feed B won',
+  });
 });
 it('names every refused reason and resubmits only after an explicit acknowledgement', async () => {
   vi.mocked(experimentActionsAPI.transition).mockRejectedValueOnce(

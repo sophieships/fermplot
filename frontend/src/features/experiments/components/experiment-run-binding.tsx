@@ -121,7 +121,7 @@ export function ExperimentRunBinding({
   const latest = command.latest?.data;
   const canAccept =
     !readOnlyReason &&
-    Boolean(latest && ['planned', 'active'].includes(latest.experiment.status)) &&
+    Boolean(latest?.experiment.editable) &&
     drafts.every((row) => {
       const current = latest?.runs.find((item) => item.run.id === row.run.id);
       return (

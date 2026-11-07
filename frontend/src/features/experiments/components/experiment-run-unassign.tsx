@@ -81,11 +81,7 @@ export function ExperimentRunUnassign({
   const current = command.latest?.data.runs[0]?.run;
   const canAccept =
     !readOnlyReason &&
-    Boolean(
-      current &&
-        command.latest &&
-        ['planned', 'active'].includes(command.latest.data.experiment.status)
-    ) &&
+    Boolean(current && command.latest?.data.experiment.editable) &&
     current?.status !== 'running' &&
     current?.status !== 'archived' &&
     (current?.experiment_id === null || current?.experiment_id === experiment.id);

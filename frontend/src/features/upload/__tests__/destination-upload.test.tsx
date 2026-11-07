@@ -57,6 +57,7 @@ function experiment(overrides: Partial<ExperimentDetail> = {}): ExperimentDetail
     name: 'Glucose feed screen',
     description: null,
     status: 'planned',
+    editable: true,
     run_count: 0,
     created_at: '2026-09-01T00:00:00Z',
     updated_at: '2026-09-02T00:00:00Z',

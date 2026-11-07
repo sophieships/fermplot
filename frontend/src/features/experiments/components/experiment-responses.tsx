@@ -399,7 +399,7 @@ export function ExperimentResponses({
   const capabilities = useSessionCapabilities();
   const role = principal?.active_workspace?.role;
   const readOnlyReason =
-    designReadOnlyReason(experiment.status, role) ??
+    designReadOnlyReason(experiment, role) ??
     (capabilities.can('responses.write') ? null : capabilities.writeUnavailableReason);
   return (
     <ResponsesPanel

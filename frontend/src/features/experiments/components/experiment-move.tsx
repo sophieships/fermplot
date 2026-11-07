@@ -37,7 +37,7 @@ function MoveSession({ experiment }: { experiment: ExperimentDetail }) {
   const capabilities = useSessionCapabilities();
   const allowed = capabilities.can('experiments.move');
   const unavailable =
-    designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ??
+    designReadOnlyReason(experiment, principal?.active_workspace?.role) ??
     (allowed ? null : capabilities.writeUnavailableReason);
   const [open, setOpen] = useState(false),
     [denied, setDenied] = useState(false),

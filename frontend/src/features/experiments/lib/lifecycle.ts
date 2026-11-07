@@ -23,7 +23,7 @@ export function transitionAvailable(experiment: Experiment, action: TransitionAc
     case 'start':
       return experiment.status === 'planned';
     case 'complete':
-      return experiment.status === 'active' && experiment.run_count > 0;
+      return experiment.status === 'active';
     case 'reopen':
       return experiment.status === 'completed';
     case 'archive':

@@ -47,7 +47,7 @@ export function prepareMoves(
       errors.push(`${row.run.name}: Only stopped, non-archived runs can move.`);
     if (!row.experimentId) errors.push(`${row.run.name}: Choose a destination experiment.`);
     for (const id of [row.run.experiment_id, row.experimentId])
-      if (id && !['planned', 'active'].includes(parents.get(id)?.status ?? ''))
+      if (id && !parents.get(id)?.editable)
         errors.push(`${row.run.name}: Both source and destination must be planned or active.`);
     if (row.unit) {
       const unit = review.units.find((item) => item.id === row.unit!.id);

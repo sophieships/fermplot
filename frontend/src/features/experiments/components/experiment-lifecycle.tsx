@@ -40,7 +40,7 @@ const descriptions: Partial<Record<TransitionAction, string>> = {
   complete: 'Completing fixes a record of this experiment.',
   reopen: 'Existing conclusions and completion milestones remain unchanged.',
   archive: 'The design, runs and history are retained.',
-  classify_legacy: 'This does not invent start times, results or a completion milestone.',
+  classify_legacy: 'A completed classification records a completion milestone dated now.',
 };
 function TransitionDialog({
   experiment,
@@ -59,7 +59,12 @@ function TransitionDialog({
   const [acknowledged, setAcknowledged] = useState(false);
   const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
   const [classification, setClassification] = useState(''),
-    [restoreAs, setRestoreAs] = useState('');
+    [restoreAs, setRestoreAs] = useState(''),
+    [restoreTo, setRestoreTo] = useState('');
+  const completing =
+    action === 'complete' ||
+    (action === 'classify_legacy' &&
+      (classification === 'completed' || (classification === 'archived' && restoreTo === 'completed')));
   const command = useExperimentAction<ExperimentTransition>({
     allowed,
     write: (body, key, revisions, signal) =>
@@ -81,7 +86,7 @@ function TransitionDialog({
   }
   async function save() {
     if (!allowed) return;
-    if (action === 'complete' && incomplete && !acknowledged) {
+    if (completing && incomplete && !acknowledged) {
       command.localError('Acknowledge the incomplete response evidence listed above.');
       return;
     }
@@ -95,7 +100,14 @@ function TransitionDialog({
               ...(acknowledged ? { acknowledge_incomplete: true, reason } : {}),
             }
           : action === 'classify_legacy'
-            ? { action, reason, target_status: classification }
+            ? {
+                action,
+                reason,
+                target_status: classification,
+                ...(classification === 'archived' ? { archived_from_status: restoreTo } : {}),
+                ...(completing ? { conclusion } : {}),
+                ...(completing && acknowledged ? { acknowledge_incomplete: true } : {}),
+              }
             : action === 'restore'
               ? {
                   action,
@@ -147,7 +159,7 @@ function TransitionDialog({
               onRetry={() => void capabilities.refresh()}
             />
             <fieldset disabled={command.busy || Boolean(command.pending)} className="space-y-4">
-              {action === 'complete' && (
+              {completing && (
                 <>
                   <div className="space-y-1">
                     <Label htmlFor="study-conclusion">Conclusion</Label>
@@ -200,6 +212,27 @@ function TransitionDialog({
                       Choose the historical state
                     </option>
                     {['planned', 'active', 'completed', 'archived'].map((state) => (
+                      <option key={state} value={state}>
+                        {state}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {action === 'classify_legacy' && classification === 'archived' && (
+                <div className="space-y-1">
+                  <Label htmlFor="study-restore-to">Restores to</Label>
+                  <select
+                    id="study-restore-to"
+                    className={designSelectClass}
+                    value={restoreTo}
+                    required
+                    onChange={(event) => setRestoreTo(event.target.value)}
+                  >
+                    <option value="" disabled>
+                      Choose a state
+                    </option>
+                    {['planned', 'active', 'completed'].map((state) => (
                       <option key={state} value={state}>
                         {state}
                       </option>

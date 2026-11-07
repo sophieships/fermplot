@@ -21,6 +21,7 @@ const ExperimentSchema = z.object({
   name: z.string(),
   description: z.string().nullable().optional(),
   status: ExperimentStatusFilterSchema,
+  editable: z.boolean(),
   run_count: CountSchema,
   created_at: z.string(),
   updated_at: z.string(),

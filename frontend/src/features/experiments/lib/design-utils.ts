@@ -4,6 +4,7 @@ import type {
   FactorVersion,
   PlannedUnit,
 } from '@/lib/validation/experiment-design.schema';
+import type { Experiment } from '@/lib/validation/experiments.schema';
 
 export const DESIGN_PAGE_SIZE = 20;
 export const FACTOR_CAPACITY = 20;
@@ -45,11 +46,13 @@ export function factorUnitLabel(
   const unit = units.find((item) => item.id === version.unit_id);
   return unit ? unit.symbol : 'Unit unavailable';
 }
-export function designReadOnlyReason(status: string, role?: string): string | null {
-  if (status === 'legacy')
+export function designReadOnlyReason(
+  experiment: Pick<Experiment, 'status' | 'editable'>,
+  role?: string
+): string | null {
+  if (experiment.status === 'legacy')
     return 'An administrator must classify this legacy experiment before its design can be edited.';
-  if (status === 'completed' || status === 'archived')
-    return `${humanizeCode(status)} experiment designs are read-only.`;
+  if (!experiment.editable) return `${humanizeCode(experiment.status)} experiment designs are read-only.`;
   return role === 'scientist' || role === 'admin'
     ? null
     : 'Only workspace scientists and administrators can edit the experiment design.';

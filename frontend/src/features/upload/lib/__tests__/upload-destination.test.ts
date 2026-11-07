@@ -5,7 +5,6 @@ import {
   destinationFormData,
   type DestinationUploadRequest,
   destinationSignature,
-  experimentAcceptsUploads,
   unitEligibility,
 } from '../upload-destination';
 
@@ -55,11 +54,7 @@ describe('destination upload request identity', () => {
 });
 
 describe('destination eligibility', () => {
-  it('accepts only planned or active studies and empty active units', () => {
-    expect(experimentAcceptsUploads('planned')).toBe(true);
-    expect(experimentAcceptsUploads('active')).toBe(true);
-    expect(experimentAcceptsUploads('completed')).toBe(false);
-    expect(experimentAcceptsUploads('legacy')).toBe(false);
+  it('accepts only empty active units', () => {
     expect(unitEligibility({ current_run_id: null, retired_at: null })).toBe('eligible');
     expect(unitEligibility({ current_run_id: 'run', retired_at: null })).toBe('has_execution');
     expect(unitEligibility({ current_run_id: null, retired_at: '2026-09-05' })).toBe('retired');

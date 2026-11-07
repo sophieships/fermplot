@@ -35,6 +35,7 @@ const experiment = {
   name: 'DOE-1',
   description: 'Two-factor screen',
   status: 'active',
+  editable: true,
   run_count: 3,
   created_at: '2026-08-01T00:00:00Z',
   updated_at: '2026-08-02T00:00:00Z',
@@ -86,7 +87,7 @@ describe('experimentsAPI', () => {
 
   it('reads the normalized legacy status with its preserved original value', async () => {
     mockFetch.mockResolvedValueOnce(
-      jsonResponse({ ...experiment, status: 'legacy', legacy_status: 'draft' })
+      jsonResponse({ ...experiment, status: 'legacy', legacy_status: 'draft', editable: false })
     );
 
     await expect(experimentsAPI.get(experimentId)).resolves.toMatchObject({

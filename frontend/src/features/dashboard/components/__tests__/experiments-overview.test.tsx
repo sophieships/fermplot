@@ -9,6 +9,7 @@ function experiment(id: string, overrides: Partial<Experiment> = {}): Experiment
     name: `Experiment ${id}`,
     description: null,
     status: 'active',
+    editable: true,
     run_count: 3,
     created_at: '2026-08-01T10:00:00Z',
     updated_at: '2026-08-01T10:00:00Z',
