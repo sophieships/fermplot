@@ -346,6 +346,7 @@ def load_corpus(
             workspace=workspace,
             actor=actor,
             entries=entries,
+            warnings=summary.warnings,
         )
         timeline = corpus_timeline(entries, ledger.created_at)
         selected_entries = entries if limit is None else entries[:limit]
@@ -394,7 +395,13 @@ def _initialize_load_ledger(
     workspace: Workspace,
     actor: str,
     entries: list[dict[str, Any]],
+    warnings: list[str],
 ) -> CorpusLoad:
+    """Find or create the ledger and mark it running under the caller's workspace lock.
+
+    The lock is session-scoped, so a ledger still ``running`` here was left by a loader
+    whose connection is gone, and this load takes it over.
+    """
     first = entries[0]
     ledger = (
         db.query(CorpusLoad)
@@ -441,8 +448,13 @@ def _initialize_load_ledger(
         raise RuntimeError("existing corpus ledger has a different expected run count")
     elif ledger.expected_measurement_count != _expected_measurement_total(entries):
         raise RuntimeError("existing corpus ledger has a different measurement inventory")
+    elif ledger.status == "running":
+        warnings.append(
+            f"took over corpus load {ledger.id} left running by {ledger.actor_label!r}"
+        )
     ledger.actor_label = actor
     ledger.status = "running"
+    ledger.completed_at = None
     db.commit()
     return ledger
 
@@ -496,10 +508,7 @@ def _load_or_resume_entry(
         fault_hook("before_entry", key)
     write: _SourceWrite | None = None
     try:
-        item.status = "running"
-        item.attempt_count = (item.attempt_count or 0) + 1
-        item.started_at = datetime.now(timezone.utc)
-        item.error_message = None
+        _restart_item(item, "running", None)
         existing_run = _find_corpus_run(db, workspace.id, key)
         if existing_run is None:
             csv_path, truth_path = _entry_artifacts(base_dir, entry)
@@ -730,11 +739,18 @@ def _record_failed_item(db: Session, ledger_id, key: str, exc: Exception) -> Non
         )
         .one()
     )
-    failed_item.attempt_count = (failed_item.attempt_count or 0) + 1
-    failed_item.started_at = datetime.now(timezone.utc)
-    failed_item.status = "failed"
-    failed_item.error_message = str(exc)[:2000]
+    _restart_item(failed_item, "failed", str(exc)[:2000])
     db.commit()
+
+
+def _restart_item(item: CorpusLoadItem, status: str, error_message: str | None) -> None:
+    item.status = status
+    item.attempt_count = (item.attempt_count or 0) + 1
+    item.started_at = datetime.now(timezone.utc)
+    item.error_message = error_message
+    item.disposition = None
+    item.run_id = None
+    item.completed_at = None
 
 
 def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | None:
