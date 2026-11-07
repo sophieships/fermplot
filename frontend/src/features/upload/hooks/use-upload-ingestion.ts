@@ -199,15 +199,20 @@ export function useUploadIngestion({
     setAcceptedUpload((current) => (current ? { ...current, status: retried.status } : current));
   }
 
+  const isFinished = jobDetail !== null && TERMINAL_JOB_STATUSES.has(jobDetail.status);
   const isTerminalFailure = jobDetail?.status === 'failed' || jobDetail?.status === 'dead_letter';
   const isBoundOutcome =
-    acceptedUpload?.destination !== null &&
     acceptedUpload !== null &&
-    jobDetail !== null &&
-    TERMINAL_JOB_STATUSES.has(jobDetail.status) &&
+    acceptedUpload.destination !== null &&
+    isFinished &&
     !isTerminalFailure;
-  const isProcessing =
-    acceptedUpload !== null && !backendResponse && !isTerminalFailure && !isBoundOutcome;
+  const isUnreportedOutcome =
+    acceptedUpload !== null &&
+    acceptedUpload.destination === null &&
+    isFinished &&
+    !isTerminalFailure &&
+    !backendResponse;
+  const isProcessing = acceptedUpload !== null && !backendResponse && !isFinished;
   return {
     acceptedUpload,
     setAcceptedUpload,
@@ -224,6 +229,7 @@ export function useUploadIngestion({
     retryJob,
     isTerminalFailure,
     isBoundOutcome,
+    isUnreportedOutcome,
     isProcessing,
     pollNow: () => pollNowRef.current(),
   };
