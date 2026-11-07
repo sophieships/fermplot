@@ -90,9 +90,14 @@ services:
       dockerfile: ../docker/backend/Dockerfile
     image: fermplot-backend:${IMAGE_TAG:-0.0.0}
     container_name: fermplot-response-runtime
+    # Recreating the runtime keeps the PID namespace its attempts were claimed in, so the
+    # new watchdog can prove the old children exited (docs/ops/response-runtime.md).
+    pid: service:response-pid-holder
     depends_on:
       backend:
         condition: service_healthy
+      response-pid-holder:
+        condition: service_started
     networks:
       - fermplot_network
     environment:
@@ -112,6 +117,16 @@ services:
       - fermplot_storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers.response_runtime"]
+
+  # Pinned by digest so a deploy never recreates it; pause reaps the orphans it inherits.
+  response-pid-holder:
+    image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
+    container_name: fermplot-response-pid-holder
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
 
   export-worker:
     profiles: [exports]
