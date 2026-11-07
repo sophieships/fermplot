@@ -9,15 +9,8 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Experiment
 
 from tests.planning_fixtures import planning as planning, _execution_rows, _move_request
-from tests.response_fixtures import (
-    responses as responses,
-    _activate_plan,
-    _experiment_with_runs,
-    _put_responses,
-    _recompute,
-    _spec,
-    _versions,
-)
+from tests.response_fixtures import responses as responses, _activate_plan, _recompute
+from tests.response_fixtures import _titer_selection
 from tests.screening_fixtures import screening as screening, _commit, _mapping, _preview, _publish
 from tests.screening_fixtures import _study
 
@@ -98,16 +91,9 @@ def test_a_screening_batch_whose_study_closed_before_publication_fails(screening
 
 def test_a_recompute_on_a_closed_study_is_refused(responses):
     client, engine, _, catalogue = responses
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine)
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
-    ]})
-    assert created.status_code == 200, created.text
-    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
+    experiment_id, selection, _ = _titer_selection(client, engine, catalogue)
     _activate_plan(engine, catalogue)
     _close(engine, experiment_id, "completed")
-    refused = _recompute(client, experiment_id, {
-        "run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id],
-    })
+    refused = _recompute(client, experiment_id, selection)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "experiment_not_editable"
