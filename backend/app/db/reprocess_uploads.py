@@ -12,8 +12,8 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.ingestion_status import INGESTION_ACTIVE
 from app.core.run_status import RunStatus
-from app.models.core import IN_FLIGHT_JOB_STATUSES
 from app.models.domain import (
     DataSource,
     DataSourceKind,
@@ -117,7 +117,7 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
         )
         if newest_job is None:
             continue
-        if newest_job.status in IN_FLIGHT_JOB_STATUSES:
+        if INGESTION_ACTIVE.holds(newest_job.status):
             logger.warning(
                 "Skipping data source %s: job %s is %s",
                 data_source.id,

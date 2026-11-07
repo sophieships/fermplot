@@ -282,6 +282,17 @@ status before and after.
 
 Decisions: ADR-0006 and ADR-0010.
 
+## An ingestion job and its upload move only along declared pairs
+
+An ingestion job is `pending`, `running`, `completed`, `failed`, `superseded` or
+`dead_letter`; its uploaded file is `processing`, `completed` or `failed` and follows the
+job. `INGESTION_JOB` and `UPLOADED_FILE` in `core/ingestion_status.py` list the moves,
+and a guard trigger on each table refuses any other pair. A new canonical generation
+supersedes only finished jobs. An operator retry always runs, and returns a failed upload
+to `processing`.
+
+Decisions: ADR-0010 and `docs/contracts/ingestion-worker.md`.
+
 ## Loaders are writers
 
 A bulk load of synthetic or historical data goes through the same handlers as a user's

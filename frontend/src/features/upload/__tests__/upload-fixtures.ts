@@ -3,7 +3,7 @@ export const plainUploadAccepted = {
   data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
   run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
   filename: 'data.csv',
-  status: 'pending',
+  status: 'pending' as const,
   job_id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
   is_duplicate: false,
   interpretation: {

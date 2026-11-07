@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CountSchema, DataRevisionSchema } from './common.schema';
+import { IngestionJobStatusSchema, UploadedFileStatusSchema } from './ingestion-status.schema';
 
 const FileKindSchema = z.enum(['timeseries', 'assay']);
 
@@ -39,7 +40,7 @@ export const FileUploadResponseSchema = z.object({
   run_id: z.string(),
   data_revision: DataRevisionSchema,
   filename: z.string(),
-  status: z.string(),
+  status: UploadedFileStatusSchema,
   rows_processed: CountSchema,
   columns_detected: z.array(z.string()),
   time_ranges: z.record(z.string(), z.array(z.number())),
@@ -56,7 +57,7 @@ const FileUploadAcceptedResponseSchema = z.object({
   data_source_id: z.string(),
   run_id: z.string(),
   filename: z.string(),
-  status: z.string(),
+  status: IngestionJobStatusSchema,
   job_id: z.string(),
   is_duplicate: z.boolean().default(false),
   interpretation: SourceInterpretationSchema,

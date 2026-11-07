@@ -5,6 +5,7 @@ from typing import Any, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.ingestion_status import IngestionJobStatus
 from app.core.listing import OffsetPage
 from app.schemas.bioprocess import ResolutionStatus
 from app.schemas.upload_destination import BoundUploadDestination
@@ -16,7 +17,7 @@ class IngestionJobSummary(BaseModel):
 
     id: str
     data_source_id: str
-    status: str
+    status: IngestionJobStatus
     current_step: Optional[str] = None
     created_at: datetime
     completed_at: Optional[datetime] = None
@@ -29,7 +30,7 @@ class IngestionJobDetail(BaseModel):
     data_source_id: str
     run_id: str
     filename: Optional[str] = None
-    status: str
+    status: IngestionJobStatus
     actor: str | None = None
     current_step: Optional[str] = None
     step_details: dict[str, Any] = Field(default_factory=dict)

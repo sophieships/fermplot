@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.ingestion_status import UploadedFileStatus
 from app.core.run_status import RunStatus
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.services.audit_context import AuditContext
@@ -22,6 +23,25 @@ def _source_upload(
     return data_source, uploaded_file
 
 
+def _clear_upload_failure(uploaded_file: UploadedFile, target: UploadedFileStatus) -> None:
+    uploaded_file.status = target
+    upload_metadata = (
+        dict(uploaded_file.upload_metadata)
+        if isinstance(uploaded_file.upload_metadata, dict)
+        else {}
+    )
+    upload_metadata.pop("ingestion_error", None)
+    upload_metadata.pop("ingestion_error_code", None)
+    uploaded_file.upload_metadata = upload_metadata
+
+
+def reopen_failed_upload(db: Session, job: IngestionJob) -> None:
+    """Return a failed upload to processing when an operator retries its job."""
+    _data_source, uploaded_file = _source_upload(db, job)
+    if uploaded_file is not None and uploaded_file.status == UploadedFileStatus.FAILED:
+        _clear_upload_failure(uploaded_file, UploadedFileStatus.PROCESSING)
+
+
 def demote_empty_ingestion_artifacts(
     db: Session, job: IngestionJob, message: str, ctx: AuditContext
 ) -> None:
@@ -29,8 +49,8 @@ def demote_empty_ingestion_artifacts(
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
         return
-    if uploaded_file is not None:
-        uploaded_file.status = "failed"
+    if uploaded_file is not None and uploaded_file.status == UploadedFileStatus.PROCESSING:
+        uploaded_file.status = UploadedFileStatus.FAILED
         upload_metadata = dict(uploaded_file.upload_metadata or {})
         upload_metadata["ingestion_error"] = message
         upload_metadata["ingestion_error_code"] = job.error_detail["code"]
@@ -52,16 +72,8 @@ def restore_demoted_ingestion_artifacts(
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
         return
-    if uploaded_file is not None and uploaded_file.status == "failed":
-        uploaded_file.status = "completed"
-        upload_metadata = (
-            dict(uploaded_file.upload_metadata)
-            if isinstance(uploaded_file.upload_metadata, dict)
-            else {}
-        )
-        upload_metadata.pop("ingestion_error", None)
-        upload_metadata.pop("ingestion_error_code", None)
-        uploaded_file.upload_metadata = upload_metadata
+    if uploaded_file is not None and uploaded_file.status == UploadedFileStatus.FAILED:
+        _clear_upload_failure(uploaded_file, UploadedFileStatus.COMPLETED)
 
     run = db.get(Run, data_source.run_id)
     if run is None:

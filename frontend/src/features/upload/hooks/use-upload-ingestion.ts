@@ -118,7 +118,7 @@ export function useUploadIngestion({
             setBackendResponse({
               ...result,
               data_source_id: job.data_source_id,
-              status: job.status,
+              status: 'completed',
               job_id: job.id,
               is_duplicate: acceptedUpload.run.is_duplicate,
               interpretation: acceptedUpload.run.interpretation,

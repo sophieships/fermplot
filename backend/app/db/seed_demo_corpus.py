@@ -35,7 +35,7 @@ from typing import Any, Protocol
 
 from app.core.csv_processor import TIME_HOURS_HEADER
 from app.db.ensure_demo_workspace import demo_workspace_slug
-from app.models.core import IN_FLIGHT_JOB_STATUSES
+from app.core.ingestion_status import INGESTION_ACTIVE
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"
 DEFAULT_SSH_HOST = "fermplot-alpha"
@@ -479,7 +479,7 @@ def _wait_for_ingestion(
     waited = 0.0
     while True:
         status = api.ingestion_status(workspace_id, job_id)
-        if status not in IN_FLIGHT_JOB_STATUSES or waited >= timeout_seconds:
+        if not INGESTION_ACTIVE.holds(status) or waited >= timeout_seconds:
             return status
         sleep(poll_seconds)
         waited += poll_seconds
@@ -512,7 +512,7 @@ def _anchor(
             poll_seconds=poll_seconds,
             timeout_seconds=timeout_seconds,
         )
-        if status in IN_FLIGHT_JOB_STATUSES:
+        if INGESTION_ACTIVE.holds(status):
             outcome.state = "failed"
             outcome.detail += (
                 f"  ingestion still {status} after {timeout_seconds:.0f}s; re-run to anchor it"

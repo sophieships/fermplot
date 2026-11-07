@@ -110,6 +110,8 @@ def _receipts(engine, operation="uploads.create"):
 def _finish_job(engine, job_id):
     with Session(engine) as db:
         job = db.get(IngestionJob, UUID(str(job_id)))
+        job.status = "running"
+        db.flush()
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
         db.commit()

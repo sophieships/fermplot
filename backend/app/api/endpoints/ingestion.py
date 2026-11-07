@@ -21,6 +21,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.ingestion_status import INGESTION_FAILED
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -50,9 +51,6 @@ from app.workers.ingestion import (
 
 router = APIRouter(dependencies=[Depends(require_auth)])
 
-TERMINAL_FAILURE_STATUSES = {"failed", "dead_letter"}
-
-
 def _public_step_details(job: IngestionJob) -> dict[str, object]:
     """Remove worker payloads, file paths, and internal failure data from progress."""
     public: dict[str, object] = {}
@@ -76,7 +74,7 @@ def _error_code(job: IngestionJob) -> str | None:
 
 def _safe_error_message(job: IngestionJob) -> str | None:
     """Map one terminal worker failure to its safe user-facing cause."""
-    if job.status not in TERMINAL_FAILURE_STATUSES:
+    if not INGESTION_FAILED.holds(job.status):
         return None
     detail = job.error_detail if isinstance(job.error_detail, dict) else {}
     return safe_failure_message(_error_code(job), detail)
@@ -91,7 +89,7 @@ def _principal_can_retry(principal: Principal) -> bool:
 
 def _retry_allowed(job: IngestionJob, principal: Principal) -> bool:
     """Return whether a terminal failure can be explicitly retried here."""
-    if job.status not in TERMINAL_FAILURE_STATUSES or not _principal_can_retry(principal):
+    if not INGESTION_FAILED.holds(job.status) or not _principal_can_retry(principal):
         return False
     return policy_for(_error_code(job)).operator_retry and not single_attempt_job(job)
 
