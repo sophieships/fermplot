@@ -75,7 +75,7 @@ ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.pr
 ```
 
 Its flags: `--dry-run` (validate the manifest, every checksum, and the metric catalog;
-write nothing), `--limit N` (load the first N runs and stop, still resumable),
+write nothing), `--limit N` (load the first N runs and stop with the ledger `limited`, still resumable),
 `--progress-every N`, `--timezone`. Exit codes: `0` loaded, `1` some runs failed and the
 ledger is resumable, `2` it could not start.
 

@@ -821,7 +821,7 @@ def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
     elif failed:
         ledger.status = "failed"
     else:
-        ledger.status = "running"
+        ledger.status = "limited"
     db.commit()
 
 

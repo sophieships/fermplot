@@ -26,7 +26,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   missing; the runtime log names the process.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
-  workspace and corpus takes it over.
+  workspace and corpus takes it over. A load that stopped at its `--limit` ends its
+  ledger `limited` and is not listed.
 - `ingestion_job`: `past_deadline` for a `running` job whose lease ended, or a `pending`
   job whose `available_at` passed, more than one lease (60 s) ago; `owner_absent` for a
   `running` job with no lease, or a `pending` job marked terminal or out of attempts,
