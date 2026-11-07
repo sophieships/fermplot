@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.listing import OffsetPage
 from app.schemas.common import Closed, Revision
@@ -50,12 +50,27 @@ class RestoreExperiment(BaseModel):
 
 
 class ClassifyLegacyExperiment(BaseModel):
-    """Classify an imported lifecycle explicitly without inventing a milestone time."""
+    """Classify an imported lifecycle; a completed one records its completion as of now."""
 
     model_config = ConfigDict(extra="forbid")
     action: Literal["classify_legacy"]
     reason: Reason
     target_status: Literal["planned", "active", "completed", "archived"]
+    archived_from_status: Literal["planned", "active", "completed"] | None = None
+    conclusion: Conclusion | None = None
+    acknowledge_incomplete: StrictBool = False
+
+    @model_validator(mode="after")
+    def require_target_fields(self) -> "ClassifyLegacyExperiment":
+        """Take a restore status only for an archive and a conclusion only for a completion."""
+        if (self.target_status == "archived") != (self.archived_from_status is not None):
+            raise ValueError("An archived classification names the status it restores to")
+        concluded = "completed" in (self.target_status, self.archived_from_status)
+        if concluded != (self.conclusion is not None):
+            raise ValueError("A completed classification requires a conclusion")
+        if self.acknowledge_incomplete and not concluded:
+            raise ValueError("Only a completed classification acknowledges incomplete evidence")
+        return self
 
 
 ExperimentTransition = Annotated[

@@ -18,6 +18,7 @@ from app.models.domain import (
 )
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _capacity, _json_value
+from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiments import (
     assert_experiment_editable,
     publish_experiment_change,
@@ -219,14 +220,10 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             str(row.id): {field: _json_value(getattr(row, field)) for field in UNIT_FIELDS}
             for row in new_units
         }
-    if changes and experiment.status == "planned":
-        before_snapshot["status"] = "planned"
-        experiment.status = "active"
-        after_snapshot["status"] = "active"
-        if experiment.started_at is None:
-            before_snapshot["started_at"] = None
-            experiment.started_at = now
-            after_snapshot["started_at"] = now.isoformat()
+    if changes and transition_allowed(experiment, "start"):
+        started_before, started_after = apply_transition(experiment, {"action": "start"}, now)
+        before_snapshot.update(started_before)
+        after_snapshot.update(started_after)
     return publish_experiment_change(
         db, context, experiment, before_snapshot, after_snapshot, change_id=change_id
     )

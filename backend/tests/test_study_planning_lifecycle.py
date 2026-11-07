@@ -141,10 +141,10 @@ def test_lifecycle_admin_archive_restore_and_legacy_classification_do_not_invent
             Experiment(id=unknown_archive_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Old archive", status="archived"),
         ])
         db.commit()
-    classified = _transition(client, legacy_id, {"action": "classify_legacy", "target_status": "completed", "reason": "Historical record reviewed"})
+    classified = _transition(client, legacy_id, {"action": "classify_legacy", "target_status": "active", "reason": "Historical record reviewed"})
     assert classified.status_code == 200, classified.text
     historic = client.get(f"/api/experiments/{legacy_id}").json()
-    assert historic["status"] == "completed" and historic["legacy_status"] is None
+    assert historic["status"] == "active" and historic["legacy_status"] is None
     assert historic["started_at"] is None and historic["completed_at"] is None
     assert client.get(f"/api/experiments/{legacy_id}/completion-snapshots").json()["total"] == 0
     assert _transition(client, unknown_archive_id, {"action": "restore", "reason": "Historical restore"}).status_code == 422

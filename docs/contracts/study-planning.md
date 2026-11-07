@@ -126,3 +126,24 @@ GET /api/experiments/owners lists only active human memberships whose workspace 
 scientist or admin. Viewers and technicians are left out, so a viewer of the shared
 example workspace, including the anonymous demo session, cannot read the names of the
 approved alpha users who joined it as viewers. Assignment of an owner is unchanged.
+
+## Lifecycle moves through one table (2026-11-07)
+
+Binding or moving a run into a planned study starts it through the lifecycle transition
+table, setting the fields `start` sets (`status`, and `started_at` when it is unset). The
+start is part of the binding's one change, audit row and receipt, so revisions still
+advance once.
+
+Completion refuses a study with no non-archived home run (409
+`completion_requires_home_execution`). The frontend offers `complete` on any active study
+and shows that refusal.
+
+Classifying a legacy study as `archived` names `archived_from_status` (planned, active or
+completed), and restore returns it there. Classifying it as `completed`, or as archived
+from completed, requires a conclusion and publishes a completion snapshot under the
+acknowledgment rule of `complete`, with `completed_at` set to the classification time.
+This replaces the 2026-09-05 rule that historical classification never records a
+completion milestone.
+
+Planned and active are the only editable states. The experiment read carries this as
+`editable`, and every writer that refuses an edit to a closed study uses one predicate.
