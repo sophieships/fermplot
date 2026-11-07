@@ -8,6 +8,7 @@ import {
   type PublicationSourceStatus,
 } from '@/lib/validation/reports.schema';
 import {
+  ReportExportPageSchema,
   ReportExportReadSchema,
   ReportExportReceiptSchema,
 } from '@/lib/validation/report-exports.schema';
@@ -140,4 +141,8 @@ export function exportRead(state: 'queued' | 'running' | 'succeeded' | 'failed' 
     created_at: RECEIPT.committed_at,
     finished_at: state === 'succeeded' || state === 'failed' ? RECEIPT.committed_at : null,
   });
+}
+
+export function exportPage(items: ReturnType<typeof exportRead>[]) {
+  return ReportExportPageSchema.parse({ schema_version: 1, items, next_cursor: null });
 }

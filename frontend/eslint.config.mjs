@@ -42,6 +42,24 @@ const sharedSchemaCopies = [
   },
 ];
 
+function keyFactoryRule(feature, factory) {
+  return {
+    files: [`src/features/${feature}/**/*.{ts,tsx}`],
+    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
+    rules: {
+      'no-restricted-syntax': [
+        'error',
+        ...restrictedSyntax,
+        ...sharedSchemaCopies,
+        {
+          selector: "Property[key.name='queryKey'] > ArrayExpression",
+          message: `Build the key with ${factory} from src/features/${feature}/lib/query-keys.ts.`,
+        },
+      ],
+    },
+  };
+}
+
 const eslintConfig = [
   ...compat.extends('next/core-web-vitals', 'next/typescript'),
   {
@@ -61,21 +79,8 @@ const eslintConfig = [
     files: ['src/lib/validation/common.schema.ts'],
     rules: { 'no-restricted-syntax': ['error', ...restrictedSyntax] },
   },
-  {
-    files: ['src/features/runs/**/*.{ts,tsx}'],
-    ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],
-    rules: {
-      'no-restricted-syntax': [
-        'error',
-        ...restrictedSyntax,
-        ...sharedSchemaCopies,
-        {
-          selector: "Property[key.name='queryKey'] > ArrayExpression",
-          message: 'Build the key with runKeys from src/features/runs/lib/query-keys.ts.',
-        },
-      ],
-    },
-  },
+  keyFactoryRule('runs', 'runKeys'),
+  keyFactoryRule('reports', 'reportKeys'),
   {
     files: ['src/lib/**/*.{ts,tsx}', 'src/components/**/*.{ts,tsx}', 'src/hooks/**/*.{ts,tsx}'],
     ignores: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'src/**/__tests__/**'],

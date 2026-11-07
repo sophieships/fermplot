@@ -9,15 +9,17 @@ import type { ReportExportCreate } from '@/lib/validation/report-exports.schema'
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
 import { useReportCommand } from '../hooks/use-report-command';
-import { useReportExport } from '../hooks/use-reports';
+import { useOpenReportExport, useReportExport } from '../hooks/use-reports';
 import { reportRefusal } from '../lib/report-refusals';
 
 export function ReportExport({ publicationId, etag }: { publicationId: string; etag: string }) {
   const [format, setFormat] = useState<ReportExportCreate['format']>('pdf');
-  const [exportId, setExportId] = useState<string | null>(null);
+  const [requestedId, setRequestedId] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [downloading, setDownloading] = useState(false);
   const command = useReportCommand();
+  const open = useOpenReportExport(publicationId);
+  const exportId = requestedId ?? open.data ?? null;
   const query = useReportExport(exportId);
   const capabilities = useSessionCapabilities();
   const { principal, isSwitching } = useCurrentUser();
@@ -75,14 +77,14 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
         </label>
         <Button
           variant="outline"
-          disabled={!permitted || command.busy || waiting}
+          disabled={!permitted || open.isPending || command.busy || waiting}
           onClick={async () => {
             const body = { format, renderer_profile: PUBLICATION_RENDER_OPTIONS.profile };
             const receipt = await command.run(['export', publicationId, etag, body], (key) =>
               reportExportsAPI.create(publicationId, body, key, etag)
             );
             if (receipt) {
-              setExportId(receipt.result.id);
+              setRequestedId(receipt.result.id);
               setDownloadError(null);
             }
           }}

@@ -11,6 +11,8 @@ export const ReportExportCreateSchema = z
   })
   .strict();
 
+export const ReportExportStateSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
+
 export const ReportExportReadSchema = z
   .object({
     schema_version: z.literal(1),
@@ -19,7 +21,7 @@ export const ReportExportReadSchema = z
     format: z.enum(['html', 'pdf']),
     renderer_profile: z.literal('publication-v1'),
     manifest_hash: DigestSchema,
-    state: z.enum(['queued', 'running', 'succeeded', 'failed']),
+    state: ReportExportStateSchema,
     failure_code: z.string().nullable(),
     attempt_count: z.number().int().min(0).max(3),
     control_revision: z.number().int().positive(),
@@ -42,6 +44,14 @@ export const ReportExportReadSchema = z
   })
   .strict();
 
+export const ReportExportPageSchema = z
+  .object({
+    schema_version: z.literal(1),
+    items: z.array(ReportExportReadSchema),
+    next_cursor: z.string().nullable(),
+  })
+  .strict();
+
 export const ReportExportReceiptSchema = z
   .object({
     receipt_id: UuidSchema,
@@ -60,5 +70,7 @@ export const ReportExportReceiptSchema = z
   .strict();
 
 export type ReportExportCreate = z.infer<typeof ReportExportCreateSchema>;
+export type ReportExportState = z.infer<typeof ReportExportStateSchema>;
 export type ReportExportRead = z.infer<typeof ReportExportReadSchema>;
+export type ReportExportPage = z.infer<typeof ReportExportPageSchema>;
 export type ReportExportReceipt = z.infer<typeof ReportExportReceiptSchema>;
