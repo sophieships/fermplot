@@ -29,6 +29,7 @@ from app.workers.preview_supervisor import (
     PreviewSupervisor,
 )
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
+from app.workers.response_child import PUBLICATION_BUDGET_MS
 from app.workers.response_control import control_engine
 from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
@@ -71,43 +72,65 @@ def _host() -> HostIdentity:
     return HostIdentity.local(UUID(os.environ[SERVICE_INSTANCE_VARIABLE]))
 
 
+def _lease_and_heartbeat_seconds() -> tuple[int, float]:
+    policy = FAMILY_POLICIES["response"]
+    lease = env_int(
+        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0, blank="default"
+    )
+    heartbeat = env_float(
+        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0, blank="default"
+    )
+    return lease, heartbeat
+
+
+def require_lease_outlasts_publication() -> None:
+    """Refuse a lease that lapses while a publication holds the attempt row past one heartbeat.
+
+    Raises:
+        RuntimeError: When the lease is not longer than the publication lock bound plus
+            one heartbeat interval.
+    """
+    lease, heartbeat = _lease_and_heartbeat_seconds()
+    publication = PUBLICATION_BUDGET_MS / 1000
+    if not lease > publication + heartbeat:
+        raise RuntimeError(
+            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the {publication:g} s"
+            f" publication lock bound plus RESPONSE_HEARTBEAT_SECONDS {heartbeat:g}"
+        )
+
+
 def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the supervisor from the environment; returns it with poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-supervisor")
     policy = FAMILY_POLICIES["response"]
+    lease_seconds, heartbeat_seconds = _lease_and_heartbeat_seconds()
     consumer = response_consumer(
         _storage_root(),
-        env_int("RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
-                blank="default", invalid="must be a n integer"),
+        env_int(
+            "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0, blank="default"
+        ),
     )
     supervisor = ResponseSupervisor(
         engine,
         host=_host(),
         consumer=consumer,
-        lease_seconds=env_int(
-            "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0,
-            blank="default", invalid="must be a n integer",
-        ),
-        heartbeat_seconds=env_float(
-            "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0,
-            blank="default", invalid="must be a  number",
-        ),
+        lease_seconds=lease_seconds,
+        heartbeat_seconds=heartbeat_seconds,
         sql_deadline_seconds=env_int(
             "RESPONSE_SQL_DEADLINE_SECONDS", default=policy.sql_deadline_seconds, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
         wall_deadline_seconds=env_int(
             "RESPONSE_WALL_DEADLINE_SECONDS", default=policy.wall_deadline_seconds, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
         address_space_bytes=env_int(
             "RESPONSE_ADDRESS_SPACE_BYTES", default=consumer.address_space_bytes, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
     )
-    poll = env_float("RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -121,15 +144,14 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
         storage_root=_storage_root(),
         address_space_bytes=env_int(
             "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", default=PREVIEW_ADDRESS_SPACE_BYTES,
-            minimum=0, blank="default", invalid="must be a n integer",
+            minimum=0, blank="default",
         ),
         handshake_seconds=env_float(
             "RESPONSE_PREVIEW_HANDSHAKE_SECONDS", default=HANDSHAKE_TIMEOUT_SECONDS,
-            minimum=0, blank="default", invalid="must be a  number",
+            minimum=0, blank="default",
         ),
     )
-    poll = env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -148,11 +170,10 @@ def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
         wall_deadline_seconds=policy.wall_deadline_seconds,
         address_space_bytes=env_int(
             "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.address_space_bytes,
-            minimum=0, blank="default", invalid="must be a n integer",
+            minimum=0, blank="default",
         ),
     )
-    poll = env_float("ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -160,8 +181,9 @@ def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
     """Construct the watchdog from the environment; returns it with its interval and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-watchdog")
-    interval = env_float("RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0,
-                         blank="default", invalid="must be a  number")
+    interval = env_float(
+        "RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
+    )
     return ResponseWatchdog(engine, host=_host()), interval, engine
 
 
@@ -201,6 +223,7 @@ class _ConsumerKeeper:
 def main() -> int:
     """Run the watchdog here and keep the three consumers alive beside it."""
     _configure_logging()
+    require_lease_outlasts_publication()
     os.environ.setdefault(SERVICE_INSTANCE_VARIABLE, str(uuid4()))
     watchdog, interval, engine = build_watchdog()
     stopping = threading.Event()

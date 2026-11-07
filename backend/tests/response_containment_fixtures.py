@@ -3,6 +3,11 @@
 import os
 import subprocess
 import sys
+import threading
+from concurrent.futures import Future
+from contextlib import contextmanager
+from time import monotonic, sleep
+from types import ModuleType, SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -98,3 +103,51 @@ def _job(engine, experiment_id):
 def _kill(process: subprocess.Popen) -> None:
     process.kill()
     process.wait(timeout=10)
+
+
+class _ChildInput:
+    def __init__(self) -> None:
+        self.go = threading.Event()
+
+    def write(self, data: bytes) -> int:
+        if data == b"GO\n":
+            self.go.set()
+        return len(data)
+
+    def flush(self) -> None:
+        pass
+
+
+@contextmanager
+def scripted_child(monkeypatch, supervisor_module: ModuleType, pid: int = 123, ticks: int = 456):
+    """Stand in for the contained child a supervisor module spawns.
+
+    Yields the event set when the supervisor sends GO and the descriptor the test writes
+    the child's report to.
+    """
+    output_read, output_write = os.pipe()
+    exit_read, exit_write = os.pipe()
+    child_input = _ChildInput()
+    process = SimpleNamespace(
+        pid=pid, stdin=child_input, stdout=SimpleNamespace(fileno=lambda: output_read),
+        poll=lambda: 0, wait=lambda **_: 0,
+    )
+    handle = SimpleNamespace(fd=exit_read, pid=pid, start_ticks=ticks, close=lambda: None)
+    monkeypatch.setattr(supervisor_module.subprocess, "Popen", lambda *_, **__: process)
+    monkeypatch.setattr(supervisor_module.ChildHandle, "open", lambda *_: handle)
+    monkeypatch.setattr(supervisor_module, "process_start_ticks", lambda _pid: 1)
+    os.write(output_write, b'{"pid":%d,"start_ticks":%d}\n' % (pid, ticks))
+    try:
+        yield child_input.go, output_write
+    finally:
+        for descriptor in (output_read, output_write, exit_read, exit_write):
+            os.close(descriptor)
+
+
+def _until(condition, supervised: Future) -> None:
+    deadline = monotonic() + 10
+    while not condition():
+        if supervised.done():
+            supervised.result()
+        assert monotonic() < deadline
+        sleep(0.05)

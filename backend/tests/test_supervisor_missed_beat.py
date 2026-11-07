@@ -1,10 +1,8 @@
 """A response supervisor outlasts a heartbeat that its own attempt row blocks."""
 
 import os
-import threading
-from concurrent.futures import Future, ThreadPoolExecutor
-from time import monotonic, sleep
-from types import SimpleNamespace
+from concurrent.futures import ThreadPoolExecutor
+from time import sleep
 
 import pytest
 from sqlalchemy import select, text
@@ -15,46 +13,16 @@ from app.models.domain import ResponseJobAttempt
 from app.workers import response_supervisor
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
 from app.workers.response_supervisor import ResponseSupervisor, response_consumer
-from tests.response_containment_fixtures import _attempt
+from tests.response_containment_fixtures import _attempt, _until, scripted_child
 from tests.response_fixtures import HOST, _queued_jobs, responses as responses
 
 pytestmark = pytest.mark.integration
 
-CHILD_PID, CHILD_TICKS = 123, 456
-
-
-class _ChildInput:
-    def __init__(self) -> None:
-        self.go = threading.Event()
-
-    def write(self, data: bytes) -> int:
-        if data == b"GO\n":
-            self.go.set()
-        return len(data)
-
-    def flush(self) -> None:
-        pass
-
 
 @pytest.fixture
 def child(monkeypatch):
-    output_read, output_write = os.pipe()
-    exit_read, exit_write = os.pipe()
-    child_input = _ChildInput()
-    process = SimpleNamespace(
-        pid=CHILD_PID, stdin=child_input, stdout=SimpleNamespace(fileno=lambda: output_read),
-        poll=lambda: 0, wait=lambda **_: 0,
-    )
-    handle = SimpleNamespace(fd=exit_read, pid=CHILD_PID, start_ticks=CHILD_TICKS, close=lambda: None)
-    monkeypatch.setattr(response_supervisor.subprocess, "Popen", lambda *_, **__: process)
-    monkeypatch.setattr(response_supervisor.ChildHandle, "open", lambda *_: handle)
-    monkeypatch.setattr(response_supervisor, "process_start_ticks", lambda _pid: 1)
-    os.write(output_write, b'{"pid":%d,"start_ticks":%d}\n' % (CHILD_PID, CHILD_TICKS))
-    try:
-        yield child_input.go, output_write
-    finally:
-        for descriptor in (output_read, output_write, exit_read, exit_write):
-            os.close(descriptor)
+    with scripted_child(monkeypatch, response_supervisor) as scripted:
+        yield scripted
 
 
 @pytest.fixture
@@ -65,15 +33,6 @@ def queued(responses, child, tmp_path):
         engine, host=HOST, consumer=response_consumer(tmp_path, 1024), heartbeat_seconds=0.2
     )
     return client, engine, experiment_id, supervisor, child
-
-
-def _until(condition, supervised: Future) -> None:
-    deadline = monotonic() + 10
-    while not condition():
-        if supervised.done():
-            supervised.result()
-        assert monotonic() < deadline
-        sleep(0.05)
 
 
 def _blocks_anyone(observer: Session, holder: int) -> bool:

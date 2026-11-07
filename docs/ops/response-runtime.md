@@ -45,6 +45,11 @@ Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
 The deadlines are absolute
 from the claim and are never renewed; the lease only detects a lost supervisor.
 
+The lease must be longer than the 60 s publication lock bound plus one
+`RESPONSE_HEARTBEAT_SECONDS`: a publication holds the attempt row for up to 60 s, and the
+heartbeat cannot renew the lease until it commits. The runtime refuses to start otherwise
+and names both values. The defaults (120 s lease, 20 s heartbeat) pass.
+
 ## Recovery
 
 An attempt occupies one of a workspace's two execution slots until it is released. A

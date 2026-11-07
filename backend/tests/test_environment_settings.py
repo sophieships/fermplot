@@ -170,7 +170,7 @@ def test_response_runtime_setting_policy(monkeypatch, tmp_path, name, builder, t
         call = getattr(response_runtime, target).call_args
         return call.args[key] if isinstance(key, int) else call.kwargs[key]
 
-    invalid = "must be a n integer" if integer else "must be a  number"
+    invalid = "must be an integer" if integer else "must be a number"
     expected = {
         None: default, "": default, " \t ": invalid, " 2 ": 2,
         "0": "must be greater than zero", "-1": "must be greater than zero", "nope": invalid,
