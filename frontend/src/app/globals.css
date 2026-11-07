@@ -66,8 +66,6 @@
   /* Run statuses beyond the semantic four */
   --status-running: #1e63b4;
   --status-running-bg: #e1edfb;
-  --status-aborted: #9a3412;
-  --status-aborted-bg: #f9e9e1;
   --status-neutral: #57646f;   /* draft (dashed border) + archived (solid) */
   --status-neutral-bg: #e8eef0;
 
@@ -160,8 +158,6 @@
 
   --status-running: #7cb5f0;
   --status-running-bg: #152a44;
-  --status-aborted: #e89a6e;
-  --status-aborted-bg: #341f12;
   --status-neutral: #8fa0ad;
   --status-neutral-bg: #1f2b36;
 
@@ -243,8 +239,6 @@
 
   --color-status-running: var(--status-running);
   --color-status-running-bg: var(--status-running-bg);
-  --color-status-aborted: var(--status-aborted);
-  --color-status-aborted-bg: var(--status-aborted-bg);
   --color-status-neutral: var(--status-neutral);
   --color-status-neutral-bg: var(--status-neutral-bg);
 

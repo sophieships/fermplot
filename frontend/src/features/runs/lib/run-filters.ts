@@ -180,11 +180,8 @@ export interface FilterChip {
 
 export const STATUS_OPTIONS: readonly RunStatus[] = [
   RunStatus.DRAFT,
-  RunStatus.PENDING,
   RunStatus.RUNNING,
   RunStatus.COMPLETED,
-  RunStatus.FAILED,
-  RunStatus.ABORTED,
   RunStatus.ARCHIVED,
 ];
 

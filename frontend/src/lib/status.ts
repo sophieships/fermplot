@@ -18,12 +18,6 @@ export const RUN_STATUS_META = {
     bgClass: 'bg-status-neutral-bg',
     border: 'dashed',
   },
-  [RunStatus.PENDING]: {
-    label: 'Pending',
-    textClass: 'text-warning',
-    bgClass: 'bg-warning-bg',
-    border: 'solid',
-  },
   [RunStatus.RUNNING]: {
     label: 'Running',
     textClass: 'text-status-running',
@@ -34,19 +28,6 @@ export const RUN_STATUS_META = {
     label: 'Completed',
     textClass: 'text-success',
     bgClass: 'bg-success-bg',
-    border: 'solid',
-  },
-  [RunStatus.FAILED]: {
-    label: 'Failed',
-    textClass: 'text-error',
-    bgClass: 'bg-error-bg',
-    border: 'solid',
-  },
-  // Not `--event` orange: that is reserved for run events and the one CTA per screen.
-  [RunStatus.ABORTED]: {
-    label: 'Aborted',
-    textClass: 'text-status-aborted',
-    bgClass: 'bg-status-aborted-bg',
     border: 'solid',
   },
   [RunStatus.ARCHIVED]: {
@@ -119,11 +100,11 @@ const PROCESS_STATUS_META: Record<string, StatusMeta> = {
   applied: RUN_STATUS_META[RunStatus.COMPLETED],
   completed: RUN_STATUS_META[RunStatus.COMPLETED],
   succeeded: RUN_STATUS_META[RunStatus.COMPLETED],
-  failed: RUN_STATUS_META[RunStatus.FAILED],
+  failed: { label: 'Failed', textClass: 'text-error', bgClass: 'bg-error-bg', border: 'solid' },
   reversed: { ...UNKNOWN_STATUS_META, label: 'Reversed' },
   cancelled: { ...UNKNOWN_STATUS_META, label: 'Cancelled' },
-  pending: RUN_STATUS_META[RunStatus.PENDING],
-  queued: { ...RUN_STATUS_META[RunStatus.PENDING], label: 'Queued' },
+  pending: { ...CAUTION, label: 'Pending' },
+  queued: { ...CAUTION, label: 'Queued' },
   running: RUN_STATUS_META[RunStatus.RUNNING],
   processing: { ...RUN_STATUS_META[RunStatus.RUNNING], label: 'Processing' },
 };

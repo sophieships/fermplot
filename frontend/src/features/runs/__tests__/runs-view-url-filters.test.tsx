@@ -494,26 +494,26 @@ describe('RunsView with an experiment_id in the URL', () => {
 
 describe('RunsView filter chips and the URL', () => {
   it('turns three URL filters into three chips', async () => {
-    navigation.search = 'status=completed&status=failed&site=Basel+pilot&started_after=2024-07-01';
+    navigation.search = 'status=completed&status=archived&site=Basel+pilot&started_after=2024-07-01';
 
     renderWithProviders(<RunsView />);
 
     const chips = await screen.findByTestId('runs-filter-chips');
     expect(chips.querySelectorAll('[data-testid^="filter-chip-"]')).toHaveLength(3);
-    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Completed, Failed');
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Completed, Archived');
     expect(screen.getByTestId('filter-chip-site')).toHaveTextContent('Basel pilot');
     expect(screen.getByTestId('filter-chip-started-after')).toHaveTextContent('2024-07-01');
   });
 
   it('forwards repeated statuses and the started window to the request', async () => {
-    navigation.search = 'status=completed&status=failed&started_after=2024-07-01&started_before=2025-07-01';
+    navigation.search = 'status=completed&status=archived&started_after=2024-07-01&started_before=2025-07-01';
 
     renderWithProviders(<RunsView />);
 
     await waitFor(() =>
       expect(runsAPI.list).toHaveBeenCalledWith(
         expect.objectContaining({
-          status: ['completed', 'failed'],
+          status: ['completed', 'archived'],
           started_after: '2024-07-01',
           started_before: '2025-07-01',
         }),
@@ -557,10 +557,10 @@ describe('RunsView filter chips and the URL', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Status/ }));
     await userEvent.click(await screen.findByRole('option', { name: 'Status is…' }));
-    await userEvent.click(await screen.findByRole('option', { name: 'Aborted' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Archived' }));
 
-    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?status=aborted'));
-    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs?status=archived'));
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
   });
 
   it('picks an experiment by name and puts its id in the URL', async () => {
