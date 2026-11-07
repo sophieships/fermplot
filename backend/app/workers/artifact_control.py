@@ -73,7 +73,9 @@ _POLICY = FAMILY_POLICIES["artifact"]
 PUBLICATION_BUDGET_MS = 60_000
 PUBLISHED = "published"
 BACKEND_APPLICATION_PREFIX = "fermplot-artifact-science"
-TRANSIENT_FAILURES = frozenset({"supervisor_lost", "lease_expired", "busy_contention"})
+TRANSIENT_FAILURES = frozenset(
+    {"supervisor_lost", "lease_expired", "worker_stopped", "busy_contention"}
+)
 _SPECS = TypeAdapter(ArtifactSpec)
 
 
@@ -328,7 +330,7 @@ class ArtifactAttemptGuard:
             AttemptRefused: The attempt may not continue.
         """
         if self._stop.is_set():
-            raise AttemptRefused("cancelled")
+            raise AttemptRefused("worker_stopped")
         if monotonic() > self._deadline:
             raise AttemptRefused("deadline_exceeded")
         with Session(self._control) as db:
