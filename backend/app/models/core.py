@@ -1138,6 +1138,16 @@ class CurationAction(Base):
             "status IN ('applied','reversed','failed')",
             name="chk_curation_actions_status",
         ),
+        CheckConstraint(
+            "reversed_by_action_id IS NULL OR status = 'reversed'",
+            name="chk_curation_actions_reversed_by_status",
+        ),
+        Index(
+            "uq_curation_actions_one_applied_reversal",
+            "reversed_action_id",
+            unique=True,
+            postgresql_where=text("action_type = 'reverse_action' AND status = 'applied'"),
+        ),
         Index("idx_curation_actions_created_at", "created_at"),
         Index("idx_curation_actions_action_type", "action_type"),
         Index("idx_curation_actions_status", "status"),

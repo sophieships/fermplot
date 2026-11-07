@@ -5,6 +5,7 @@ from uuid import UUID
 
 import pytest
 from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.models.domain import CurationAction, Measurement
@@ -14,9 +15,7 @@ from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ing
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 
-def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
-    requires_postgres, client, monkeypatch, tmp_path
-):
+def _applied_mark_invalid(client, monkeypatch, tmp_path) -> tuple[dict, str, str, str]:
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Single reversal")
@@ -31,7 +30,15 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
         headers=keyed(headers),
     )
     assert marked.status_code == 200, marked.text
-    action_id = marked.json()["id"]
+    return headers, source_id, measurement_id, marked.json()["id"]
+
+
+def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    headers, source_id, measurement_id, action_id = _applied_mark_invalid(
+        client, monkeypatch, tmp_path
+    )
 
     def reverse():
         return client.post(
@@ -62,3 +69,34 @@ def test_two_concurrent_reversals_with_different_keys_reverse_the_action_once(
         assert [row.id for row in reversals] == [original.reversed_by_action_id]
         assert original.status == "reversed"
         assert db.get(Measurement, UUID(measurement_id)).quality == "good"
+
+
+def test_the_database_refuses_a_second_reversal_and_a_reverser_on_an_applied_action(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    headers, _, _, action_id = _applied_mark_invalid(client, monkeypatch, tmp_path)
+    reversed_once = client.post(
+        f"/api/curation/actions/{action_id}/reverse",
+        json={"reason": "Probe was fine"},
+        headers=keyed(headers),
+    )
+    assert reversed_once.status_code == 200, reversed_once.text
+
+    with SessionLocal() as db:
+        reversal = db.get(CurationAction, UUID(reversed_once.json()["id"]))
+        duplicate = CurationAction(
+            workspace_id=reversal.workspace_id,
+            action_type="reverse_action",
+            actor=reversal.actor,
+            reason="Again",
+            reversed_action_id=UUID(action_id),
+        )
+        db.add(duplicate)
+        with pytest.raises(IntegrityError, match="uq_curation_actions_one_applied_reversal"):
+            db.flush()
+        db.rollback()
+
+        reversal = db.get(CurationAction, UUID(reversed_once.json()["id"]))
+        reversal.reversed_by_action_id = reversal.id
+        with pytest.raises(IntegrityError, match="chk_curation_actions_reversed_by_status"):
+            db.flush()
