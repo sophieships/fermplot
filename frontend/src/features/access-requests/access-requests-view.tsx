@@ -33,7 +33,11 @@ import type {
 import { useCurrentUser } from '@/providers/auth-provider';
 import { ApproveDialog } from './components/approve-dialog';
 import { InviteLinkDialog, type IssuedInvite } from './components/invite-link-dialog';
-import { useAccessRequestMutations, useAccessRequests } from './hooks/use-access-requests';
+import {
+  useAccessRequestMutations,
+  useAccessRequests,
+  useApproveAccessRequest,
+} from './hooks/use-access-requests';
 
 const STATUS_TABS: { value: AccessRequestStatus; label: string }[] = [
   { value: 'pending', label: 'Pending' },
@@ -67,31 +71,34 @@ export default function AccessRequestsView(): React.ReactElement {
 
   const [status, setStatus] = useState<AccessRequestStatus>('pending');
   const [approving, setApproving] = useState<AccessRequest | null>(null);
+  const [approveOpen, setApproveOpen] = useState(false);
   const [declining, setDeclining] = useState<AccessRequest | null>(null);
   const [issuedInvite, setIssuedInvite] = useState<IssuedInvite | null>(null);
 
   const query = useAccessRequests(status, { enabled: isPlatformAdmin });
-  const { approve, decline, resendInvite } = useAccessRequestMutations();
+  const { decline, resendInvite } = useAccessRequestMutations();
+  const approval = useApproveAccessRequest();
 
   if (isLoading) return <PageContainer />;
   if (!isPlatformAdmin) return <AdminsOnly />;
 
-  const handleApprove = (body: ApproveAccessRequestBody) => {
+  // Reopening the same request keeps an uncertain attempt's key, so approving again replays it.
+  const startApproval = (request: AccessRequest) => {
+    if (approval.conflict || request.id !== approving?.id) approval.reset();
+    setApproving(request);
+    setApproveOpen(true);
+  };
+
+  const handleApprove = async (body: ApproveAccessRequestBody) => {
     if (!approving) return;
-    const request = approving;
-    approve.mutate(
-      { requestId: request.id, body },
-      {
-        onSuccess: (result) => {
-          setApproving(null);
-          setIssuedInvite({
-            email: result.request.email,
-            inviteUrl: result.invite_url,
-            expiresAt: result.invite_expires_at,
-          });
-        },
-      }
-    );
+    const result = await approval.approve(approving.id, body);
+    if (!result) return;
+    setApproveOpen(false);
+    setIssuedInvite({
+      email: result.request.email,
+      inviteUrl: result.invite_url,
+      expiresAt: result.invite_expires_at,
+    });
   };
 
   const handleDecline = () => {
@@ -116,6 +123,12 @@ export default function AccessRequestsView(): React.ReactElement {
   return (
     <PageContainer className="flex flex-col gap-6">
       <PageHeader title="Access requests" />
+
+      {approval.conflict && (
+        <p role="alert" className="text-destructive text-sm">
+          {approval.error}
+        </p>
+      )}
 
       <Tabs value={status} onValueChange={(value) => setStatus(value as AccessRequestStatus)}>
         <TabsList>
@@ -171,7 +184,7 @@ export default function AccessRequestsView(): React.ReactElement {
                     <div className="flex justify-end gap-2">
                       {request.status === 'pending' && (
                         <>
-                          <Button size="sm" onClick={() => setApproving(request)}>
+                          <Button size="sm" onClick={() => startApproval(request)}>
                             Approve
                           </Button>
                           <Button size="sm" variant="outline" onClick={() => setDeclining(request)}>
@@ -201,10 +214,11 @@ export default function AccessRequestsView(): React.ReactElement {
       {/* key: remounts the dialog per request so its form state resets. */}
       <ApproveDialog
         key={approving?.id ?? 'closed'}
-        request={approving}
-        submitting={approve.isPending}
-        onCancel={() => setApproving(null)}
-        onApprove={handleApprove}
+        request={approveOpen && !approval.conflict ? approving : null}
+        submitting={approval.busy}
+        error={approval.error}
+        onCancel={() => setApproveOpen(false)}
+        onApprove={(body) => void handleApprove(body)}
       />
 
       <Dialog

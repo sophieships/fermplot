@@ -1183,3 +1183,28 @@ audit row and receipt, and invents no milestone time (`study-planning.md`, "Life
 moves through one table"). Binding and moving a run into a planned study start it through
 the same transition helper as `start`, inside the binding's one change, audit row and
 receipt.
+
+## One pending access request and approval replay (2026-11-07)
+
+Decided for issue #1756. This amends "Access-request decisions are platform commands
+(2026-10-28)" and the `access_requests` row of "Credential writers (2026-10-28)".
+
+The database holds at most one pending request per address:
+`uq_access_requests_pending_email` is a unique index on `lower(btrim(email))` where
+`status = 'pending'`. `POST /api/auth/request-access` inserts under a savepoint; a submit
+that loses the race on that index answers `202 received` and sends no notification,
+exactly as a submit for an address that already has a pending request or an account.
+Revision `access_pending_20261107_01` declined every older duplicate pending request
+before building the index, keeping the newest, with `decided_at` set, no decider and no
+audit row.
+
+`POST /api/access-requests/{request_id}/approve` accepts an optional `Idempotency-Key`.
+Platform commands still write no receipt: the request row is the receipt. Approval
+stores the key and the canonical request hash in `approval_idempotency_key` and
+`approval_request_hash`, and the invite's expiry in `invite_expires_at`. The same decider
+sending the same key and options again answers `200` with the original body and
+`Command-Replayed: true`, writes nothing and sends no email. The same key with other
+options is `409 idempotency_key_mismatch`; another key, or none, still answers
+`409 email_already_exists`. The invite is never stored: it is signed from the request's
+id, decision time and expiry, so a replay signs the identical link. A replayed link is
+as live as the original, and dies when the account's password is set.

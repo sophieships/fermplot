@@ -248,14 +248,15 @@ describe('accessRequestsAPI and usersAPI', () => {
       })
     );
 
-    const result = await accessRequestsAPI.approve(request.id, {
-      platform_admin: false,
-      grant_demo_workspace: true,
-      workspace_name: 'Acme',
-    });
+    const result = await accessRequestsAPI.approve(
+      request.id,
+      { platform_admin: false, grant_demo_workspace: true, workspace_name: 'Acme' },
+      'ui-approve-key'
+    );
 
     const { url, init } = lastRequest();
     expect(url).toBe(`http://localhost:3100/api/access-requests/${request.id}/approve`);
+    expect(new Headers(init.headers).get('Idempotency-Key')).toBe('ui-approve-key');
     expect(JSON.parse(init.body as string)).toEqual({
       platform_admin: false,
       grant_demo_workspace: true,

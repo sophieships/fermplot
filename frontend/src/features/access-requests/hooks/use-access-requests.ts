@@ -2,12 +2,15 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { usersAPI } from '@/lib/api/endpoints/users';
-import { isAPIError } from '@/lib/api/errors';
+import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
-import { ACCESS_REQUESTS_KEY } from '@/hooks/use-pending-access-request-count';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { accessRequestKeys } from '@/hooks/use-pending-access-request-count';
+import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
 import type {
   AccessRequestStatus,
   ApproveAccessRequestBody,
+  ApproveAccessRequestResponse,
 } from '@/lib/validation/access-request.schema';
 
 function errorMessage(error: unknown, action: string): string {
@@ -20,6 +23,8 @@ function errorMessage(error: unknown, action: string): string {
         return 'That request no longer exists. Refreshing the list.';
       case 'email_already_exists':
         return 'An account with that email already exists.';
+      case 'idempotency_key_mismatch':
+        return 'That request was already approved with other options. Refreshing the list.';
       case 'platform_admin_required':
         return 'Platform administrators only.';
     }
@@ -28,9 +33,18 @@ function errorMessage(error: unknown, action: string): string {
   return `Could not ${action}. Try again.`;
 }
 
+function approveRefusal(failure: unknown): CommandRefusal | null {
+  if (isUnsentRequest(failure)) return { error: errorMessage(failure, 'approve the request') };
+  if (!isAPIError(failure) || failure.status >= 500) return null;
+  const decided =
+    (failure.status === 409 && problemCode(failure.body) !== 'command_busy') ||
+    failure.status === 404;
+  return { error: errorMessage(failure, 'approve the request'), conflict: decided };
+}
+
 export function useAccessRequests(status: AccessRequestStatus, { enabled = true } = {}) {
   return useQuery({
-    queryKey: [...ACCESS_REQUESTS_KEY, status],
+    queryKey: accessRequestKeys.list(status),
     queryFn: () => accessRequestsAPI.list(status),
     // Off for non-admins: the request would only 403.
     enabled,
@@ -40,17 +54,7 @@ export function useAccessRequests(status: AccessRequestStatus, { enabled = true 
 export function useAccessRequestMutations() {
   const queryClient = useQueryClient();
   // Every outcome, including a 409 for a request someone else decided, means the list is stale.
-  const invalidate = () => queryClient.invalidateQueries({ queryKey: ACCESS_REQUESTS_KEY });
-
-  const approve = useMutation({
-    mutationFn: ({ requestId, body }: { requestId: string; body: ApproveAccessRequestBody }) =>
-      accessRequestsAPI.approve(requestId, body),
-    onSuccess: invalidate,
-    onError: (error: unknown) => {
-      toast.error(errorMessage(error, 'approve the request'));
-      void invalidate();
-    },
-  });
+  const invalidate = () => queryClient.invalidateQueries({ queryKey: accessRequestKeys.all() });
 
   const decline = useMutation({
     mutationFn: (requestId: string) => accessRequestsAPI.decline(requestId),
@@ -69,5 +73,20 @@ export function useAccessRequestMutations() {
     onError: (error: unknown) => toast.error(errorMessage(error, 'issue a new invite')),
   });
 
-  return { approve, decline, resendInvite };
+  return { decline, resendInvite };
+}
+
+/** Approves one request at a time; a 409 or 404 refusal sets `conflict` and refreshes the list. */
+export function useApproveAccessRequest() {
+  const { run, ...command } = useReceiptCommand<ApproveAccessRequestResponse>({
+    invalidate: [accessRequestKeys.all()],
+    refusal: approveRefusal,
+  });
+  return {
+    ...command,
+    approve: (requestId: string, body: ApproveAccessRequestBody) =>
+      run(commandSignature('access_request.approve', [requestId, body]), (key) =>
+        accessRequestsAPI.approve(requestId, body, key)
+      ),
+  };
 }

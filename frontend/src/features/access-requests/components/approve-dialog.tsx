@@ -25,15 +25,17 @@ export function defaultWorkspaceName(request: AccessRequest): string {
 export function ApproveDialog({
   request,
   submitting,
+  error,
   onCancel,
   onApprove,
 }: {
   request: AccessRequest | null;
   submitting: boolean;
+  error: string | null;
   onCancel: () => void;
   onApprove: (body: ApproveAccessRequestBody) => void;
 }): React.ReactElement {
-  // Keyed on the request id from the parent, so each open starts from defaults.
+  // Keyed on the request id from the parent, so each request starts from defaults.
   const [workspaceName, setWorkspaceName] = useState(request ? defaultWorkspaceName(request) : '');
   const [grantDemo, setGrantDemo] = useState(true);
   const [platformAdmin, setPlatformAdmin] = useState(false);
@@ -58,7 +60,7 @@ export function ApproveDialog({
         <form onSubmit={handleSubmit}>
           <DialogHeader>
             <DialogTitle>Approve {request?.display_name}</DialogTitle>
-            <DialogDescription>
+            <DialogDescription className="sr-only">
               Creates an account for {request?.email}, a workspace they administer, and an invite
               link to set their password.
             </DialogDescription>
@@ -83,9 +85,6 @@ export function ApproveDialog({
               />
               <Label htmlFor="approve-grant-demo" className="leading-tight">
                 Add to the example workspace
-                <span className="text-muted-foreground block text-xs font-normal">
-                  View-only access to the shared example runs.
-                </span>
               </Label>
             </div>
             <div className="flex items-start gap-2">
@@ -97,11 +96,13 @@ export function ApproveDialog({
               />
               <Label htmlFor="approve-platform-admin" className="leading-tight">
                 Also grant platform admin
-                <span className="text-muted-foreground block text-xs font-normal">
-                  Lets them see every account and approve requests.
-                </span>
               </Label>
             </div>
+            {error && (
+              <p role="alert" className="text-destructive text-sm">
+                {error}
+              </p>
+            )}
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onCancel} disabled={submitting}>
