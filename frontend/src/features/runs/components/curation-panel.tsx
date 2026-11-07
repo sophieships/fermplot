@@ -242,7 +242,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
 
   const finishMutation = useCallback(
-    async (successMessage: string, dataRevision?: DataRevision) => {
+    async (
+      successMessage: string,
+      dataRevision?: DataRevision,
+      refreshRun = dataRevision !== undefined
+    ) => {
       setMessage(successMessage);
       setReason('');
       setNote('');
@@ -252,7 +256,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
           refetchMetrics({ throwOnError: true }),
           ...(metricId ? [refetchRows({ throwOnError: true })] : []),
         ]);
-        if (dataRevision) onRunDataChanged(dataRevision);
+        if (refreshRun) onRunDataChanged(dataRevision);
       } catch (refetchError) {
         logError(refetchError);
         setError('Data may be stale; please refresh.');
@@ -348,6 +352,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       setError(getApiErrorMessage(outcome.error));
     } else if (outcome.job.status === 'completed') {
       void finishMutation('Curation action reversed.', outcome.job.result?.data_revision);
+    } else if (outcome.job.status === 'superseded') {
+      void finishMutation('Replaced by a newer reprocess.', outcome.job.result?.data_revision, true);
     } else {
       setError(outcome.job.safe_error_message ?? 'The reversal could not be completed.');
       void refetchHistory();
