@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.models.domain import AnalysisRunStatus
 
 
 class AnalysisRunCreate(BaseModel):
@@ -57,7 +58,7 @@ class AnalysisRunRead(BaseModel):
     quality_filter: Optional[list[str]] = None
     selected_variables: Optional[dict[str, Any]] = None
     warnings: Optional[list[dict[str, Any]]] = None
-    status: str
+    status: AnalysisRunStatus
     created_at: datetime
     created_by: Optional[str] = None
     results: list[AnalysisResultRead]

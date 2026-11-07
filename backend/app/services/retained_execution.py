@@ -30,6 +30,7 @@ from app.models.domain import (
     Acquisition,
     AnalysisResult,
     AnalysisRun,
+    AnalysisRunStatus,
     AuditAction,
     CurationAction,
     DataSource,
@@ -964,7 +965,7 @@ def publish_retained_scalar(
             input_query={"manifest_id": str(manifest.id), "root_sha256": prepared.root_sha256},
             input_measurement_ids=null(),
             quality_filter=list(context.spec.selection.quality),
-            status="completed",
+            status=AnalysisRunStatus.COMPLETED,
             created_by=actor.display_name,
         )
     )

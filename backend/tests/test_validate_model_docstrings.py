@@ -50,7 +50,7 @@ def test_domain_aggregate_exposes_every_partition_model():
 
     partition_models = set()
     for name in (
-        "core", "experiments", "responses", "retained", "artifacts",
+        "core", "analysis", "experiments", "responses", "retained", "artifacts",
         "boards", "screening", "delegation", "reports",
     ):
         module = import_module(f"app.models.{name}")
