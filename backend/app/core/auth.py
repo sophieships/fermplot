@@ -17,7 +17,7 @@ from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
-from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl
+from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl, session_ttl
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
@@ -95,13 +95,15 @@ def _load_token_user(db: Session, user_id: UUID) -> User | None:
 def session_live() -> ColumnElement[bool]:
     """Return the one predicate, on the database clock, that a ``user_sessions`` row is live.
 
-    A family is live until it is revoked or its newest refresh token has expired. The grace
+    A family is live until it is revoked, its newest refresh token has expired, or the
+    session lifetime has passed since ``created_at``, however recently it rotated. The grace
     re-signs the current token without moving ``last_rotated_at``, so that token expires up
     to ``ROTATION_GRACE`` after ``last_rotated_at`` plus the refresh lifetime.
     """
     return and_(
         UserSession.revoked_at.is_(None),
         UserSession.last_rotated_at > func.now() - (refresh_ttl() + ROTATION_GRACE),
+        UserSession.created_at > func.now() - session_ttl(),
     )
 
 

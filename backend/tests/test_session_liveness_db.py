@@ -26,12 +26,19 @@ from tests.factories.credentials import (
     refresh_with,
     sign_in,
 )
-from tests.factories.users import commit_membership, commit_session, login_mode as login_mode
+from tests.factories.users import (
+    commit_membership,
+    commit_session,
+    login_mode as login_mode,
+    outlive_family,
+)
 
 pytestmark = pytest.mark.integration
 
 RUNS = "/api/runs"
 EXPIRED_ACCESS = (401, "Invalid session token")
+PAST_LIFETIME = timedelta(minutes=1)
+INSIDE_LIFETIME = -timedelta(minutes=1)
 
 
 def _scientist() -> tuple[UUID, UUID]:
@@ -115,6 +122,38 @@ def test_a_family_past_its_refresh_window_stops_reading_and_refreshing(credentia
     assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
     assert coded(refresh_with(credential_client, refresh)) == INVALID_REFRESH
     assert [family.revoked_at for family in families(user_id)] == [None]
+
+
+def _signed_in_since(client, user_id: UUID, beyond: timedelta) -> tuple[str, str]:
+    access, refresh = _signed_in(client)
+    [family] = families(user_id)
+    with SessionLocal() as db:
+        outlive_family(db, family.id, beyond=beyond)
+        db.commit()
+    return access, refresh
+
+
+def test_a_family_past_its_lifetime_cannot_refresh(credential_client):
+    user_id, _ = _scientist()
+    _, refresh = _signed_in_since(credential_client, user_id, PAST_LIFETIME)
+
+    assert coded(refresh_with(credential_client, refresh)) == INVALID_REFRESH
+    assert [family.revoked_at for family in families(user_id)] == [None]
+
+
+def test_a_family_past_its_lifetime_cannot_read(credential_client):
+    user_id, workspace_id = _scientist()
+    access, _ = _signed_in_since(credential_client, user_id, PAST_LIFETIME)
+
+    assert _refused(_read_runs(credential_client, access, workspace_id)) == EXPIRED_ACCESS
+
+
+def test_a_family_just_inside_its_lifetime_reads_and_refreshes(credential_client):
+    user_id, workspace_id = _scientist()
+    access, refresh = _signed_in_since(credential_client, user_id, INSIDE_LIFETIME)
+
+    assert _read_runs(credential_client, access, workspace_id).status_code == 200
+    assert refresh_with(credential_client, refresh).status_code == 200
 
 
 @pytest.mark.parametrize("names", ["no_session", "unknown_session", "another_accounts_session"])
