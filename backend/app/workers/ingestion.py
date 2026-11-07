@@ -1149,7 +1149,7 @@ class IngestionWorker:
         canonical one, and the deduplication that skips an automatic duplicate would mark
         the operator's retry superseded without running it.
         """
-        if not payload.operator_retry or not callable(getattr(self._db, "scalar", None)):
+        if not payload.operator_retry:
             return False
         return bool(
             self._db.scalar(
