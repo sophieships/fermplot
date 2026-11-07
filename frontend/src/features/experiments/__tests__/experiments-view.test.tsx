@@ -40,6 +40,7 @@ function experiment(index: number, overrides: Partial<Experiment> = {}): Experim
     name: `Experiment ${index}`,
     description: null,
     status: 'active',
+    editable: true,
     run_count: index,
     created_at: '2026-08-01T09:00:00Z',
     updated_at: '2026-08-02T09:00:00Z',

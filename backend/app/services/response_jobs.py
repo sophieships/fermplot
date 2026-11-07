@@ -22,6 +22,7 @@ from app.models.domain import (
     ResponseJobBatch,
     Run,
     TargetType,
+    experiment_editable,
 )
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
@@ -135,7 +136,7 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
     lock_workspace_control(db, context.workspace_id)
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
     assert_experiment_revision(experiment, context.request.precondition)
-    if experiment.status not in {"planned", "active"}:
+    if not experiment_editable(experiment.status):
         raise HTTPException(409, detail={"code": "experiment_not_editable"})
     run_ids = [UUID(value) for value in body["run_ids"]]
     runs = {

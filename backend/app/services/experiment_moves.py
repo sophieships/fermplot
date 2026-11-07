@@ -25,8 +25,9 @@ from app.services.command_receipts import (
     PreconditionRequiredError,
 )
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
+from app.services.experiment_lifecycle import apply_transition, transition_allowed
 from app.services.experiment_membership import _binding_conflict, _visible_runs
-from app.services.experiments import record_experiment_change
+from app.services.experiments import assert_experiment_state_editable, record_experiment_change
 
 
 def _parent_ids(body: dict) -> set[str]:
@@ -85,10 +86,7 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
             "conflict_total": len(stale),
         })
     for row in parents:
-        if row.status == "legacy":
-            raise HTTPException(409, detail={"code": "experiment_legacy_unclassified"})
-        if row.status in {"completed", "archived"}:
-            raise HTTPException(409, detail={"code": "experiment_not_editable"})
+        assert_experiment_state_editable(row)
     return {str(row.id): row for row in parents}
 
 
@@ -230,14 +228,10 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
         for parent_id in {source_id, destination_id} - {None}:
             after[parent_id].setdefault("bindings", {})[str(run.id)] = value
         parent = parents[destination_id]
-        if parent.status == "planned":
-            before[destination_id]["status"] = "planned"
-            after[destination_id]["status"] = "active"
-            parent.status = "active"
-            if parent.started_at is None:
-                before[destination_id]["started_at"] = None
-                parent.started_at = now
-                after[destination_id]["started_at"] = now.isoformat()
+        if transition_allowed(parent, "start"):
+            started_before, started_after = apply_transition(parent, {"action": "start"}, now)
+            before[destination_id].update(started_before)
+            after[destination_id].update(started_after)
     for unit in new_units:
         parent_id = str(unit.experiment_id)
         before[parent_id].setdefault("units", {})[str(unit.id)] = None

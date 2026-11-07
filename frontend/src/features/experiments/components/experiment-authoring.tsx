@@ -400,7 +400,7 @@ function MetadataForm({
               <Button
                 type="button"
                 variant="outline"
-                disabled={busy || !['planned', 'active'].includes(latest.status)}
+                disabled={busy || !latest.editable}
                 onClick={() => {
                   setBaseline(latest);
                   setStale(false);
@@ -410,7 +410,7 @@ function MetadataForm({
               >
                 Use latest revision and keep my draft
               </Button>
-              {!['planned', 'active'].includes(latest.status) && (
+              {!latest.editable && (
                 <p>This experiment is now {latest.status} and cannot be edited.</p>
               )}
             </>
@@ -455,7 +455,7 @@ function AuthoringSession({
   }
   const role = principal?.active_workspace?.role;
   if (isSwitching) return null;
-  const editable = !experiment || ['planned', 'active'].includes(experiment.status);
+  const editable = !experiment || experiment.editable;
   if (!editable)
     return (
       <p className="text-muted-foreground text-xs">

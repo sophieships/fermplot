@@ -38,6 +38,7 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
       action: z.literal('classify_legacy'),
       reason: ReasonSchema,
       target_status: z.enum(['planned', 'active', 'completed', 'archived']),
+      archived_from_status: z.enum(['planned', 'active', 'completed']).optional(),
     })
     .strict(),
 ]);

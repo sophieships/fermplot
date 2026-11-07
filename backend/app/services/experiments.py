@@ -16,9 +16,11 @@ from app.models.domain import (
     AuditLog,
     Experiment,
     ExperimentChange,
+    ExperimentStatus,
     TargetType,
     User,
     WorkspaceMembership,
+    experiment_editable,
 )
 from app.services.audit import log_event
 from app.services.command_receipts import (
@@ -209,7 +211,7 @@ def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     experiment = Experiment(
         id=uuid4(),
         workspace_id=context.workspace_id,
-        status="planned",
+        status=ExperimentStatus.PLANNED,
         record_revision=1,
         context_revision=1,
         **fields,
@@ -282,10 +284,16 @@ def assert_experiment_revision(experiment: Experiment, precondition: str | None)
         raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
 
 
+def assert_experiment_state_editable(experiment: Experiment) -> None:
+    """Refuse an edit to a study whose lifecycle state does not accept one."""
+    if experiment_editable(experiment.status):
+        return
+    if experiment.status == ExperimentStatus.LEGACY:
+        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
+    raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})
+
+
 def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:
     """Require the current authored revision and an editable lifecycle state."""
     assert_experiment_revision(experiment, precondition)
-    if experiment.status == "legacy":
-        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
-    if experiment.status in {"completed", "archived"}:
-        raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})
+    assert_experiment_state_editable(experiment)

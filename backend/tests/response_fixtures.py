@@ -148,12 +148,21 @@ def _versions(client, experiment_id):
     return {row["label"]: row for row in listed.json()["responses"]}
 
 
-def _queued_jobs(client, engine, catalogue, *, runs):
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine, runs=runs)
-    _activate_plan(engine, catalogue)
-    _put_responses(client, experiment_id, {"responses": [{"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}]})
+def _titer_selection(client, engine, catalogue, *, runs=2):
+    experiment_id, run_ids, unhomed = _experiment_with_runs(client, engine, runs=runs)
+    created = _put_responses(client, experiment_id, {"responses": [
+        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
+    ]})
+    assert created.status_code == 200, created.text
     version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
-    admitted = _recompute(client, experiment_id, {"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id]})
+    selection = {"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id]}
+    return experiment_id, selection, unhomed
+
+
+def _queued_jobs(client, engine, catalogue, *, runs):
+    _activate_plan(engine, catalogue)
+    experiment_id, selection, _ = _titer_selection(client, engine, catalogue, runs=runs)
+    admitted = _recompute(client, experiment_id, selection)
     assert admitted.status_code == 202, admitted.text
     return experiment_id
 

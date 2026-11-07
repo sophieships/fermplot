@@ -59,7 +59,8 @@ function TransitionDialog({
   const [acknowledged, setAcknowledged] = useState(false);
   const [incomplete, setIncomplete] = useState<CompletionAcknowledgmentReason[] | null>(null);
   const [classification, setClassification] = useState(''),
-    [restoreAs, setRestoreAs] = useState('');
+    [restoreAs, setRestoreAs] = useState(''),
+    [restoreTo, setRestoreTo] = useState('');
   const command = useExperimentAction<ExperimentTransition>({
     allowed,
     write: (body, key, revisions, signal) =>
@@ -95,7 +96,12 @@ function TransitionDialog({
               ...(acknowledged ? { acknowledge_incomplete: true, reason } : {}),
             }
           : action === 'classify_legacy'
-            ? { action, reason, target_status: classification }
+            ? {
+                action,
+                reason,
+                target_status: classification,
+                ...(classification === 'archived' ? { archived_from_status: restoreTo } : {}),
+              }
             : action === 'restore'
               ? {
                   action,
@@ -200,6 +206,27 @@ function TransitionDialog({
                       Choose the historical state
                     </option>
                     {['planned', 'active', 'completed', 'archived'].map((state) => (
+                      <option key={state} value={state}>
+                        {state}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              )}
+              {action === 'classify_legacy' && classification === 'archived' && (
+                <div className="space-y-1">
+                  <Label htmlFor="study-restore-to">Restores to</Label>
+                  <select
+                    id="study-restore-to"
+                    className={designSelectClass}
+                    value={restoreTo}
+                    required
+                    onChange={(event) => setRestoreTo(event.target.value)}
+                  >
+                    <option value="" disabled>
+                      Choose a state
+                    </option>
+                    {['planned', 'active', 'completed'].map((state) => (
                       <option key={state} value={state}>
                         {state}
                       </option>

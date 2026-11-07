@@ -57,9 +57,7 @@ export function useResponseRefresh(
   }, [study, pageSelectionKey]);
   const key = JSON.stringify([scopeKey, experiment.id, selection.body, selection.identities]);
   const editable =
-    enabled &&
-    (experiment.status === 'planned' || experiment.status === 'active') &&
-    !study?.over_capacity;
+    enabled && experiment.editable && !study?.over_capacity;
 
   useEffect(() => {
     if (

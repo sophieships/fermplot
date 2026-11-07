@@ -32,6 +32,7 @@ from tests.response_fixtures import (
     _queued_jobs,
     _recompute,
     _spec,
+    _titer_selection,
     _versions,
     responses as responses,
 )
@@ -97,13 +98,7 @@ def test_response_authoring_pins_versions_enforces_one_primary_and_moves_the_rig
 
 def test_recompute_needs_an_active_current_plan_and_eligible_selection_then_queues_all_or_nothing(responses):
     client, engine, _, catalogue = responses
-    experiment_id, run_ids, unhomed = _experiment_with_runs(client, engine)
-    created = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)},
-    ]})
-    assert created.status_code == 200, created.text
-    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
-    selection = {"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id]}
+    experiment_id, selection, unhomed = _titer_selection(client, engine, catalogue)
     inactive = _recompute(client, experiment_id, selection)
     assert inactive.status_code == 409 and inactive.json()["detail"]["code"] == "pilot_plan_inactive"
     registration_id = _activate_plan(engine, catalogue)
@@ -186,11 +181,9 @@ def test_queue_capacity_refuses_the_whole_request_and_plan_coverage_is_checked_p
 
 def test_cancellation_uses_the_job_etag_is_a_terminal_noop_and_survives_a_disabled_feature(responses, monkeypatch):
     client, engine, _, catalogue = responses
-    experiment_id, run_ids, _ = _experiment_with_runs(client, engine)
     _activate_plan(engine, catalogue)
-    _put_responses(client, experiment_id, {"responses": [{"label": "Titer", "position": 1, "is_primary": True, "spec": _spec(catalogue)}]})
-    version_id = _versions(client, experiment_id)["Titer"]["active_spec"]["id"]
-    admitted = _recompute(client, experiment_id, {"run_ids": [str(run) for run in run_ids], "spec_version_ids": [version_id]})
+    experiment_id, selection, _ = _titer_selection(client, engine, catalogue)
+    admitted = _recompute(client, experiment_id, selection)
     assert admitted.status_code == 202, admitted.text
     jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
     first, second = jobs[0], jobs[1]
@@ -213,7 +206,7 @@ def test_cancellation_uses_the_job_etag_is_a_terminal_noop_and_survives_a_disabl
     assert again.status_code == 200 and again.json()["result"]["control_revision"] == "1"
     assert _counts(engine)[3] == audits + 1
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "false")
-    disabled = _recompute(client, experiment_id, {"run_ids": [str(run_ids[0])], "spec_version_ids": [version_id]})
+    disabled = _recompute(client, experiment_id, {**selection, "run_ids": selection["run_ids"][:1]})
     assert disabled.status_code == 404 and disabled.json()["detail"]["code"] == "capability_unavailable"
     still = cancel(second, second["etag"])
     assert still.status_code == 200, still.text

@@ -35,6 +35,7 @@ from app.models.domain import (
     ScreeningImportState,
     ScreeningPlateFormat,
     TargetType,
+    experiment_editable,
 )
 from app.schemas.auth import Principal
 from app.services.acquisitions import ensure_source_segment
@@ -192,7 +193,7 @@ def revalidate(db: Session, batch: ScreeningImportBatch) -> PublicationInputs:
         )
 
     experiment = visible_experiment(db, batch.workspace_id, batch.experiment_id, lock=True)
-    if experiment.status not in {"planned", "active"}:
+    if not experiment_editable(experiment.status):
         raise ScreeningPublicationError(
             "experiment_not_editable", f"The study is {experiment.status}"
         )

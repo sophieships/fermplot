@@ -699,7 +699,11 @@ describe('refreshing the visible selection', () => {
     access.recompute = state !== 'viewer';
     renderWithProviders(
       <StudyResults
-        experiment={{ ...experiment, status: state === 'completed' ? 'completed' : 'active' }}
+        experiment={
+          state === 'completed'
+            ? { ...experiment, status: 'completed', editable: false }
+            : { ...experiment, status: 'active' }
+        }
         active={state !== 'inactive'}
       />
     );

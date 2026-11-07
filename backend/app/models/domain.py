@@ -104,6 +104,7 @@ from app.models.delegation import (
 )
 from app.models.experiments import (
     ExperimentStatus as ExperimentStatus,
+    experiment_editable as experiment_editable,
     ExperimentType as ExperimentType,
     Experiment as Experiment,
     RunOriginKind as RunOriginKind,

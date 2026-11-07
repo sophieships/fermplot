@@ -21,7 +21,7 @@ import {
 import {
   experimentDisplayName,
 } from '@/features/experiments/lib/experiment-utils';
-import { experimentAcceptsUploads, unitEligibility } from '../lib/upload-destination';
+import { unitEligibility } from '../lib/upload-destination';
 
 export interface DestinationSelection {
   experimentId: string | null;
@@ -99,7 +99,7 @@ function ExperimentChoices({
       ) : (
         <ul className={LIST_CLASS} aria-label="Experiments">
           {page.experiments.map((experiment) => {
-            const open = experimentAcceptsUploads(experiment.status);
+            const open = experiment.editable;
             return (
               <li key={experiment.id}>
                 <label className={ROW_CLASS}>

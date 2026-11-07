@@ -79,6 +79,7 @@ function experiment(overrides: Partial<Experiment> = {}): Experiment {
     archived_from_status: null,
 
     status: 'active',
+    editable: true,
     run_count: 4,
     created_at: '2026-08-01T00:00:00Z',
     updated_at: '2026-08-02T00:00:00Z',

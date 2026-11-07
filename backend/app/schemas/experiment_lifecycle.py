@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StrictBool, model_validator
 
 from app.core.listing import OffsetPage
 from app.schemas.common import Closed, Revision
@@ -56,6 +56,14 @@ class ClassifyLegacyExperiment(BaseModel):
     action: Literal["classify_legacy"]
     reason: Reason
     target_status: Literal["planned", "active", "completed", "archived"]
+    archived_from_status: Literal["planned", "active", "completed"] | None = None
+
+    @model_validator(mode="after")
+    def require_restore_status_for_archive(self) -> "ClassifyLegacyExperiment":
+        """Take a restore status exactly when the classification archives the study."""
+        if (self.target_status == "archived") != (self.archived_from_status is not None):
+            raise ValueError("An archived classification names the status it restores to")
+        return self
 
 
 ExperimentTransition = Annotated[

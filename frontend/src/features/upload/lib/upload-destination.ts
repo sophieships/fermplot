@@ -13,12 +13,6 @@ import type { ExperimentDetail } from '@/lib/validation/experiments.schema';
 import type { FileKind } from '@/lib/validation/file-upload.schema';
 import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 
-export const UPLOADABLE_EXPERIMENT_STATUSES: ReadonlySet<string> = new Set(['planned', 'active']);
-
-export function experimentAcceptsUploads(status: string): boolean {
-  return UPLOADABLE_EXPERIMENT_STATUSES.has(status);
-}
-
 export type UnitEligibility = 'eligible' | 'has_execution' | 'retired';
 
 export function unitEligibility(

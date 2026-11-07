@@ -59,7 +59,7 @@ function RunsSection({
 }) {
   const { principal } = useCurrentUser();
   const capabilities = useSessionCapabilities();
-  const readOnlyReason = designReadOnlyReason(experiment.status, principal?.active_workspace?.role);
+  const readOnlyReason = designReadOnlyReason(experiment, principal?.active_workspace?.role);
   const bindingReason =
     readOnlyReason ??
     (capabilities.can('experiments.bind') ? null : capabilities.writeUnavailableReason);

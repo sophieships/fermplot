@@ -4320,6 +4320,22 @@
             "title": "Action",
             "type": "string"
           },
+          "archived_from_status": {
+            "anyOf": [
+              {
+                "enum": [
+                  "planned",
+                  "active",
+                  "completed"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Archived From Status"
+          },
           "reason": {
             "maxLength": 2000,
             "minLength": 1,
@@ -7354,6 +7370,10 @@
             ],
             "title": "Description"
           },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
           "experiment_type": {
             "title": "Experiment Type",
             "type": "string"
@@ -7485,6 +7505,7 @@
           "id",
           "name",
           "status",
+          "editable",
           "run_count",
           "created_at",
           "updated_at",
@@ -8114,6 +8135,10 @@
             ],
             "title": "Description"
           },
+          "editable": {
+            "title": "Editable",
+            "type": "boolean"
+          },
           "experiment_type": {
             "title": "Experiment Type",
             "type": "string"
@@ -8225,6 +8250,7 @@
           "id",
           "name",
           "status",
+          "editable",
           "run_count",
           "created_at",
           "updated_at",

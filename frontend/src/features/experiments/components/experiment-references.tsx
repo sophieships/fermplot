@@ -47,7 +47,7 @@ function ReferenceEditor({
   const capabilities = useSessionCapabilities();
   const allowed = capabilities.can('experiments.reference.write');
   const reason =
-    designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ??
+    designReadOnlyReason(experiment, principal?.active_workspace?.role) ??
     (allowed ? null : capabilities.writeUnavailableReason);
   const [open, setOpen] = useState(true),
     [run, setRun] = useState<RunSummary | null>(null);
@@ -177,7 +177,7 @@ function ReferenceEditor({
               command={command}
               parentIds={[experiment.id]}
               canAccept={
-                !reason && Boolean(latest && ['planned', 'active'].includes(latest.status))
+                !reason && Boolean(latest?.editable)
               }
             />
             <div className="flex flex-wrap justify-end gap-2 border-t pt-4">
@@ -226,7 +226,7 @@ function ReferenceSession({
   }, [denied]);
   if (denied) return <DesignUnavailable />;
   const reason =
-    designReadOnlyReason(experiment.status, principal?.active_workspace?.role) ??
+    designReadOnlyReason(experiment, principal?.active_workspace?.role) ??
     (capabilities.can('experiments.reference.write') ? null : capabilities.writeUnavailableReason);
   const atCapacity = Boolean(
     !includeRemoved && query.data && query.data.data.total >= REFERENCE_CAPACITY

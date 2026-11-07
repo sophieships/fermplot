@@ -143,7 +143,7 @@ describe('Experiment metadata authoring', () => {
 
   it('shows read-only lifecycle reasons and hides authoring below scientist', () => {
     const view = renderWithProviders(
-      <ExperimentAuthoring experiment={{ ...experiment, status: 'completed' }} />
+      <ExperimentAuthoring experiment={{ ...experiment, status: 'completed', editable: false }} />
     );
     expect(screen.getByText(/Completed experiment metadata is read-only/)).toBeInTheDocument();
     auth.role = 'viewer';
