@@ -173,3 +173,16 @@ flush. Existing rows are not judged, and creating a study is an insert, not a mo
 | `classify_legacy` | `legacy` | `planned`, `active`, `completed`, `archived` | admin |
 
 Nothing moves a study into `legacy`.
+
+## Milestone times record the last occurrence (2026-11-07)
+
+Decided for issue #1839. `completed_at` is the time of the most recent completion and
+`archived_at` the time of the most recent archive. Reopen keeps `completed_at` and restore
+keeps `archived_at`, so an active study may carry both; status, not these times, says
+whether a study is completed or archived. Each new completion or archive overwrites its
+time. `archived_from_status` is not a milestone: restore clears it.
+
+The frontend's lifecycle table is pinned to `EXPERIMENT_ACTIONS`. A backend test writes
+each action's source states to `docs/contracts/fixtures/golden/experiment-actions.json`
+(`make golden-openapi` regenerates it), and a frontend test checks that the frontend offers
+each action from exactly those states for every status in the golden OpenAPI snapshot.
