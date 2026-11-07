@@ -1064,7 +1064,7 @@ class IngestionWorker:
                 if not scientific_rows:
                     raise UploadDestinationError("Upload produced no scientific results")
                 if commit_lifecycle:
-                    self._publish_terminal_result(job)
+                    self._publish_terminal_result(job, ctx)
                     details = dict(job.step_details or {})
                     details["result"] = {
                         **details["result"],
@@ -1104,7 +1104,7 @@ class IngestionWorker:
             self._record_failure(job, capture_failure_envelope(job, failure, attempt=attempt))
         published = commit_lifecycle and job.status == "completed"
         if published:
-            self._publish_terminal_result(job)
+            self._publish_terminal_result(job, ctx)
         self._clear_lease(job)
         if lease is not None:
             # One statement, immediately before the commit, so the job row's write
@@ -1122,7 +1122,7 @@ class IngestionWorker:
             self._db.flush()
         return result
 
-    def _publish_terminal_result(self, job: IngestionJob) -> None:
+    def _publish_terminal_result(self, job: IngestionJob, ctx: AuditContext) -> None:
         """Publish result metadata and the run revision in the science transaction."""
         get = getattr(self._db, "get", None)
         if not callable(get):
@@ -1233,7 +1233,7 @@ class IngestionWorker:
         job.step_details = details
         complete_ingestion_artifacts(
             self._db, run, uploaded_file, existing_metadata,
-            rows_processed, result, resolution_status,
+            rows_processed, result, resolution_status, ctx,
         )
 
     def _commit(self) -> None:

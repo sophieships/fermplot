@@ -23,8 +23,10 @@ from app.models.domain import (
     Run,
     Workspace,
 )
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_status_moves import publish_run_status
 
 logger = logging.getLogger(__name__)
 
@@ -178,8 +180,14 @@ def reprocess_workspace_uploads(
             ))
             if job.status == "completed":
                 run = db.get(Run, run_id)
-                if run is not None and run.status == RunStatus.DRAFT:
-                    run.status = RunStatus.COMPLETED
+                if run is not None:
+                    publish_run_status(
+                        db,
+                        run,
+                        AuditContext(actor_name=actor, source="system"),
+                        source=RunStatus.DRAFT,
+                        target=RunStatus.COMPLETED,
+                    )
                 bump_run_data_revisions(
                     db,
                     workspace_id=workspace_id,

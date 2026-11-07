@@ -436,13 +436,13 @@ class IngestionPipeline:
             job.status = "completed"
             job.error_message = None
             job.error_detail = None
-            restore_demoted_ingestion_artifacts(self._db, job)
+            restore_demoted_ingestion_artifacts(self._db, job, ctx)
         else:
             message, detail = failure
             job.status = "failed"
             job.error_message = message
             job.error_detail = detail
-            demote_empty_ingestion_artifacts(self._db, job, message)
+            demote_empty_ingestion_artifacts(self._db, job, message, ctx)
         self._db.flush()
         log_event(
             self._db,

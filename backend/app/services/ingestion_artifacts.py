@@ -3,7 +3,9 @@
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
-from app.models.domain import DataSource, IngestionJob, Measurement, Run, UploadedFile
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.services.audit_context import AuditContext
+from app.services.run_status_moves import publish_run_status
 
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
 
@@ -20,7 +22,9 @@ def _source_upload(
     return data_source, uploaded_file
 
 
-def demote_empty_ingestion_artifacts(db: Session, job: IngestionJob, message: str) -> None:
+def demote_empty_ingestion_artifacts(
+    db: Session, job: IngestionJob, message: str, ctx: AuditContext
+) -> None:
     """Stop an empty ingestion from presenting as a finished upload and run."""
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
@@ -33,17 +37,17 @@ def demote_empty_ingestion_artifacts(db: Session, job: IngestionJob, message: st
         uploaded_file.upload_metadata = upload_metadata
 
     run = db.get(Run, data_source.run_id)
-    if run is None or run.status != RunStatus.COMPLETED:
+    if run is None:
         return
-    curated_rows = db.query(Measurement).filter(Measurement.run_id == run.id).count()
-    if curated_rows == 0:
-        run.status = RunStatus.DRAFT
+    if publish_run_status(db, run, ctx, source=RunStatus.COMPLETED, target=RunStatus.DRAFT):
         run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
         run_metadata[RUN_INGESTION_INCOMPLETE_KEY] = True
         run.run_metadata = run_metadata
 
 
-def restore_demoted_ingestion_artifacts(db: Session, job: IngestionJob) -> None:
+def restore_demoted_ingestion_artifacts(
+    db: Session, job: IngestionJob, ctx: AuditContext
+) -> None:
     """Undo a demotion once a rerun curated data for the same source."""
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
@@ -66,5 +70,4 @@ def restore_demoted_ingestion_artifacts(db: Session, job: IngestionJob) -> None:
     if not run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY, False):
         return
     run.run_metadata = run_metadata
-    if run.status == RunStatus.DRAFT:
-        run.status = RunStatus.COMPLETED
+    publish_run_status(db, run, ctx, source=RunStatus.DRAFT, target=RunStatus.COMPLETED)

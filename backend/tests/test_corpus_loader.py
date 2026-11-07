@@ -38,6 +38,7 @@ from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
     AssayResult,
+    AuditLog,
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
@@ -194,7 +195,12 @@ def test_failure_before_commit_rolls_back_and_retry_creates_once(
 
         assert retried.created == 1
         assert db.query(Run).count() == 1
-        assert db.query(Run).one().data_revision == 1
+        run = db.query(Run).one()
+        assert (run.status, run.data_revision) == ("completed", 1)
+        (move,) = db.query(AuditLog).filter(
+            AuditLog.target_type == "run", AuditLog.target_id == str(run.id)
+        ).all()
+        assert (move.before_json["status"], move.after_json["status"]) == ("draft", "completed")
         assert len(list((tmp_path / "retained").glob("*/.fermplot-source.json"))) == 1
         db.refresh(item)
         assert item.status == "completed"
