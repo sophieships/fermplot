@@ -7,8 +7,9 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
+from app.core.experiment_status import EXPERIMENT_ACTIONS, ExperimentStatus, ExperimentStatusActor
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
-from app.models.domain import Experiment, ExperimentCompletionSnapshot, ExperimentStatus
+from app.models.domain import Experiment, ExperimentCompletionSnapshot
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.completion_responses import completion_scalar_pins, freeze_completion_responses
 from app.services.experiment_context import capture_experiment_context, encoded_context
@@ -19,20 +20,16 @@ from app.services.experiments import (
     visible_experiment,
 )
 
-ADMIN_TRANSITIONS = frozenset({"archive", "restore", "classify_legacy"})
-_SOURCE_STATES = {
-    "start": {"planned"},
-    "complete": {"active"},
-    "reopen": {"completed"},
-    "archive": {"planned", "active", "completed"},
-    "restore": {"archived"},
-    "classify_legacy": {"legacy"},
-}
+ADMIN_TRANSITIONS = frozenset(
+    action
+    for action, moves in EXPERIMENT_ACTIONS.items()
+    if all(ExperimentStatusActor.ADMIN in move.actors for move in moves)
+)
 
 
 def transition_allowed(experiment: Experiment, action: str) -> bool:
-    """Whether the transition table lists this action from the study's current state."""
-    return experiment.status in _SOURCE_STATES[action]
+    """Whether the declared lifecycle lists this action from the study's current state."""
+    return any(move.source == experiment.status for move in EXPERIMENT_ACTIONS[action])
 
 
 def _iso(value: datetime | None) -> str | None:

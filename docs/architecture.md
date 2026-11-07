@@ -293,6 +293,17 @@ to `processing`.
 
 Decisions: ADR-0010 and `docs/contracts/ingestion-worker.md`.
 
+## A study moves only along its lifecycle actions
+
+A study is `planned`, `active`, `completed`, `archived` or `legacy`. `legacy` holds a
+status from before study planning, and an admin classifies it once; nothing moves a study
+into it. `EXPERIMENT_ACTIONS` in `core/experiment_status.py` lists the moves each lifecycle
+action makes, and binding or moving a run into a planned study makes the `start` move. A
+guard trigger on `experiments` refuses any other pair, and an ORM write of one fails
+before flush.
+
+Decisions: ADR-0010 and `docs/contracts/study-planning.md`.
+
 ## Loaders are writers
 
 A bulk load of synthetic or historical data goes through the same handlers as a user's

@@ -8,7 +8,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_valida
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
-from app.models.domain import ExperimentStatus
+from app.core.experiment_status import ExperimentStatus
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
 
 ExperimentTypeInput = Literal[

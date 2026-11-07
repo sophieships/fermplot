@@ -153,3 +153,23 @@ admission, on the database clock, and share-locks the family until commit. A sig
 from another connection waits for the commit. The signed access expiry is checked when the
 request is authenticated and not again at commit; a delegated credential's expiry still
 is.
+
+## Declared study status moves (2026-11-07)
+
+Decided for issue #1813 under ADR-0010. `EXPERIMENT_ACTIONS` in `core/experiment_status.py`
+lists, for each lifecycle action, the status moves it makes and the lowest role that makes
+it. `EXPERIMENT_STATUS` is their union. The transition table, the admin-only actions and
+the start that binding and move-in make are read from it. A guard trigger on `experiments`
+refuses any other pair when the status changes, and an ORM write of one fails before
+flush. Existing rows are not judged, and creating a study is an insert, not a move.
+
+| Action | From | To | Role |
+| --- | --- | --- | --- |
+| `start` (and binding, move-in) | `planned` | `active` | scientist |
+| `complete` | `active` | `completed` | scientist |
+| `reopen` | `completed` | `active` | scientist |
+| `archive` | `planned`, `active`, `completed` | `archived` | admin |
+| `restore` | `archived` | `planned`, `active`, `completed` | admin |
+| `classify_legacy` | `legacy` | `planned`, `active`, `completed`, `archived` | admin |
+
+Nothing moves a study into `legacy`.

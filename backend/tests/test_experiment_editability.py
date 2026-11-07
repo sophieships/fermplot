@@ -24,11 +24,12 @@ _CLOSED = [
 _CSV = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
 
 
-def _close(engine, experiment_id, status, legacy_status=None):
+def _complete(engine, experiment_id):
     with Session(engine) as db:
-        db.query(Experiment).filter(Experiment.id == experiment_id).update(
-            {"status": status, "legacy_status": legacy_status}
-        )
+        for source, target in (("planned", "active"), ("active", "completed")):
+            db.query(Experiment).filter(
+                Experiment.id == experiment_id, Experiment.status == source
+            ).update({"status": target})
         db.commit()
 
 
@@ -72,8 +73,12 @@ def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
 @pytest.mark.parametrize("status", ["completed", "archived", "legacy"])
 def test_a_screening_preview_into_a_closed_study_is_refused(screening, status):
     client, engine, catalogue = screening
-    experiment_id = _study(engine, placements=["P1/A01"])
-    _close(engine, experiment_id, status, "prototype" if status == "legacy" else None)
+    experiment_id = _study(
+        engine,
+        placements=["P1/A01"],
+        status=status,
+        legacy_status="prototype" if status == "legacy" else None,
+    )
     refused = _preview(client, experiment_id, _CSV, _mapping(catalogue))
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "experiment_not_editable"
@@ -84,7 +89,7 @@ def test_a_screening_batch_whose_study_closed_before_publication_fails(screening
     experiment_id = _study(engine, placements=["P1/A01"])
     admitted = _preview(client, experiment_id, _CSV, _mapping(catalogue)).json()
     assert _commit(client, admitted).status_code == 202
-    _close(engine, experiment_id, "completed")
+    _complete(engine, experiment_id)
     outcome = _publish(engine)
     assert (outcome.state, outcome.failure_code) == ("failed", "experiment_not_editable")
 
@@ -93,7 +98,7 @@ def test_a_recompute_on_a_closed_study_is_refused(responses):
     client, engine, _, catalogue = responses
     experiment_id, selection, _ = _titer_selection(client, engine, catalogue)
     _activate_plan(engine, catalogue)
-    _close(engine, experiment_id, "completed")
+    _complete(engine, experiment_id)
     refused = _recompute(client, experiment_id, selection)
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == "experiment_not_editable"

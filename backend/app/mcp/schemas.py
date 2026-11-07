@@ -18,7 +18,7 @@ from app.core.listing import MAX_OFFSET
 from app.core.quality import MeasurementQuality
 from app.core.run_status import RunStatus
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
-from app.models.domain import ExperimentStatus
+from app.core.experiment_status import ExperimentStatus
 from app.schemas.common import Closed
 from app.schemas.prepared_study import MatrixControls
 
