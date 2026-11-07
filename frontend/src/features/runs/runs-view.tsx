@@ -133,6 +133,7 @@ function RunsViewContent() {
   } = useRunsFilters();
   const offset = (page - 1) * RUNS_PAGE_SIZE;
   const scaleL = Number(filters.scaleL);
+  const matchesNothing = filters.status.length === 0 && filters.undeclaredStatus.length > 0;
 
   const discoveryParams = useMemo<RunsListParams>(
     () => ({
@@ -184,6 +185,15 @@ function RunsViewContent() {
 
   const loadData = useCallback(async () => {
     requestControllerRef.current?.abort();
+    if (matchesNothing) {
+      requestControllerRef.current = null;
+      setRuns([]);
+      setTotal(0);
+      setError(null);
+      setHasLoaded(true);
+      setLoading(false);
+      return;
+    }
     const controller = new AbortController();
     requestControllerRef.current = controller;
     try {
@@ -227,7 +237,7 @@ function RunsViewContent() {
         if (!controller.signal.aborted) setLoading(false);
       }
     }
-  }, [correctPage, discoveryParams, offset]);
+  }, [correctPage, discoveryParams, matchesNothing, offset]);
 
   useEffect(() => {
     void loadData();
@@ -290,7 +300,7 @@ function RunsViewContent() {
     try {
       const exported: RunView[] = [];
       let matched = 0;
-      do {
+      while (!matchesNothing) {
         const response = await runsAPI.list(
           { ...discoveryParams, limit: EXPORT_PAGE_SIZE, offset: exported.length },
           { signal: controller.signal }
@@ -299,8 +309,8 @@ function RunsViewContent() {
         matched = response.total;
         exported.push(...response.runs.map(toRunView));
         // An empty page cannot advance the offset, so stop rather than request it forever.
-        if (response.runs.length === 0) break;
-      } while (exported.length < matched);
+        if (response.runs.length === 0 || exported.length >= matched) break;
+      }
 
       // Partial is worse than nothing: a short file reads as the whole filter.
       if (exported.length !== matched) {
