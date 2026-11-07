@@ -2,11 +2,20 @@
 
 import logging
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import UploadedFileStatus
 from app.core.run_status import RunStatus
-from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    IngestionJob,
+    Run,
+    TargetType,
+    UploadedFile,
+)
+from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.run_status_moves import publish_run_status
 
@@ -109,11 +118,25 @@ def restore_demoted_ingestion_artifacts(
         target=RunStatus.COMPLETED,
         alongside={RUN_INGESTION_INCOMPLETE_KEY: (True, False)},
     ):
-        logger.warning(
-            "Run %s left its draft status before a rerun could restore it; it stays "
-            "marked ingestion_incomplete",
-            run.id,
+        status = db.scalar(select(Run.status).where(Run.id == run.id))
+        if status != RunStatus.COMPLETED:
+            logger.warning(
+                "Run %s is %s, not draft, when a rerun could restore it; it stays "
+                "marked ingestion_incomplete",
+                run.id,
+                status,
+            )
+            return
+        log_event(
+            db,
+            ctx=ctx,
+            action=AuditAction.UPDATE,
+            target_type=TargetType.RUN,
+            target_id=str(run.id),
+            before={"status": status, RUN_INGESTION_INCOMPLETE_KEY: True},
+            after={"status": status, RUN_INGESTION_INCOMPLETE_KEY: False},
+            workspace_id=run.workspace_id,
+            strict=True,
         )
-        return
     run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY)
     run.run_metadata = run_metadata

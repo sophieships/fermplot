@@ -858,6 +858,9 @@ Decided for issue #1833. This amends "Empty initial ingestion amendment". An emp
 ingestion that moves a run from `completed` to `draft` sets
 `run_metadata.ingestion_incomplete` in the same transaction. A later attempt that curates
 rows for the same source clears the flag only when its move from `draft` to `completed`
-applies. When the run has moved in the meantime, such as archived, the flag stays and the
-worker logs a warning; a later attempt that finds the run in `draft` restores it. The
-audit row of each move records `ingestion_incomplete` before and after beside the status.
+applies. When that attempt finds the run already `completed`, it clears the flag with an
+audit row of its own that records the unchanged status and `ingestion_incomplete` going
+from true to false. In any other status, such as `archived`, the flag stays and the
+worker logs a warning; a later attempt restores the run once it is back in `draft` or
+`completed`. The audit row of each move records `ingestion_incomplete` before and after
+beside the status. A `PATCH` of the run's status leaves the flag as it is.

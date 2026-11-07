@@ -135,27 +135,48 @@ def test_an_empty_ingestion_demotes_and_a_rerun_restores_each_with_one_audit_row
     assert _demotion(run_id) == (False, [(False, True), (True, False)])
 
 
+def _demote_then_archive_during_rerun(client, api_key, monkeypatch, name: str) -> str:
+    run_id = create_run(name)
+    ingest(client, api_key, "unmatched.csv", UNMATCHED_CSV, run_id)
+    with monkeypatch.context() as patched:
+        _archive_before(patched, "_publish_run_time_axis", run_id)
+        ingest(client, api_key, "good.csv", GOOD_CSV, run_id)
+    return run_id
+
+
+def _patch_status(client, api_key: str, run_id: str, status: str) -> None:
+    response = client.patch(
+        f"/api/runs/{run_id}", json={"status": status}, headers=keyed({"X-Api-Key": api_key})
+    )
+    assert response.status_code == 200, response.text
+
+
 def test_a_run_archived_before_its_rerun_keeps_its_demotion_until_a_rerun_restores_it(
     api_key, client, monkeypatch
 ):
-    run_id = create_run("archived between demotion and rerun")
-    ingest(client, api_key, "unmatched.csv", UNMATCHED_CSV, run_id)
-    publish_time_axis = IngestionPipeline._publish_run_time_axis
-    _archive_before(monkeypatch, "_publish_run_time_axis", run_id)
-
-    ingest(client, api_key, "good.csv", GOOD_CSV, run_id)
+    run_id = _demote_then_archive_during_rerun(client, api_key, monkeypatch, "via draft")
     assert _status(run_id) == "archived"
     assert _demotion(run_id) == (True, [(False, True)])
 
-    monkeypatch.setattr(IngestionPipeline, "_publish_run_time_axis", publish_time_axis)
-    restored = client.patch(
-        f"/api/runs/{run_id}", json={"status": "draft"}, headers=keyed({"X-Api-Key": api_key})
-    )
-    assert restored.status_code == 200, restored.text
+    _patch_status(client, api_key, run_id, "draft")
     ingest(client, api_key, "later.csv", LATER_CSV, run_id)
 
     assert _status(run_id) == "completed"
     assert _demotion(run_id) == (False, [(False, True), (True, False)])
+
+
+def test_a_rerun_clears_the_demotion_of_a_run_already_restored_as_completed(
+    api_key, client, monkeypatch
+):
+    run_id = _demote_then_archive_during_rerun(client, api_key, monkeypatch, "via completed")
+    _patch_status(client, api_key, run_id, "completed")
+    assert _demotion(run_id) == (True, [(False, True)])
+
+    ingest(client, api_key, "later.csv", LATER_CSV, run_id)
+
+    assert _status(run_id) == "completed"
+    assert _demotion(run_id) == (False, [(False, True), (True, False)])
+    assert _status_moves(run_id) == [("completed", "draft"), ("archived", "completed")]
 
 
 def test_an_empty_ingestion_leaves_a_run_with_curated_data_completed(api_key, client):
