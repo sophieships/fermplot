@@ -5,14 +5,14 @@ update that leaves the status alone is never judged. ``chk_runs_status`` keeps t
 vocabulary.
 
 Revision ID: run_status_guard_20261106_01
-Revises: ph_au_units_20261027_01
+Revises: revoke_suspended_20261106_01
 Create Date: 2026-11-06
 """
 
 from alembic import op
 
 revision = "run_status_guard_20261106_01"
-down_revision = "ph_au_units_20261027_01"
+down_revision = "revoke_suspended_20261106_01"
 branch_labels = None
 depends_on = None
 
