@@ -1,0 +1,115 @@
+# ADR-0010: Each state machine is declared once and enforced in the database
+
+Date: 2026-11-06. Status: decided; not yet delivered. The delivery order is spec #1766.
+
+## Context
+
+`docs/evidence/2026-11-06-implicit-state-machines.md` found 47 state machines. One, the
+study lifecycle (`services/experiment_lifecycle.py`), has a transition table; the rest
+have at most a CHECK on the vocabulary. The failures fall into two classes.
+
+- **Illegal or unrecorded moves.** A run `PATCH` moves any status to any status
+  (`services/run_commands.py:68-108`), experiment writers bypass the study transition
+  table, four writers change a state without an audit row, and several read the state and
+  write it back without a fence.
+- **States with no exit.** A response attempt is stranded when the runtime container is
+  recreated (#1744), a scalar storage reservation is never released when the child dies
+  after a chunk install began (#1743), some queues have no worker, and a delegated
+  credential comes back to life when its authority returns (#1746).
+
+The strongest guard in the schema, `fermplot_guard_response_job` (revision 0023), refuses
+illegal moves on response jobs and did nothing for the second class: a guard can refuse a
+wrong move but cannot make a missing one happen.
+
+State is written by commands on the two runners (ADR-0002, ADR-0003), by workers, by
+loaders (ADR-0007), by migrations, and through `setattr` and dict updates
+(`run_commands.py:89`, `api/endpoints/experiments.py:272`). The application role can write
+every table. The four job families take their row locks in different orders. Publishing a
+scientific response locks the file, then the capacity row, the budget, the reservation,
+the job and the attempt; finalizing an attempt locks the job and then the attempt.
+
+## Decision
+
+1. **One declaration per machine**, in the module that owns its vocabulary
+   (`core/run_status.py` for runs). It names the states, the allowed moves and the actor
+   each move needs, the columns each move also sets, and the shared predicates (terminal,
+   active, occupies a slot) as both Python and SQL. For each waiting state it names an
+   owner and a deadline. A machine whose state is a combination of nullable timestamps
+   (contained attempts, preparation admissions, delegated credentials) declares its
+   predicates and its owner and has no move table.
+2. **A move is one compare-and-set.** A `transition` helper checks the move against the
+   declaration, sets the columns the move also sets, adds the caller's fences (current
+   state, lease owner and token, revision) to the `WHERE`, and returns the fields before
+   and after. The command stages its one audit row from them, last (ADR-0009). Zero rows
+   matched is a typed refusal in a command. In a worker it is a no-op for a move made only
+   if the row is still in its state, and an abort for a move a publication requires. The
+   helper takes no locks, so each caller's lock order stands.
+3. **The database refuses a move the declaration does not list.** Each machine has its
+   own guard trigger, its allowed pairs written as literals in its migration, run
+   `BEFORE UPDATE OF` the state column and only when the value changes. Existing guards
+   stay. The actor a move needs is checked by the application only. A `core` test built
+   from each declaration makes every listed and every unlisted move against the database.
+   Rows a new constraint would refuse are corrected in the same revision or an earlier
+   one, because a `NOT VALID` CHECK still refuses an update of an old row.
+4. **An ORM write is checked where it happens.** An attribute hook on each declared state
+   column refuses an unlisted move before flush, so a write through `setattr` fails in its
+   writer's test, not only at the trigger.
+5. **Holding ends at proven release, and releasing is its own step.** Occupying a slot is
+   one predicate per machine. A resource an attempt held, such as a storage reservation or
+   a preparation slot, is released after the attempt's release commits, in a separate
+   transaction that takes the resource's locks in the resource's order. Reaching a
+   terminal state and proving the process exited are different moves with different
+   columns. An attempt is released only on evidence that its child exited
+   (`docs/contracts/scientific-response-jobs.md`); a heartbeat that stopped is not that
+   evidence.
+6. **Every waiting state has an owner.** The owner is either a process, which sweeps its
+   own states, or a human, in which case the state has no deadline. A sweep runs in the
+   process that owns the state, so an absent consumer shows as missing sweeps instead of
+   being covered by another process. Deadlines are compared with the database clock.
+   `make stuck-states` lists, without writing, rows past their deadline and rows whose
+   owner is absent.
+7. **A computed state has one function.** Credential liveness and session liveness are
+   each one SQL predicate on the database clock that every reader uses. Losing workspace
+   authority revokes the delegated credentials it backed, and an admin can revoke them.
+8. **The frontend takes vocabularies from the API.** State fields are `Literal` types in
+   the response schemas, so the golden OpenAPI snapshot carries each vocabulary and the
+   generated types refuse a state the backend does not declare. Polling a job goes
+   through one hook.
+
+## Rejected alternatives
+
+- **A state-machine library.** It guards only the callers that use it. Workers, loaders,
+  migrations and raw SQL also write.
+- **Event sourcing.** The audit ledger already records each move (ADR-0009), and deriving
+  state from it would put the ledger on the read path that ADR-0009 keeps it off.
+- **One generic trigger reading a table of allowed moves.** The application role can
+  write that table, it cannot express the timestamp machines or the response-job matrix,
+  and the trigger would read columns dynamically on every update of the busiest tables.
+- **A universal move function that sets the state and writes its own audit row.** The
+  guarded tables move other columns with the state (revision, attempt count, finish time,
+  failure code) and fence on owner and token. A second audit row per command breaks
+  ADR-0009's one row and takes the chain-head lock before the command's other locks.
+- **Releasing what a holder held in the transaction that ends it.** Finalizing locks the
+  job and the attempt before the reservation, the reverse of publication's order.
+- **Fencing a runtime instance by its heartbeat and `pg_terminate_backend`.** A stopped
+  heartbeat does not prove the process exited, and the control engine opens a new
+  connection for each write, so ending a backend does not stop the process.
+- **A grep gate on state literals and assignments.** Writes through `setattr`, dict
+  updates and SQL `update()` pass it, and tests that set up states would trip it.
+- **One sweeper in the consumer loops.** A queue whose consumer is absent is one of the
+  states it would have to find.
+
+## What would show it wrong
+
+- A machine whose moves cannot be written as listed pairs and the columns they set. It
+  gets a hand-written guard, recorded in a dated section here.
+- `make ci-scale` shows a guard trigger on ingestion jobs or measurements costs more than
+  the corpus load can bear.
+- A writer that needs more than one `transition` call for one move.
+- `make stuck-states` on alpha lists a row a month after its machine is declared.
+
+## Reversibility
+
+Medium. Each machine's trigger is one revision and its declaration one module, so a
+machine can leave the scheme without the others. The release step and the sweeps change
+runtime behaviour and are undone machine by machine.
