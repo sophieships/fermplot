@@ -83,6 +83,11 @@ needs a new explicit recompute command after the cause is fixed: `authority_revo
 `response_retired`, `storage_refused`, `deadline_exceeded`, `sql_deadline_exceeded`,
 `internal_error`.
 
+An artifact materialization request retries `supervisor_lost`, `lease_expired`,
+`worker_stopped` (the child was signalled to stop without a cancellation) and
+`busy_contention`, within the same three attempts. A request with a cancellation ends
+`cancelled` whatever code its attempt reports.
+
 ## Stranded attempts
 
 Two cases still leave attempts unreleased, because their exit cannot be proven from
