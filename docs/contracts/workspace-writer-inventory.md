@@ -1269,3 +1269,20 @@ writes its persona memberships without audit.
 grants a platform role to an existing account, so that event is new. A re-run that grants
 nothing records nothing. This replaces the 2026-09-02 correction's statement that
 `app/db/bootstrap_admin.py` writes no audit row.
+
+## A reset request never retires an invite (2026-11-07)
+
+Anyone may send `POST /api/auth/forgot-password`, so it no longer raises
+`users.link_generation`. Reset links carry `users.reset_generation` in their `lgn` claim;
+invite links still carry `users.link_generation`. `POST /api/auth/forgot-password` raises
+only the reset generation, so it retires every earlier reset link of the account and no
+invite; this replaces its row in "Invite and reset links are revocable (2026-11-07)". It
+still mails an account that has not accepted its invite a reset link, which sets the
+password and so retires that invite when used. The other writers in that table raise
+both generations.
+
+Both generations only move forward: `chk_users_link_generations_nonnegative` keeps them
+at 0 or more, and the trigger `users_guard_link_generations` refuses an update that
+lowers either with SQLSTATE `23514`. Revision `link_forward_20261107_01` started each
+account's reset generation at its link generation, so every reset link live before it
+stayed live.
