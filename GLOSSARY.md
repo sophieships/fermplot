@@ -91,8 +91,8 @@ acquisition.
 
 A planned set of runs compared under a design: factors, conditions, design units and the
 runs bound to them. A study has its own lifecycle (`planned`, `active`, `completed`,
-`archived`, and `legacy` for studies classified from before planning existed) and a
-**completion snapshot** that fixes what was compared.
+`archived`, and `legacy` for a study from before planning existed that an admin has
+not yet classified) and a **completion snapshot** that fixes what was compared.
 Not: experiment (the table name is historical), campaign, project.
 
 ## Response
