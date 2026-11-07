@@ -117,6 +117,23 @@ def _measurement_for_source_cell(
     )
 
 
+
+def _mark_first_glucose_invalid(db: Session, source_id: str | UUID) -> CurationAction:
+    target = _measurement_for_source_cell(
+        db,
+        source_id=source_id,
+        column_name="Glucose (g/L)",
+        row_index=0,
+    )
+    return CorrectionService(
+        db,
+        workspace_id=INGEST_WORKSPACE_ID,
+    ).mark_invalid(
+        [target.id],
+        ctx=_ctx(),
+        reason="Confirmed glucose probe fault",
+    )
+
 def _generation_rows(db: Session, job_id: UUID) -> dict[str, list]:
     """Return the row identities one generation owns, not merely their counts."""
     return {
@@ -405,20 +422,7 @@ def test_removed_target_column_completes_with_orphan_warning_and_audit(
 ):
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db,
-            source_id=payload["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).mark_invalid(
-            [target.id],
-            ctx=_ctx(),
-            reason="Confirmed glucose probe fault",
-        )
+        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         action_id = str(action.id)
         db.commit()
 
@@ -1127,20 +1131,7 @@ def test_reversal_names_the_identity_value_it_rejects(
         filename="rejected-primary-identity.csv",
     )
     with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db,
-            source_id=payload["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).mark_invalid(
-            [target.id],
-            ctx=_ctx(),
-            reason="Confirmed glucose probe fault",
-        )
+        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         identity = dict(action.target_identity[0])
         identity["primary"] = dict(identity["primary"], data_source_id="source-7")
         action.target_identity = [identity]
@@ -1173,20 +1164,7 @@ def test_reversal_names_a_malformed_source_id_without_a_source_cell(
         filename="rejected-bare-source-identity.csv",
     )
     with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db,
-            source_id=payload["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).mark_invalid(
-            [target.id],
-            ctx=_ctx(),
-            reason="Confirmed glucose probe fault",
-        )
+        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         identity = dict(action.target_identity[0])
         identity["primary"] = {"data_source_id": "source-7"}
         action.target_identity = [identity]
@@ -1219,20 +1197,7 @@ def test_reversal_names_the_timestamp_it_rejects(
         filename="rejected-secondary-identity.csv",
     )
     with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db,
-            source_id=payload["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).mark_invalid(
-            [target.id],
-            ctx=_ctx(),
-            reason="Confirmed glucose probe fault",
-        )
+        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         identity = dict(action.target_identity[0])
         identity.pop("primary", None)
         identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
@@ -1266,20 +1231,7 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
         filename="replay-rejected-identity.csv",
     )
     with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db,
-            source_id=payload["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        action = CorrectionService(
-            db,
-            workspace_id=INGEST_WORKSPACE_ID,
-        ).mark_invalid(
-            [target.id],
-            ctx=_ctx(),
-            reason="Confirmed glucose probe fault",
-        )
+        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         identity = dict(action.target_identity[0])
         identity["primary"] = dict(identity["primary"], row_index=999)
         identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
