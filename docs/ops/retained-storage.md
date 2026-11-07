@@ -186,6 +186,9 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   attempt claimed under another boot or PID namespace than the live runtime's
   ([Stranded attempts](response-runtime.md#stranded-attempts)). Run the report inside the
   response runtime so the local identity is the runtime's, or pass both identity options.
+- `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
+  holds its workspace's corpus lock, so no loader is working on it. The next load of that
+  workspace and corpus takes it over.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
 

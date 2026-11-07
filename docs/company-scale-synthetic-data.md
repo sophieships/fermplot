@@ -69,6 +69,11 @@ The loader never seeds metric definitions. It validates the target and artifacts
 workspace-owned resumable ledger, creates runs/data sources, retains source CSV/truth files in the
 upload layout, ingests measurements, and materializes synthetic events, phases, samples, and assay
 results. Re-running the same corpus is idempotent; changed bytes under a stable key are rejected.
+Loads of one workspace hold its session-scoped advisory lock for the whole load, so a load that
+finds the ledger still `running` was left by a loader whose connection is gone (a crash, or an
+earlier `--limit` load); it takes the ledger over and says so in a warning. Each attempt at an
+entry starts clean: a failed attempt keeps no disposition, run or completion time from an earlier
+one.
 
 For the complete guarded acceptance, reset/rebuild, persona-review, inventory, orphan-recovery, and
 baseline-rebuild procedure, use [`workspace-demo-runbook.md`](workspace-demo-runbook.md).
