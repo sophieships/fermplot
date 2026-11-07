@@ -304,9 +304,9 @@ def test_direct_owner_links_reject_cross_workspace_rows(guarded_database):
         (
             """
             INSERT INTO curation_actions (
-                workspace_id, action_type, actor, reversed_by_action_id
+                workspace_id, action_type, status, actor, reversed_by_action_id
             )
-            VALUES (:workspace, 'mark_invalid', 'test', :linked_id)
+            VALUES (:workspace, 'mark_invalid', 'reversed', 'test', :linked_id)
             """,
             ids["curation_b"],
         ),
@@ -356,11 +356,11 @@ def test_direct_owner_valid_controls_and_run_delete_restrict(guarded_database):
             connection,
             """
             INSERT INTO curation_actions (
-                workspace_id, action_type, actor,
+                workspace_id, action_type, status, actor,
                 reversed_action_id, reversed_by_action_id
             )
             VALUES (
-                :workspace_id, 'reverse_action', 'test',
+                :workspace_id, 'reverse_action', 'reversed', 'test',
                 :curation_id, :curation_id
             )
             """,
@@ -654,11 +654,11 @@ def test_composite_links_preserve_locked_delete_semantics(guarded_database):
             connection,
             """
             INSERT INTO curation_actions (
-                id, workspace_id, action_type, actor,
+                id, workspace_id, action_type, status, actor,
                 reversed_action_id, reversed_by_action_id
             )
             VALUES (
-                :id, :workspace_id, 'reverse_action', 'test',
+                :id, :workspace_id, 'reverse_action', 'reversed', 'test',
                 :action_id, :action_id
             )
             """,
