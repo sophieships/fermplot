@@ -1,7 +1,9 @@
 'use client';
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
 import { reportsAPI, reportExportsAPI } from '@/lib/api/endpoints/reports';
+import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function useReportPages() {
@@ -28,6 +30,11 @@ export function useReport(id: string) {
     retry: false,
   });
 }
+function isTransient(error: unknown): boolean {
+  if (isNetworkError(error) || isTimeoutError(error)) return true;
+  return isAPIError(error) && (error.status >= 500 || error.status === 429);
+}
+
 export function useReportExport(id: string | null) {
   const { scopeKey, isSwitching } = useCurrentUser();
   return useQuery({
@@ -41,6 +48,7 @@ export function useReportExport(id: string | null) {
     },
     staleTime: 0,
     gcTime: 0,
-    retry: false,
+    retry: (_failures, error) => isTransient(error),
+    retryDelay: (failures) => pollingFailureDelay(failures + 1),
   });
 }

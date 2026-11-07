@@ -18,6 +18,7 @@ import {
   UploadQueuedAlert,
   UploadIngestionFailureAlert,
   DestinationUnconfirmedAlert,
+  UploadUnreportedAlert,
 } from './upload-ingestion-outcome';
 import { StatusUnavailable } from './status-unavailable';
 import type { DestinationSelection } from './upload-destination-picker';
@@ -124,6 +125,7 @@ export default function FileUpload({
     retryJob,
     isTerminalFailure,
     isBoundOutcome,
+    isUnreportedOutcome,
     isProcessing,
     pollNow,
   } = ingestion;
@@ -514,6 +516,8 @@ export default function FileUpload({
       {isBoundOutcome && acceptedUpload && jobDetail && !boundDestination && (
         <DestinationUnconfirmedAlert acceptedUpload={acceptedUpload} jobDetail={jobDetail} />
       )}
+
+      {isUnreportedOutcome && jobDetail && <UploadUnreportedAlert jobDetail={jobDetail} />}
 
       {boundDestination && jobDetail && (
         <DestinationBoundAlert

@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
+import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
 
 const ingestionMocks = vi.hoisted(() => ({
@@ -45,22 +46,7 @@ function renderUpload(ui: ReactElement) {
 import { apiClient } from '@/lib/api';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
-const accepted = {
-  file_id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
-  data_source_id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
-  run_id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  filename: 'data.csv',
-  status: 'pending',
-  job_id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
-  is_duplicate: false,
-  interpretation: {
-    kind: 'timeseries' as const,
-    timezone: 'UTC',
-    timestamp_policy: 'strict_iso8601_v1',
-    parser_version: 'fermplot_csv_v2',
-    fingerprint: 'a'.repeat(64),
-  },
-};
+const accepted = plainUploadAccepted;
 
 const result = {
   file_id: accepted.file_id,

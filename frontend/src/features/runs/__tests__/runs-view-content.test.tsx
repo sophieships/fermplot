@@ -679,13 +679,13 @@ describe('RunsView empty and failed states', () => {
   });
 
   it('keeps the filters and the table header when the filters match nothing', async () => {
-    navigation.search = 'status=aborted';
+    navigation.search = 'status=archived';
     vi.mocked(runsAPI.list).mockResolvedValue(EMPTY_LIST_RESPONSE);
 
     renderWithProviders(<RunsView />);
 
     expect(await screen.findByTestId('runs-no-matches')).toBeInTheDocument();
-    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Aborted');
+    expect(screen.getByTestId('filter-chip-status')).toHaveTextContent('Archived');
     expect(screen.getAllByRole('columnheader').length).toBeGreaterThan(0);
     expect(screen.queryByText('No runs yet')).not.toBeInTheDocument();
   });

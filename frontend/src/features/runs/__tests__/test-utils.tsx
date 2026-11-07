@@ -71,7 +71,7 @@ export function generateTestRun(overrides: Partial<RunView> = {}): RunView {
 }
 
 function getTestStatus(index: number): RunStatus {
-  const statuses = [RunStatus.RUNNING, RunStatus.COMPLETED, RunStatus.FAILED, RunStatus.PENDING];
+  const statuses = [RunStatus.RUNNING, RunStatus.COMPLETED, RunStatus.DRAFT, RunStatus.ARCHIVED];
   return statuses[index % 4];
 }
 

@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
-import { APIError } from '@/lib/api/errors';
+import { APIError, NetworkError } from '@/lib/api/errors';
 import { ReportExport } from '../components/report-export';
 import { exportRead, exportReceipt, EXPORT_ID, versionedReport } from './report-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -113,6 +113,35 @@ it('stops on failed status and offers a fresh request without a download', async
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed.'));
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
   expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
+});
+
+async function requestAndPollForAMinute() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  renderExport();
+  const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+  await user.click(screen.getByRole('button', { name: 'Request export' }));
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(60000);
+  });
+}
+
+it('keeps polling through transient status errors until the export ends', async () => {
+  vi.mocked(reportExportsAPI.get)
+    .mockRejectedValueOnce(new NetworkError('connection lost'))
+    .mockRejectedValueOnce(new APIError(503, 'Unavailable', {}))
+    .mockResolvedValue(exportRead('succeeded'));
+  await requestAndPollForAMinute();
+  expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(3);
+});
+
+it('stops polling on a client error and lets a new export be requested', async () => {
+  vi.mocked(reportExportsAPI.get).mockRejectedValue(new APIError(404, 'Not Found', {}));
+  await requestAndPollForAMinute();
+  expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
 });
 
 it.each([

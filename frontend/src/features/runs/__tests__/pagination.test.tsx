@@ -37,7 +37,7 @@ describe('RunsTable pages', () => {
       generateTestRun({
         id: 'populated',
         name: 'Run A',
-        status: RunStatus.ABORTED,
+        status: RunStatus.ARCHIVED,
         program: 'mAb-1',
         site: 'Basel',
         startTime: new Date(2024, 0, 15, 12),
@@ -58,7 +58,7 @@ describe('RunsTable pages', () => {
     const cells = within(populated).getAllByRole('cell');
     expect(cells[1]).toHaveTextContent('Run A');
     expect(cells[1]).toHaveTextContent('mAb-1 · Basel');
-    expect(cells[2]).toHaveTextContent('Aborted');
+    expect(cells[2]).toHaveTextContent('Archived');
     expect(cells[3]).toHaveTextContent('15 Jan 2024');
     expect(cells[4]).toHaveTextContent('36 h');
     expect(

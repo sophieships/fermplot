@@ -137,3 +137,17 @@ export function DestinationUnconfirmedAlert({
     </Alert>
   );
 }
+
+export function UploadUnreportedAlert({ jobDetail }: { jobDetail: IngestionJobDetail }) {
+  return (
+    <Alert variant="warning" className="mt-4 p-4" data-testid="upload-unreported">
+      <AlertTitle className="mb-2">Ingestion finished without a reported result</AlertTitle>
+      <AlertDescription className="block">
+        <p>The job reports {jobDetail.status}. Check the run before uploading again.</p>
+        <Link href={`/runs/${jobDetail.run_id}`} className="mt-3 inline-block font-medium underline">
+          View run
+        </Link>
+      </AlertDescription>
+    </Alert>
+  );
+}

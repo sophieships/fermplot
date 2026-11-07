@@ -173,6 +173,14 @@ describe('CurationPanel reversal UX', () => {
       return button;
     }
 
+    async function reverseWithJob(job: Record<string, unknown>) {
+      vi.mocked(ingestionsAPI.get).mockResolvedValue({ id: jobId, ...job } as never);
+      const onRunDataChanged = vi.fn();
+      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+      await reverseRemap();
+      return onRunDataChanged;
+    }
+
     it('waits for the queued job and reports its revision once it completes', async () => {
       let finish: (job: unknown) => void = () => {};
       vi.mocked(ingestionsAPI.get).mockReturnValue(
@@ -195,17 +203,21 @@ describe('CurationPanel reversal UX', () => {
       expect(button).toBeEnabled();
     });
 
+    it('reports a superseded job as replaced by a newer reprocess and refreshes the run', async () => {
+      const onRunDataChanged = await reverseWithJob({ status: 'superseded', result: null });
+
+      expect(await screen.findByText('Replaced by a newer reprocess.')).toBeInTheDocument();
+      await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith(undefined));
+      expect(curationAPI.listRunActions).toHaveBeenCalledTimes(2);
+      expect(screen.queryByText('The reversal could not be completed.')).not.toBeInTheDocument();
+    });
+
     it('shows the safe failure message and reloads history when the job is dead-lettered', async () => {
-      vi.mocked(ingestionsAPI.get).mockResolvedValue({
-        id: jobId,
+      const onRunDataChanged = await reverseWithJob({
         status: 'dead_letter',
         safe_error_message: 'Reprocessing after the metric change could not be completed.',
         curation_action_id: 'abababab-abab-abab-abab-abababababab',
-      } as never);
-      const onRunDataChanged = vi.fn();
-      renderPanel(<CurationPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
-
-      await reverseRemap();
+      });
 
       expect(
         await screen.findByText('Reprocessing after the metric change could not be completed.')

@@ -1,4 +1,5 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { RunStatus } from '@/lib/run-status';
 import { EMPTY_RUN_FILTERS, type RunsFilterState } from '../../types';
@@ -99,11 +100,28 @@ describe('FilterChipBar at phone width', () => {
   });
 
   it('says "is any of" once a status filter holds more than one status', () => {
-    renderChips({ status: [RunStatus.COMPLETED, RunStatus.FAILED] });
+    renderChips({ status: [RunStatus.COMPLETED, RunStatus.ARCHIVED] });
 
     const chip = screen.getByTestId('filter-chip-status');
     expect(chip).toHaveTextContent('is any of');
-    expect(chip).toHaveTextContent('Completed, Failed');
+    expect(chip).toHaveTextContent('Completed, Archived');
+  });
+
+  it('offers only the statuses the backend writes', async () => {
+    renderChips();
+    const user = userEvent.setup();
+
+    await user.click(screen.getByRole('button', { name: 'Filter' }));
+    await user.click(screen.getByRole('option', { name: 'Status' }));
+    await user.click(screen.getByRole('option', { name: 'Status is…' }));
+
+    const options = within(screen.getByRole('listbox')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Draft',
+      'Running',
+      'Completed',
+      'Archived',
+    ]);
   });
 
   it('names what each remove button removes', () => {

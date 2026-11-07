@@ -51,8 +51,8 @@ through `@theme inline`:
 - shadcn base names (`--background`, `--card`, `--primary`, `--muted`, `--sidebar-*`, …).
 - `--event`, `--cta`, `--cta-foreground`.
 - Status, each with a `-bg` tint: `--success`, `--warning`, `--error`, `--info`, plus
-  `--status-running`, `--status-aborted` (brick, distinct from event orange) and
-  `--status-neutral` (draft with a dashed border, archived with a solid one).
+  `--status-running` and `--status-neutral` (draft with a dashed border, archived with a
+  solid one).
 - Quality, each with a `-bg` tint: `--quality-good`, `--quality-suspect`, `--quality-bad`.
   Quality is always glyph + label (✓ ! ✕), never colour alone.
 - Charts: `--chart-1` … `--chart-8`, `--chart-axis`, `--chart-grid`. Light slots are
