@@ -118,9 +118,40 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 `make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'` runs the same
 report from an operator checkout ([Stuck states](retained-storage.md#stuck-states)). They
 are its `contained_attempt` rows. Each listed attempt still holds its workspace slot, and an artifact or preview
-attempt its preparation admission. No command releases them yet; that needs the old
-namespace's absence proven on the host, which is tracked separately. Do not edit the
-rows by hand.
+attempt its preparation admission. Do not edit the rows by hand.
+
+For each other PID namespace on the live boot, and for each other boot, the report's
+`release_commands` names the host command that releases its attempts. Run it on the
+Docker host, from an operator checkout with `DATABASE_URL` set, as root:
+
+```sh
+sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" \
+  make release-stranded-attempts RELEASE_ARGS='--pid-namespace-inode N'
+sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" \
+  make release-stranded-attempts RELEASE_ARGS='--host-boot-id UUID'
+```
+
+`python -m app.workers.stranded_release` takes exactly one of the two options. It refuses
+unless it runs as root in the host's own PID namespace, since only there does `/proc` show
+every process and the journal list this host's boots.
+
+- `--pid-namespace-inode N` reads every process's `/proc/<pid>/ns/pid` and
+  `/proc/<pid>/mountinfo`, and refuses, naming the inode and each reference, while a
+  process lives in the namespace, an `nsfs` mount bind-mounts `pid:[N]`, or a process
+  cannot be read. With no reference left it releases the attempts recorded under that
+  inode on the current boot.
+- `--host-boot-id UUID` reads `journalctl --list-boots` (JSON where this systemd supports
+  it, plain text otherwise) and refuses, naming the boot id and the reason, when the id is
+  the current boot, the journal cannot be read, the journal keeps no earlier boots
+  (volatile journal storage), or the journal does not list the id. An id the journal does
+  not know may be another host's, so it is never released. Otherwise it releases every
+  attempt recorded under that boot.
+
+Released attempts are unreleased response, preview and artifact attempts, finalised as
+`supervisor_lost` through the watchdog's finalisers after any registered backend is
+terminated. The command prints one line per released attempt. An attempt whose backend it
+could not confirm absent stays occupied and is printed as `retained_backend_unconfirmed`,
+and the command exits 1; run it again. A second run with nothing left releases nothing.
 
 ## Verifying containment
 
@@ -140,6 +171,14 @@ to signal a recycled PID, foreign-host attempts left alone, release of a killed
 runtime's attempt by a new runtime in the same namespace, a second runtime leaving a live
 runtime's attempt alone, a zombie supervisor counting as exited, backend cancellation of a
 long SQL statement and same-volume admission with a mismatched-device refusal.
+
+`tests/test_pid_namespace_release_linux.py` starts a process in a new PID namespace,
+records an attempt under that namespace's inode and shows the release refusing while the
+process lives and releasing the attempt after it exits, beside an unreaped process of its
+own. It needs an unprivileged user namespace. The integration lane, including a pull
+request's, runs it natively on the self-hosted runner, which allows one; on a host
+without one, such as macOS, it skips. `make ci-export-containment` also runs it, under
+the export seccomp profile, and there a missing capability fails instead of skipping.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands
 in Linux containers sharing the `/app/storage` parent; macOS processes must not share a

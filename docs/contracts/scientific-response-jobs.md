@@ -664,3 +664,36 @@ the command's own writes. Those commit: an administrator who sets their own pass
 revokes their own session in the same change. Deferred work publishes in a later
 transaction, so it rechecks the session family, under the same share lock, before it
 publishes.
+
+## Host proof of a dead PID namespace or earlier boot (2026-11-07)
+
+This amends "Runtime recreate keeps the PID namespace". Attempts claimed in a PID
+namespace that no longer exists, or in an earlier boot of the same host, are released on
+evidence read from the host, the only place that sees every process and keeps the boot
+history. A PID namespace exists while a process lives in it or a reference such as an
+`nsfs` bind mount holds it, and no process can enter it once its init has exited. No
+process survives a reboot.
+
+`make release-stranded-attempts` runs as root in the host's initial PID namespace and
+refuses anywhere else. It takes exactly one of two targets.
+
+- `--pid-namespace-inode N` is exit evidence for namespace `N` on the current boot when no
+  host process's `/proc/<pid>/ns/pid` names `N`, no `/proc/<pid>/mountinfo` has an `nsfs`
+  mount of `pid:[N]`, and every process could be read. Any reference, or any process it
+  cannot read, refuses with the inode and the reason. An inode names a namespace only
+  within one boot, so this target never touches an attempt from another boot.
+- `--host-boot-id B` is exit evidence for boot `B` when `B` is not the current boot and
+  the host's journal (`journalctl --list-boots`) lists it as an earlier boot of this host.
+  It refuses with the boot id and the reason when `B` is the current boot, the journal
+  cannot be read, the journal keeps no earlier boots, or the journal does not list `B`.
+  A boot id the journal does not know may be another host's, so a different boot id on
+  its own is still not evidence.
+
+With that evidence the recorded children and supervisors have exited, so each unreleased
+response, preview and artifact attempt recorded under the target is finalised as
+`supervisor_lost` through the finalisers the watchdog uses, with exit confirmed. Release
+still requires the registered backend confirmed absent: the database outlives a reboot of
+the runtime host unless it ran there too, and an unconfirmed backend keeps the attempt
+occupied until a rerun confirms it. An attempt that had already finished keeps its own
+terminal reason. A rerun with nothing left releases nothing. `stuck_states` prints the
+command for each other PID namespace on the live boot and for each other boot.

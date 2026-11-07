@@ -1,4 +1,4 @@
-.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics stuck-states db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux
+.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics stuck-states release-stranded-attempts db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux
 
 dev-db-rebuild:
 	cd backend && uv run python -m app.db.development_database rebuild
@@ -13,6 +13,10 @@ db-worker-diagnostics:
 STUCK_ARGS ?=
 stuck-states:
 	cd backend && uv run python -m app.db.stuck_states $(STUCK_ARGS)
+
+RELEASE_ARGS ?=
+release-stranded-attempts:
+	cd backend && UV_NO_SYNC=1 uv run python -m app.workers.stranded_release $(RELEASE_ARGS)
 
 BASELINE_ARGS ?=
 db-performance-baseline:
