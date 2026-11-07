@@ -850,14 +850,24 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
   stop backend worker response-runtime export-worker frontend nginx
 # copy the chosen dump up from the Mac (the box cannot fetch it):
 #   scp <dump>.sql.gz fermplot-alpha:/tmp/
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec -T db psql -U fermplot -d postgres -v ON_ERROR_STOP=1 \
+  -c 'ALTER DATABASE fermplot RENAME TO fermplot_failed'
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec -T db psql -U fermplot -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE fermplot OWNER fermplot'
 gzip -dc /tmp/<dump>.sql.gz | docker compose --env-file .env.prod \
   -f docker-compose.base.yml -f docker-compose.prod.yml \
-  exec -T db psql -U fermplot -d postgres -v ON_ERROR_STOP=1
+  exec -T db psql -U fermplot -d fermplot -v ON_ERROR_STOP=1
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
 ```
 
-Restore into a freshly created database rather than over a populated one, and rehearse
-the exact command in the throwaway container first.
+The dump is a plain `pg_dump` with no `CREATE DATABASE`, so it must be piped into an
+empty `fermplot` database: piped into `-d postgres` it would load every table into the
+`postgres` database. Keeping the old database as `fermplot_failed` needs its size free on
+the data volume (`df -h /srv/fermplot`); drop it with `DROP DATABASE fermplot_failed` once
+the restored stack passes the health checks in (d)(5). Rehearse the exact commands in the
+throwaway container first.
 
 **Uploads are not in these backups.** `/srv/fermplot/storage/uploads` holds the source
 files behind every ingested run and is protected only by living on the EBS volume. An
