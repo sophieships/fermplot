@@ -442,3 +442,18 @@ For every other metric a person decides on the column mapping, not on observatio
 there is no per-observation confirmation that a metric is unitless. "Unit-resolution
 visibility (2026-09-05)" stands; the run's data view lists rows withheld for a missing
 unit as an exclusion and offers no review.
+
+## Mapping unit pairing and operator edits (2026-11-07)
+
+A CHECK on `metric_mappings` (`chk_metric_mappings_unit_resolution_unit`, revision
+`mapping_unit_check_20261107_01`) ties the state to the unit: `resolved` and
+`absent_default` carry a `unit_id`, and `absent` and `explicit_unresolved` carry none.
+Restoring a mapping snapshot written before the state was recorded keeps the current
+state when it fits the restored unit, and otherwise records `resolved` for a unit and
+`absent` for none.
+
+"An operator's chosen unit is never revisited" (2026-09-04) holds across a reprocess.
+A reprocess deletes and re-resolves only the unconfirmed mappings whose
+`resolution_method` is not `manual`; a confirmed or `manual` mapping is kept and reused.
+An edit that changes a mapping's metric or unit records `manual` unless its body names
+another method.

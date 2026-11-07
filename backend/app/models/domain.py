@@ -48,6 +48,7 @@ from app.models.core import (
     ValueCondition as ValueCondition,
     UNIT_RESOLUTION_STATES as UNIT_RESOLUTION_STATES,
     MAPPING_UNIT_RESOLUTION_STATES as MAPPING_UNIT_RESOLUTION_STATES,
+    mapping_unit_state_fits as mapping_unit_state_fits,
     unit_resolution_check as unit_resolution_check,
     ScientificCatalogEpoch as ScientificCatalogEpoch,
     ScientificRateUnit as ScientificRateUnit,

@@ -8,7 +8,7 @@ from datetime import datetime, timezone as tz
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
@@ -106,6 +106,10 @@ logger = logging.getLogger(__name__)
 
 EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
 EMPTY_PARSE_CODE = "no_rows_parsed"
+
+KEPT_MAPPING = or_(
+    MetricMapping.is_confirmed.is_(True), MetricMapping.resolution_method == "manual"
+)
 
 
 def job_raw_measurements_query(db: Session, job_id: UUID) -> Query[MeasurementRaw]:
@@ -1014,7 +1018,7 @@ class IngestionPipeline:
                 .filter(
                     MetricMapping.data_source_id == data_source_id,
                     MetricMapping.column_name == col_name,
-                    MetricMapping.is_confirmed.is_(True),
+                    KEPT_MAPPING,
                 )
                 .first()
             )
@@ -1813,7 +1817,7 @@ class IngestionPipeline:
 
             self._db.query(MetricMapping).filter(
                 MetricMapping.data_source_id == data_source_id,
-                MetricMapping.is_confirmed.is_(False),
+                ~KEPT_MAPPING,
             ).delete(synchronize_session="fetch")
 
             self._db.flush()

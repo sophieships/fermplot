@@ -21,6 +21,8 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Unit,
+    UnitResolutionState,
+    mapping_unit_state_fits,
 )
 
 JsonValue: TypeAlias = (
@@ -356,6 +358,12 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     mapping.unit_id = coerce_uuid(unit_id) if unit_id else None
     if "unit_resolution" in snapshot:
         mapping.unit_resolution = snapshot["unit_resolution"]
+    elif not mapping_unit_state_fits(mapping.unit_resolution, mapping.unit_id):
+        mapping.unit_resolution = (
+            UnitResolutionState.RESOLVED.value
+            if mapping.unit_id is not None
+            else UnitResolutionState.ABSENT.value
+        )
     if "unit_symbol_raw" in snapshot:
         mapping.unit_symbol_raw = snapshot["unit_symbol_raw"]
     mapping.resolution_method = snapshot["resolution_method"]
