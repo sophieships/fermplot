@@ -58,7 +58,7 @@ def execute_platform_command[ResultT](
         assert_live_platform_admin(db, actor)
         result = handler(deadline)
         db.flush()
-        assert_command_credential_current(actor)
+        assert_command_credential_current(db, actor)
         return result
 
     return execute_bounded_command(db, authorized, serializer=serializer)

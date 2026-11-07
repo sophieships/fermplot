@@ -45,7 +45,7 @@ DELEGATED_SECRET_HASH = "0e3928493b06d7f281a0cc924d5df105e917c048cffaf15c15303f9
 class _CredentialLookup:
     """Records the stored hash a delegated secret is looked up by; finds no row."""
 
-    def query(self, model):
+    def query(self, *entities):
         return self
 
     def filter(self, condition):
@@ -55,7 +55,7 @@ class _CredentialLookup:
     def populate_existing(self):
         return self
 
-    def with_for_update(self, read):
+    def with_for_update(self, read, of):
         return self
 
     def first(self):

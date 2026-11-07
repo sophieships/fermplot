@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import text
+from sqlalchemy import ColumnElement, and_, func, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
@@ -95,6 +95,45 @@ def database_now(db: Session) -> datetime:
     return db.execute(text("SELECT now()")).scalar_one()
 
 
+def delegated_credential_live() -> ColumnElement[bool]:
+    """Return the one predicate, on the database clock, that a delegated credential is live.
+
+    A credential is live until it is revoked or its expiry passes. Losing the authority it
+    borrows revokes it, so an unrevoked row is also one whose holder and workspace still
+    stand behind it. ``statement_timestamp()`` rather than ``now()``: a command checks its
+    credential again just before it commits, and a delegation that lapsed while the command
+    ran must fail that check, which the transaction's start instant never would.
+    """
+    return and_(
+        DelegatedCredential.revoked_at.is_(None),
+        DelegatedCredential.expires_at > func.statement_timestamp(),
+    )
+
+
+def delegated_credential_is_live(
+    db: Session,
+    credential_id: UUID,
+    *,
+    holder: tuple[UUID, UUID] | None = None,
+    share_lock: bool = False,
+) -> bool:
+    """Return whether ``credential_id`` is live, and when ``holder`` is given, held by it.
+
+    ``holder`` is the ``(user_id, workspace_id)`` the credential must belong to.
+    ``share_lock`` holds the row until the transaction ends, so a revocation waits for it.
+    """
+    query = db.query(delegated_credential_live()).filter(DelegatedCredential.id == credential_id)
+    if holder is not None:
+        user_id, workspace_id = holder
+        query = query.filter(
+            DelegatedCredential.user_id == user_id,
+            DelegatedCredential.workspace_id == workspace_id,
+        )
+    if share_lock:
+        query = query.with_for_update(read=True)
+    return bool(query.scalar())
+
+
 def assert_credential_undisturbed(credential_id: UUID) -> None:
     """Withhold a produced response whose credential stopped being live while it ran.
 
@@ -111,13 +150,7 @@ def assert_credential_undisturbed(credential_id: UUID) -> None:
     authority = SessionLocal()
     try:
         bound_credential_session(authority)
-        live = authority.execute(
-            text(
-                "SELECT revoked_at IS NULL AND expires_at > now()"
-                " FROM delegated_credentials WHERE id = :credential_id"
-            ),
-            {"credential_id": credential_id},
-        ).scalar()
+        live = delegated_credential_is_live(authority, credential_id)
     finally:
         authority.close()
     if not live:
@@ -132,19 +165,20 @@ def load_live_credential(db: Session, secret: str) -> DelegatedCredential:
     """
     if DELEGATED_SECRET_PATTERN.match(secret) is None:
         raise InvalidDelegatedCredential("malformed secret")
-    credential = (
-        db.query(DelegatedCredential)
+    row = (
+        db.query(DelegatedCredential, delegated_credential_live())
         .filter(DelegatedCredential.secret_hash == sha256_hex(secret.encode()))
         .populate_existing()
-        .with_for_update(read=True)
+        .with_for_update(read=True, of=DelegatedCredential)
         .first()
     )
-    if credential is None:
+    if row is None:
         raise InvalidDelegatedCredential("unknown secret")
-    if credential.revoked_at is not None:
-        raise InvalidDelegatedCredential("revoked credential")
-    if credential.expires_at <= database_now(db):
-        raise InvalidDelegatedCredential("expired credential")
+    credential, live = row
+    if not live:
+        raise InvalidDelegatedCredential(
+            "revoked credential" if credential.revoked_at is not None else "expired credential"
+        )
     return credential
 
 
