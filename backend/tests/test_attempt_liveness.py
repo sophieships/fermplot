@@ -34,6 +34,14 @@ BOUNDS = {
     "tie": dict(lease_seconds=200, sql_deadline_seconds=100, wall_deadline_seconds=200),
 }
 NAMED = {"lease_first": "lease_expired", "deadline_first": "deadline_exceeded", "tie": "deadline_exceeded"}
+RECOVERED = pytest.mark.parametrize(
+    "order,reason,state",
+    [
+        ("lease_first", "supervisor_lost", "queued"),
+        ("deadline_first", "deadline_exceeded", "failed"),
+        ("tie", "deadline_exceeded", "failed"),
+    ],
+)
 
 
 def _backdate(monkeypatch, module) -> None:
@@ -85,14 +93,7 @@ def test_the_publication_fence_names_the_bound_that_ran_out_first(responses, mon
     assert refused.value.code == NAMED[order]
 
 
-@pytest.mark.parametrize(
-    "order,reason,state",
-    [
-        ("lease_first", "supervisor_lost", "queued"),
-        ("deadline_first", "deadline_exceeded", "failed"),
-        ("tie", "deadline_exceeded", "failed"),
-    ],
-)
+@RECOVERED
 def test_the_watchdog_names_the_bound_that_ran_out_first(
     responses, monkeypatch, order, reason, state
 ):
@@ -115,14 +116,7 @@ def test_an_artifact_heartbeat_names_the_bound_that_ran_out_first(
     assert ARTIFACT_CONSUMER.heartbeat(engine, claim, 120) == NAMED[order]
 
 
-@pytest.mark.parametrize(
-    "order,reason,state",
-    [
-        ("lease_first", "supervisor_lost", "queued"),
-        ("deadline_first", "deadline_exceeded", "failed"),
-        ("tie", "deadline_exceeded", "failed"),
-    ],
-)
+@RECOVERED
 def test_the_watchdog_names_an_artifact_attempts_first_lapse(
     series_study, monkeypatch, order, reason, state
 ):

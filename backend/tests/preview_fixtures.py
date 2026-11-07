@@ -23,7 +23,7 @@ from starlette.requests import Request
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import ScientificPreviewAttempt, WorkspaceMembership
-from app.schemas.response_preview import ResponsePreviewRequest
+from app.schemas.response_preview import PreviewClaim, ResponsePreviewRequest
 from app.services import response_preview as service
 from app.services.response_preview import admit_preview
 from app.workers.preview_child import run_preview
@@ -128,7 +128,7 @@ def _rows(engine, model):
         return db.scalar(select(func.count()).select_from(model))
 
 
-def _admit(fixture, count=1) -> None:
+def _admit(fixture, count=1, *, now=None) -> None:
     """Admit previews through the real service without the route's bounded wait.
 
     The route cancels its own request when no consumer claims it, and a cancellation is
@@ -142,8 +142,21 @@ def _admit(fixture, count=1) -> None:
                 fixture.actor,
                 fixture.experiment_id,
                 ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
+                now=now,
             )
         db.commit()
+
+
+def _claim_of(row: ScientificPreviewAttempt) -> PreviewClaim:
+    return PreviewClaim(
+        preview_id=row.id,
+        admission_id=row.admission_id,
+        token=row.token,
+        workspace_id=row.workspace_id,
+        experiment_id=row.experiment_id,
+        run_id=row.run_id,
+        deadline_at=row.deadline_at,
+    )
 
 
 @pytest.fixture

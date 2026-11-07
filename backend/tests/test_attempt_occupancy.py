@@ -9,8 +9,6 @@ from sqlalchemy.orm import Session
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
-from app.schemas.response_preview import PreviewClaim, ResponsePreviewRequest
-from app.services.response_preview import admit_preview
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     AdmissionRefused,
@@ -22,9 +20,9 @@ from app.workers import response_control, response_watchdog
 from app.workers.preview_control import record_preview_child
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt, record_child_identity
-from tests.preview_fixtures import _claim_with_backend, _dead_pid
+from tests.preview_fixtures import _admit, _claim_of, _claim_with_backend, _dead_pid
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _claim, _queued_jobs, _spec
+from tests.response_fixtures import HOST, _claim, _queued_jobs
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -34,16 +32,7 @@ BOOT, INODE = HOST.boot_id, HOST.pid_namespace_inode
 
 
 def _admit_long_ago(fixture, count: int) -> None:
-    with Session(fixture.engine) as db:
-        for _ in range(count):
-            admit_preview(
-                db,
-                fixture.actor,
-                fixture.experiment_id,
-                ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
-                now=utc_now() - ADMITTED_AGO,
-            )
-        db.commit()
+    _admit(fixture, count, now=utc_now() - ADMITTED_AGO)
 
 
 def _clear_backend(db) -> None:
@@ -166,15 +155,7 @@ def test_expiry_of_a_claimed_preview_before_its_child_is_recorded_refuses_that_c
         _preview_state(db, "claimed")
         db.commit()
         row = db.scalars(select(ScientificPreviewAttempt)).one()
-        claim = PreviewClaim(
-            preview_id=row.id,
-            admission_id=row.admission_id,
-            token=row.token,
-            workspace_id=row.workspace_id,
-            experiment_id=row.experiment_id,
-            run_id=row.run_id,
-            deadline_at=row.deadline_at,
-        )
+        claim = _claim_of(row)
         assert expire_preparations(db) == 1
         db.commit()
 

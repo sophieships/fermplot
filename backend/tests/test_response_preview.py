@@ -63,6 +63,7 @@ from app.workers.response_control import AttemptRefused
 from app.workers.response_watchdog import ResponseWatchdog
 
 from tests.preview_fixtures import (
+    _claim_of,
     _admit,
     _age_admissions,
     _claim_with_backend,
@@ -778,15 +779,7 @@ def test_a_cancelled_preview_is_never_sent_go(previewable):
         row = db.scalars(select(ScientificPreviewAttempt)).one()
         cancel_preview(db, row.id, row.token)
         db.commit()
-        claim = PreviewClaim(
-            preview_id=row.id,
-            admission_id=row.admission_id,
-            token=row.token,
-            workspace_id=row.workspace_id,
-            experiment_id=row.experiment_id,
-            run_id=row.run_id,
-            deadline_at=row.deadline_at,
-        )
+        claim = _claim_of(row)
         assert record_preview_child(db, claim, child_pid=4242, child_start_ticks=7) is False
         assert db.get(ScientificPreviewAttempt, row.id).child_pid is None
 
