@@ -9,7 +9,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "ph_au_units_20261027_01"
+PREVIOUS_REVISION = "session_revocation_20261107_01"
 PENDING_REVISION = "access_pending_20261107_01"
 
 # name: (email, status, created_at)

@@ -14,7 +14,7 @@ key replays the same answer. Existing approved rows keep them NULL and replay no
 Downgrade drops the index, the check and the columns. Declined duplicates stay declined.
 
 Revision ID: access_pending_20261107_01
-Revises: ph_au_units_20261027_01
+Revises: session_revocation_20261107_01
 Create Date: 2026-11-07
 """
 
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "access_pending_20261107_01"
-down_revision = "ph_au_units_20261027_01"
+down_revision = "session_revocation_20261107_01"
 branch_labels = None
 depends_on = None
 
