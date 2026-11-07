@@ -16,7 +16,7 @@ from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
 from app.core.quality import MeasurementQuality
-from app.core.run_status import RunPatchStatus
+from app.core.run_status import RunPatchStatus, RunStatusValue
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import CommandReceiptRead, Digest
 from app.schemas.metrics import MeasurementCategoryType
@@ -75,7 +75,7 @@ class RunSummary(BaseModel):
 
     id: str
     name: str
-    status: str
+    status: RunStatusValue
     data_revision: DataRevision
     timezone: Optional[str] = None
     origin_ts_utc: Optional[datetime] = None
@@ -115,7 +115,7 @@ class RunDetail(BaseModel):
     id: str
     name: str
     description: Optional[str] = None
-    status: str
+    status: RunStatusValue
     catalog_fingerprint: str
     data_revision: DataRevision
     timezone: Optional[str] = None

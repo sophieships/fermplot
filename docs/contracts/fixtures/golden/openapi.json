@@ -20641,6 +20641,12 @@
             "title": "Run Start Ts Utc"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -21340,6 +21346,12 @@
             "title": "Site"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -21765,6 +21777,12 @@
             "title": "Site"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -22152,7 +22170,6 @@
           "status": {
             "enum": [
               "draft",
-              "running",
               "completed"
             ],
             "title": "Status",

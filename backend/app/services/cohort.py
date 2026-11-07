@@ -2,7 +2,7 @@
 
 from sqlalchemy import and_, case, func, literal, or_, select
 
-from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.run_status import RUN_ARCHIVED
 from app.kernel.refusals import RefusalKind
 from app.models.domain import ExperimentDesignUnit, ExperimentReferenceRun, Run
 from app.services.experiment_refusals import ExperimentRefused
@@ -37,7 +37,7 @@ def resolve_cohort(db, workspace_id, experiment_id, selection):
             Run.id,
             Run.name,
             Run.data_revision,
-            (Run.status == ARCHIVED_RUN_STATUS).label("archived"),
+            RUN_ARCHIVED.sql(Run.status).label("archived"),
             case(
                 (Run.experiment_id == experiment_id, literal("home")), else_=literal("reference")
             ).label("membership"),
