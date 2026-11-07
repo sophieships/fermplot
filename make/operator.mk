@@ -1,4 +1,4 @@
-.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux
+.PHONY: dev-db-rebuild db-inventory db-worker-diagnostics db-stranded-attempts db-performance-baseline db-compile-statements db-backup canonical-unit-rollout pilot-catalogue scientific-readiness retained-storage retained-reconcile retained-backup retained-restore retained-linux
 
 dev-db-rebuild:
 	cd backend && uv run python -m app.db.development_database rebuild
@@ -9,6 +9,10 @@ db-inventory:
 WORKER_DIAGNOSTIC_ARGS ?=
 db-worker-diagnostics:
 	cd backend && uv run python -m app.db.operator_database worker-diagnostics $(WORKER_DIAGNOSTIC_ARGS)
+
+STRANDED_ARGS ?=
+db-stranded-attempts:
+	cd backend && uv run python -m app.db.stranded_attempts $(STRANDED_ARGS)
 
 BASELINE_ARGS ?=
 db-performance-baseline:

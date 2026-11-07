@@ -142,6 +142,12 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     assert runtime.get("image") == backend.get("image")
     assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
     assert runtime.get("restart") == "unless-stopped"
+    assert runtime.get("pid") == "service:response-pid-holder", (
+        "response-runtime must join the holder's PID namespace, or a recreate strands its attempts"
+    )
+    assert "@sha256:" in config["services"]["response-pid-holder"]["image"], (
+        "an unpinned PID namespace holder is recreated by a routine pull"
+    )
 
     export = config["services"].get("export-worker")
     if export is not None:

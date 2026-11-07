@@ -55,7 +55,12 @@ def rendered() -> dict[str, Any]:
                 "security_opt": ["seccomp=./docker/export/seccomp.json"],
                 "tmpfs": ["/tmp/fermplot-export:rw,nosuid,nodev,size=256m,mode=1777"],
             },
-            "response-runtime": _service(["python", "-m", "app.workers.response_runtime"]),
+            "response-runtime": _service(["python", "-m", "app.workers.response_runtime"])
+            | {"pid": "service:response-pid-holder"},
+            "response-pid-holder": {
+                "image": "registry.k8s.io/pause:3.10@sha256:" + "0" * 64,
+                "restart": "unless-stopped",
+            },
             "frontend": {
                 "image": "ghcr.io/example/fermplot-frontend:pinned",
                 "restart": "unless-stopped",
@@ -124,6 +129,18 @@ def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
 def test_the_runtime_command_must_be_the_response_runtime(rendered: dict[str, Any]):
     rendered["services"]["response-runtime"]["command"] = ["python", "-m", "app.workers"]
     with pytest.raises(AssertionError):
+        check_worker_compose.verify(rendered)
+
+
+def test_a_runtime_outside_the_holder_namespace_is_refused(rendered: dict[str, Any]):
+    del rendered["services"]["response-runtime"]["pid"]
+    with pytest.raises(AssertionError, match="holder's PID namespace"):
+        check_worker_compose.verify(rendered)
+
+
+def test_an_unpinned_namespace_holder_is_refused(rendered: dict[str, Any]):
+    rendered["services"]["response-pid-holder"]["image"] = "registry.k8s.io/pause:3.10"
+    with pytest.raises(AssertionError, match="unpinned PID namespace holder"):
         check_worker_compose.verify(rendered)
 
 

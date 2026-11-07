@@ -110,6 +110,10 @@ services:
     restart: unless-stopped
     logging: *logging
 
+  response-pid-holder:
+    restart: unless-stopped
+    logging: *logging
+
   export-worker:
     image: ghcr.io/sophieships/fermplot-export:${IMAGE_TAG:-latest}
     env_file:

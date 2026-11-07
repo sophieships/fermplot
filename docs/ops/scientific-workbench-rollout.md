@@ -7,8 +7,8 @@ runbook does not assert the current state of a host.
 
 ## Compose topology
 
-Production has six default services: `db`, `backend`, `worker`, `response-runtime`,
-`frontend` and `nginx`. The optional `exports` profile adds `export-worker`, whose
+Production has seven default services: `db`, `backend`, `worker`, `response-runtime`,
+`response-pid-holder`, `frontend` and `nginx`. The optional `exports` profile adds `export-worker`, whose
 image and runtime requirements are described in the [export contract](../contracts/report-export.md).
 Starting that profile does not make the reports capability available.
 

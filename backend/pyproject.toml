@@ -118,6 +118,7 @@ convention = "google"
 "app/db/retained_storage.py" = ["TID251"]
 "app/db/scientific_readiness.py" = ["TID251"]
 "app/db/seed_demo_corpus.py" = ["TID251"]
+"app/db/stranded_attempts.py" = ["TID251"]
 "app/db/test_database.py" = ["TID251"]
 "app/mcp/client.py" = ["TID251"]
 "app/mcp/guide.py" = ["TID251"]

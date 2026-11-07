@@ -53,6 +53,7 @@ help:
 	@echo "                             PRUNE_ARGS='--all-test-databases' lists every test database"
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
+	@echo "  make db-stranded-attempts  Read-only list of attempts claimed under another boot or PID namespace"
 	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
 	@echo "  make ci-export-containment  Linux report export worker containment in the task-owned export image (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
