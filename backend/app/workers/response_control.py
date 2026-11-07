@@ -31,6 +31,7 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
+from app.services.attempt_state import database_now, lapse, live
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
@@ -231,15 +232,10 @@ def claim_next_attempt(
 
 
 def _live_attempt_predicates(attempt_id: UUID, token: UUID) -> tuple:
-    # clock_timestamp(), not now(): the transaction may have waited on locks since it
-    # began, and the original deadlines are compared against the wall clock at this instant.
     return (
         ResponseJobAttempt.id == attempt_id,
         ResponseJobAttempt.token == token,
-        ResponseJobAttempt.finished_at.is_(None),
-        ResponseJobAttempt.cancel_requested_at.is_(None),
-        ResponseJobAttempt.lease_expires_at > func.clock_timestamp(),
-        ResponseJobAttempt.wall_deadline_at > func.clock_timestamp(),
+        live(ResponseJobAttempt),
     )
 
 
@@ -515,7 +511,6 @@ class ResponseAttemptGuard:
             .where(ResponseJobAttempt.id == claimed.attempt_id)
             .with_for_update()
         ).scalar_one()
-        now = db.execute(select(func.clock_timestamp())).scalar_one()
         if (
             attempt.token != claimed.token
             or attempt.finished_at is not None
@@ -524,10 +519,9 @@ class ResponseAttemptGuard:
             or job.state != "running"
         ):
             raise AttemptRefused("cancelled")
-        if attempt.lease_expires_at <= now:
-            raise AttemptRefused("lease_expired")
-        if attempt.wall_deadline_at <= now:
-            raise AttemptRefused("deadline_exceeded")
+        lapsed = lapse(attempt, database_now(db))
+        if lapsed is not None:
+            raise AttemptRefused(lapsed)
         self.pointer = db.execute(
             select(ExperimentResponseResult)
             .where(

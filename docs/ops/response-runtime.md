@@ -80,6 +80,10 @@ lock timeout; the supervisor keeps running and the next beat renews the lease. A
 supervisor error ends the supervisor after it finalises the attempt as `supervisor_lost`,
 and the runtime restarts it.
 
+When both the lease and the wall deadline have run out, the one that ran out first names
+the failure, read against the database clock; a tie is `deadline_exceeded`. An attempt
+whose lease lapsed and whose supervisor is gone is recorded as `supervisor_lost`.
+
 Failure codes that retry automatically (at most three attempts): `supervisor_lost`,
 `lease_expired`, `worker_stopped` (the child was signalled to stop without a cancellation),
 `busy_contention`, `catalogue_changed`. Every other code is terminal and

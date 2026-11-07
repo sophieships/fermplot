@@ -16,6 +16,7 @@ from app.workers.artifact_child import CHILD_ADDRESS_SPACE_BYTES, encode_claim
 from app.workers.artifact_control import (
     PUBLISHED,
     ArtifactClaim,
+    attempt_lapse,
     attempt_refused,
     claim_next_request,
     finalize_attempt,
@@ -37,6 +38,12 @@ def _heartbeat(engine: Engine, claim: ArtifactClaim, lease_seconds: int) -> str 
     if not renewed:
         return reason or "lease_expired"
     return reason
+
+
+def _lapse(engine: Engine, claim: ArtifactClaim) -> str | None:
+    with Session(engine) as db:
+        bound_control_session(db)
+        return attempt_lapse(db, claim)
 
 
 def _stop_backend(engine: Engine, claim: ArtifactClaim, terminate: bool) -> bool:
@@ -70,6 +77,7 @@ ARTIFACT_CONSUMER = Consumer(
     descriptor=lambda claim: {"claim": encode_claim(claim)},
     record_child_identity=record_child_identity,
     heartbeat=_heartbeat,
+    lapse=_lapse,
     stop_backend=_stop_backend,
     report_valid=_report_valid,
     finalize=_finalize,

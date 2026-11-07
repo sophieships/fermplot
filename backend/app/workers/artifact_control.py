@@ -43,6 +43,7 @@ from app.schemas.artifacts import ArtifactSpec
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import PreparedArtifact
+from app.services.attempt_state import LEASE_EXPIRED, database_now, lapse, live
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.scientific_admission import (
@@ -268,7 +269,7 @@ def heartbeat_attempt(
             "heartbeat_at": func.clock_timestamp(),
             "lease_expires_at": func.clock_timestamp() + timedelta(seconds=lease_seconds),
         },
-        ArtifactMaterializationAttempt.lease_expires_at > func.clock_timestamp(),
+        live(ArtifactMaterializationAttempt),
     )
     db.commit()
     return matched
@@ -277,12 +278,7 @@ def heartbeat_attempt(
 def attempt_refused(db: Session, claim: ArtifactClaim) -> str | None:
     """Return the closed reason this attempt may not continue, or None while it may."""
     row = db.execute(
-        select(
-            ArtifactMaterializationRequest.cancel_requested_at,
-            ArtifactMaterializationAttempt.lease_expires_at,
-            ArtifactMaterializationAttempt.wall_deadline_at,
-            func.clock_timestamp(),
-        )
+        select(ArtifactMaterializationRequest.cancel_requested_at, ArtifactMaterializationAttempt)
         .join(
             ArtifactMaterializationAttempt,
             ArtifactMaterializationAttempt.request_id == ArtifactMaterializationRequest.id,
@@ -296,15 +292,22 @@ def attempt_refused(db: Session, claim: ArtifactClaim) -> str | None:
     if row is None:
         # No live attempt carries this token, so this owner was superseded or already
         # finished; that is a lost lease, not the caller cancelling.
-        return "lease_expired"
-    cancelled, lease_expiry, wall_deadline, moment = row
+        return LEASE_EXPIRED
+    cancelled, attempt = row
     if cancelled is not None:
         return "cancelled"
-    if lease_expiry <= moment:
-        return "lease_expired"
-    if wall_deadline <= moment:
-        return "deadline_exceeded"
-    return None
+    return lapse(attempt, database_now(db))
+
+
+def attempt_lapse(db: Session, claim: ArtifactClaim) -> str | None:
+    """Return the bound this attempt ran out of first at database time, or None."""
+    attempt = db.execute(
+        select(ArtifactMaterializationAttempt).where(
+            ArtifactMaterializationAttempt.id == claim.attempt_id,
+            ArtifactMaterializationAttempt.token == claim.token,
+        )
+    ).scalar_one_or_none()
+    return None if attempt is None else lapse(attempt, database_now(db))
 
 
 class ArtifactAttemptGuard:
@@ -445,9 +448,10 @@ def publish_materialization(
             .with_for_update()
         ).scalar_one_or_none()
         if attempt is None:
-            raise AttemptRefused("lease_expired")
-        if db.scalar(select(func.clock_timestamp() > attempt.lease_expires_at)):
-            raise AttemptRefused("lease_expired")
+            raise AttemptRefused(LEASE_EXPIRED)
+        lapsed = lapse(attempt, database_now(db))
+        if lapsed is not None:
+            raise AttemptRefused(lapsed)
         actor = reauthorize(db, claim)
         artifact = db.execute(
             select(Artifact)
@@ -498,11 +502,9 @@ def publish_materialization(
             strict=True,
         )
         db.flush()
-        crossed = db.scalar(
-            select(func.clock_timestamp() > attempt.wall_deadline_at)
-        )
-        if crossed:
-            raise AttemptRefused("deadline_exceeded")
+        lapsed = lapse(attempt, database_now(db))
+        if lapsed is not None:
+            raise AttemptRefused(lapsed)
         try:
             assert_command_credential_current(actor)
         except HTTPException as exc:

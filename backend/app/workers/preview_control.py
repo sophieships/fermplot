@@ -11,12 +11,13 @@ import threading
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, func, select
+from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
+from app.services.attempt_state import database_now, lapse, live
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import finish_admission
 from app.workers.attempt_updates import (
@@ -49,9 +50,7 @@ def claim_next_preview(
         select(ScientificPreviewAttempt)
         .where(
             ScientificPreviewAttempt.claimed_at.is_(None),
-            ScientificPreviewAttempt.finished_at.is_(None),
-            ScientificPreviewAttempt.cancel_requested_at.is_(None),
-            ScientificPreviewAttempt.deadline_at > func.clock_timestamp(),
+            live(ScientificPreviewAttempt),
         )
         .order_by(ScientificPreviewAttempt.created_at, ScientificPreviewAttempt.id)
         .limit(1)
@@ -102,22 +101,15 @@ def record_preview_child(
 
 def preview_refused(db: Session, claim: PreviewClaim) -> str | None:
     """Return the closed reason this preview may not continue, or None while it may."""
-    row = db.execute(
-        select(
-            ScientificPreviewAttempt.cancel_requested_at,
-            ScientificPreviewAttempt.deadline_at,
-            func.clock_timestamp(),
-        ).where(
+    preview = db.execute(
+        select(ScientificPreviewAttempt).where(
             ScientificPreviewAttempt.id == claim.preview_id,
             ScientificPreviewAttempt.token == claim.token,
         )
-    ).one_or_none()
-    if row is None:
+    ).scalar_one_or_none()
+    if preview is None or preview.cancel_requested_at is not None:
         return "preview_cancelled"
-    cancelled, deadline, moment = row
-    if cancelled is not None:
-        return "preview_cancelled"
-    if deadline <= moment:
+    if lapse(preview, database_now(db)) is not None:
         return "preview_deadline_exceeded"
     return None
 

@@ -6,23 +6,10 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Connection, Engine, select, text, update
 from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ResponseJobAttempt,
-    ScientificPreviewAttempt,
-)
+from app.services.attempt_state import AttemptModel, ContainedAttempt
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
-
-type AttemptModel = (
-    type[ResponseJobAttempt]
-    | type[ArtifactMaterializationAttempt]
-    | type[ScientificPreviewAttempt]
-)
-type ContainedAttempt = (
-    ResponseJobAttempt | ArtifactMaterializationAttempt | ScientificPreviewAttempt
-)
 
 
 def bound_control_session(db: Session) -> None:

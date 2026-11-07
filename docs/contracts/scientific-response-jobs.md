@@ -621,3 +621,25 @@ cancellation is recorded on the job and attempt, and a job with a cancellation r
 becomes `cancelled` whatever code its attempt reports, so the signal alone never means a
 user cancelled. `worker_stopped` retries like `supervisor_lost` and `lease_expired`, within
 the same three attempts.
+
+## Lapse order and slot occupancy (2026-11-07)
+
+This amends contained execution. When an attempt's lease and its wall deadline have both
+run out, the one that ran out first names the failure: `lease_expired`, which retries, or
+`deadline_exceeded`, which is terminal. A lease and deadline that run out at the same
+instant are `deadline_exceeded`. A watchdog that finds the supervisor gone still records a
+lease lapse as `supervisor_lost`. The heartbeat, the publication fence, the supervisor and
+the watchdog, for response attempts and artifact materialization attempts alike, read
+both bounds against the database clock and name the lapse through one function
+(`app/services/attempt_state.py`). A preview has no lease, so its only lapse is
+`preview_deadline_exceeded`.
+
+One predicate in the same module decides whether an attempt holds a slot. A response
+attempt holds one of its workspace's execution slots from its claim until its release. A
+preview or materialization attempt holds its preparation slot through its admission, and
+past the admission's expiry only while it recorded a child or a backend. A child spawned
+before its identity is recorded never receives `GO`, because `GO` follows only a recorded
+identity, and expiry of the admission deletes that preview row so the record matches
+nothing. Admission counts and preparation expiry use this predicate. The watchdog
+recovers every claimed attempt not yet released, the condition the predicate is built on,
+so every attempt admission counts as held is one the watchdog recovers.
