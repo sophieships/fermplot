@@ -95,6 +95,7 @@ export const IngestionJobListResponseSchema = z.object({
 
 export type IngestionJobListItem = z.infer<typeof IngestionJobListItemSchema>;
 export type IngestionJobListResponse = z.infer<typeof IngestionJobListResponseSchema>;
+export type IngestionJobKind = 'ingest' | 'reprocess' | 'remap_metric' | 'reverse_remap' | 'assay';
 export type RunIngestionHistoryResponse = z.infer<typeof RunIngestionHistoryResponseSchema>;
 export type IngestionJobDetail = z.infer<typeof IngestionJobDetailSchema>;
 export type IngestionAcceptedResponse = z.infer<typeof IngestionAcceptedResponseSchema>;

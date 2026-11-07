@@ -124,6 +124,24 @@ def guarded_database(requires_postgres):
     return _INTEGRATION_CONFIG
 
 
+@pytest.fixture
+def development_db(guarded_database, monkeypatch):
+    """Yield a session on the disposable database after the development seed, with auth off."""
+    from sqlalchemy.orm import Session
+
+    from app.db.seeds.runner import seed_development
+
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            yield db
+    finally:
+        engine.dispose()
+
+
 @pytest.fixture(autouse=True)
 def disable_rate_limiting(monkeypatch):
     from app.core.rate_limit import limiter

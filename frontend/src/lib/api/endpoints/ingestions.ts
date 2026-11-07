@@ -1,4 +1,5 @@
 import {
+  type IngestionJobKind,
   type IngestionAcceptedResponse,
   IngestionAcceptedResponseSchema,
   type IngestionJobDetail,
@@ -25,9 +26,14 @@ export const ingestionsAPI = {
       params: params ? { ...params } : undefined,
       schema: IngestionJobListResponseSchema,
     }),
-  listForRun: (runId: string, config: RequestConfig = {}) =>
+  listForRun: (
+    runId: string,
+    params: { status?: readonly string[]; kind?: IngestionJobKind } = {},
+    config: RequestConfig = {}
+  ) =>
     apiClient.get<RunIngestionHistoryResponse>(`/runs/${runId}/ingestions`, {
       ...config,
+      params,
       schema: RunIngestionHistoryResponseSchema,
     }),
   get: (jobId: string, config: RequestConfig = {}) =>

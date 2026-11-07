@@ -1,0 +1,68 @@
+import { screen, waitFor } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { curationAPI } from '@/lib/api/endpoints/curation';
+import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { CurationPanel } from '../curation-panel';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    principal: { active_workspace: { role: 'scientist' } },
+  }),
+}));
+vi.mock('@/lib/api/endpoints/curation', () => ({
+  curationAPI: { listRunActions: vi.fn(), listRunCurationMetrics: vi.fn(), reverseAction: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
+vi.mock('@/lib/api/endpoints/ingestions', () => ({
+  ingestionsAPI: { get: vi.fn(), listForRun: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
+
+const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const JOB_ID = '12121212-1212-1212-1212-121212121212';
+
+it('resumes the reversal the server holds open after a remount', async () => {
+  vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+    run_id: RUN_ID,
+    total: 1,
+    limit: 50,
+    offset: 0,
+    actions: [
+      {
+        id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+        action_type: 'remap_metric',
+        status: 'applied',
+        actor: 'curator',
+        affected_count: 1,
+        created_at: '2026-05-10T00:00:00Z',
+      },
+    ],
+  } as never);
+  vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
+  vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({
+    run_id: RUN_ID,
+    jobs: [{ id: JOB_ID, data_source_id: 'ds-1', status: 'running', created_at: '' }],
+  });
+  let finish: (job: unknown) => void = () => {};
+  vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)) as never);
+  const onRunDataChanged = vi.fn();
+  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+
+  expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
+  const reverse = screen.getByRole('button', { name: 'Reverse Remap metric' });
+  expect(reverse).toBeDisabled();
+  expect(ingestionsAPI.listForRun).toHaveBeenCalledWith(
+    RUN_ID,
+    { kind: 'reverse_remap', status: ['pending', 'running'] },
+    expect.any(Object)
+  );
+  expect(ingestionsAPI.get).toHaveBeenCalledWith(JOB_ID, expect.any(Object));
+
+  finish({ id: JOB_ID, status: 'completed', result: { data_revision: '9' } });
+  await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('9'));
+  expect(screen.getByText('Curation action reversed.')).toBeInTheDocument();
+  expect(reverse).toBeEnabled();
+  expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  expect(curationAPI.reverseAction).not.toHaveBeenCalled();
+});

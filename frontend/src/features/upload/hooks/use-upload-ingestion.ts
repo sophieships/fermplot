@@ -34,18 +34,20 @@ const MAX_POLL_DELAY_MS = 5000;
 
 export function useUploadIngestion({
   scopeKey,
+  initialUpload = null,
   onUploadComplete,
   onDestinationBound,
   onStatusUnavailableChange,
   setUploadMessage,
 }: {
   scopeKey: string;
+  initialUpload?: QueuedUpload | null;
   onUploadComplete?: (success: boolean, fileName?: string) => void;
   onDestinationBound?: (destination: BoundUploadDestination) => void;
   onStatusUnavailableChange?: (unavailable: boolean) => void;
   setUploadMessage: (message: string | null) => void;
 }) {
-  const [acceptedUpload, setAcceptedUpload] = useState<QueuedUpload | null>(null);
+  const [acceptedUpload, setAcceptedUpload] = useState<QueuedUpload | null>(initialUpload);
   const [jobDetail, setJobDetail] = useState<IngestionJobDetail | null>(null);
   const [boundDestination, setBoundDestination] = useState<BoundUploadDestination | null>(null);
   const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);

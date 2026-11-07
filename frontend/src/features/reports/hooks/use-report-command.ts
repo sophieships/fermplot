@@ -5,6 +5,7 @@ import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-comm
 import type { ReportPublicationReceipt } from '@/lib/validation/reports.schema';
 import type { ReportExportReceipt } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { reportKeys } from '../lib/query-keys';
 import { reportRefusal, reportRefusalCode } from '../lib/report-refusals';
 
 type Receipt = ReportPublicationReceipt | ReportExportReceipt;
@@ -32,7 +33,7 @@ function refusal(failure: unknown): CommandRefusal | null {
 export function useReportCommand() {
   const { scopeKey } = useCurrentUser();
   const { run, ...command } = useReceiptCommand<Receipt>({
-    invalidate: [['reports', scopeKey]],
+    invalidate: [reportKeys.list(scopeKey)],
     refusal,
   });
   return {

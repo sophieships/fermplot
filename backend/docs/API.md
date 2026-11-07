@@ -203,7 +203,8 @@ lineage, narrowed by `quality`, `measurement_type_id` and the inclusive `start_h
 ### Ingestion
 
 `GET /api/ingestions` (workspace-wide, paginated, `since` and repeatable `status` filters),
-`GET /api/runs/{run_id}/ingestions`, `GET /api/ingestions/{job_id}` (per-step timings and
+`GET /api/runs/{run_id}/ingestions` (repeatable `status` and one worker `kind`, such as
+`reverse_remap`), `GET /api/ingestions/{job_id}` (per-step timings and
 counts, attempt and last-error fields), `POST /api/ingestions/{job_id}/retry`, and
 `POST /api/ingestions/{data_source_id}/reprocess`. Reprocessing creates a new job and new
 raw, normalized and curated rows, keeps the earlier raw rows, and preserves confirmed
@@ -552,6 +553,7 @@ owns cohort, CSV, historical selection and payload limits.
 | Routes | Role and protocol |
 | --- | --- |
 | `POST /api/report-publications/{id}/exports` | Human technician; reports capability, `Idempotency-Key`, immutable publication `If-Match`; 202 receipt |
+| `GET /api/report-publications/{id}/exports` | Viewer; one edition's exports newest first, repeatable `state` filter, cursor paging |
 | `GET /api/report-exports/{id}` | Viewer; durable state and stored-file metadata |
 | `GET /api/report-exports/{id}/content` | Viewer; authorized attachment of immutable HTML/PDF bytes |
 

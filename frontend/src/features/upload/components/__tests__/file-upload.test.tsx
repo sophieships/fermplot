@@ -92,10 +92,10 @@ function job(status: string, overrides: Record<string, unknown> = {}) {
   };
 }
 
-function selectFile(): void {
+function selectFile(name = 'data.csv'): void {
   const input = document.getElementById('file-browse-input') as HTMLInputElement;
   fireEvent.change(input, {
-    target: { files: [new File(['a,b\n1,2'], 'data.csv', { type: 'text/csv' })] },
+    target: { files: [new File(['a,b\n1,2'], name, { type: 'text/csv' })] },
   });
 }
 
@@ -224,6 +224,27 @@ describe('FileUpload durable ingestion progress', () => {
       'href',
       `/runs/${accepted.run_id}`
     );
+  });
+
+  it('tracks each plain upload to its own result', async () => {
+    const second = { ...accepted, job_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', filename: 'more.csv' };
+    plainUpload.mockResolvedValueOnce(accepted).mockResolvedValueOnce(second);
+    ingestionMocks.get.mockImplementation(async (jobId: string) =>
+      jobId === accepted.job_id
+        ? job('completed')
+        : job('completed', { id: second.job_id, result: { ...result, rows_processed: 7 } })
+    );
+    await submitUpload();
+    selectFile('more.csv');
+    await act(async () => {});
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
+    expect(screen.getAllByText('Upload queued')).toHaveLength(2);
+
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+
+    expect(screen.getAllByText('Ingestion complete')).toHaveLength(2);
+    expect(screen.getByText('3')).toBeInTheDocument();
+    expect(screen.getByText('7')).toBeInTheDocument();
   });
 
   it('refreshes immediately on reconnect instead of waiting for the timer', async () => {

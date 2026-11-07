@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session, defer
 
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import assert_record_revision
+from app.core.listing import keyset_page
 from app.models.domain import (
     AuditAction,
     ReportExportFile,
@@ -27,7 +28,9 @@ from app.models.domain import (
 from app.schemas.auth import Principal
 from app.schemas.report_exports import (
     ReportExportCreate,
+    ExportState,
     ReportExportOutputRead,
+    ReportExportPage,
     ReportExportRead,
 )
 from app.schemas.report_publication import PublicationManifest, manifest_digest
@@ -179,9 +182,7 @@ def _output_read(file: ReportExportFile) -> ReportExportOutputRead:
     )
 
 
-def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportRead:
-    """Read one export after its workspace and its publication are authorized."""
-    row = _authorized_export(db, actor, export_id)
+def _export_read(db: Session, row: ReportExportRequest) -> ReportExportRead:
     output = None
     if row.output_id is not None:
         output = _output_read(
@@ -206,6 +207,47 @@ def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportR
         created_at=row.created_at,
         finished_at=row.finished_at,
     )
+
+
+def read_export(db: Session, actor: Principal, export_id: UUID) -> ReportExportRead:
+    """Read one export after its workspace and its publication are authorized."""
+    return _export_read(db, _authorized_export(db, actor, export_id))
+
+
+def read_exports(
+    db: Session,
+    actor: Principal,
+    publication_id: UUID,
+    *,
+    states: list[ExportState] | None,
+    limit: int,
+    cursor: str | None,
+) -> ReportExportPage:
+    """List one visible publication's exports newest first, optionally only in ``states``.
+
+    Raises:
+        HTTPException: The publication is hidden, foreign or absent (404).
+        CursorInvalid: The cursor was minted for another listing.
+    """
+    workspace_id = active_workspace(actor).id
+    visible_publication_manifest(db, workspace_id, publication_id)
+    statement = select(ReportExportRequest).where(
+        ReportExportRequest.workspace_id == workspace_id,
+        ReportExportRequest.publication_id == publication_id,
+    )
+    if states:
+        statement = statement.where(ReportExportRequest.state.in_(states))
+    scope = f"report-exports:{workspace_id}:{publication_id}:{','.join(sorted(states or []))}"
+    page, next_cursor = keyset_page(
+        db,
+        statement,
+        scope=scope,
+        cursor=cursor,
+        limit=limit,
+        moment=ReportExportRequest.created_at,
+        identity=ReportExportRequest.id,
+    )
+    return ReportExportPage(items=[_export_read(db, row) for row in page], next_cursor=next_cursor)
 
 
 def read_content(db: Session, actor: Principal, export_id: UUID) -> ReportExportFile:

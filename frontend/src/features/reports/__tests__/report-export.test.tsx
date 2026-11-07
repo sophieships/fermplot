@@ -5,11 +5,17 @@ import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { APIError, NetworkError } from '@/lib/api/errors';
 import { ReportExport } from '../components/report-export';
-import { exportRead, exportReceipt, EXPORT_ID, versionedReport } from './report-test-fixtures';
+import {
+  exportPage,
+  exportRead,
+  exportReceipt,
+  EXPORT_ID,
+  versionedReport,
+} from './report-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/reports', () => ({
-  reportExportsAPI: { create: vi.fn(), get: vi.fn(), content: vi.fn() },
+  reportExportsAPI: { create: vi.fn(), list: vi.fn(), get: vi.fn(), content: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 const auth = vi.hoisted(() => ({ role: 'technician', principalType: 'user', delegated: false }));
 vi.mock('@/providers/auth-provider', () => ({
@@ -34,16 +40,38 @@ beforeEach(() => {
   auth.principalType = 'user';
   auth.delegated = false;
   vi.mocked(reportExportsAPI.create).mockResolvedValue(exportReceipt());
+  vi.mocked(reportExportsAPI.list).mockResolvedValue(exportPage([]));
 });
 afterEach(() => vi.useRealTimers());
 
-function renderExport() {
+async function renderExport() {
   const report = versionedReport();
-  renderWithProviders(
+  const view = renderWithProviders(
     <ReportExport publicationId={report.data.publication.id} etag={report.etag} />
   );
-  return report;
+  await act(async () => {});
+  return { ...report, unmount: view.unmount };
 }
+
+it('resumes the open export after a remount instead of offering a second request', async () => {
+  vi.mocked(reportExportsAPI.get).mockResolvedValue(exportRead('running'));
+  const report = await renderExport();
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Request export' }));
+  expect(await screen.findByText('Export running.')).toBeInTheDocument();
+  report.unmount();
+
+  vi.mocked(reportExportsAPI.list).mockResolvedValue(exportPage([exportRead('running')]));
+  await renderExport();
+  expect(await screen.findByText('Export running.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
+  expect(reportExportsAPI.create).toHaveBeenCalledTimes(1);
+  expect(reportExportsAPI.list).toHaveBeenLastCalledWith(
+    report.data.publication.id,
+    { state: ['queued', 'running'], limit: 1 },
+    { signal: expect.any(AbortSignal) }
+  );
+});
 it('enqueues, polls until the stored file exists, and downloads through the authorized client', async () => {
   vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
   vi.mocked(reportExportsAPI.get)
@@ -55,7 +83,7 @@ it('enqueues, polls until the stored file exists, and downloads through the auth
     filename: 'Titer-study-edition-1-abcdef01.pdf',
   });
   const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
-  const report = renderExport();
+  const report = await renderExport();
   const user = userEvent.setup();
   expect(reportExportsAPI.get).not.toHaveBeenCalled();
   await user.click(screen.getByRole('button', { name: 'Request export' }));
@@ -100,7 +128,7 @@ it('explains export_unavailable instead of claiming an unconfirmed enqueue', asy
       detail: { code: 'export_unavailable', renderer_profile: 'publication-v1' },
     })
   );
-  renderExport();
+  await renderExport();
   await userEvent.setup().click(screen.getByRole('button', { name: 'Request export' }));
   expect(await screen.findByRole('alert')).toHaveTextContent('no healthy compatible export worker');
   expect(reportExportsAPI.get).not.toHaveBeenCalled();
@@ -108,7 +136,7 @@ it('explains export_unavailable instead of claiming an unconfirmed enqueue', asy
 });
 it('stops on failed status and offers a fresh request without a download', async () => {
   vi.mocked(reportExportsAPI.get).mockResolvedValue(exportRead('failed'));
-  renderExport();
+  await renderExport();
   await userEvent.setup().click(screen.getByRole('button', { name: 'Request export' }));
   await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed.'));
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
@@ -117,7 +145,7 @@ it('stops on failed status and offers a fresh request without a download', async
 
 async function requestAndPollForAMinute() {
   vi.useFakeTimers({ shouldAdvanceTime: true });
-  renderExport();
+  await renderExport();
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await user.click(screen.getByRole('button', { name: 'Request export' }));
   await act(async () => {
@@ -150,7 +178,7 @@ it.each([
   ['scientist', 'user', true],
 ])('prevents export requests for %s %s delegated=%s', async (role, principalType, delegated) => {
   Object.assign(auth, { role, principalType, delegated });
-  renderExport();
+  await renderExport();
   const request = screen.getByRole('button', { name: 'Request export' });
   expect(request).toBeDisabled();
   expect(screen.getByText(/technician, scientist, or admin session/)).toBeInTheDocument();

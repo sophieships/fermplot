@@ -5,11 +5,12 @@ import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { ValidationError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { reportKeys } from '../lib/query-keys';
 
 export function usePublicationReview(boardId: string) {
   const { scopeKey, isSwitching } = useCurrentUser();
   return useQuery({
-    queryKey: ['publication-review', scopeKey, boardId],
+    queryKey: reportKeys.publicationReview(scopeKey, boardId),
     enabled: !isSwitching,
     queryFn: async ({ signal }) => {
       const board = await boardsAPI.get(boardId, { signal });
