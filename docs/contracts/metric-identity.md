@@ -457,3 +457,13 @@ A reprocess deletes and re-resolves only the unconfirmed mappings whose
 `resolution_method` is not `manual`; a confirmed or `manual` mapping is kept and reused.
 An edit that changes a mapping's metric or unit records `manual` unless its body names
 another method.
+
+## Metric and unit edits are always manual (2026-11-07)
+
+This replaces the last sentence of "Mapping unit pairing and operator edits
+(2026-11-07)". An edit that changes a mapping's metric or unit records
+`resolution_method = 'manual'` whatever method its body names, so a reprocess keeps it.
+A method named on such an edit is ignored, not refused: neither the web client nor the
+local MCP adapter sends one. An edit that changes neither the metric nor the unit
+records the method its body names, and a reprocess re-resolves it unless it is
+confirmed or `manual`.
