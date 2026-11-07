@@ -354,6 +354,10 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     )
     unit_id = snapshot.get("unit_id")
     mapping.unit_id = coerce_uuid(unit_id) if unit_id else None
+    if "unit_resolution" in snapshot:
+        mapping.unit_resolution = snapshot["unit_resolution"]
+    if "unit_symbol_raw" in snapshot:
+        mapping.unit_symbol_raw = snapshot["unit_symbol_raw"]
     mapping.resolution_method = snapshot["resolution_method"]
     mapping.confidence = snapshot["confidence"]
     mapping.candidates_json = snapshot.get("candidates") or []
