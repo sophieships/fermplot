@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
+import { RunStatus } from '@/lib/run-status';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
@@ -50,7 +51,7 @@ const run: ResponseInputRun = {
   id: RUN_ID,
   name: 'Fermenter A',
   data_revision: '5',
-  status: 'completed',
+  status: RunStatus.COMPLETED,
   membership: 'home',
   reference_id: null,
   reference_label: null,

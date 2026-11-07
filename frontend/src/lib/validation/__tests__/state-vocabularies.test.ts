@@ -1,0 +1,153 @@
+import { describe, it } from 'vitest';
+import type { z } from 'zod';
+import { AccessRequestListResponseSchema } from '../access-request.schema';
+import {
+  ArtifactFreshnessSchema,
+  ArtifactReadSchema,
+  ArtifactRequestReadSchema,
+} from '../artifacts.schema';
+import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
+import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
+import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schema';
+import { ReferenceRunPageSchema } from '../experiment-actions.schema';
+import { ResponseJobStateSchema } from '../experiment-responses.schema';
+import { ExperimentDetailSchema, ExperimentStatusFilterSchema } from '../experiments.schema';
+import { IngestionJobKindSchema } from '../ingestion.schema';
+import { PreparedCellSchema } from '../prepared-study.schema';
+import { ReportExportReadSchema } from '../report-exports.schema';
+import { ReportPublicationDetailSchema } from '../reports.schema';
+import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
+import {
+  RunDetailSchema,
+  RunListItemSchema,
+  RunSortFieldSchema,
+  RunSummarySchema,
+  RunUpdateSchema,
+} from '../runs.schema';
+import { ScreeningBatchSchema, ScreeningPreviewSchema } from '../screening.schema';
+import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
+
+const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
+const source = ['publication', 'source_status'];
+
+const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
+  ['run status', fieldSchema(RunDetailSchema, 'status'), field('RunDetail', 'status')],
+  ['run list status', fieldSchema(RunListItemSchema, 'status'), field('RunListItem', 'status')],
+  ['run summary status', fieldSchema(RunSummarySchema, 'status'), field('RunSummary', 'status')],
+  ['run PATCH status', fieldSchema(RunUpdateSchema, 'status'), field('RunUpdate', 'status')],
+  ['run sort field', RunSortFieldSchema, { path: '/api/runs', method: 'get', parameter: 'sort' }],
+  [
+    'reference run status',
+    fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
+    field('ReferenceRunRead', 'run_status'),
+  ],
+  [
+    'response input run status',
+    fieldSchema(ResponseInputRunPageSchema, 'runs', 'status'),
+    field('ResponseInputRun', 'status'),
+  ],
+  ['study status', fieldSchema(ExperimentDetailSchema, 'status'), field('ExperimentDetail', 'status')],
+  [
+    'study predecessor status',
+    fieldSchema(ExperimentDetailSchema, 'predecessor', 'status'),
+    field('ExperimentPredecessor', 'status'),
+  ],
+  [
+    'study archived-from status',
+    fieldSchema(ExperimentDetailSchema, 'archived_from_status'),
+    field('ExperimentDetail', 'archived_from_status'),
+  ],
+  [
+    'study status filter',
+    ExperimentStatusFilterSchema,
+    { path: '/api/experiments', method: 'get', parameter: 'status' },
+  ],
+  ['report export state', fieldSchema(ReportExportReadSchema, 'state'), field('ReportExportRead', 'state')],
+  [
+    'publication source state',
+    fieldSchema(ReportPublicationDetailSchema, ...source, 'source_state'),
+    field('PublicationSourceStatus', 'source_state'),
+  ],
+  [
+    'publication definition state',
+    fieldSchema(ReportPublicationDetailSchema, ...source, 'definition_state'),
+    field('PublicationSourceStatus', 'definition_state'),
+  ],
+  [
+    'publication evidence state',
+    fieldSchema(ReportPublicationDetailSchema, ...source, 'evidence_state'),
+    field('PublicationSourceStatus', 'evidence_state'),
+  ],
+  ['board state', fieldSchema(BoardReadSchema, 'state'), field('BoardRead', 'state')],
+  [
+    'board citation state',
+    fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),
+    field('BoardCitationRead', 'state'),
+  ],
+  [
+    'delegated credential status',
+    fieldSchema(DelegatedCredentialSummarySchema, 'status'),
+    field('DelegatedCredentialSummary', 'status'),
+  ],
+  [
+    'access request status',
+    fieldSchema(AccessRequestListResponseSchema, 'requests', 'status'),
+    field('AccessRequestRead', 'status'),
+  ],
+  ['screening batch state', fieldSchema(ScreeningBatchSchema, 'state'), field('ScreeningBatchRead', 'state')],
+  [
+    'screening preview state',
+    fieldSchema(ScreeningPreviewSchema, 'state'),
+    field('ScreeningPreviewRead', 'state'),
+  ],
+  ['plate well state', fieldSchema(ScreeningPreviewSchema, 'plate', 'state'), field('PlateCellRead', 'state')],
+  ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
+  ['prepared job state', fieldSchema(PreparedCellSchema, 'latest_job', 'state'), field('PreparedJob', 'state')],
+  [
+    'prepared refresh status',
+    fieldSchema(PreparedCellSchema, 'refresh', 'status'),
+    field('PreparedRefresh', 'status'),
+  ],
+  [
+    'curation action status',
+    fieldSchema(CurationActionSchema, 'status'),
+    field('CurationActionResponse', 'status'),
+  ],
+  [
+    'curation mutation status',
+    fieldSchema(CurationMutationResponseSchema, 'status'),
+    field('CurationMutationResponse', 'status'),
+  ],
+  ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
+  [
+    'artifact request state',
+    fieldSchema(ArtifactRequestReadSchema, 'state'),
+    field('ArtifactRequestRead', 'state'),
+  ],
+  [
+    'artifact data state',
+    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
+    field('ArtifactFreshness', 'data_state'),
+  ],
+  [
+    'artifact definition state',
+    fieldSchema(ArtifactFreshnessSchema, 'definition_state'),
+    field('ArtifactFreshness', 'definition_state'),
+  ],
+  [
+    'artifact render state',
+    fieldSchema(ArtifactFreshnessSchema, 'render_state'),
+    field('ArtifactFreshness', 'render_state'),
+  ],
+  [
+    'ingestion job kind',
+    IngestionJobKindSchema,
+    { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'kind' },
+  ],
+];
+
+describe('state vocabularies', () => {
+  it.each(vocabularies)('%s parses exactly the values the OpenAPI snapshot allows', (_, schema, location) => {
+    expectSnapshotVocabulary(schema, location);
+  });
+});

@@ -9,6 +9,11 @@ export const ExperimentStatusFilterSchema = z.enum([
   'archived',
   'legacy',
 ]);
+export const ArchivedFromStatusSchema = ExperimentStatusFilterSchema.extract([
+  'planned',
+  'active',
+  'completed',
+]);
 export const ExperimentTypeSchema = z.enum([
   'process_development',
   'optimization',
@@ -38,7 +43,7 @@ const ExperimentSchema = z.object({
   started_at: z.string().datetime({ offset: true }).nullable(),
   completed_at: z.string().datetime({ offset: true }).nullable(),
   archived_at: z.string().datetime({ offset: true }).nullable(),
-  archived_from_status: ExperimentStatusFilterSchema.nullable(),
+  archived_from_status: ArchivedFromStatusSchema.nullable(),
 });
 export const ExperimentDetailSchema = ExperimentSchema.extend({
   owner: z

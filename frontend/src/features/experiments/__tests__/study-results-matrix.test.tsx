@@ -1,5 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { RunStatus } from '@/lib/run-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
@@ -137,7 +138,7 @@ beforeEach(() => {
           id: ids.referenceEntry,
           run_id: ids.reference,
           run_name: 'Historic run',
-          run_status: 'completed',
+          run_status: RunStatus.COMPLETED,
           label: 'Prior best',
           position: 1,
           added_at: '2026-09-05T00:00:00Z',
