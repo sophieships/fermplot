@@ -98,6 +98,7 @@ export const RunDetailSchema = z
     name: z.string().min(1),
     description: z.string().min(1).nullable().optional(),
     status: z.nativeEnum(RunStatus),
+    has_curated_generation: z.boolean(),
     data_revision: DataRevisionSchema,
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     timezone: z.string().min(1).nullable().optional(),
@@ -113,8 +114,8 @@ export const RunDetailSchema = z
   })
   .transform(({ metadata, ...run }) => ({ ...run, run_metadata: metadata ?? null }));
 
-/** Mirrors `RunPatchStatus` (`backend/app/schemas/runs.py`): `archived` is set by DELETE, not PATCH. */
-const RunPatchStatusSchema = z.enum(['draft', 'running', 'completed']);
+/** Mirrors `RunPatchStatus` (`backend/app/core/run_status.py`): a PATCH only restores an archived run. */
+const RunPatchStatusSchema = z.enum(['draft', 'completed']);
 
 /**
  * Mirrors `RunUpdate` (`backend/app/schemas/runs.py`). `description: null` clears the field;

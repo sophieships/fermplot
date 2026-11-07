@@ -3,6 +3,7 @@
   "name": "Value fidelity timestamped",
   "description": null,
   "status": "completed",
+  "has_curated_generation": true,
   "catalog_fingerprint": "catalog-1",
   "data_revision": "1",
   "timezone": "America/Los_Angeles",

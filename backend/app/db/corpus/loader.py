@@ -26,6 +26,7 @@ from app.core.digests import (
     sha256_hex,
 )
 from app.core.csv_processor import CSVProcessor
+from app.core.run_status import RunStatus
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.entry_run import build_corpus_run
 from app.db.corpus.fingerprint import (
@@ -48,6 +49,7 @@ from app.models.domain import (
 )
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
+from app.services.audit_context import AuditContext
 from app.services.metric_resolver import MetricResolver
 from app.services.retained_storage import (
     RetainedStorageError,
@@ -59,6 +61,7 @@ from app.services.retained_storage import (
 )
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_status_moves import publish_run_status
 from app.services.scientific_catalog import (
     CatalogueEpochChanged,
     read_catalog_epoch,
@@ -891,6 +894,15 @@ def _load_entry(
             retained_truth,
             actor,
         )
+    db.flush()
+    if not publish_run_status(
+        db,
+        run,
+        AuditContext(actor_name=actor, source="system"),
+        source=RunStatus.DRAFT,
+        target=RunStatus.COMPLETED,
+    ):
+        raise RuntimeError(f"corpus run {entry['corpus_run_key']} has no curated generation")
     return run, source, uploaded
 
 

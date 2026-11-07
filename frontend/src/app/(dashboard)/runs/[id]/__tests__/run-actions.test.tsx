@@ -60,6 +60,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     name: 'Run A',
     description: 'The first run',
     status: RunStatus.COMPLETED,
+    has_curated_generation: true,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
@@ -330,7 +331,7 @@ describe('restore banner', () => {
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
-    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
 
     expect(
       await screen.findByText('Restoring a run needs the scientist role in this workspace.')
@@ -345,23 +346,28 @@ describe('restore banner', () => {
     renderPage();
 
     await screen.findByTestId('run-archived-banner');
-    expect(screen.getByRole('button', { name: 'Restore as completed' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Restore' })).toBeDisabled();
     expect(
       screen.getByText('Restoring a run needs the scientist role in this workspace.')
     ).toBeInTheDocument();
   });
 
-  it('restores an archived run to completed', async () => {
-    state.get.mockResolvedValue(run({ status: RunStatus.ARCHIVED }));
+  it.each([
+    [true, 'completed'],
+    [false, 'draft'],
+  ])('restores an archived run with curated data %s to %s', async (curated, status) => {
+    state.get.mockResolvedValue(
+      run({ status: RunStatus.ARCHIVED, has_curated_generation: curated })
+    );
     state.update.mockImplementation(applyUpdate);
     renderPage();
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
-    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() =>
-      expect(state.update).toHaveBeenCalledWith(runId, { status: 'completed' }, expect.stringMatching(/^ui-/))
+      expect(state.update).toHaveBeenCalledWith(runId, { status }, expect.stringMatching(/^ui-/))
     );
     await waitFor(() =>
       expect(screen.queryByTestId('run-archived-banner')).not.toBeInTheDocument()
@@ -376,7 +382,7 @@ describe('restore banner', () => {
     const user = userEvent.setup();
 
     await screen.findByTestId('run-archived-banner');
-    await user.click(screen.getByRole('button', { name: 'Restore as completed' }));
+    await user.click(screen.getByRole('button', { name: 'Restore' }));
 
     await waitFor(() =>
       expect(client.getQueryState(experimentRunsKey)?.isInvalidated).toBe(true)

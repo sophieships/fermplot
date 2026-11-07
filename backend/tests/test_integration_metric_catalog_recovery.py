@@ -17,6 +17,7 @@ from app.db.reprocess_uploads import (
 )
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
+    AuditLog,
     DataSource,
     IngestionJob,
     Measurement,
@@ -192,6 +193,15 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
             run = db.get(Run, UUID(payload["run_id"]))
             assert run.status == "completed"
             assert run.data_revision == 1
+            moves = [
+                (row.before_json["status"], row.after_json["status"])
+                for row in db.query(AuditLog).filter(
+                    AuditLog.target_type == "run",
+                    AuditLog.target_id == str(run.id),
+                    AuditLog.action == "update",
+                )
+            ]
+            assert moves == [("draft", "completed")]
             assert run.run_start_ts_utc is None
             assert run.run_end_ts_utc is None
             source = db.get(DataSource, data_source_id)

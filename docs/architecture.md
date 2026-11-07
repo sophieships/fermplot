@@ -257,23 +257,30 @@ Decisions: ADR-0005 and ADR-0009.
 ```mermaid
 stateDiagram-v2
   [*] --> draft: upload admitted
-  draft --> completed: first curated generation commits
+  draft --> completed: curated generation commits
+  completed --> draft: empty ingestion leaves no curated data
   draft --> archived: DELETE /api/runs/id
   running --> archived: DELETE /api/runs/id
   completed --> archived: DELETE /api/runs/id
-  archived --> completed: PATCH status
   archived --> draft: PATCH status
+  archived --> completed: PATCH status, with a curated generation
 ```
 
 A run is `draft`, `running`, `completed` or `archived`, and a CHECK constraint refuses any
 other value. `completed` means a curated generation exists, not that the fermentation
-ended. `running` is reserved for a future live-acquisition writer. Archiving is a status
-change through a command, not a deletion. The request is `DELETE /api/runs/{id}`, but the
-server only changes the status: the run keeps its observations, stays in its study and
-keeps its places in the study design, and cannot be added to a new one. Every status change
-writes an audit row with the status before and after, so the lifecycle is observable.
+ended. `running` is reserved for a future live-acquisition writer, and nothing moves a run
+into it. Archiving is a status change through a command, not a deletion. The request is
+`DELETE /api/runs/{id}`, but the server only changes the status: the run keeps its
+observations, stays in its study and keeps its places in the study design, and cannot be
+added to a new one. A `PATCH` only restores an archived run.
 
-Decision: ADR-0006.
+The moves in the diagram are the only ones. `RUN_STATUS` in `core/run_status.py` declares
+them; a guard trigger on `runs` refuses any other pair, and an ORM write of one fails
+before flush. Each writer moves the status as a compare-and-set on the status it read, so
+a write from a stale copy matches no row, and each move writes an audit row with the
+status before and after.
+
+Decisions: ADR-0006 and ADR-0010.
 
 ## Loaders are writers
 

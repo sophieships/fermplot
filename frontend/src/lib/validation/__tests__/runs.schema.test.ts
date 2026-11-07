@@ -818,6 +818,7 @@ describe('RunDetailSchema', () => {
     id: 'run-a',
     name: 'Run A',
     status: 'completed',
+    has_curated_generation: true,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '9',
     timezone: 'UTC',

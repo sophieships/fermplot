@@ -522,18 +522,18 @@ def test_run_rename_and_archive_stay_workspace_local(
             restored = client.patch(
                 f"/api/runs/{run_id}",
                 headers=_keyed(COMPANY_HEADERS),
-                json={"status": "completed"},
+                json={"status": "draft"},
             )
             assert restored.status_code == 200, restored.text
             restored_detail = client.get(f"/api/runs/{run_id}", headers=COMPANY_HEADERS)
-            assert restored_detail.json()["status"] == "completed"
+            assert restored_detail.json()["status"] == "draft"
 
         with Session(engine) as db:
             stored = db.get(Run, UUID(run_id))
             assert stored is not None
             assert stored.workspace_id == COMPANY_HISTORY_ID
             assert stored.name == "Company rename target v2"
-            assert stored.status == "completed"
+            assert stored.status == "draft"
 
             audit_rows = (
                 db.query(AuditLog)
@@ -553,7 +553,7 @@ def test_run_rename_and_archive_stay_workspace_local(
             assert audit_rows[0].after_json["name"] == "Company rename target v2"
             assert audit_rows[1].before_json["status"] == "completed"
             assert audit_rows[1].after_json["status"] == "archived"
-            assert audit_rows[2].after_json["status"] == "completed"
+            assert audit_rows[2].after_json["status"] == "draft"
     finally:
         engine.dispose()
 

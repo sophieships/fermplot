@@ -4,6 +4,8 @@ from sqlalchemy.orm import Session
 
 from app.core.run_status import RunStatus
 from app.models.domain import Run, UploadedFile
+from app.services.audit_context import AuditContext
+from app.services.run_status_moves import publish_run_status
 
 
 def complete_ingestion_artifacts(
@@ -14,6 +16,7 @@ def complete_ingestion_artifacts(
     rows_processed: int,
     result: dict,
     resolution_status: dict,
+    ctx: AuditContext,
 ) -> None:
     """Publish completed upload metadata and promote a draft run."""
     if uploaded_file is not None:
@@ -29,6 +32,5 @@ def complete_ingestion_artifacts(
             "time_ranges": result["time_ranges"],
             "resolution_status": resolution_status,
         }
-    if run.status == RunStatus.DRAFT:
-        run.status = RunStatus.COMPLETED
     db.flush()
+    publish_run_status(db, run, ctx, source=RunStatus.DRAFT, target=RunStatus.COMPLETED)

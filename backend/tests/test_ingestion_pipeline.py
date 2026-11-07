@@ -1112,7 +1112,7 @@ class TestCompleteJob:
 class TestEmptyIngestionFinalisation:
     """A parse that normalized nothing must not finish as a completed job."""
 
-    def _pipeline(self, *, step_details, catalog_size=170, curated_rows=0):
+    def _pipeline(self, *, step_details, catalog_size=170):
         run = Run(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, name="run", status="completed")
         uploaded_file = UploadedFile(
             id=uuid4(),
@@ -1129,8 +1129,6 @@ class TestEmptyIngestionFinalisation:
             result = MagicMock()
             if model is MeasurementType:
                 result.count.return_value = catalog_size
-            elif model is Measurement:
-                result.filter.return_value.count.return_value = curated_rows
             return result
 
         rows = {DataSource: data_source, UploadedFile: uploaded_file, Run: run}
@@ -1156,7 +1154,7 @@ class TestEmptyIngestionFinalisation:
             )
 
     def test_zero_normalized_rows_fails_the_job(self):
-        pipeline, job, run, uploaded_file = self._pipeline(
+        pipeline, job, _run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 2021},
                 "normalize": {
@@ -1179,7 +1177,6 @@ class TestEmptyIngestionFinalisation:
         assert job.error_detail["unresolved_columns"] == ["DO (%)", "pH"]
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error"] == job.error_message
-        assert run.status == "draft"
 
     def test_empty_catalog_is_named_in_the_error(self):
         pipeline, job, _run, _uploaded_file = self._pipeline(
@@ -1197,7 +1194,7 @@ class TestEmptyIngestionFinalisation:
         assert job.error_detail["metric_catalog_size"] == 0
 
     def test_normalized_rows_complete_normally(self):
-        pipeline, job, run, uploaded_file = self._pipeline(
+        pipeline, job, _run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 2021},
                 "normalize": {"rows_normalized": 2021, "unresolved_columns": []},
@@ -1209,21 +1206,6 @@ class TestEmptyIngestionFinalisation:
         assert job.status == "completed"
         assert job.error_message is None
         assert uploaded_file.status == "completed"
-        assert run.status == "completed"
-
-    def test_run_with_other_curated_data_is_not_demoted(self):
-        pipeline, job, run, _uploaded_file = self._pipeline(
-            step_details={
-                "parse": {"rows_parsed": 5},
-                "normalize": {"rows_normalized": 0, "unresolved_columns": []},
-            },
-            curated_rows=1200,
-        )
-
-        self._finalize(pipeline, job)
-
-        assert job.status == "failed"
-        assert run.status == "completed"
 
     def test_assay_shaped_job_completes(self):
         pipeline, job, _run, _uploaded_file = self._pipeline(
@@ -1235,7 +1217,7 @@ class TestEmptyIngestionFinalisation:
         assert job.status == "completed"
 
     def test_empty_file_fails_with_no_rows_parsed(self):
-        pipeline, job, run, uploaded_file = self._pipeline(
+        pipeline, job, _run, uploaded_file = self._pipeline(
             step_details={
                 "parse": {"rows_parsed": 0},
                 "normalize": {"rows_normalized": 0, "unresolved_columns": []},
@@ -1246,7 +1228,6 @@ class TestEmptyIngestionFinalisation:
 
         assert job.status == "failed"
         assert job.error_detail["code"] == "no_rows_parsed"
-        assert run.status == "draft"
         assert uploaded_file.status == "failed"
         assert uploaded_file.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
 

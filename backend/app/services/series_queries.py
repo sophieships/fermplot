@@ -48,6 +48,7 @@ from app.services.retained_measurements import (
     select_retained_measurements,
 )
 from app.services.run_data_revisions import RunDataRevision
+from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import (
     read_catalog_epoch, scientific_catalog_fingerprint, unit_evidence_fingerprints,
 )
@@ -239,6 +240,7 @@ def run_detail_read(db: Session, run: Run) -> RunDetail:
         name=run.name,
         description=run.description,
         status=run.status,
+        has_curated_generation=has_curated_generation(db, run.id),
         data_revision=run.data_revision,
         timezone=run.timezone,
         origin_ts_utc=run.origin_ts_utc,

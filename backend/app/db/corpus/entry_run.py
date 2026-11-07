@@ -43,7 +43,7 @@ def build_corpus_run(entry: dict[str, Any], timezone_name: str, workspace: Works
         workspace_id=workspace.id,
         name=entry["run_name"],
         description=f"Synthetic {entry['organism']} process for {entry['product']}",
-        status=RunStatus.COMPLETED,
+        status=RunStatus.DRAFT,
         timezone=timezone_name,
         run_metadata=_run_metadata(entry),
     )

@@ -46,6 +46,7 @@ function run(overrides: Partial<RunDetail> = {}): RunDetail {
     id: runId,
     name: 'Run A',
     status: RunStatus.COMPLETED,
+    has_curated_generation: true,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,

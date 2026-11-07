@@ -376,6 +376,8 @@ class OwnedSourceLeaseDB(FakeLeaseDB):
 
     def execute(self, statement, params=None):
         if isinstance(statement, Update) and statement.table.name == Run.__tablename__:
+            if "status" in statement.compile().params:
+                return SimpleNamespace(one_or_none=lambda: None)
             self.run.data_revision += 1
             row = SimpleNamespace(id=self.run.id, data_revision=self.run.data_revision)
             return SimpleNamespace(all=lambda: [row])

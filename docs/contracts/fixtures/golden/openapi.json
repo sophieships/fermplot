@@ -20569,6 +20569,10 @@
             ],
             "title": "Experiment Id"
           },
+          "has_curated_generation": {
+            "title": "Has Curated Generation",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -20641,6 +20645,12 @@
             "title": "Run Start Ts Utc"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -20665,6 +20675,7 @@
           "id",
           "name",
           "status",
+          "has_curated_generation",
           "catalog_fingerprint",
           "data_revision",
           "created_at",
@@ -21340,6 +21351,12 @@
             "title": "Site"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -21765,6 +21782,12 @@
             "title": "Site"
           },
           "status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           },
@@ -22152,7 +22175,6 @@
           "status": {
             "enum": [
               "draft",
-              "running",
               "completed"
             ],
             "title": "Status",

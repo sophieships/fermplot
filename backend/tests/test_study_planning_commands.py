@@ -1234,9 +1234,7 @@ def test_move_preconditions_rollback_privacy_and_live_replay(planning):
     assert _counts(engine) == counts
     with Session(engine) as db:
         assert all(str(db.get(Run, run_id).experiment_id) == source for run_id in runs)
-        db.get(Run, runs[1]).status = "completed"
-        db.commit()
-    moved, body = _move_request(client, moves, key="move-live-replay")
+    moved, body = _move_request(client, moves[:1], key="move-live-replay")
     assert moved.status_code == 200, moved.text
     wrong_home = [{**moves[0], "expected_home_experiment_id": source}]
     conflict, _ = _move_request(client, wrong_home)
