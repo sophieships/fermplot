@@ -28,6 +28,7 @@ REFRESH_TTL_ENV = "JWT_REFRESH_TTL_SECONDS"
 INVITE_TTL_ENV = "JWT_INVITE_TTL_SECONDS"
 PASSWORD_RESET_TTL_ENV = "JWT_PASSWORD_RESET_TTL_SECONDS"
 PASSWORD_FINGERPRINT_CLAIM = "pwf"
+LINK_GENERATION_CLAIM = "lgn"
 SESSION_CLAIM = "sid"
 SECRET_ENV = "JWT_SECRET"
 # RFC 7518 §3.2: an HMAC-SHA256 key must be at least as long as the digest.
@@ -44,7 +45,8 @@ class TokenType(str, Enum):
     PASSWORD_RESET = "password_reset"
 
 
-# Token types bound to the account's credential: they die when the password changes.
+# Token types bound to the account's credential and link generation: they die when the
+# password changes or a later link is issued.
 _CREDENTIAL_BOUND_TYPES = frozenset({TokenType.INVITE, TokenType.PASSWORD_RESET})
 
 
@@ -63,6 +65,8 @@ class TokenClaims:
     Attributes:
         password_fingerprint: For invite and password-reset tokens, the fingerprint of
             the account's hash when the link was issued; ``None`` otherwise.
+        link_generation: For invite and password-reset tokens, the account's link
+            generation when the link was issued; ``None`` otherwise.
         session_id: For refresh tokens, the ``user_sessions`` row; ``None`` otherwise.
     """
 
@@ -72,6 +76,7 @@ class TokenClaims:
     expires_at: datetime
     token_id: str
     password_fingerprint: str | None = None
+    link_generation: int | None = None
     session_id: UUID | None = None
 
     @property
@@ -138,7 +143,7 @@ def _issue(
     principal_id: UUID,
     token_type: TokenType,
     ttl: timedelta,
-    extra_claims: dict[str, str] | None = None,
+    extra_claims: dict[str, str | int] | None = None,
     token_id: str | None = None,
     issued_at: datetime | None = None,
 ) -> str:
@@ -192,20 +197,22 @@ def issue_invite_token(
     principal_id: UUID,
     *,
     password_fingerprint: str,
+    link_generation: int,
     ttl: timedelta | None = None,
     issued_at: datetime | None = None,
     token_id: str | None = None,
 ) -> str:
     """Issue a token that lets its holder set the account's password once.
 
-    ``password_fingerprint`` is bound in so the token dies when the password changes.
-    The same ``issued_at``, ``ttl`` and ``token_id`` sign the same token again.
+    ``password_fingerprint`` and ``link_generation`` are bound in so the token dies when
+    the password changes or the account's link generation moves on. The same
+    ``issued_at``, ``ttl`` and ``token_id`` sign the same token again.
     """
     return _issue(
         principal_id,
         TokenType.INVITE,
         ttl if ttl is not None else invite_ttl(),
-        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint},
+        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint, LINK_GENERATION_CLAIM: link_generation},
         token_id=token_id,
         issued_at=issued_at,
     )
@@ -215,18 +222,20 @@ def issue_password_reset_token(
     principal_id: UUID,
     *,
     password_fingerprint: str,
+    link_generation: int,
     ttl: timedelta | None = None,
 ) -> str:
     """Issue a token that lets its holder replace the account's password once.
 
-    ``password_fingerprint`` is bound in so the token dies when the password changes,
-    including when this token is the one used.
+    ``password_fingerprint`` and ``link_generation`` are bound in so the token dies when
+    the password changes or the account's link generation moves on, including when this
+    token is the one used.
     """
     return _issue(
         principal_id,
         TokenType.PASSWORD_RESET,
         ttl if ttl is not None else password_reset_ttl(),
-        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint},
+        {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint, LINK_GENERATION_CLAIM: link_generation},
     )
 
 
@@ -260,10 +269,15 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         raise InvalidToken("Token subject is not a principal ID") from exc
 
     fingerprint: str | None = None
+    generation: int | None = None
     if expected_type in _CREDENTIAL_BOUND_TYPES:
         fingerprint = payload.get(PASSWORD_FINGERPRINT_CLAIM)
         if not isinstance(fingerprint, str) or not fingerprint:
             raise InvalidToken(f"{expected_type.value} token carries no password fingerprint")
+        generation = payload.get(LINK_GENERATION_CLAIM)
+        # Exact type: a JSON true would pass isinstance as generation 1.
+        if type(generation) is not int:
+            raise InvalidToken(f"{expected_type.value} token carries no link generation")
 
     session_id: UUID | None = None
     if expected_type is TokenType.REFRESH or (
@@ -281,6 +295,7 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
         expires_at=datetime.fromtimestamp(payload["exp"], UTC),
         token_id=payload["jti"],
         password_fingerprint=fingerprint,
+        link_generation=generation,
         session_id=session_id,
     )
 

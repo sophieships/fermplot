@@ -380,6 +380,7 @@ def test_recovery_expired_token_is_refused(credential_client, kind):
     token = issue(
         user_id,
         password_fingerprint=short_fingerprint(stored_hash(user_id).encode()),
+        link_generation=0,
         ttl=timedelta(seconds=-1),
     )
     before = credential_state()

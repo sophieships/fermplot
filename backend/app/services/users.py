@@ -10,12 +10,13 @@ from dataclasses import dataclass
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import text
+from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import signed_lock_key
+from app.core.digests import short_fingerprint, signed_lock_key
 from app.core.passwords import hash_password
+from app.core.tokens import TokenClaims
 from app.models.domain import (
     Role,
     User,
@@ -202,6 +203,29 @@ def lock_existing_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+def retire_links(db: Session, user: User) -> bool:
+    """Raise an active account's link generation, retiring every invite and reset issued before.
+
+    Returns whether the account was active; an inactive account's links were retired when
+    it was deactivated.
+    """
+    retired = db.execute(
+        update(User)
+        .where(User.id == user.id, User.is_active.is_(True))
+        .values(link_generation=User.link_generation + 1),
+        execution_options={"synchronize_session": "fetch"},
+    )
+    return retired.rowcount == 1
+
+
+def link_is_current(user: User, claims: TokenClaims) -> bool:
+    """Return whether an invite or reset link matches the account's credential and generation."""
+    return (
+        claims.password_fingerprint == short_fingerprint((user.password_hash or "").encode())
+        and claims.link_generation == user.link_generation
+    )
+
+
 def _address_taken(db: Session, email: str) -> bool:
     """Return whether an account already holds this address."""
     return db.query(User).filter(User.email == email).first() is not None
@@ -296,6 +320,8 @@ def update_user(
                     "Keep another active platform administrator with a password "
                     "before deactivating this account."
                 )
+    if is_active is False:
+        retire_links(db, user)
     if display_name is not None:
         user.display_name = display_name
     if is_active is not None:

@@ -61,6 +61,7 @@ def make_user(
         display_name="Ada Lovelace",
         password_hash=password_hash,
         is_active=is_active,
+        link_generation=0,
     )
 
 

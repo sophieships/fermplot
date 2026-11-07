@@ -45,7 +45,7 @@ def test_tokens_preserve_claims_ttl_and_type_boundary(monkeypatch, kind, default
     principal_id, session_id = uuid4(), uuid4()
     fingerprint = "5f1c0e3a9b7d2c48"
     extra = ({"session_id": session_id} if kind is TokenType.REFRESH else
-             {"password_fingerprint": fingerprint} if kind in
+             {"password_fingerprint": fingerprint, "link_generation": 3} if kind in
              (TokenType.INVITE, TokenType.PASSWORD_RESET) else {})
     issue = ISSUERS[kind]
     raw = issue(principal_id, **extra)
@@ -56,6 +56,7 @@ def test_tokens_preserve_claims_ttl_and_type_boundary(monkeypatch, kind, default
     assert claims.expires_at - claims.issued_at == timedelta(seconds=default_seconds)
     assert claims.session_id == (session_id if kind is TokenType.REFRESH else None)
     assert claims.password_fingerprint == extra.get("password_fingerprint")
+    assert claims.link_generation == extra.get("link_generation")
     assert decode_token(issue(principal_id, **extra), kind).token_id != claims.token_id
     for other in TokenType:
         if other is not kind:
@@ -121,11 +122,12 @@ def test_importing_in_jwt_mode_refuses_an_unusable_configuration(environment, ex
     assert expected in completed.stderr
 
 
+@pytest.mark.parametrize("bound", [{}, {"pwf": "5f1c0e3a9b7d2c48"}, {"pwf": "5f1c0e3a9b7d2c48", "lgn": True}])
 @pytest.mark.parametrize("kind", [TokenType.INVITE, TokenType.PASSWORD_RESET])
-def test_credential_bound_token_without_a_fingerprint_is_rejected(kind):
+def test_credential_bound_token_without_a_fingerprint_or_generation_is_rejected(kind, bound):
     payload = {
         "sub": str(uuid4()), "typ": kind.value, "iat": datetime.now(UTC),
-        "exp": datetime.now(UTC) + timedelta(hours=1), "jti": "missing-fingerprint",
+        "exp": datetime.now(UTC) + timedelta(hours=1), "jti": "missing-binding", **bound,
     }
     with pytest.raises(InvalidToken):
         decode_token(jwt.encode(payload, SECRET, algorithm=ALGORITHM), kind)

@@ -25,6 +25,7 @@ from app.core.tokens import (
     issue_invite_token,
 )
 from app.db.ensure_demo_workspace import demo_workspace_slug
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AccessRequest,
     Role,
@@ -34,7 +35,14 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.command_receipts import IdempotencyKeyMismatchError
-from app.services.users import DuplicateEmailError, UserServiceError, _role_by_name, lock_user
+from app.services.users import (
+    DuplicateEmailError,
+    UserServiceError,
+    _role_by_name,
+    link_is_current,
+    lock_user,
+    retire_links,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -342,11 +350,12 @@ def _credential_fingerprint(password_hash: str | None) -> str:
 
 
 def issue_invite(user: User) -> IssuedInvite:
-    """Mint an invite for an account, bound to its current credential."""
+    """Mint an invite for an account, bound to its current credential and link generation."""
     ttl = invite_ttl()
     token = issue_invite_token(
         user.id,
         password_fingerprint=_credential_fingerprint(user.password_hash),
+        link_generation=user.link_generation,
         ttl=ttl,
     )
     return IssuedInvite(token=token, expires_at=utc_now() + ttl)
@@ -356,16 +365,30 @@ def approval_invite(request: AccessRequest) -> IssuedInvite:
     """Sign the invite an approved request hands out; every call signs the same link.
 
     The link is re-signed from the request's decision, never stored. It is bound to the
-    password-less account approval created, so it dies once the password is set.
+    password-less account approval created at link generation 0, so it dies once the
+    password is set or a later link is issued.
     """
     token = issue_invite_token(
         request.user_id,
         password_fingerprint=_credential_fingerprint(None),
+        link_generation=0,
         ttl=request.invite_expires_at - request.decided_at,
         issued_at=request.decided_at,
         token_id=request.id.hex,
     )
     return IssuedInvite(token=token, expires_at=request.invite_expires_at)
+
+
+def reissue_invite(db: Session, user: User) -> IssuedInvite:
+    """Retire the locked account's earlier links and mint a fresh invite.
+
+    Raises:
+        Refusal: ``409 user_has_password``; an account with a password resets it instead.
+    """
+    if user.password_hash is not None:
+        raise Refusal(RefusalKind.CONFLICT, "user_has_password")
+    retire_links(db, user)
+    return issue_invite(user)
 
 
 def _decode_invite(token: str) -> TokenClaims:
@@ -380,7 +403,7 @@ def _validate_invite(user: User | None, claims: TokenClaims) -> User:
         raise InvalidInviteError("Invite names no active account")
     if claims.expired:
         raise InvalidInviteError("Invite expired while it waited for the account")
-    if claims.password_fingerprint != _credential_fingerprint(user.password_hash):
+    if not link_is_current(user, claims):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
 
