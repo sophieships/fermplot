@@ -2,7 +2,13 @@
 
 import pytest
 
-from tests.factories.access_requests import admin as admin, admin_client as admin_client, mail as mail
+from tests.factories.access_requests import (
+    APPROVE,
+    admin as admin,
+    admin_client as admin_client,
+    commit_access_request,
+    mail as mail,
+)
 from tests.factories.users import MEMBER_PASSWORD, commit_user, identity_state, user_path
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode")]
@@ -14,10 +20,13 @@ ACCEPT = "/api/auth/accept-invite"
 NEW_PASSWORD = "a-brand-new-password"
 
 
-def _invite(client, user_id) -> str:
-    response = client.post(user_path(user_id, "/invite"))
+def _token(response) -> str:
     assert response.status_code == 200, response.text
     return response.json()["invite_url"].split("token=", 1)[1]
+
+
+def _invite(client, user_id) -> str:
+    return _token(client.post(user_path(user_id, "/invite")))
 
 
 def _reset(client, mail) -> str:
@@ -90,3 +99,17 @@ def test_inviting_an_account_with_a_password_is_refused(admin_client, mail):
     assert response.json()["detail"] == {"code": "user_has_password"}
     assert identity_state() == before
     mail.assert_not_called()
+
+
+def test_a_replayed_approval_link_redeems_until_a_newer_link_is_issued(admin_client, mail):
+    path, key = APPROVE.format(commit_access_request()), {"Idempotency-Key": "approve-ada-0001"}
+    approved = admin_client.post(path, json={}, headers=key)
+    replayed = admin_client.post(path, json={}, headers=key)
+    assert replayed.headers["Command-Replayed"] == "true"
+    assert admin_client.get(INVITE, params={"token": _token(replayed)}).status_code == 200
+
+    resent = _invite(admin_client, approved.json()["user"]["id"])
+    stale = _token(admin_client.post(path, json={}, headers=key))
+    assert admin_client.get(INVITE, params={"token": stale}).status_code == 400
+    accepted = admin_client.post(ACCEPT, json={"token": resent, "password": NEW_PASSWORD})
+    assert accepted.status_code == 200, accepted.text
