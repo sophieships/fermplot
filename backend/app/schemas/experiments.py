@@ -84,6 +84,7 @@ class ExperimentRead(BaseModel):
     name: str
     description: str | None = None
     status: str
+    editable: bool
     run_count: int = Field(ge=0)
     created_at: datetime
     updated_at: datetime

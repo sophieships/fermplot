@@ -30,6 +30,7 @@ from app.models.domain import (
     Run,
     User,
     WorkspaceMembership,
+    experiment_editable,
 )
 from app.schemas.auth import Principal
 from app.schemas.experiments import (
@@ -99,6 +100,7 @@ def _experiment_read(
         name=experiment.name,
         description=experiment.description,
         status=experiment.status,
+        editable=experiment_editable(experiment.status),
         run_count=run_count,
         created_at=experiment.created_at,
         updated_at=experiment.updated_at,

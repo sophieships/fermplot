@@ -39,6 +39,24 @@ def _close(engine, experiment_id, status, legacy_status=None):
         db.commit()
 
 
+@pytest.mark.parametrize(
+    "status, legacy, editable",
+    [("planned", None, True), ("active", None, True)] + [row[:2] + (False,) for row in _CLOSED],
+)
+def test_the_experiment_read_carries_its_editability(planning, status, legacy, editable):
+    client, engine, _ = planning
+    experiment_id = uuid4()
+    with Session(engine) as db:
+        db.add(Experiment(
+            id=experiment_id, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Study",
+            status=status, legacy_status=legacy,
+        ))
+        db.commit()
+    assert client.get(f"/api/experiments/{experiment_id}").json()["editable"] is editable
+    listed = client.get("/api/experiments").json()["experiments"]
+    assert [row["editable"] for row in listed if row["id"] == str(experiment_id)] == [editable]
+
+
 @pytest.mark.parametrize("status, legacy, code", _CLOSED)
 def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
     client, engine, _ = planning
