@@ -2134,6 +2134,11 @@ class MetricMapping(Base):
             unit_resolution_check("unit_resolution", MAPPING_UNIT_RESOLUTION_STATES),
             name="chk_metric_mappings_unit_resolution",
         ),
+        CheckConstraint(
+            f"({unit_resolution_check('unit_resolution', MAPPING_UNIT_BEARING_STATES)})"
+            " = (unit_id IS NOT NULL)",
+            name="chk_metric_mappings_unit_resolution_unit",
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))

@@ -37,7 +37,8 @@ def curation_world(series_study, authed_client, tmp_path):
         db.add(MetricMapping(
             id=uuid4(), data_source_id=source_id, column_name="fixture_probe",
             measurement_type_id=target.catalogue["metric_id"],
-            unit_id=target.catalogue["unit_id"], resolution_method="manual",
+            unit_id=target.catalogue["unit_id"], unit_resolution="resolved",
+            resolution_method="manual",
             confidence=100.0, is_confirmed=True,
         ))
         db.commit()
