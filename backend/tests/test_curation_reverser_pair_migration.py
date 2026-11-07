@@ -7,7 +7,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-PREVIOUS_REVISION = "analysis_status_20261107_01"
+PREVIOUS_REVISION = "experiment_guard_20261107_01"
 REVISION = "reverser_pair_20261107_01"
 
 _INSERT_ACTION = text(

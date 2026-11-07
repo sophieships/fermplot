@@ -7,14 +7,14 @@ row alone now fails at commit, because the ``SET NULL`` it triggers leaves the r
 action without a reverser.
 
 Revision ID: reverser_pair_20261107_01
-Revises: analysis_status_20261107_01
+Revises: experiment_guard_20261107_01
 Create Date: 2026-11-07
 """
 
 from alembic import op
 
 revision = "reverser_pair_20261107_01"
-down_revision = "analysis_status_20261107_01"
+down_revision = "experiment_guard_20261107_01"
 branch_labels = None
 depends_on = None
 
