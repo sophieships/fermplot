@@ -118,7 +118,7 @@ def test_racing_first_grants_of_one_membership_leave_one_row(admin_client, monke
             held.append(pool.submit(grant, admin_client, targets))
             wait_for_a_lock_waiter()
 
-    before_call(monkeypatch, users_endpoint, "assign_membership", hold_the_first_grant)
+    before_call(monkeypatch, users_endpoint, "assign_recorded_membership", hold_the_first_grant)
     with ThreadPoolExecutor(max_workers=1) as pool:
         first = grant(admin_client, targets)
         second = held[0].result(timeout=10)

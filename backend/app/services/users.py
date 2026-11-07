@@ -24,7 +24,8 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services.identity_audit import user_snapshot
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_membership_changed, user_snapshot
 
 logger = logging.getLogger(__name__)
 
@@ -371,6 +372,34 @@ def assign_membership(
         membership.role_id = role.id
         membership.is_active = True
     db.flush()
+    return True
+
+
+def assign_recorded_membership(
+    db: Session,
+    ctx: AuditContext,
+    user: User,
+    *,
+    workspace_id: UUID,
+    role_name: str,
+) -> bool:
+    """Assign one membership and stage its strict audit row when anything changed.
+
+    Raises:
+        WorkspaceNotFoundError: If no workspace has that ID.
+        UnknownRoleError: If the role name has no vocabulary row.
+    """
+    if not assign_membership(db, user, workspace_id=workspace_id, role_name=role_name):
+        return False
+    record_membership_changed(
+        db,
+        ctx,
+        user,
+        event="membership_assigned",
+        workspace_id=workspace_id,
+        role=role_name,
+        strict=True,
+    )
     return True
 
 
