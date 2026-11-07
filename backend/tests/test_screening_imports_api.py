@@ -1158,14 +1158,14 @@ def test_screening_rechecks_credential_after_scientific_writes(screening, monkey
     experiment_id, _ = _admit_two_wells(client, engine, catalogue)
     original = screening_publish.publish_culture
 
-    def expire_after_writes(db, batch, *args):
+    def end_session_after_writes(db, batch, *args):
         result = original(db, batch, *args)
         batch.credential_kind = "session"
         batch.session_id = uuid4()
-        batch.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        batch.credential_expires_at = datetime.now(timezone.utc) + timedelta(hours=1)
         return result
 
-    monkeypatch.setattr(screening_publish, "publish_culture", expire_after_writes)
+    monkeypatch.setattr(screening_publish, "publish_culture", end_session_after_writes)
     assert _publish(engine).failure_code == "authority_revoked"
     assert _counts(engine, experiment_id)["runs"] == 0
 

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timezone
 from threading import Thread
 from time import monotonic, sleep
 from uuid import uuid4
@@ -19,6 +19,7 @@ from app.core.authorization import require_platform_admin
 from app.db.database import SessionLocal, engine
 from app.models.domain import ServicePrincipal, ServicePrincipalRole, User, UserRole, UserSession
 from app.schemas.auth import Principal
+from tests.factories.users import lapse_family
 
 BUSY = (409, "command_busy")
 REVOKED = (401, "credential_revoked")
@@ -136,11 +137,19 @@ def before_call(monkeypatch, module, name: str, step: Callable[[], None]) -> Non
 def expiring_in_command(
     monkeypatch, module, actor: Principal, *, name: str = "log_event"
 ) -> Principal:
-    """Return ``actor`` with a credential that expires before ``module.name`` is called."""
-    before_call(monkeypatch, module, name, lambda: sleep(0.5))
-    return actor.model_copy(
-        update={"credential_expires_at": datetime.now(timezone.utc) + timedelta(milliseconds=300)}
-    )
+    """Return ``actor``, whose session family lapses inside the command before ``module.name``.
+
+    The lapse is written in the command's own transaction: another connection would wait on
+    the family row the command share-locks until it commits.
+    """
+    original = getattr(module, name)
+
+    def wrapped(db, *args, **kwargs):
+        lapse_family(db, actor.session_id)
+        return original(db, *args, **kwargs)
+
+    monkeypatch.setattr(module, name, wrapped)
+    return actor
 
 
 @contextmanager
