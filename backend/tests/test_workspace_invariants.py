@@ -656,13 +656,9 @@ def test_composite_links_preserve_locked_delete_semantics(guarded_database):
             connection,
             """
             INSERT INTO curation_actions (
-                id, workspace_id, action_type, status, actor,
-                reversed_action_id, reversed_by_action_id
+                id, workspace_id, action_type, actor, reversed_action_id
             )
-            VALUES (
-                :id, :workspace_id, 'reverse_action', 'reversed', 'test',
-                :action_id, :action_id
-            )
+            VALUES (:id, :workspace_id, 'reverse_action', 'test', :action_id)
             """,
             id=reversal_id,
             workspace_id=ids["workspace_a"],

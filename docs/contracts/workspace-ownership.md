@@ -162,3 +162,10 @@ an implicit cross-source acquisition. Global metric and unit ownership is unchan
 `GET /api/docs/schema` returns the live database schema and requires the platform
 admin role, like `GET /api/docs/schema/tables`. Any signed-in principal, including an
 anonymous demo visitor, could read it before.
+
+## Reverser link deletion amendment (2026-11-07)
+
+Decided 2026-11-07 for #1820. `reversed_by_action_id` keeps `SET NULL`, but a reversed
+action must name its reverser at commit (`docs/contracts/measurement-rw.md`, "Reverser
+pair amendment"). Deleting a reversal while the action it reversed remains is refused;
+deleting a workspace's actions together still commits.
