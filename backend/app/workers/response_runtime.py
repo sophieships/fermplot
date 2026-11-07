@@ -75,12 +75,10 @@ def _host() -> HostIdentity:
 def _lease_and_heartbeat_seconds() -> tuple[int, float]:
     policy = FAMILY_POLICIES["response"]
     lease = env_int(
-        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0,
-        blank="default", invalid="must be a n integer",
+        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0, blank="default"
     )
     heartbeat = env_float(
-        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0,
-        blank="default", invalid="must be a  number",
+        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0, blank="default"
     )
     return lease, heartbeat
 
@@ -109,8 +107,9 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     lease_seconds, heartbeat_seconds = _lease_and_heartbeat_seconds()
     consumer = response_consumer(
         _storage_root(),
-        env_int("RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0,
-                blank="default", invalid="must be a n integer"),
+        env_int(
+            "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0, blank="default"
+        ),
     )
     supervisor = ResponseSupervisor(
         engine,
@@ -120,19 +119,18 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
         heartbeat_seconds=heartbeat_seconds,
         sql_deadline_seconds=env_int(
             "RESPONSE_SQL_DEADLINE_SECONDS", default=policy.sql_deadline_seconds, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
         wall_deadline_seconds=env_int(
             "RESPONSE_WALL_DEADLINE_SECONDS", default=policy.wall_deadline_seconds, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
         address_space_bytes=env_int(
             "RESPONSE_ADDRESS_SPACE_BYTES", default=consumer.address_space_bytes, minimum=0,
-            blank="default", invalid="must be a n integer",
+            blank="default",
         ),
     )
-    poll = env_float("RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -146,15 +144,14 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
         storage_root=_storage_root(),
         address_space_bytes=env_int(
             "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", default=PREVIEW_ADDRESS_SPACE_BYTES,
-            minimum=0, blank="default", invalid="must be a n integer",
+            minimum=0, blank="default",
         ),
         handshake_seconds=env_float(
             "RESPONSE_PREVIEW_HANDSHAKE_SECONDS", default=HANDSHAKE_TIMEOUT_SECONDS,
-            minimum=0, blank="default", invalid="must be a  number",
+            minimum=0, blank="default",
         ),
     )
-    poll = env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -173,11 +170,10 @@ def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
         wall_deadline_seconds=policy.wall_deadline_seconds,
         address_space_bytes=env_int(
             "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.address_space_bytes,
-            minimum=0, blank="default", invalid="must be a n integer",
+            minimum=0, blank="default",
         ),
     )
-    poll = env_float("ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0,
-                     blank="default", invalid="must be a  number")
+    poll = env_float("ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0, blank="default")
     return supervisor, poll, engine
 
 
@@ -185,8 +181,9 @@ def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
     """Construct the watchdog from the environment; returns it with its interval and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-watchdog")
-    interval = env_float("RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0,
-                         blank="default", invalid="must be a  number")
+    interval = env_float(
+        "RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
+    )
     return ResponseWatchdog(engine, host=_host()), interval, engine
 
 
