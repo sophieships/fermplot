@@ -28,7 +28,7 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
       return isAccessRefusal(state.error) ? false : pollingFailureDelay(state.fetchFailureCount);
     },
   });
-  const active = activeJob(query.data);
+  const active = isAccessRefusal(query.error) ? null : activeJob(query.data);
 
   const activeRunId = useRef<string | null>(null);
   const settled = useRef(onSettled);
