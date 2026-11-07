@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { toast } from '@/__tests__/toast-mock';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
 import { APIError } from '@/lib/api/errors';
 import { usersAPI } from '@/lib/api/endpoints/users';
@@ -179,6 +180,25 @@ describe('AccessRequestsView', () => {
     await waitFor(() => expect(usersAPI.invite).toHaveBeenCalledWith(approved.user_id));
     expect(await screen.findByLabelText('Invite link')).toHaveValue(
       'https://beta.fermplot.com/invite/accept?token=fresh'
+    );
+  });
+
+  it('points an account that already has a password at a reset', async () => {
+    vi.mocked(usersAPI.invite).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'user_has_password' } })
+    );
+    const user = userEvent.setup();
+    renderView();
+
+    await screen.findByText('New Person');
+    await user.click(screen.getByRole('tab', { name: 'Approved' }));
+    await screen.findByText('Done Person');
+    await user.click(screen.getByRole('button', { name: 'Resend invite' }));
+
+    await waitFor(() =>
+      expect(toast.error).toHaveBeenCalledWith(
+        'That account already has a password. Ask them to reset it from the sign-in page.'
+      )
     );
   });
 });
