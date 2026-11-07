@@ -7,12 +7,12 @@ import DashboardLayout from '@/app/(dashboard)/layout';
 import RootLayout from '@/app/layout';
 import NotFound from '@/app/not-found';
 
-// next/font/google runs the Google Fonts loader at module load, which needs the network;
-// only the `.variable` class name matters here.
-vi.mock('next/font/google', () => ({
-  Geist: () => ({ variable: '--font-geist-sans' }),
-  Geist_Mono: () => ({ variable: '--font-geist-mono' }),
-  JetBrains_Mono: () => ({ variable: '--font-jetbrains-mono' }),
+// next/font/local is a compile-time transform that vitest does not run; only the
+// `.variable` class name matters here.
+vi.mock('geist/font/sans', () => ({ GeistSans: { variable: '--font-geist-sans' } }));
+vi.mock('geist/font/mono', () => ({ GeistMono: { variable: '--font-geist-mono' } }));
+vi.mock('next/font/local', () => ({
+  default: ({ variable }: { variable: string }) => ({ variable }),
 }));
 
 vi.mock('@/components/query-provider', () => ({
