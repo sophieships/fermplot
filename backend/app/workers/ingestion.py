@@ -15,7 +15,7 @@ from uuid import UUID, uuid4
 
 import psycopg
 from psycopg import sql
-from sqlalchemy import text
+from sqlalchemy import exists, select, text
 from sqlalchemy.engine import Engine
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
@@ -58,6 +58,7 @@ from app.services.curation_errors import (
     CurationValidationError,
     RemapMetricError,
 )
+from app.services.ingestion_artifacts import reopen_failed_upload
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -143,6 +144,7 @@ class WorkerJobPayload:
     selection_query: Mapping[str, object] | None = None
     workspace_id: str | None = None
     destination_intent_id: str | None = None
+    operator_retry: bool = False
 
     def as_dict(self) -> dict[str, object]:
         """Serialize payload fields for JSON storage."""
@@ -164,6 +166,8 @@ class WorkerJobPayload:
         }
         if self.destination_intent_id is not None:
             payload["destination_intent_id"] = self.destination_intent_id
+        if self.operator_retry:
+            payload["operator_retry"] = True
         return payload
 
 
@@ -201,6 +205,7 @@ def _worker_payload(job: IngestionJob) -> WorkerJobPayload:
         confirm_mapping=raw_payload.get("confirm_mapping"),
         selection_query=raw_payload.get("selection_query"),
         workspace_id=raw_payload.get("workspace_id"),
+        operator_retry=raw_payload.get("operator_retry") is True,
     )
 
 
@@ -755,7 +760,12 @@ class IngestionWorker:
         job.error_message = None
         job.error_detail = None
         job.completed_at = None
+        details = dict(job.step_details or {})
+        if isinstance(details.get("worker"), dict):
+            details["worker"] = {**details["worker"], "operator_retry": True}
+            job.step_details = details
         self._clear_lease(job)
+        reopen_failed_upload(self._db, job)
         return job
 
     def run_once(
@@ -1005,7 +1015,15 @@ class IngestionWorker:
                 self._db,
                 progress=self._attempt_progress(lease) if lease is not None else None,
             )
-            if payload.kind == "ingest":
+            if payload.kind in {"ingest", "assay"} and self._replaces_completed(job, payload):
+                pipeline.reprocess(
+                    data_source_id=str(job.data_source_id),
+                    actor=pipeline_actor,
+                    ctx=ctx,
+                    job=job,
+                    workspace_id=payload.workspace_id,
+                )
+            elif payload.kind == "ingest":
                 if not payload.file_path or not payload.run_id:
                     raise WorkerPayloadError(
                         f"Ingestion job {job.id} has incomplete ingest payload"
@@ -1123,6 +1141,27 @@ class IngestionWorker:
         else:
             self._db.flush()
         return result
+
+    def _replaces_completed(self, job: IngestionJob, payload: WorkerJobPayload) -> bool:
+        """Return whether an operator retry must replace the source's completed generation.
+
+        Run as a first ingestion, the retry would publish a second generation beside the
+        canonical one, and the deduplication that skips an automatic duplicate would mark
+        the operator's retry superseded without running it.
+        """
+        if not payload.operator_retry or not callable(getattr(self._db, "scalar", None)):
+            return False
+        return bool(
+            self._db.scalar(
+                select(
+                    exists().where(
+                        IngestionJob.data_source_id == job.data_source_id,
+                        IngestionJob.id != job.id,
+                        IngestionJob.status == IngestionJobStatus.COMPLETED,
+                    )
+                )
+            )
+        )
 
     def _publish_terminal_result(self, job: IngestionJob, ctx: AuditContext) -> None:
         """Publish result metadata and the run revision in the science transaction."""

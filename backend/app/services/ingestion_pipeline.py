@@ -19,6 +19,12 @@ from app.core.duplicate_timestamps import (
     DuplicateMetricInstantError,
     duplicate_relative_time_groups,
 )
+from app.core.ingestion_status import (
+    INGESTION_JOB,
+    INGESTION_SUPERSEDABLE,
+    IngestionActor,
+    IngestionJobStatus,
+)
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
 from app.core.record_producer_registry import record_producer, record_producer_type
@@ -29,6 +35,7 @@ from app.core.source_interpretation import (
     stored_interpretation,
 )
 from app.db.bulk import insert_models_in_batches
+from app.core.state_machine import transition
 from app.kernel.refusals import CodedError
 from app.models.domain import (
     AssayResult,
@@ -317,7 +324,7 @@ class IngestionPipeline:
             return None
         if job is not None:
             before_snapshot = self._job_audit_snapshot(job)
-            job.status = "superseded"
+            job.status = IngestionJobStatus.SUPERSEDED
             job.current_step = "deduplicated"
             job.actor = actor
             job.error_message = None
@@ -1988,21 +1995,23 @@ class IngestionPipeline:
             MeasurementRaw.data_source_id == data_source.id,
             MeasurementRaw.job_id != job.id,
         ).delete(synchronize_session=False)
-        self._db.query(IngestionJob).filter(
-            IngestionJob.data_source_id == data_source.id,
-            IngestionJob.id != job.id,
-        ).update(
-            {
-                "status": "superseded",
-                "error_message": None,
-                "terminal_failure": False,
-                "lease_owner": None,
-                "lease_token": None,
-                "lease_expires_at": None,
-                "heartbeat_at": None,
-            },
-            synchronize_session=False,
-        )
+        replaced = self._db.execute(
+            select(IngestionJob.id, IngestionJob.status).where(
+                IngestionJob.data_source_id == data_source.id,
+                IngestionJob.id != job.id,
+                INGESTION_SUPERSEDABLE.sql(IngestionJob.status),
+            )
+        ).all()
+        for replaced_id, status in replaced:
+            transition(
+                self._db,
+                INGESTION_JOB,
+                IngestionJob.status,
+                where=IngestionJob.id == replaced_id,
+                source=status,
+                target=IngestionJobStatus.SUPERSEDED,
+                actor=IngestionActor.PIPELINE,
+            )
         self._db.flush()
 
     def _publish_run_time_axis(
