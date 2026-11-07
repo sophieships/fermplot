@@ -110,12 +110,16 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
       {query.error ? (
         <div role="alert">
           <p>Export status could not be read.</p>
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            Retry status
+          <Button
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {query.isFetching ? 'Checking status…' : 'Retry status'}
           </Button>
         </div>
       ) : null}
-      {query.data && !query.error ? (
+      {query.data ? (
         <p role="status">
           Export {query.data.state}.
           {query.data.failure_code ? ` ${humanizeCode(query.data.failure_code)}.` : ''}
