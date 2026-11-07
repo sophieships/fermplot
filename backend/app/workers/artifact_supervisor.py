@@ -28,6 +28,7 @@ from app.workers.attempt_updates import bound_control_session
 from app.workers.response_supervisor import Consumer, run
 
 CHILD_MODULE = "app.workers.artifact_child"
+SUPERVISOR_ACTOR = "artifact-supervisor"
 
 
 def _heartbeat(engine: Engine, claim: ArtifactClaim, lease_seconds: int) -> str | None:
@@ -67,7 +68,9 @@ def _report_valid(report: dict) -> bool:
 
 
 def _finalize(db: Session, claim: ArtifactClaim, *, detail: dict | None, **outcome) -> str | None:
-    return finalize_attempt(db, request_id=claim.request_id, **outcome)
+    return finalize_attempt(
+        db, request_id=claim.request_id, actor_name=SUPERVISOR_ACTOR, **outcome
+    )
 
 
 ARTIFACT_CONSUMER = Consumer(

@@ -44,7 +44,7 @@ from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import PreparedArtifact
 from app.services.attempt_state import LEASE_EXPIRED, database_now, lapse, live
-from app.services.audit import log_event
+from app.services.audit import log_event, stage_required_audit
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.scientific_admission import (
     AdmissionRefused,
@@ -541,6 +541,7 @@ def finalize_attempt(
     code: str,
     exit_confirmed: bool,
     backend_confirmed: bool,
+    actor_name: str,
 ) -> str | None:
     """Close one attempt and, when its containment is proven, release its slot.
 
@@ -579,6 +580,7 @@ def finalize_attempt(
     # only an unpublished outcome reaches an unfinished request here.
     if request.finished_at is not None:
         return request.state
+    before = {"state": request.state, "attempt_count": request.attempt_count}
     if request.cancel_requested_at is not None:
         request.state = "cancelled"
         request.finished_at = moment
@@ -592,4 +594,20 @@ def finalize_attempt(
         request.finished_at = moment
     request.control_revision += 1
     db.flush()
+    stage_required_audit(
+        db,
+        ctx=AuditContext.from_worker(actor_name, job_id=request.id),
+        action=AuditAction.UPDATE,
+        target_type=TargetType.ARTIFACT_REQUEST,
+        target_id=str(request.id),
+        before=before,
+        after={
+            "state": request.state,
+            "attempt_count": request.attempt_count,
+            "attempt_outcome": code,
+            "failure_code": request.failure_code,
+            "control_revision": str(request.control_revision),
+        },
+        workspace_id=request.workspace_id,
+    )
     return request.state
