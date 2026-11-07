@@ -13,6 +13,7 @@ from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 ExportFormat = Literal["html", "pdf"]
 ExportState = Literal["queued", "running", "succeeded", "failed"]
 RendererProfile = Literal["publication-v1"]
+EXPORT_PAGE_MAX = 100
 
 
 class ReportExportCreate(Closed):
@@ -52,6 +53,14 @@ class ReportExportRead(Closed):
     output: ReportExportOutputRead | None
     created_at: datetime
     finished_at: datetime | None
+
+
+class ReportExportPage(Closed):
+    """One page of a publication's exports newest first with a stable scoped cursor."""
+
+    schema_version: Literal[1] = 1
+    items: list[ReportExportRead]
+    next_cursor: str | None
 
 
 class ReportExportResultRead(Closed):

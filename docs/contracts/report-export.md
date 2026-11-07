@@ -109,3 +109,12 @@ when GO has not yet permitted descendants to start. Normal completion closes the
 guardian's control pipe only after rendering and attachment have ended, triggering the
 same directory cleanup. The guardian has no database credentials; lease recovery still
 records the lost attempt with unproven database exit status.
+
+## Open exports of an edition — 2026-11-07
+
+`GET /api/report-publications/{publication_id}/exports`: viewer; the edition's export
+requests newest first by `(created_at, id)` in the cursor form of
+`docs/contracts/conventions.md`, each in the shape of `GET /api/report-exports/{export_id}`.
+A repeatable `state` filter narrows the page; the export panel asks for `queued` and
+`running`, so a reload resumes the open request instead of offering a second one. The
+edition is authorized as for every other route here: hidden or unknown is a generic 404.

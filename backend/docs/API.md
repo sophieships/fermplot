@@ -552,6 +552,7 @@ owns cohort, CSV, historical selection and payload limits.
 | Routes | Role and protocol |
 | --- | --- |
 | `POST /api/report-publications/{id}/exports` | Human technician; reports capability, `Idempotency-Key`, immutable publication `If-Match`; 202 receipt |
+| `GET /api/report-publications/{id}/exports` | Viewer; one edition's exports newest first, repeatable `state` filter, cursor paging |
 | `GET /api/report-exports/{id}` | Viewer; durable state and stored-file metadata |
 | `GET /api/report-exports/{id}/content` | Viewer; authorized attachment of immutable HTML/PDF bytes |
 

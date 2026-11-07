@@ -3,7 +3,7 @@
 import base64
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import no_store_route, run_scoped_command, versioned_command_response
@@ -17,7 +17,10 @@ from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
 from app.schemas.report_exports import (
+    EXPORT_PAGE_MAX,
+    ExportState,
     ReportExportCreate,
+    ReportExportPage,
     ReportExportRead,
     ReportExportReceiptRead,
     ReportExportResultRead,
@@ -73,6 +76,28 @@ def post_report_export(
     return versioned_command_response(
         response, outcome, ReportExportReceiptRead, ReportExportResultRead,
         location=f"/api/report-exports/{outcome.receipt.result_id}",
+    )
+
+
+@router.get(
+    "/report-publications/{publication_id}/exports",
+    response_model=ReportExportPage,
+    operation_id="list_report_exports",
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_report_exports(
+    request: Request,
+    publication_id: UUID,
+    state: list[ExportState] | None = Query(None),
+    limit: int = Query(25, ge=1, le=EXPORT_PAGE_MAX),
+    cursor: str | None = Query(None, max_length=512),
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List one visible publication's exports newest first, optionally only in some states."""
+    return service.read_exports(
+        db, actor, publication_id, states=state, limit=limit, cursor=cursor
     )
 
 

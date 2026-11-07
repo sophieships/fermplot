@@ -103,7 +103,8 @@ def test_boards_reports(operation, report_world, ids):
         ("undeclared-status", known_missing),
         ("body-schema", known_validation),
         ("body-schema", lambda case, response:
-            operation.definition.raw["operationId"] in {"list_boards", "list_report_publications"}
+            operation.definition.raw["operationId"] in {
+                "list_boards", "list_report_publications", "list_report_exports"}
             and "cursor" in (case.query or {}) and response.status_code == 422
             and response.json() == {"detail": {"code": "invalid_cursor"}}),
         ("undeclared-status", lambda case, response:
@@ -165,7 +166,8 @@ PIN_CASES = [
     if op.definition.raw["operationId"] in {"create_board", "update_board", "publish_board"}
 ] + [
     (op, "cursor") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {"list_boards", "list_report_publications"}
+    if op.definition.raw["operationId"] in {
+        "list_boards", "list_report_publications", "list_report_exports"}
 ] + [(op, "queued") for op in OPERATIONS if op.definition.raw["operationId"] == "create_report_export"] + [
     (op, "nul-title") for op in OPERATIONS
     if op.definition.raw["operationId"] in {"create_board", "update_board"}
@@ -183,8 +185,8 @@ PIN_CASES = [
                  marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
                  f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'server-error' if kind == 'nul-title' else 'undeclared-status'}"))
     for (op, kind), issue in zip(PIN_CASES, (
-        1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1607, 1691, 1692, 1561, 1561, 1561, 1561,
+        1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605, 1605,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1598, 1607, 1691, 1692, 1561, 1561, 1561, 1561,
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
