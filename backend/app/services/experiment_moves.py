@@ -26,7 +26,7 @@ from app.services.command_receipts import (
 )
 from app.services.experiment_design import UNIT_FIELDS, _batch_error, _json_value
 from app.services.experiment_membership import _binding_conflict, _visible_runs
-from app.services.experiments import record_experiment_change
+from app.services.experiments import assert_experiment_state_editable, record_experiment_change
 
 
 def _parent_ids(body: dict) -> set[str]:
@@ -85,10 +85,7 @@ def _lock_parents(db: Session, context: CommandContext) -> dict[str, Experiment]
             "conflict_total": len(stale),
         })
     for row in parents:
-        if row.status == "legacy":
-            raise HTTPException(409, detail={"code": "experiment_legacy_unclassified"})
-        if row.status in {"completed", "archived"}:
-            raise HTTPException(409, detail={"code": "experiment_not_editable"})
+        assert_experiment_state_editable(row)
     return {str(row.id): row for row in parents}
 
 

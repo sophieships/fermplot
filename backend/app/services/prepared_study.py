@@ -27,6 +27,7 @@ from app.models.domain import (
     ResponseObjective,
     Run,
     ScientificInputManifest,
+    experiment_editable,
 )
 from app.schemas.prepared_study import (
     MATRIX_CONTROL_FIELDS,
@@ -689,7 +690,7 @@ def page_matrix(study: PreparedStudy) -> PreparedStudy:
 def _refresh_dependencies(
     workspace_id, experiment, runs, responses, specs, epoch, plan, references,
 ):
-    if (experiment.status not in {"planned", "active"} or plan is None
+    if (not experiment_editable(experiment.status) or plan is None
             or plan.catalogue_epoch != epoch):
         return {}
     result = {}

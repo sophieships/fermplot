@@ -6,7 +6,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.run_status import ARCHIVED_RUN_STATUS
-from app.models.domain import Experiment, ExperimentReferenceRun, ResponseJob, Run
+from app.models.domain import (
+    Experiment,
+    ExperimentReferenceRun,
+    ResponseJob,
+    Run,
+    experiment_editable,
+)
 
 
 def response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
@@ -22,10 +28,10 @@ def response_run_state(db: Session, job: ResponseJob) -> tuple[bool, bool]:
         ).scalar_one_or_none()
         is not None
     )
-    editable = db.scalar(select(Experiment.status).where(
+    editable = experiment_editable(db.scalar(select(Experiment.status).where(
         Experiment.id == job.experiment_id,
         Experiment.workspace_id == job.workspace_id,
-    )) in {"planned", "active"}
+    )))
     member = run.status != ARCHIVED_RUN_STATUS and (
         run.experiment_id == job.experiment_id or referenced
     )

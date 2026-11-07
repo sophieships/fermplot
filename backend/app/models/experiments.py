@@ -41,6 +41,14 @@ class ExperimentStatus(StrEnum):
     LEGACY = "legacy"
 
 
+_EDITABLE_STATUSES = frozenset({ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE})
+
+
+def experiment_editable(status: str) -> bool:
+    """Whether a study in this lifecycle state accepts design, membership and response edits."""
+    return status in _EDITABLE_STATUSES
+
+
 class ExperimentType(StrEnum):
     """Study classification; ``unknown`` is what backfilled records carry and cannot be authored."""
 

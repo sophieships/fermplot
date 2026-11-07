@@ -38,6 +38,7 @@ from app.models.domain import (
     ScreeningImportState,
     TargetType,
     UploadedFile,
+    experiment_editable,
 )
 from app.schemas.auth import Principal
 from app.services.audit import stage_required_audit
@@ -536,7 +537,7 @@ def create_preview(
             already admitted.
     """
     experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
-    if experiment.status not in {"planned", "active"}:
+    if not experiment_editable(experiment.status):
         raise ScreeningImportError(409, "experiment_not_editable")
     interpretation = current_interpretation("assay", mapping.timezone)
     manifest = parse_screening_csv(payload, mapping, interpretation=interpretation)
