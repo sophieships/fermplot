@@ -22,13 +22,14 @@ from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
 from app.core.attempt_policies import (
-    DEFAULT_MAX_ATTEMPTS,
     DEFAULT_POLICY,
     FAILURE_POLICIES,
     FAMILY_POLICIES,
     LEASE_EXPIRED_CODE,
     RetryPolicy,
+    policy_for,
 )
+from app.core.ingestion_status import INGESTION_FAILED, INGESTION_JOB, IngestionJobStatus
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -621,10 +622,10 @@ class IngestionWorker:
         query = (
             self._db.query(IngestionJob)
             .filter(
-                IngestionJob.status == "pending",
+                IngestionJob.status == IngestionJobStatus.PENDING,
                 IngestionJob.terminal_failure.is_(False),
                 IngestionJob.available_at <= now,
-                IngestionJob.job_attempt < IngestionJob.max_attempts,
+                ~IngestionJob.attempts_exhausted(FAMILY_POLICIES["ingestion"].max_attempts),
             )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
         )
@@ -710,7 +711,7 @@ class IngestionWorker:
         expired = query.all()
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
-            if (job.job_attempt or 0) >= (job.max_attempts or DEFAULT_MAX_ATTEMPTS):
+            if job.attempts_exhausted(policy_for(LEASE_EXPIRED_CODE).max_attempts):
                 # No attempt reported this, so nothing else writes the envelope
                 # `GET /ingestions/{job_id}` reads; without it that resource shows
                 # a null code while the upload names the expired lease (#650).
@@ -739,13 +740,13 @@ class IngestionWorker:
         job = self._db.get(IngestionJob, job_id)
         if job is None:
             raise CurationNotFoundError("IngestionJob", str(job_id))
-        if job.status not in {"failed", "dead_letter"}:
+        if not INGESTION_FAILED.holds(job.status):
             raise CurationConflictError(
                 f"Ingestion job {job.id} is not in a terminal failure state"
             )
         if single_attempt_job(job) or (job.error_detail or {}).get("code") == REMAP_FAILED_CODE:
             raise CurationConflictError("Remap jobs cannot be retried")
-        job.status = "pending"
+        job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
         job.available_at = self._now()
@@ -952,17 +953,18 @@ class IngestionWorker:
         lease: AttemptLease | None = None,
     ) -> IngestionJob | CurationAction:
         """Execute a job, committing lifecycle state only for queue-owned attempts."""
-        if job.status == "completed":
+        if job.status == IngestionJobStatus.COMPLETED:
             return job
-        if job.status == "running" and job.lease_owner != self._worker_id:
+        running = job.status == IngestionJobStatus.RUNNING
+        if running and job.lease_owner != self._worker_id:
             raise CurationConflictError(
                 f"Ingestion job {job.id} is leased by another worker"
             )
-        if job.status not in {"pending", "failed", "running"}:
+        if not running and INGESTION_JOB.move(job.status, IngestionJobStatus.RUNNING) is None:
             raise CurationValidationError(
                 f"Ingestion job {job.id} cannot run from status {job.status!r}"
             )
-        if job.status != "running":
+        if not running:
             self._record_claim(job)
             if commit_lifecycle:
                 self._commit()
@@ -1368,8 +1370,7 @@ class IngestionWorker:
         job.last_error_message = envelope.internal_message
         job.error_message = envelope.message
         job.error_detail = envelope.as_error_detail()
-        ceiling = min(policy.max_attempts, job.max_attempts or policy.max_attempts)
-        exhausted = (job.job_attempt or 0) >= ceiling
+        exhausted = job.attempts_exhausted(policy.max_attempts)
         self._record_upload_failure(
             job,
             code=envelope.code,

@@ -10,6 +10,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.authorization import parse_id_or_not_found, workspace_not_found
+from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED
 from app.core.run_status import RunStatus
 from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
@@ -49,7 +50,7 @@ def _find_reinterpreted_source(
     has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
     has_live_job = exists().where(
         IngestionJob.data_source_id == DataSource.id,
-        IngestionJob.status.notin_(("failed", "dead_letter")),
+        ~INGESTION_FAILED.sql(IngestionJob.status),
     )
     return (
         db.query(DataSource)
@@ -189,7 +190,7 @@ def active_ingestion_job(db: Session, data_source_id: uuid.UUID) -> IngestionJob
         db.query(IngestionJob)
         .filter(
             IngestionJob.data_source_id == data_source_id,
-            IngestionJob.status.in_(("pending", "running")),
+            INGESTION_ACTIVE.sql(IngestionJob.status),
         )
         .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
         .first()

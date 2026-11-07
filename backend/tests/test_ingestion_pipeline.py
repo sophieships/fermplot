@@ -1108,14 +1108,14 @@ class TestCompleteJob:
 class TestEmptyIngestionFinalisation:
     """A parse that normalized nothing must not finish as a completed job."""
 
-    def _pipeline(self, *, step_details, catalog_size=170):
+    def _pipeline(self, *, step_details, catalog_size=170, upload_status="completed"):
         run = Run(id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID, name="run", status="completed")
         uploaded_file = UploadedFile(
             id=uuid4(),
             workspace_id=LEGACY_QUARANTINE_ID,
             filename="run.csv",
             file_size=1,
-            status="completed",
+            status=upload_status,
             upload_metadata={"total_rows": 2021},
         )
         data_source = _make_data_source(run_id=run.id)
@@ -1151,6 +1151,7 @@ class TestEmptyIngestionFinalisation:
 
     def test_zero_normalized_rows_fails_the_job(self):
         pipeline, job, _run, uploaded_file = self._pipeline(
+            upload_status="processing",
             step_details={
                 "parse": {"rows_parsed": 2021},
                 "normalize": {
@@ -1214,6 +1215,7 @@ class TestEmptyIngestionFinalisation:
 
     def test_empty_file_fails_with_no_rows_parsed(self):
         pipeline, job, _run, uploaded_file = self._pipeline(
+            upload_status="processing",
             step_details={
                 "parse": {"rows_parsed": 0},
                 "normalize": {"rows_normalized": 0, "unresolved_columns": []},

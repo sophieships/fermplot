@@ -9,10 +9,12 @@ from uuid import uuid4
 
 import pytest
 
+from app.core import attempt_policies
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
     UNCLASSIFIED_FAILURE_CODE,
+    RetryPolicy,
     policy_for,
 )
 from app.services.ingestion_failure_messages import (
@@ -289,7 +291,12 @@ def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff():
     assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
 
 
-def test_an_expired_lease_backs_off_no_longer_than_five_minutes():
+def test_an_expired_lease_backs_off_no_longer_than_five_minutes(monkeypatch):
+    monkeypatch.setattr(
+        attempt_policies,
+        "FAILURE_POLICIES",
+        {"attempt_lease_expired": RetryPolicy(True, True, max_attempts=12)},
+    )
     db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)

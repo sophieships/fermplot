@@ -14,6 +14,7 @@ from uuid import UUID
 from sqlalchemy import func, select, tuple_
 from sqlalchemy.orm import Session
 
+from app.core.ingestion_status import INGESTION_ACTIVE
 from app.core.digests import ASCII_COMPACT_FINITE, Sha256Stream, canonical_digest, sha256_hex
 from app.models.domain import (
     Acquisition,
@@ -590,7 +591,7 @@ def apply_readiness_batch(
                 select(IngestionJob.id)
                 .where(
                     IngestionJob.data_source_id.in_(source_ids),
-                    IngestionJob.status.in_(("pending", "running")),
+                    INGESTION_ACTIVE.sql(IngestionJob.status),
                 )
                 .limit(1)
             )
@@ -792,7 +793,7 @@ def restamp_superseded_evidence(
         if db.scalar(
             select(IngestionJob.id).where(
                 IngestionJob.data_source_id.in_(source_ids),
-                IngestionJob.status.in_(("pending", "running")),
+                INGESTION_ACTIVE.sql(IngestionJob.status),
             ).limit(1)
         ) is not None:
             raise ValueError("Drain active source ingestion before restamping evidence")

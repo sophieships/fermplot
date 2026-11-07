@@ -2,6 +2,7 @@
 
 from sqlalchemy.orm import Session
 
+from app.core.ingestion_status import UploadedFileStatus
 from app.core.run_status import RunStatus
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.services.audit_context import AuditContext
@@ -29,8 +30,8 @@ def demote_empty_ingestion_artifacts(
     data_source, uploaded_file = _source_upload(db, job)
     if data_source is None:
         return
-    if uploaded_file is not None:
-        uploaded_file.status = "failed"
+    if uploaded_file is not None and uploaded_file.status == UploadedFileStatus.PROCESSING:
+        uploaded_file.status = UploadedFileStatus.FAILED
         upload_metadata = dict(uploaded_file.upload_metadata or {})
         upload_metadata["ingestion_error"] = message
         upload_metadata["ingestion_error_code"] = job.error_detail["code"]

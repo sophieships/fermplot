@@ -188,6 +188,8 @@ def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_da
     new_job = uuid4()
     with Session(engine) as db:
         previous_job = db.get(IngestionJob, ids["job_a"])
+        previous_job.status = "running"
+        db.flush()
         previous_job.status = "completed"
         previous_job.completed_at = datetime(2026, 1, 1, tzinfo=timezone.utc)
         db.flush()

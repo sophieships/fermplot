@@ -9,6 +9,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
+from app.core.ingestion_status import INGESTION_ACTIVE
 from app.models.domain import IngestionJob
 from app.schemas.auth import Principal
 from app.services.command_receipts import (
@@ -32,7 +33,7 @@ def active_ingestion_job(
     """Return the generation currently active on this source, if there is one."""
     query = db.query(IngestionJob).filter(
         IngestionJob.data_source_id == data_source_id,
-        IngestionJob.status.in_(("pending", "running")),
+        INGESTION_ACTIVE.sql(IngestionJob.status),
     )
     if exclude_job_id is not None:
         query = query.filter(IngestionJob.id != exclude_job_id)
