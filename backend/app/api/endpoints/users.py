@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import run_platform_command
 from app.api.invites import InviteEmail, invite_email, invite_response
 from app.core.authorization import require_platform_admin
+from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import User
@@ -242,7 +243,8 @@ def invite_user(
 
     Raises:
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
-            when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``.
+            when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,
+            or ``demo_account`` for the demo account, which must never hold a password.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
@@ -252,6 +254,10 @@ def invite_user(
         if not user.is_active:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
+            )
+        if is_demo_address(user.email):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT, detail={"code": "demo_account"}
             )
         invite = issue_invite(user)
         record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
