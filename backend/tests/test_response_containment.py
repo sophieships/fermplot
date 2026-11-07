@@ -262,12 +262,13 @@ def test_a_child_beyond_its_address_space_cap_fails_closed_and_frees_its_slot(co
     finally:
         _kill(supervisor)
     attempt = _attempt(engine, experiment_id)
-    # cap_not_applied is what the scripted child reports if it can allocate past the
-    # limit, so this equality is what distinguishes an enforced cap from an absent one.
+    # The scripted child reports a detail only if it can allocate past the limit, so
+    # the empty detail is what distinguishes an enforced cap from an absent one.
     assert attempt.terminal_reason == "internal_error"
     assert attempt.exit_confirmed_at is not None
     assert attempt.released_at is not None and attempt.backend_pid is None
-    assert _job(engine, experiment_id).state == "failed"
+    job = _job(engine, experiment_id)
+    assert (job.state, job.failure_detail) == ("failed", None)
 
 
 @pytest.mark.parametrize("stage,mode", [
@@ -281,7 +282,7 @@ def test_incomplete_worker_frames_preserve_control_and_release_proofs(
     marker = tmp_path / "framing-ready"
     supervisor = _supervisor(
         "unused", RESPONSE_CHILD_MODULE="tests.framing_child", FRAMING_STAGE=stage,
-        FRAMING_MODE=mode, FRAMING_MARKER=str(marker),
+        FRAMING_MODE=mode, FRAMING_MARKER=str(marker), FRAMING_CODE="storage_refused",
         RESPONSE_WALL_DEADLINE_SECONDS="3", RESPONSE_SQL_DEADLINE_SECONDS="1",
     )
     try:
@@ -312,7 +313,7 @@ def test_incomplete_worker_frames_preserve_control_and_release_proofs(
         expected = {
             "partial": "deadline_exceeded",
             "steady": "cancelled",
-            "valid": "preparation_refused",
+            "valid": "storage_refused",
             "oversize": "child_start_failed" if stage == "startup" else "internal_error",
             "exit": "child_start_failed" if stage == "startup" else "internal_error",
         }[mode]

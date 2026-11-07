@@ -18,8 +18,9 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.core.response_job_status import ResponseJobState
 from app.core.study_limits import RESPONSE_DEFINITIONS
-from app.models.domain import ResponseJobState, ResponseObjective
+from app.models.domain import ResponseObjective
 from app.schemas.common import CommandReceiptRead, Revision
 from app.schemas.experiment_design import RetireDesignItem
 from app.schemas.scientific_specs import MethodName, ScientificSpecV1

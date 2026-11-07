@@ -236,13 +236,19 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     assert calls == ["heartbeat", "bound", "refusal"]
 
 
-@pytest.mark.parametrize("detail", [{"null\x00key": 1}, {"nested": ["null\x00value"]}, {"nested": ["\ud800"]}])
-def test_response_details_refuse_unstorable_wire_text(child_pipe, monkeypatch, detail):
+@pytest.mark.parametrize("code,detail", [
+    ("storage_refused", {"null\x00key": 1}),
+    ("storage_refused", {"nested": ["null\x00value"]}),
+    ("storage_refused", {"nested": ["\ud800"]}),
+    ("cap_not_applied", None),
+    ("preparation_refused", {"unit": "g/L"}),
+])
+def test_response_reports_refuse_unstorable_text_and_undeclared_codes(child_pipe, code, detail):
     supervisor = object.__new__(response_supervisor.ResponseSupervisor)
     supervisor._consumer = response_supervisor.response_consumer("/tmp", 1024)
     supervisor._heartbeat_seconds = 0.1
     process, handle, output_write = child_pipe
-    report = {"outcome": "failed", "code": "preparation_refused", "detail": detail}
+    report = {"outcome": "failed", "code": code, "detail": detail}
     os.write(output_write, json.dumps(report).encode() + b"\n")
     assert supervisor._monitor(
         FramedReader(process.stdout.fileno()), handle, deadline=monotonic() + 1,
@@ -255,7 +261,7 @@ def test_response_details_preserve_unicode_and_literal_escape_text(child_pipe):
     supervisor._consumer = response_supervisor.response_consumer("/tmp", 1024)
     supervisor._heartbeat_seconds = 0.1
     process, handle, output_write = child_pipe
-    report = {"outcome": "failed", "code": "preparation_refused", "detail": {"unit": "µg", "text": r"\u0000"}}
+    report = {"outcome": "failed", "code": "storage_refused", "detail": {"unit": "µg", "text": r"\u0000"}}
     os.write(output_write, json.dumps(report).encode() + b"\n")
     assert supervisor._monitor(
         FramedReader(process.stdout.fileno()), handle, deadline=monotonic() + 1,
