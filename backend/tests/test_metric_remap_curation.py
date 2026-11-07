@@ -1,6 +1,5 @@
 """Tests for remap_metric curation actions queued by the service and run by the worker."""
 
-from types import SimpleNamespace
 from uuid import UUID, uuid4
 
 import pytest
@@ -15,13 +14,7 @@ from app.services.curation_errors import (
     RemapMetricError,
 )
 from app.workers.ingestion import IngestionWorker
-from app.models.domain import (
-    DataSource,
-    MeasurementType,
-    MetricMapping,
-    Unit,
-)
-from tests.db_doubles import FakePipeline, FakeRemapSession
+from tests.db_doubles import FakePipeline, remap_fixture
 
 CTX = AuditContext(actor_name="curator", source="test")
 
@@ -32,55 +25,9 @@ def _reset_pipeline():
 
 
 def _fixture(workspace_id=LEGACY_QUARANTINE_ID):
-    data_source_id = uuid4()
-    data_source = DataSource(
-        id=data_source_id,
-        workspace_id=workspace_id,
-        run_id=uuid4(),
-        source_type="csv_upload",
-        source_name="remap.csv",
-    )
-    old_metric = MeasurementType(
-        id=uuid4(),
-        code="old_metric",
-        name="Old Metric",
-        current_version=1,
-        is_active=True,
-    )
-    new_metric = MeasurementType(
-        id=uuid4(),
-        code="new_metric",
-        name="New Metric",
-        current_version=1,
-        is_active=True,
-    )
-    unit = Unit(id=uuid4(), symbol="AU", name="absorbance unit", unit_type="signal")
-    mapping = MetricMapping(
-        id=uuid4(),
-        data_source_id=data_source_id,
-        column_name="OD 600 (AU)",
-        measurement_type_id=old_metric.id,
-        unit_id=None,
-        resolution_method="auto_created",
-        confidence=0.0,
-        candidates_json=["old_metric"],
-        is_confirmed=False,
-    )
-    db = FakeRemapSession(
-        mapping=mapping,
-        metrics=[new_metric, old_metric],
-        units=[unit],
-        data_source=data_source,
-    )
-    return SimpleNamespace(
-        db=db,
-        service=CorrectionService(db, workspace_id=workspace_id),
-        data_source=data_source,
-        mapping=mapping,
-        old_metric=old_metric,
-        new_metric=new_metric,
-        unit=unit,
-    )
+    fixture = remap_fixture(workspace_id)
+    fixture.service = CorrectionService(fixture.db, workspace_id=workspace_id)
+    return fixture
 
 
 def _run(fixture, job):

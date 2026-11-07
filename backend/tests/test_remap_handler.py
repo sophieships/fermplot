@@ -1,19 +1,12 @@
 """Direct tests for the metric remap curation handler."""
 
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
 
-from app.models.domain import (
-    DataSource,
-    MeasurementType,
-    MetricMapping,
-    Unit,
-)
 from app.services.audit_context import AuditContext
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
-from tests.db_doubles import FakePipeline, FakeRemapSession
+from tests.db_doubles import FakePipeline, remap_fixture
 
 
 @pytest.fixture(autouse=True)
@@ -22,54 +15,7 @@ def _reset_pipeline():
 
 
 def _fixture():
-    data_source_id = uuid4()
-    data_source = DataSource(
-        id=data_source_id,
-        workspace_id=uuid4(),
-        run_id=uuid4(),
-        source_type="csv_upload",
-        source_name="remap.csv",
-    )
-    old_metric = MeasurementType(
-        id=uuid4(),
-        code="old_metric",
-        name="Old Metric",
-        current_version=1,
-        is_active=True,
-    )
-    new_metric = MeasurementType(
-        id=uuid4(),
-        code="new_metric",
-        name="New Metric",
-        current_version=1,
-        is_active=True,
-    )
-    unit = Unit(id=uuid4(), symbol="AU", name="absorbance unit", unit_type="signal")
-    mapping = MetricMapping(
-        id=uuid4(),
-        data_source_id=data_source_id,
-        column_name="OD 600 (AU)",
-        measurement_type_id=old_metric.id,
-        unit_id=None,
-        resolution_method="auto_created",
-        confidence=0.0,
-        candidates_json=["old_metric"],
-        is_confirmed=False,
-    )
-    db = FakeRemapSession(
-        mapping=mapping,
-        metrics=[new_metric, old_metric],
-        units=[unit],
-        data_source=data_source,
-    )
-    return SimpleNamespace(
-        db=db,
-        data_source=data_source,
-        mapping=mapping,
-        old_metric=old_metric,
-        new_metric=new_metric,
-        unit=unit,
-    )
+    return remap_fixture(uuid4())
 
 
 def _handler(fixture) -> RemapHandler:

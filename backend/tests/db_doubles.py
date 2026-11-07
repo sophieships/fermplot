@@ -252,6 +252,58 @@ class FakeRemapSession:
         return _NoopTransaction()
 
 
+def remap_fixture(workspace_id: UUID) -> SimpleNamespace:
+    """A `FakeRemapSession` over one auto-created mapping, its two metrics and a unit."""
+    data_source_id = uuid4()
+    data_source = DataSource(
+        id=data_source_id,
+        workspace_id=workspace_id,
+        run_id=uuid4(),
+        source_type="csv_upload",
+        source_name="remap.csv",
+    )
+    old_metric = MeasurementType(
+        id=uuid4(),
+        code="old_metric",
+        name="Old Metric",
+        current_version=1,
+        is_active=True,
+    )
+    new_metric = MeasurementType(
+        id=uuid4(),
+        code="new_metric",
+        name="New Metric",
+        current_version=1,
+        is_active=True,
+    )
+    unit = Unit(id=uuid4(), symbol="AU", name="absorbance unit", unit_type="signal")
+    mapping = MetricMapping(
+        id=uuid4(),
+        data_source_id=data_source_id,
+        column_name="OD 600 (AU)",
+        measurement_type_id=old_metric.id,
+        unit_id=None,
+        resolution_method="auto_created",
+        confidence=0.0,
+        candidates_json=["old_metric"],
+        is_confirmed=False,
+    )
+    db = FakeRemapSession(
+        mapping=mapping,
+        metrics=[new_metric, old_metric],
+        units=[unit],
+        data_source=data_source,
+    )
+    return SimpleNamespace(
+        db=db,
+        data_source=data_source,
+        mapping=mapping,
+        old_metric=old_metric,
+        new_metric=new_metric,
+        unit=unit,
+    )
+
+
 class FakeLeaseQuery:
     """Ingestion job query that hands out pending jobs and updates running ones."""
 
