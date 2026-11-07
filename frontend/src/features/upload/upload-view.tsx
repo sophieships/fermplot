@@ -14,6 +14,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import FileUpload, { FILE_BROWSE_INPUT_ID } from '@/features/upload/components/file-upload';
 import { useIngestionJobs } from '@/features/data-library/hooks/use-ingestion-jobs';
 import { JobOutput } from './components/job-output';
+import { OpenUploads } from './components/open-uploads';
 import { StatusUnavailable } from './components/status-unavailable';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { formatFileSize } from '@/lib/format-number';
@@ -172,6 +173,11 @@ export default function UploadView() {
             initialDestination={initialDestination}
             onDestinationBound={destinationBound}
             readOnlyReason={canUpload ? null : VIEWER_REASON}
+          />
+          <OpenUploads
+            scopeKey={scopeKey}
+            onUploadComplete={refreshRecentUploads}
+            onStatusUnavailableChange={setStatusUnavailable}
           />
         </div>
 

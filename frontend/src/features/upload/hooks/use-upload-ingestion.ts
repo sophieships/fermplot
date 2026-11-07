@@ -20,6 +20,11 @@ export interface DestinationPlace {
   unitLabel: string;
 }
 
+export type UploadCompletion = Pick<
+  FileUploadResponse,
+  'run_id' | 'is_duplicate' | 'rows_processed' | 'columns_detected' | 'time_ranges' | 'resolution_status'
+>;
+
 export interface QueuedUpload {
   job_id: string;
   filename: string;
@@ -50,7 +55,7 @@ export function useUploadIngestion({
   const [acceptedUpload, setAcceptedUpload] = useState<QueuedUpload | null>(initialUpload);
   const [jobDetail, setJobDetail] = useState<IngestionJobDetail | null>(null);
   const [boundDestination, setBoundDestination] = useState<BoundUploadDestination | null>(null);
-  const [backendResponse, setBackendResponse] = useState<FileUploadResponse | null>(null);
+  const [backendResponse, setBackendResponse] = useState<UploadCompletion | null>(null);
   const [pollError, setPollError] = useState<unknown>(null);
   const pollNowRef = useRef<() => void>(() => {});
   const ingestion = useIngestionCommand();
@@ -114,15 +119,8 @@ export function useUploadIngestion({
           stopped = true;
           const result =
             job.status === 'completed' || job.status === 'superseded' ? (job.result ?? null) : null;
-          if (result && acceptedUpload.run) {
-            setBackendResponse({
-              ...result,
-              data_source_id: job.data_source_id,
-              status: 'completed',
-              job_id: job.id,
-              is_duplicate: acceptedUpload.run.is_duplicate,
-              interpretation: acceptedUpload.run.interpretation,
-            });
+          if (result && !acceptedUpload.destination) {
+            setBackendResponse({ ...result, is_duplicate: acceptedUpload.run?.is_duplicate ?? false });
             setUploadMessage(null);
             onUploadCompleteRef.current?.(true, result.filename);
           } else if (result && acceptedUpload.destination) {
