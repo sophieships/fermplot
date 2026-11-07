@@ -11,28 +11,29 @@ from tests import unit_resolution_support as support
 pytestmark = pytest.mark.integration
 
 
-def test_an_unconfirmed_operator_edit_survives_reprocess(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    api_key = support.prepare_ingest_env(monkeypatch, tmp_path)
-    headers = {"X-Api-Key": api_key}
-    run_id = support.create_run("Unconfirmed edit reprocess")
-    source_id = support.ingest(
-        client, api_key, "edit-reprocess.csv", "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n",
-        run_id,
-    )["data_source_id"]
-    edited = support.mapping_for(run_id, "pH")
-    assert (edited.unit_id, edited.unit_resolution) == (None, "absent")
+@pytest.fixture
+def headers(requires_postgres, monkeypatch, tmp_path):
+    return {"X-Api-Key": support.prepare_ingest_env(monkeypatch, tmp_path)}
 
+
+def _ingest(client, headers, name: str) -> tuple[UUID, UUID]:
+    run_id = support.create_run(name)
+    source_id = support.ingest(
+        client, headers["X-Api-Key"], "edit-reprocess.csv",
+        "Time (h),Glucose (g/L),pH\n0,13.0,7.0\n2,15.0,6.8\n", run_id,
+    )["data_source_id"]
+    return run_id, source_id
+
+
+def _edit(client, headers, mapping_id: UUID, body: dict) -> dict:
     response = client.patch(
-        f"/api/metric-mappings/{edited.id}",
-        json={"unit_symbol": "g/L"},
-        headers=support.keyed(headers),
+        f"/api/metric-mappings/{mapping_id}", json=body, headers=support.keyed(headers)
     )
     assert response.status_code == 200, response.text
-    assert response.json()["is_confirmed"] is False
-    grams_per_liter = UUID(response.json()["unit"]["id"])
+    return response.json()
 
+
+def _reprocess(client, headers, source_id: UUID) -> None:
     reprocess = client.post(
         f"/api/ingestions/{source_id}/reprocess", headers=support.keyed(headers)
     )
@@ -41,6 +42,18 @@ def test_an_unconfirmed_operator_edit_survives_reprocess(
         assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
     job = client.get(f"/api/ingestions/{reprocess.json()['id']}", headers=headers)
     assert job.json()["status"] == "completed", job.json()
+
+
+def _assert_unit_edit_kept(client, headers, body: dict) -> None:
+    run_id, source_id = _ingest(client, headers, "Unconfirmed edit reprocess")
+    edited = support.mapping_for(run_id, "pH")
+    assert (edited.unit_id, edited.unit_resolution) == (None, "absent")
+
+    response = _edit(client, headers, edited.id, {"unit_symbol": "g/L", **body})
+    assert (response["is_confirmed"], response["resolution_method"]) == (False, "manual")
+    grams_per_liter = UUID(response["unit"]["id"])
+
+    _reprocess(client, headers, source_id)
 
     kept = support.mapping_for(run_id, "pH")
     assert (
@@ -51,3 +64,32 @@ def test_an_unconfirmed_operator_edit_survives_reprocess(
     assert {(row.metric_mapping_id, row.original_unit_id) for row in rows} == {
         (edited.id, grams_per_liter)
     }
+
+
+def test_an_unconfirmed_operator_edit_survives_reprocess(client, headers):
+    _assert_unit_edit_kept(client, headers, {})
+
+
+def test_a_unit_edit_naming_another_method_is_recorded_manual_and_survives_reprocess(
+    client, headers
+):
+    _assert_unit_edit_kept(client, headers, {"resolution_method": "fuzzy"})
+
+
+def test_an_edit_that_keeps_metric_and_unit_records_the_named_method_and_is_re_resolved(
+    client, headers
+):
+    run_id, source_id = _ingest(client, headers, "Method-only edit reprocess")
+    edited = support.mapping_for(run_id, "pH")
+    metric = _edit(client, headers, edited.id, {})["current_metric"]["code"]
+
+    response = _edit(
+        client, headers, edited.id, {"measurement_type_code": metric, "resolution_method": "fuzzy"}
+    )
+    assert (response["resolution_method"], response["unit_resolution"]) == ("fuzzy", "absent")
+
+    _reprocess(client, headers, source_id)
+
+    redone = support.mapping_for(run_id, "pH")
+    assert redone.id != edited.id
+    assert redone.resolution_method == edited.resolution_method
