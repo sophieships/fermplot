@@ -83,7 +83,8 @@ class ScreeningImportBatch(Base):
         actor_name: Initiating display name retained for authored history.
         credential_kind: Session, API key, or registered development authentication.
         session_id: Session family to recheck, when session-authenticated.
-        credential_expires_at: Signed access expiration, rechecked before publication.
+        credential_expires_at: Signed expiry; publication rechecks it for a delegation
+            and the live family for a session.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         receipt_id: Commit command receipt, absent while the batch is only previewed.
         expected_record_revision: Experiment record revision the requester named at commit.

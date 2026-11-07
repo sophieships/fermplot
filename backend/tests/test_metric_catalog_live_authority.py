@@ -9,6 +9,7 @@ from app.models.domain import MeasurementType
 from app.services.command_receipts import advisory_lock_key
 from tests.factories.catalogue_metrics import catalog_state, create_metric
 from tests.factories.platform_admins import commit_platform_admin
+from tests.factories.users import commit_session
 from tests.platform_route_support import (
     ADMIN_REQUIRED,
     BUSY,
@@ -17,7 +18,6 @@ from tests.platform_route_support import (
     admit_then_revoke,
     before_call,
     budget_spent_at_commit,
-    expiring_in_command,
     refusal,
     revocation,
 )
@@ -95,20 +95,26 @@ def test_metric_write_holds_live_authority_until_commit(metric, api_client, monk
     assert race.observed == "Edited"
 
 
-def test_metric_write_refused_by_an_expired_session_then_retried_changes_once(
-    metric, api_client, monkeypatch
+def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(
+    metric, api_client
 ):
     admin = commit_platform_admin("Catalog Admin", human=True)
     before = catalog_state()
 
-    with monkeypatch.context() as patch:
-        expired = _send(
-            api_client(principal=expiring_in_command(patch, metrics_endpoint, admin)), "update", metric
-        )
-    assert refusal(expired) == REVOKED
+    signed_out = _send(
+        api_client(principal=admin, overrides={require_platform_admin: admit_then_revoke("session_revoked")}),
+        "update",
+        metric,
+    )
+    assert refusal(signed_out) == REVOKED
     assert catalog_state() == before
 
-    retried = _send(api_client(principal=admin), "update", metric)
+    signed_in = admin.model_copy(update={"session_id": commit_session(admin.id)})
+    retried = _send(
+        api_client(principal=signed_in, overrides={require_platform_admin: require_platform_admin}),
+        "update",
+        metric,
+    )
     assert retried.status_code == 200, retried.text
     after = catalog_state()
     assert [revision.version for revision in after.revisions] == [1]

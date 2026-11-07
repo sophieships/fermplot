@@ -6,7 +6,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Event
 from types import SimpleNamespace
-from time import sleep
 from unittest.mock import Mock
 from uuid import uuid4
 
@@ -46,7 +45,7 @@ from app.services.retained_storage import reconcile_upload_reservations
 from app.services.upload_destination import UploadDestinationError
 from app.workers.ingestion import IngestionWorker
 
-from tests.factories.users import revoke_family
+from tests.factories.users import lapse_family, revoke_family
 from tests.planning_fixtures import (
     planning as planning,
     _counts,
@@ -243,7 +242,7 @@ def test_destination_upload_is_new_run_only_and_private(planning, monkeypatch, t
     assert _destination_upload(client, experiment_id, unit_id).status_code == 403
 
 
-@pytest.mark.parametrize("credential", ["revoked_session", "signed_expiry", "rotated_key"])
+@pytest.mark.parametrize("credential", ["revoked_session", "lapsed_session", "rotated_key"])
 def test_destination_upload_rechecks_original_credential(
     planning, monkeypatch, tmp_path, credential, api_client
 ):
@@ -267,7 +266,7 @@ def test_destination_upload_rechecks_original_credential(
             db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
             db.commit()
         actor.credential_type = "session"
-        actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(seconds=2 if credential == "signed_expiry" else 60)
+        actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(seconds=60)
     queued = _destination_upload(client, experiment_id, unit_id)
     assert queued.status_code == 202, queued.text
     if credential == "rotated_key":
@@ -279,12 +278,9 @@ def test_destination_upload_rechecks_original_credential(
             revoke_family(db, actor.session_id)
             db.commit()
     else:
-        original_run = IngestionPipeline.run
-        def expire_after_science(self, **kwargs):
-            result = original_run(self, **kwargs)
-            sleep(max(0, (actor.credential_expires_at - datetime.now(timezone.utc)).total_seconds()) + 0.02)
-            return result
-        monkeypatch.setattr(IngestionPipeline, "run", expire_after_science)
+        with Session(engine) as db:
+            lapse_family(db, actor.session_id)
+            db.commit()
     with Session(engine) as db:
         run_id = db.query(IngestionUploadDestination.run_id).filter_by(job_id=queued.json()["job_id"]).scalar()
         with pytest.raises(UploadDestinationError):

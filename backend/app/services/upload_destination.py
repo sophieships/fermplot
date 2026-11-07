@@ -8,7 +8,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
-    assert_command_credential_current,
+    assert_deferred_credential_current,
     assert_live_workspace_authority,
     workspace_not_found,
 )
@@ -225,10 +225,10 @@ def stage_upload_destination(
     )
 
 
-def assert_upload_publication_authorized(actor: Principal) -> None:
-    """Recheck feature availability and signed expiry immediately before publication."""
+def assert_upload_publication_authorized(db: Session, actor: Principal) -> None:
+    """Recheck feature availability and the live credential immediately before publication."""
     try:
         require_capability_enabled("planning")
-        assert_command_credential_current(actor)
+        assert_deferred_credential_current(db, actor)
     except HTTPException as exc:
         raise UploadDestinationError("Upload destination is unavailable") from exc

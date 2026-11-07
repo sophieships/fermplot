@@ -266,14 +266,14 @@ def test_lock_wait_cannot_revive_an_expired_attempt(exports, monkeypatch, operat
         assert attempt_refused(db, claim) == "lease_expired"
 
 
-def test_session_expiring_during_file_write_rolls_back_attachment(exports):
+def test_access_expiring_during_file_write_attaches_while_the_session_lives(exports):
     session_id = uuid4()
     with Session(exports.engine) as db:
         db.add(UserSession(
             id=session_id, user_id=exports.technician.id, current_token_id=uuid4().hex
         ))
         db.commit()
-    expiry = datetime.now(timezone.utc) + timedelta(seconds=2)
+    expiry = datetime.now(timezone.utc) + timedelta(seconds=1)
     exports.act_as(exports.technician.model_copy(update={
         "credential_type": "session", "session_id": session_id,
         "credential_expires_at": expiry,
@@ -288,14 +288,12 @@ def test_session_expiring_during_file_write_rolls_back_attachment(exports):
         claim = _claim(db)
         event.listen(exports.engine, "after_cursor_execute", expire_after_write)
         try:
-            with pytest.raises(AttemptRefused, match="authorization_revoked"):
-                _attach(db, claim, exports.manifest)
+            output_id = _attach(db, claim, exports.manifest)
         finally:
             event.remove(exports.engine, "after_cursor_execute", expire_after_write)
-        assert db.query(ReportExportFile).count() == 0
         request = db.get_one(ReportExportRequest, request_id)
-        assert request.state == "running" and request.output_id is None
-        assert db.get_one(ReportExportAttempt, claim.attempt_id).finished_at is None
+        assert request.state == "succeeded" and request.output_id == output_id
+        assert db.query(ReportExportFile).count() == 1
 
 
 def test_manifest_authorization_lock_is_bounded_by_attempt_deadline(exports):

@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.authorization import (
-    assert_command_credential_current,
+    assert_deferred_credential_current,
     assert_live_workspace_authority,
 )
 from app.core.capabilities import require_capability_enabled
@@ -143,7 +143,7 @@ def _live_authority(db: Session, batch: ScreeningImportBatch) -> Principal:
     try:
         actor = restore_initiating_authority(db, workspace_id=batch.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "technician")
-        assert_command_credential_current(actor)
+        assert_deferred_credential_current(db, actor)
         require_capability_enabled("screening")
     except HTTPException as exc:
         raise ScreeningPublicationError(

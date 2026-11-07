@@ -1153,23 +1153,6 @@ def test_screening_publication_checks_the_committer_not_the_previewer(screening,
     assert _counts(engine, experiment_id)["runs"] == 0
 
 
-def test_screening_rechecks_credential_after_scientific_writes(screening, monkeypatch):
-    client, engine, catalogue = screening
-    experiment_id, _ = _admit_two_wells(client, engine, catalogue)
-    original = screening_publish.publish_culture
-
-    def expire_after_writes(db, batch, *args):
-        result = original(db, batch, *args)
-        batch.credential_kind = "session"
-        batch.session_id = uuid4()
-        batch.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
-        return result
-
-    monkeypatch.setattr(screening_publish, "publish_culture", expire_after_writes)
-    assert _publish(engine).failure_code == "authority_revoked"
-    assert _counts(engine, experiment_id)["runs"] == 0
-
-
 def _reclaim_screening(engine, attempt_id):
     with Session(engine) as db:
         db.execute(text("UPDATE screening_import_attempts SET lease_expires_at = clock_timestamp() - interval '1 second' WHERE id = :id"), {"id": attempt_id})

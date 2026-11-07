@@ -3,7 +3,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from threading import Barrier, Event
-from time import sleep
 from uuid import UUID, uuid4
 
 import pytest
@@ -12,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob, ResponseJobBatch, Run, UserSession
 from app.services import response_jobs, scientific_admission
+from app.services.sessions import REASON_LOGOUT, revoke_session
 from app.workers.response_child import _resolve_attempt, run_attempt
 from app.workers.response_control import finalize_attempt
 from tests.response_fixtures import (
@@ -118,26 +118,32 @@ def test_concurrent_refresh_keys_share_one_dependency_job(responses, monkeypatch
         assert sorted(db.scalars(select(ResponseJobBatch.job_count))) == [0, 1]
 
 
-def test_expired_refresh_requires_explicit_resubmit_and_preserves_old_credential(
+def _sign_in(engine, actor, expires_at):
+    actor.credential_type = "session"
+    actor.session_id = uuid4()
+    actor.credential_expires_at = expires_at
+    with Session(engine) as db:
+        db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
+        db.commit()
+    return actor.session_id
+
+
+def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential(
     responses, guarded_database, tmp_path,
 ):
     client, engine, actor, _ = responses
     experiment_id, run_ids, definition = _setup(responses, runs=1)
     version = definition["active_spec"]["id"]
     now = datetime.now(timezone.utc)
-    old_expiry = now + timedelta(seconds=3)
-    actor.credential_type = "session"
-    actor.session_id = uuid4()
-    actor.credential_expires_at = old_expiry
-    with Session(engine) as db:
-        db.add(UserSession(id=actor.session_id, user_id=actor.id, current_token_id=uuid4().hex))
-        db.commit()
+    old_expiry = now + timedelta(minutes=15)
+    old_session = _sign_in(engine, actor, old_expiry)
     admitted = _refresh(client, experiment_id, run_ids, version)
     assert admitted.status_code == 202, admitted.text
     with Session(engine) as db:
         claimed = _claim(db)
+        assert revoke_session(db, old_session, user_id=actor.id, reason=REASON_LOGOUT)
+        db.commit()
 
-    sleep(max(0, (old_expiry - datetime.now(timezone.utc)).total_seconds()) + 0.02)
     outcome = run_attempt(
         claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
         max_retained_bytes=8 * 1024**2, stop=Event(),
@@ -149,7 +155,7 @@ def test_expired_refresh_requires_explicit_resubmit_and_preserves_old_credential
             code=outcome["code"], exit_confirmed=True, backend_confirmed=True, actor_name="test",
         ) == "failed"
         db.commit()
-    actor.credential_expires_at = now + timedelta(minutes=40)
+    new_session = _sign_in(engine, actor, now + timedelta(minutes=40))
     automatic = _refresh(client, experiment_id, run_ids, version)
     assert automatic.status_code == 202, automatic.text
     assert _matrix(client, experiment_id)[run_ids[0]]["refresh"]["status"] == "failed"
@@ -158,8 +164,11 @@ def test_expired_refresh_requires_explicit_resubmit_and_preserves_old_credential
     with Session(engine) as db:
         jobs = list(db.scalars(select(ResponseJob).order_by(ResponseJob.admission_order)))
         assert len(jobs) == 2
-        assert jobs[0].state == "failed" and jobs[0].credential_expires_at == old_expiry
-        assert jobs[1].credential_expires_at == actor.credential_expires_at
+        assert jobs[0].state == "failed"
+        assert (jobs[0].session_id, jobs[0].credential_expires_at) == (old_session, old_expiry)
+        assert (jobs[1].session_id, jobs[1].credential_expires_at) == (
+            new_session, actor.credential_expires_at,
+        )
         assert jobs[1].dependency_digest == jobs[0].dependency_digest
         fresh = _claim(db)
     restored, _, _, _ = _resolve_attempt(engine, fresh)

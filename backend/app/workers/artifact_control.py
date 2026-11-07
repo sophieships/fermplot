@@ -26,7 +26,7 @@ from pydantic import TypeAdapter
 from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
 from app.core.authorization import (
-    assert_command_credential_current,
+    assert_deferred_credential_current,
     assert_live_workspace_authority,
 )
 from app.db.transaction_budget import transaction_budget
@@ -407,7 +407,7 @@ def reauthorize(db: Session, claim: ArtifactClaim) -> Principal:
     actor = restore_actor(db, claim)
     try:
         assert_live_workspace_authority(db, actor, "technician")
-        assert_command_credential_current(actor)
+        assert_deferred_credential_current(db, actor)
     except HTTPException as exc:
         raise AttemptRefused("authorization_revoked") from exc
     return actor
@@ -506,7 +506,7 @@ def publish_materialization(
         if lapsed is not None:
             raise AttemptRefused(lapsed)
         try:
-            assert_command_credential_current(actor)
+            assert_deferred_credential_current(db, actor)
         except HTTPException as exc:
             raise AttemptRefused("authorization_revoked") from exc
         published = materialization.id

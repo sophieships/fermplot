@@ -90,16 +90,16 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     if expire_before_final_fence:
         from app.workers import response_control
 
-        original_credential_check = response_control.assert_command_credential_current
+        original_credential_check = response_control.assert_deferred_credential_current
 
-        def cross_deadline(actor):
+        def cross_deadline(db, actor):
             sleep(
                 max(0, (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds())
                 + 0.1
             )
-            original_credential_check(actor)
+            original_credential_check(db, actor)
 
-        monkeypatch.setattr(response_control, "assert_command_credential_current", cross_deadline)
+        monkeypatch.setattr(response_control, "assert_deferred_credential_current", cross_deadline)
     outcome = run_attempt(
         claimed,
         database_url=guarded_database.database_url,

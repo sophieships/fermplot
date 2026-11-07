@@ -5,14 +5,16 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 
+from app.core.auth import ROTATION_GRACE
 from app.core.passwords import hash_password
+from app.core.tokens import refresh_ttl
 from app.db.bootstrap_admin import BootstrapResult, bootstrap_admin
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Role, User, UserRole, UserSession, WorkspaceMembership
@@ -102,6 +104,14 @@ def revoke_family(db, session_id: UUID) -> None:
     family = db.get(UserSession, session_id)
     family.revoked_at = datetime.now(timezone.utc)
     family.revoked_reason = "logout"
+
+
+def lapse_family(db, session_id: UUID) -> None:
+    """Move one session family past its refresh window, inside ``db``'s transaction."""
+    family = db.get(UserSession, session_id)
+    family.created_at = family.last_rotated_at = (
+        datetime.now(timezone.utc) - refresh_ttl() - ROTATION_GRACE - timedelta(minutes=1)
+    )
 
 
 def session_reasons(user_id: UUID) -> dict[UUID, str | None]:

@@ -30,7 +30,6 @@ from tests.platform_route_support import (
     Race,
     admit_then_revoke,
     before_call,
-    expiring_in_command,
     refusal,
     revocation,
 )
@@ -102,17 +101,6 @@ def test_user_admin_write_holds_platform_authority_until_commit(
 
     assert response.status_code == 200, response.text
     assert race.observed == "Renamed"
-
-
-def test_session_expiry_after_staging_commits_nothing(api_client, admin, monkeypatch):
-    expiring = expiring_in_command(monkeypatch, users_endpoint, admin, name="record_user_updated")
-    targets = commit_targets()
-    before = identity_state()
-
-    response = WRITES["update"](api_client(principal=expiring), targets)
-
-    assert refusal(response) == REVOKED
-    assert identity_state() == before
 
 
 def test_development_persona_can_write_with_auth_disabled(requires_postgres, monkeypatch):
