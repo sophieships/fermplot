@@ -63,7 +63,7 @@ from app.services.audit_context import AuditContext
 from app.services.identity_audit import record_invite_accepted, record_password_reset
 from app.services.password_reset import (
     InvalidPasswordResetError,
-    issue_password_reset,
+    reissue_password_reset,
     resolve_password_reset,
     redeem_password_reset,
 )
@@ -72,6 +72,7 @@ from app.services.sessions import (
     revoke_all_sessions_for_user,
     start_session,
 )
+from app.services.users import retire_links
 
 logger = logging.getLogger(__name__)
 
@@ -157,6 +158,7 @@ def _replace_password(
         ) from None
     # A new password ends every session opened under the old one, including one a leaked
     # earlier link started.
+    retire_links(db, user)
     revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
     session, refresh_token = start_session(db, user, request=request)
     replaced = signed_in(db, user, session.id, refresh_token)
@@ -243,12 +245,14 @@ def forgot_password(
 ) -> ForgotPasswordReceived:
     """Mail a one-hour, single-use reset link to an account, if there is one.
 
-    Answers ``202 received`` for every well-formed address, known or not, so the form
-    cannot enumerate accounts.
+    The new link retires every earlier invite and reset link of the account. Answers
+    ``202 received`` for every well-formed address, known or not, so the form cannot
+    enumerate accounts.
 
     Raises:
         HTTPException: 503 when session sign-in is not configured, or when the identity
-            store cannot be read.
+            store cannot be read or written.
+        AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.
     """
     require_session_mode()
     user = find_user_by_email(db, payload.email)
@@ -263,24 +267,34 @@ def forgot_password(
             user is not None and is_demo_address(user.email),
         )
         return ForgotPasswordReceived()
+    user_id, address = user.id, user.email
 
-    reset = issue_password_reset(user)
-    # Rendered now, with plain values: the task runs after this session is closed and
-    # must not read the ORM row then.
-    subject, text = mail.password_reset_message(
-        display_name=user.display_name,
-        reset_url=mail.reset_url_for(reset.token),
-        expires_at=reset.expires_at,
-    )
+    def issue() -> tuple[str, str] | None:
+        reset = reissue_password_reset(db, user)
+        if reset is None:
+            return None
+        # Rendered now, with plain values: the task runs after this session is closed and
+        # must not read the ORM row then.
+        return mail.password_reset_message(
+            display_name=user.display_name,
+            reset_url=mail.reset_url_for(reset.token),
+            expires_at=reset.expires_at,
+        )
+
+    message = run_credential_command(db, issue)
+    if message is None:
+        logger.info("Password reset for user %s deactivated meanwhile; nothing sent", user_id)
+        return ForgotPasswordReceived()
+    subject, text = message
     background_tasks.add_task(
         mail.send_email,
-        to=user.email,
+        to=address,
         subject=subject,
         text=text,
         target_type=TargetType.USER,
-        target_id=str(user.id),
+        target_id=str(user_id),
     )
-    logger.info("Password reset link issued for user %s from %s", user.id, _get_client_ip(request))
+    logger.info("Password reset link issued for user %s from %s", user_id, _get_client_ip(request))
     return ForgotPasswordReceived()
 
 

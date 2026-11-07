@@ -218,11 +218,12 @@ def set_password(user_id: UUID, password: str) -> None:
 
 @dataclass(frozen=True)
 class Targets:
-    """An account with a password, a workspace it belongs to and one it does not."""
+    """An account with a password, a workspace it belongs to, one it does not, and an invitee."""
 
     user: UUID
     member_of: UUID
     open: UUID
+    invitee: UUID
 
 
 def commit_targets() -> Targets:
@@ -230,13 +231,18 @@ def commit_targets() -> Targets:
     user = commit_user(password=MEMBER_PASSWORD)
     member_of = commit_workspace("lab", "Lab")
     commit_membership(user, member_of, "scientist")
-    return Targets(user=user, member_of=member_of, open=commit_workspace("annex", "Annex"))
+    return Targets(
+        user=user,
+        member_of=member_of,
+        open=commit_workspace("annex", "Annex"),
+        invitee=commit_user("grace@example.com"),
+    )
 
 
 WRITES: dict[str, Callable[[TestClient, Targets], object]] = {
     "create": lambda client, _: client.post(USERS, json=new_account()),
     "update": lambda client, t: client.patch(user_path(t.user), json={"display_name": "Renamed"}),
-    "invite": lambda client, t: client.post(user_path(t.user, "/invite")),
+    "invite": lambda client, t: client.post(user_path(t.invitee, "/invite")),
     "grant": lambda client, t: client.post(
         user_path(t.user, "/memberships"), json={"workspace_id": str(t.open), "role": "viewer"}
     ),

@@ -26,7 +26,7 @@ pytestmark = [pytest.mark.integration, pytest.mark.usefixtures("jwt_session_mode
 
 
 def test_users_invite_reissues_and_mails_a_link(admin_client, mail):
-    user_id = commit_user(password=MEMBER_PASSWORD)
+    user_id = commit_user()
 
     response = admin_client.post(user_path(user_id, "/invite"))
 

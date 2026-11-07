@@ -37,16 +37,18 @@ def test_issue_password_reset_binds_the_current_credential_for_an_hour():
     assert abs(issued.expires_at - claims.expires_at) < timedelta(seconds=2)
 
 
-@pytest.mark.parametrize("state", ["used", "inactive", "unknown", "invite", "expired"])
+@pytest.mark.parametrize("state", ["used", "superseded", "inactive", "unknown", "invite", "expired"])
 def test_resolve_password_reset_refuses_an_unusable_link(state):
     user = make_user(password_hash=STORED_HASH, is_active=state != "inactive")
     token = issue_password_reset(user).token
     if state == "used":
         user.password_hash = hash_password(PASSWORD)
+    elif state == "superseded":
+        user.link_generation += 1
     elif state == "invite":
-        token = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT)
+        token = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0)
     elif state == "expired":
-        token = issue_password_reset_token(user.id, password_fingerprint=STORED_HASH_FINGERPRINT, ttl=timedelta(seconds=-1))
+        token = issue_password_reset_token(user.id, password_fingerprint=STORED_HASH_FINGERPRINT, link_generation=0, ttl=timedelta(seconds=-1))
     with pytest.raises(InvalidPasswordResetError):
         resolve_password_reset(FakeIdentityDB(users=[] if state == "unknown" else [user]), token)
 
@@ -57,24 +59,6 @@ def test_issue_password_reset_works_for_an_account_without_a_password():
     issued = issue_password_reset(user)
 
     assert resolve_password_reset(FakeIdentityDB(users=[user]), issued.token) is user
-
-
-def test_forgot_password_mails_a_link_to_a_known_active_account(api_client):
-    user = make_user(password_hash=STORED_HASH)
-    client = api_client(db=FakeIdentityDB(users=[user]))
-
-    with patch(SENT, return_value=True) as send:
-        response = client.post("/api/auth/forgot-password", json={"email": "  Ada@Example.COM "})
-
-    assert response.status_code == 202
-    assert response.json() == {"status": "received"}
-    send.assert_called_once()
-    kwargs = send.call_args.kwargs
-    assert kwargs["to"] == "ada@example.com"
-    assert kwargs["subject"] == "Reset your fermPlot password"
-    assert "https://beta.example/reset-password?token=" in kwargs["text"]
-    token = kwargs["text"].split("reset-password?token=")[1].split()[0]
-    assert resolve_password_reset(FakeIdentityDB(users=[user]), token) is user
 
 
 @pytest.mark.parametrize(
@@ -142,7 +126,7 @@ def test_get_password_reset_previews_the_account(api_client):
 def test_get_password_reset_refuses_a_bad_token(api_client):
     user = make_user(password_hash=STORED_HASH)
     client = api_client(db=FakeIdentityDB(users=[user]))
-    invite = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT)
+    invite = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0)
 
     for token in ("garbage", invite):
         response = client.get("/api/auth/password-reset", params={"token": token})

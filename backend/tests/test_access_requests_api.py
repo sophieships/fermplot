@@ -287,6 +287,7 @@ def test_get_invite_refuses_a_bad_token(api_client):
     expired = issue_invite_token(
         user.id,
         password_fingerprint=NO_PASSWORD_FINGERPRINT,
+        link_generation=0,
         ttl=timedelta(seconds=-1),
     )
 

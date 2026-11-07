@@ -1208,3 +1208,31 @@ options is `409 idempotency_key_mismatch`; another key, or none, still answers
 `409 email_already_exists`. The invite is never stored: it is signed from the request's
 id, decision time and expiry, so a replay signs the identical link. A replayed link is
 as live as the original, and dies when the account's password is set.
+
+## Invite and reset links are revocable (2026-11-07)
+
+`users.link_generation` is the generation every live invite and reset link carries, in
+its `lgn` claim beside the `pwf` credential fingerprint. A link whose generation or
+fingerprint no longer matches the account answers `400 invalid_invite` or
+`400 invalid_password_reset`. These writers raise the generation, so each retires every
+earlier invite and reset link of the account:
+
+| Source | When |
+| --- | --- |
+| `app/api/endpoints/users.py`, `POST /api/users/{user_id}/invite` | Before the new link is signed, in the same platform command |
+| `app/api/endpoints/auth_recovery.py`, `POST /api/auth/forgot-password` | Before the new link is signed, in one credential command; an account deactivated meanwhile is mailed nothing |
+| `app/api/endpoints/users.py`, `PATCH /api/users/{user_id}` | On deactivation, so reactivating revives no earlier link |
+| `app/api/endpoints/auth_recovery.py`, `POST /api/auth/accept-invite` and `/api/auth/password-reset` | When the redeemed link sets the password |
+
+`POST /api/auth/forgot-password` now writes `users.link_generation` through
+`run_credential_command`; this replaces "writes no row" in "Credential writers
+(2026-10-28)". Access-request approval signs its invite at the new account's starting
+generation, 0, and does not raise it, so a replayed approval signs the same live link.
+
+`POST /api/users/{user_id}/invite` refuses an account that has a password with
+`409 user_has_password` and writes nothing; that account resets its password instead.
+This replaces "an invite, which always mints a new link" in "User administration writes
+are platform commands (2026-10-28)" for such an account.
+
+Links signed before the generation existed carry no `lgn` claim and stopped working when
+revision `link_generation_20261107_01` applied.

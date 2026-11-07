@@ -29804,7 +29804,7 @@
     },
     "/api/auth/forgot-password": {
       "post": {
-        "description": "Mail a one-hour, single-use reset link to an account, if there is one.\n\nAnswers ``202 received`` for every well-formed address, known or not, so the form\ncannot enumerate accounts.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured, or when the identity\n        store cannot be read.",
+        "description": "Mail a one-hour, single-use reset link to an account, if there is one.\n\nThe new link retires every earlier invite and reset link of the account. Answers\n``202 received`` for every well-formed address, known or not, so the form cannot\nenumerate accounts.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured, or when the identity\n        store cannot be read or written.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "forgot_password_api_auth_forgot_password_post",
         "requestBody": {
           "content": {
@@ -46902,7 +46902,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Email an account with no password a fresh link to set one, and return that link.\n\nThe new link retires every earlier invite and reset link of the account.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    Refusal: 409 ``user_has_password``; that account resets its password instead.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {

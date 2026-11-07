@@ -22,7 +22,7 @@ from app.kernel.wire import NO_STORE
 from app.schemas.access_requests import InviteIssued
 from app.schemas.delegated_credentials import DelegatedCredentialSummary
 from app.schemas.auth import Principal
-from app.services.access_requests import issue_invite
+from app.services.access_requests import reissue_invite
 from app.services.audit_context import AuditContext
 from app.services.identity_audit import (
     record_invite_issued,
@@ -258,15 +258,15 @@ def invite_user(
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin),
 ) -> InviteIssued:
-    """Email an account a fresh link to set its password, and return that link.
+    """Email an account with no password a fresh link to set one, and return that link.
 
-    Works whether or not the account already has a password. Issuing a new link does
-    not retire an older unused one; setting the password does.
+    The new link retires every earlier invite and reset link of the account.
 
     Raises:
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,
             or ``demo_account`` for the demo account, which must never hold a password.
+        Refusal: 409 ``user_has_password``; that account resets its password instead.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
@@ -278,7 +278,7 @@ def invite_user(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
             )
         _refuse_demo_account(user.email)
-        invite = issue_invite(user)
+        invite = reissue_invite(db, user)
         record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
         return invite_response(invite), invite_email(user, invite)
 

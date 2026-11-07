@@ -1,6 +1,6 @@
 """Self-service password reset tokens, bound to the account's current password for an hour.
 
-These helpers write nothing; the endpoint owns the transaction and error mapping.
+These helpers flush; the endpoint owns the transaction and error mapping.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from app.core.tokens import (
     password_reset_ttl,
 )
 from app.models.domain import User
-from app.services.users import lock_user
+from app.services.users import lock_user, retire_links
 
 
 class InvalidPasswordResetError(Exception):
@@ -36,14 +36,22 @@ class IssuedReset:
 
 
 def issue_password_reset(user: User) -> IssuedReset:
-    """Mint a reset link for an account, bound to its current credential (unset ones included)."""
+    """Mint a reset link bound to the account's link generation and credential, set or not."""
     ttl = password_reset_ttl()
     token = issue_password_reset_token(
         user.id,
         password_fingerprint=short_fingerprint((user.password_hash or "").encode()),
+        link_generation=user.link_generation,
         ttl=ttl,
     )
     return IssuedReset(token=token, expires_at=datetime.now(UTC) + ttl)
+
+
+def reissue_password_reset(db: Session, user: User) -> IssuedReset | None:
+    """Retire the account's earlier links and mint a fresh reset; ``None`` once it is inactive."""
+    if not retire_links(db, user):
+        return None
+    return issue_password_reset(user)
 
 
 def _decode_password_reset(token: str) -> TokenClaims:
@@ -58,7 +66,10 @@ def _validate_password_reset(user: User | None, claims: TokenClaims) -> User:
         raise InvalidPasswordResetError("Reset names no active account")
     if claims.expired:
         raise InvalidPasswordResetError("Reset expired while it waited for the account")
-    if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
+    if (
+        claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode())
+        or claims.link_generation != user.link_generation
+    ):
         raise InvalidPasswordResetError("Reset was already used or superseded")
     return user
 

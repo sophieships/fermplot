@@ -69,10 +69,11 @@ def test_user_admin_write_waiting_on_the_audit_head_is_busy_and_commits_nothing(
 def test_user_admin_write_waits_for_the_target_account_lock(admin_client, mail, monkeypatch, write):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
     targets = commit_targets()
+    target = targets.invitee if write == "invite" else targets.user
     before = identity_state()
 
     with SessionLocal() as holder:
-        holder.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": targets.user})
+        holder.execute(text("SELECT id FROM users WHERE id = :id FOR UPDATE"), {"id": target})
         response = WRITES[write](admin_client, targets)
         holder.rollback()
 

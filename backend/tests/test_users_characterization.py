@@ -117,9 +117,9 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
     user_id = commit_user(password=MEMBER_PASSWORD)
     live, also_live = commit_session(user_id), commit_session(user_id)
     logged_out = commit_session(user_id, revoked_reason="logout")
-    with patch("app.core.mail.send_email", return_value=True):
-        invite_url = operator_client.post(user_path(user_id, "/invite")).json()["invite_url"]
-    token = invite_url.removeprefix(INVITE_PREFIX)
+    with patch("app.core.mail.send_email", return_value=True) as send:
+        operator_client.post("/api/auth/forgot-password", json={"email": "ada@example.com"})
+    token = send.call_args.kwargs["text"].split("reset-password?token=", 1)[1].split()[0]
 
     response = operator_client.patch(user_path(user_id), json={"password": "member-rotated-password"})
 
@@ -129,7 +129,7 @@ def test_password_set_replaces_the_password_and_revokes_live_sessions(operator_c
         also_live: "password_changed",
         logged_out: "logout",
     }
-    assert operator_client.get("/api/auth/invite", params={"token": token}).status_code == 400
+    assert operator_client.get("/api/auth/password-reset", params={"token": token}).status_code == 400
     login = "/api/auth/login"
     assert operator_client.post(
         login, json={"email": "ada@example.com", "password": MEMBER_PASSWORD}
@@ -191,7 +191,7 @@ def _invite_rows() -> int:
 
 
 def test_each_invite_is_committed_before_its_email_is_sent(operator_client):
-    user_id = commit_user(password=MEMBER_PASSWORD)
+    user_id = commit_user()
     seen_committed = []
 
     def send(**kwargs) -> bool:
@@ -204,7 +204,7 @@ def test_each_invite_is_committed_before_its_email_is_sent(operator_client):
 
     assert first.status_code == second.status_code == 200, first.text
     assert first.json()["invite_url"].startswith(INVITE_PREFIX)
-    token = first.json()["invite_url"].removeprefix(INVITE_PREFIX)
+    token = second.json()["invite_url"].removeprefix(INVITE_PREFIX)
     assert operator_client.get("/api/auth/invite", params={"token": token}).status_code == 200
     assert seen_committed == [("ada@example.com", 1), ("ada@example.com", 2)]
     invites = [row for row in user_audit_rows() if row.after_json.get("event") == "invite_issued"]
