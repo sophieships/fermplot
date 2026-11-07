@@ -20,7 +20,7 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
   const { scopeKey } = useCurrentUser();
   const query = useQuery({
     queryKey: runKeys.ingestions(scopeKey, runId),
-    queryFn: ({ signal }) => ingestionsAPI.listForRun(runId, { signal }),
+    queryFn: ({ signal }) => ingestionsAPI.listForRun(runId, {}, { signal }),
     retry: false,
     refetchInterval: ({ state }) => {
       if (activeJob(state.data) === null) return false;

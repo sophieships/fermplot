@@ -21,6 +21,8 @@ export const runKeys = {
   ingestions: (scopeKey: string, runId: string) => ['run-ingestions', scopeKey, runId] as const,
   curationJob: (scopeKey: string, jobId: string | null) =>
     ['curation-job', scopeKey, jobId] as const,
+  openReversal: (scopeKey: string, runId: string) =>
+    ['curation-open-reversal', scopeKey, runId] as const,
   curationActions: (scopeKey: string, runId: string, historyOffset: number) =>
     ['curation-actions', scopeKey, runId, historyOffset] as const,
   curationMetrics: (scopeKey: string, runId: string) =>

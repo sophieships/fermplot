@@ -1,7 +1,7 @@
 'use client';
 
-import { skipToken, useQuery } from '@tanstack/react-query';
-import { useEffect, useRef } from 'react';
+import { skipToken, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, useState } from 'react';
 import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
@@ -51,4 +51,34 @@ export function useCurationJob(
   }, [finished, jobId, refusal]);
 
   return jobId !== null && finished === null && refusal === null;
+}
+
+const OPEN_JOB_STATUSES = ['pending', 'running'] as const;
+
+export function useReversalJob(runId: string, onSettled: (outcome: CurationJobOutcome) => void) {
+  const { scopeKey } = useCurrentUser();
+  const queryClient = useQueryClient();
+  const [started, setStarted] = useState<string | null>(null);
+  const openKey = runKeys.openReversal(scopeKey, runId);
+  const open = useQuery({
+    queryKey: openKey,
+    queryFn: async ({ signal }) =>
+      (
+        await ingestionsAPI.listForRun(
+          runId,
+          { kind: 'reverse_remap', status: OPEN_JOB_STATUSES },
+          { signal }
+        )
+      ).jobs[0]?.id ?? null,
+    // Read once per mount; a refetch that lands after the job ends would skip its settlement.
+    staleTime: Infinity,
+    gcTime: 0,
+    retry: false,
+  });
+  const active = useCurationJob(started ?? open.data ?? null, (outcome) => {
+    setStarted(null);
+    queryClient.setQueryData(openKey, null);
+    onSettled(outcome);
+  });
+  return { active, busy: active || open.isPending, track: setStarted };
 }

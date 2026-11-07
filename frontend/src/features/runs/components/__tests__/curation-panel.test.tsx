@@ -32,7 +32,7 @@ vi.mock('@/lib/api/endpoints/curation', () => ({
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/curation')>);
 vi.mock('@/lib/api/endpoints/ingestions', () => ({
-  ingestionsAPI: { get: vi.fn() },
+  ingestionsAPI: { get: vi.fn(), listForRun: vi.fn(async () => ({ run_id: '', jobs: [] })) },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/ingestions')>);
 
 import { curationAPI } from '@/lib/api/endpoints/curation';
