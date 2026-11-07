@@ -47,9 +47,8 @@ always works and returns `204`.
 only the family's current refresh token is accepted, and presenting a rotated-away token
 revokes the whole family. Any refusal is `401 {"code": "invalid_refresh_token"}` and
 clears both cookies. `/logout` clears the cookies and revokes the family its refresh cookie
-names. Access tokens stay stateless for their TTL; to cut an account off at once,
-`PATCH /api/users/{id}` with `is_active: false`, which principal resolution re-reads on
-every request and which also revokes the account's sessions.
+names. Every request re-reads the family its access token names: once that family is
+revoked or past its refresh window, the token gets the `401` an expired one gets.
 
 ### Demo session
 

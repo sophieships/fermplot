@@ -3,10 +3,12 @@
 import logging
 import os
 from collections.abc import Callable
+from datetime import timedelta
 from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Depends, Header, HTTPException, Request, status
+from sqlalchemy import ColumnElement, and_, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -15,7 +17,7 @@ from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
-from app.core.tokens import InvalidToken, TokenType, decode_token
+from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
@@ -27,6 +29,7 @@ from app.models.domain import (
     ServicePrincipalRole,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -42,6 +45,8 @@ JWT_ACCESS_COOKIE = "fermplot_access"
 JWT_CHALLENGE = {"WWW-Authenticate": "Bearer"}
 MISSING_SESSION_TOKEN_DETAIL = "Missing session token"
 INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
+# Long enough for two tabs racing the same refresh; short enough that a replayed copy is useless.
+ROTATION_GRACE = timedelta(seconds=60)
 
 
 class InactiveServicePrincipalError(Exception):
@@ -86,6 +91,36 @@ def _load_token_user(db: Session, user_id: UUID) -> User | None:
     if user is not None and not user.is_active:
         raise InactiveUserError(f"User {user.id} is inactive")
     return user
+
+
+def session_live() -> ColumnElement[bool]:
+    """Return the one predicate, on the database clock, that a ``user_sessions`` row is live.
+
+    A family is live until it is revoked or its newest refresh token has expired. The grace
+    re-signs the current token without moving ``last_rotated_at``, so that token expires up
+    to ``ROTATION_GRACE`` after ``last_rotated_at`` plus the refresh lifetime.
+    """
+    return and_(
+        UserSession.revoked_at.is_(None),
+        UserSession.last_rotated_at > func.now() - (refresh_ttl() + ROTATION_GRACE),
+    )
+
+
+def session_is_live(
+    db: Session, session_id: UUID | None, user_id: UUID, *, share_lock: bool = False
+) -> bool:
+    """Return whether ``session_id`` is a live family of ``user_id``.
+
+    ``share_lock`` holds the row until the transaction ends, so a revocation waits for it.
+    """
+    if session_id is None:
+        return False
+    query = db.query(session_live()).filter(
+        UserSession.id == session_id, UserSession.user_id == user_id
+    )
+    if share_lock:
+        query = query.with_for_update(read=True)
+    return bool(query.scalar())
 
 
 def _resolve_dev_persona(db: Session, request: Request) -> Principal:
@@ -463,6 +498,20 @@ def require_auth(
             logger.warning(
                 "Authentication failed: session token names unknown user %s from %s",
                 claims.subject,
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=INVALID_SESSION_TOKEN_DETAIL,
+                headers=JWT_CHALLENGE,
+            )
+        with identity_read("Failed to read session %s", claims.session_id):
+            live = session_is_live(db, claims.session_id, user.id)
+        if not live:
+            logger.warning(
+                "Authentication failed: session %s of user %s is not live, from %s",
+                claims.session_id,
+                user.id,
                 _request_client_host(request),
             )
             raise HTTPException(

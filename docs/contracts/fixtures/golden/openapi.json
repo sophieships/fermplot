@@ -29882,7 +29882,7 @@
     },
     "/api/auth/logout": {
       "post": {
-        "description": "Clear both session cookies and revoke the refresh-token family behind them.\n\nSucceeds whether or not the caller held a session, in every ``AUTH_MODE``: reporting\nnothing-to-clear would leak session state to an unauthenticated caller. Access tokens\nalready issued stay valid until they expire; deactivate the account to cut it off.",
+        "description": "Clear both session cookies and revoke the refresh-token family behind them.\n\nSucceeds whether or not the caller held a session, in every ``AUTH_MODE``: reporting\nnothing-to-clear would leak session state to an unauthenticated caller.",
         "operationId": "logout_api_auth_logout_post",
         "responses": {
           "204": {

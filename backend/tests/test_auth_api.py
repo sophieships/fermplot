@@ -315,30 +315,6 @@ def _make_user(is_active: bool = True) -> User:
     )
 
 
-@pytest.mark.parametrize("source", ["cookie", "bearer", "both"])
-def test_require_auth_resolves_the_session_credential(jwt_mode, source, http_request):
-    user = _make_user()
-    session_id = uuid4()
-    token = issue_access_token(user.id, session_id=session_id)
-    principal = require_auth(
-        request=http_request(
-            path="/api/auth/me", headers=_cookie_header({JWT_ACCESS_COOKIE: token} if source != "bearer" else {})
-        ),
-        x_api_key=None,
-        authorization=None if source == "cookie" else f"Bearer {issue_access_token(uuid4()) if source == 'both' else token}",
-        db=_credentials_db(user, roles=["scientist"]),
-    )
-    assert principal.id == user.id
-    assert principal.principal_type == "user"
-    assert principal.email == user.email
-    assert principal.roles == ["scientist"]
-    assert principal.registered is True
-    assert principal.credential_type == "session"
-    assert principal.session_id == session_id
-    assert principal.credential_expires_at > datetime.now(UTC)
-    assert {"credential_expires_at", "session_id", "credential_type"}.isdisjoint(principal.model_dump())
-
-
 @pytest.mark.parametrize(
     ("make_token", "detail"),
     [

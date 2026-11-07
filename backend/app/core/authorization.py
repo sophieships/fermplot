@@ -9,7 +9,7 @@ from uuid import UUID
 from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
-from app.core.auth import require_auth, resolve_workspace_context
+from app.core.auth import require_auth, resolve_workspace_context, session_is_live
 from app.core.delegated_credentials import database_now, restrict_delegated_resources
 from app.db.database import get_db
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
@@ -127,7 +127,7 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
 def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
     """Share-lock the live identity, then its session or delegated credential row."""
     from app.core.auth_config import AuthMode, get_auth_mode
-    from app.models.domain import DelegatedCredential, ServicePrincipal, User, UserSession
+    from app.models.domain import DelegatedCredential, ServicePrincipal, User
 
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
@@ -142,18 +142,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
     if principal.credential_type == "session":
         if principal.principal_type != "user" or principal.session_id is None:
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-        session = (
-            db.query(UserSession)
-            .filter(UserSession.id == principal.session_id)
-            .populate_existing()
-            .with_for_update(read=True)
-            .first()
-        )
-        if (
-            session is None
-            or session.user_id != principal.id
-            or session.revoked_at is not None
-        ):
+        if not session_is_live(db, principal.session_id, principal.id, share_lock=True):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
         assert_command_credential_current(principal)
     elif principal.credential_type == "api_key":

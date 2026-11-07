@@ -171,8 +171,7 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     """Clear both session cookies and revoke the refresh-token family behind them.
 
     Succeeds whether or not the caller held a session, in every ``AUTH_MODE``: reporting
-    nothing-to-clear would leak session state to an unauthenticated caller. Access tokens
-    already issued stay valid until they expire; deactivate the account to cut it off.
+    nothing-to-clear would leak session state to an unauthenticated caller.
     """
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookies(response)

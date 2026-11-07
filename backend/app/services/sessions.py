@@ -12,10 +12,11 @@ import logging
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, or_, select
+from sqlalchemy import and_, delete, not_, or_, select
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
+from app.core.auth import ROTATION_GRACE, session_live
 from app.core.clock import utc_now
 from app.core.demo_access import (
     DemoAccountUnsafeError,
@@ -30,14 +31,10 @@ from app.core.tokens import (
     access_ttl,
     decode_token,
     issue_refresh_token,
-    refresh_ttl,
 )
 from app.models.domain import User, UserSession
 
 logger = logging.getLogger(__name__)
-
-# Long enough for two tabs racing the same refresh; short enough that a replayed copy is useless.
-ROTATION_GRACE = timedelta(seconds=60)
 
 MAX_USER_AGENT_LENGTH = 255
 MAX_IP_LENGTH = 45
@@ -63,7 +60,7 @@ class SessionRevokedError(SessionError):
 
 
 class SessionExpiredError(SessionError):
-    """The refresh token expired while its family's row lock was awaited."""
+    """The refresh token, or the family's refresh window, ran out."""
 
 
 class SessionLifetimeExceededError(SessionError):
@@ -138,14 +135,22 @@ def rotate_session(
 
     Raises:
         SessionUnknownError: If no row matches ``claims.session_id`` and subject.
-        SessionExpiredError: If the token expired before the family's row was locked.
+        SessionExpiredError: If the token expired before the family's row was locked,
+            or the family is past its refresh window.
         SessionRevokedError: If the family was already revoked.
         SessionLifetimeExceededError: If the family is older than ``max_age``; the
             family is revoked before this is raised.
         SessionReuseError: If the ``jti`` is neither current nor inside the
             grace; the family is revoked before this is raised.
     """
-    session = _load_session(db, claims.session_id) if claims.session_id else None
+    row = (
+        db.query(UserSession, session_live())
+        .filter(UserSession.id == claims.session_id)
+        .populate_existing()
+        .with_for_update()
+        .first()
+    )
+    session, live = row if row is not None else (None, False)
     if session is None or session.user_id != claims.subject:
         raise SessionUnknownError(f"Refresh token names unknown session {claims.session_id}")
     if claims.expired:
@@ -154,6 +159,8 @@ def rotate_session(
         raise SessionRevokedError(
             f"Session {session.id} was revoked ({session.revoked_reason})"
         )
+    if not live:
+        raise SessionExpiredError(f"Session {session.id} outlived its refresh window")
     if max_age is not None and utc_now() - session.created_at > max_age:
         session.revoked_at = utc_now()
         session.revoked_reason = REASON_LIFETIME_EXCEEDED
@@ -215,7 +222,7 @@ def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> 
 
 
 def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
-    """Return the account whose unrevoked session this refresh cookie names, if any."""
+    """Return the account whose live session this refresh cookie names, if any."""
     claims = session_from_refresh_cookie(raw_token)
     if claims is None or claims.session_id is None:
         return None
@@ -224,7 +231,7 @@ def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
         .filter(
             UserSession.id == claims.session_id,
             UserSession.user_id == claims.subject,
-            UserSession.revoked_at.is_(None),
+            session_live(),
         )
         .scalar()
     )
@@ -243,16 +250,11 @@ def session_from_refresh_cookie(raw_token: str | None) -> TokenClaims | None:
 def purge_dead_sessions(db: Session) -> int:
     """Delete session families no token can use any more; return how many were deleted.
 
-    A family is dead once revoked, once its newest refresh token has expired, or, for
-    the demo account, once it is older than the demo cap plus one access token's life.
-    The grace re-signs the current token without moving ``last_rotated_at``, so expiry
-    is measured from ``last_rotated_at`` plus ``ROTATION_GRACE``.
+    A family is dead once it is no longer live or, for the demo account, once it is
+    older than the demo cap plus one access token's life.
     """
     now = utc_now()
-    dead = or_(
-        UserSession.revoked_at.is_not(None),
-        UserSession.last_rotated_at < now - refresh_ttl() - ROTATION_GRACE,
-    )
+    dead = not_(session_live())
     try:
         demo_email = demo_user_email()
     except DemoAccountUnsafeError as exc:
