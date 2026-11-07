@@ -664,3 +664,27 @@ the command's own writes. Those commit: an administrator who sets their own pass
 revokes their own session in the same change. Deferred work publishes in a later
 transaction, so it rechecks the session family, under the same share lock, before it
 publishes.
+
+## Host proof of a dead PID namespace (2026-11-07)
+
+This amends "Runtime recreate keeps the PID namespace". Attempts claimed in a PID
+namespace that no longer exists are released on evidence read from the host, the only
+place that sees every process. A PID namespace exists while a process lives in it or a
+reference such as an `nsfs` bind mount holds it, and no process can enter it once its
+init has exited.
+
+`make release-pid-namespace PID_NAMESPACE_INODE=N` runs as root in the host's initial PID
+namespace and refuses anywhere else. It is exit evidence for namespace `N` on the current
+boot when no host process's `/proc/<pid>/ns/pid` names `N`, no `/proc/<pid>/mountinfo`
+has an `nsfs` mount of `pid:[N]`, and every process could be read. Any reference, or any
+process it cannot read, refuses with the inode and the reason. With that evidence the
+recorded children and supervisors have exited, so each unreleased response, preview and
+artifact attempt recorded under `N` and the current boot is finalised as `supervisor_lost`
+through the finalisers the watchdog uses, with exit confirmed. Release still requires the
+registered backend confirmed absent; one that is not stays occupied until a rerun confirms
+it. An attempt that had already finished keeps its own terminal reason. A rerun with
+nothing left releases nothing.
+
+An inode names a namespace only within one boot, so the command never touches an attempt
+from another boot, and a different boot id is still not evidence. `stuck_states` prints
+this command for each other PID namespace on the live boot.

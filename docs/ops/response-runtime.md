@@ -118,9 +118,28 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 `make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'` runs the same
 report from an operator checkout ([Stuck states](retained-storage.md#stuck-states)). They
 are its `contained_attempt` rows. Each listed attempt still holds its workspace slot, and an artifact or preview
-attempt its preparation admission. No command releases them yet; that needs the old
-namespace's absence proven on the host, which is tracked separately. Do not edit the
-rows by hand.
+attempt its preparation admission. Do not edit the rows by hand.
+
+For each other PID namespace on the live boot, the report's `release_commands` names the
+host command that releases it. Run it on the Docker host, from an operator checkout with
+`DATABASE_URL` set, as root:
+
+```sh
+sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" \
+  make release-pid-namespace PID_NAMESPACE_INODE=N
+```
+
+`python -m app.workers.pid_namespace_release` refuses unless it runs as root in the host's
+own PID namespace, since only there does `/proc` show every process. It then reads every
+process's `/proc/<pid>/ns/pid` and `/proc/<pid>/mountinfo`, and refuses, naming the inode
+and each reference, while a process lives in the namespace, an `nsfs` mount bind-mounts
+`pid:[N]`, or a process cannot be read. With no reference left it finalises each
+unreleased response, preview and artifact attempt recorded under that inode on the
+current boot as `supervisor_lost`, through the watchdog's finalisers, after terminating
+any registered backend. It prints one line per released attempt. An attempt whose backend
+it could not confirm absent stays occupied and is printed as
+`retained_backend_unconfirmed`, and the command exits 1; run it again. A second run with
+nothing left releases nothing. Attempts from another boot are not touched.
 
 ## Verifying containment
 
@@ -140,6 +159,12 @@ to signal a recycled PID, foreign-host attempts left alone, release of a killed
 runtime's attempt by a new runtime in the same namespace, a second runtime leaving a live
 runtime's attempt alone, a zombie supervisor counting as exited, backend cancellation of a
 long SQL statement and same-volume admission with a mismatched-device refusal.
+
+`make ci-export-containment` also runs `tests/test_pid_namespace_release_linux.py`: the
+export seccomp profile allows the unprivileged user namespace it needs to start a process
+in a new PID namespace. It records an attempt under that namespace's inode and shows the
+release refusing while the process lives and releasing the attempt after it exits.
+Elsewhere the test skips without that capability.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands
 in Linux containers sharing the `/app/storage` parent; macOS processes must not share a
