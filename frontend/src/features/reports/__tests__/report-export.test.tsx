@@ -184,7 +184,7 @@ it('stops polling on a client error and lets a new export be requested', async (
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
 });
 
-it('gives up after ten failed reads in a row, keeps the last state, and retries on request', async () => {
+it('gives up after ten failed reads in a row, keeps the last state and the request locked, and retries on request', async () => {
   vi.mocked(reportExportsAPI.get)
     .mockResolvedValueOnce(exportRead('running'))
     .mockRejectedValue(new APIError(503, 'Unavailable', {}));
@@ -193,6 +193,7 @@ it('gives up after ten failed reads in a row, keeps the last state, and retries 
   await advance(200000);
   expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
   expect(screen.getByText('Export running.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(11);
   await advance(600000);
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(11);
@@ -203,9 +204,12 @@ it('gives up after ten failed reads in a row, keeps the last state, and retries 
   await userEvent
     .setup({ advanceTimers: vi.advanceTimersByTime })
     .click(screen.getByRole('button', { name: 'Retry status' }));
+  expect(await screen.findByText('Export running.')).toBeInTheDocument();
+  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
   await advance(2000);
   expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
-  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(13);
 });
 
