@@ -643,3 +643,17 @@ identity, and expiry of the admission deletes that preview row so the record mat
 nothing. Admission counts and preparation expiry use this predicate. The watchdog
 recovers every claimed attempt not yet released, the condition the predicate is built on,
 so every attempt admission counts as held is one the watchdog recovers.
+
+## Deferred work lives with its session (2026-11-07)
+
+This amends the signed-expiry recheck. Deferred work started from a browser session
+stores the session family's id in its credential snapshot. Before publication, and at the
+commit of every command, a session credential is current while that family is live: not
+revoked and inside its refresh window, read on the database clock through the one
+session-liveness predicate. The access token's own expiry no longer gates publication. A
+job queued a minute before its access token expires publishes once the browser has
+refreshed, and a sign-out, password change, reuse detection or deactivation before
+publication refuses it as revoked authority: `authority_revoked` for response jobs and
+screening imports, `authorization_revoked` for artifact and export requests. An API key is
+still matched against its live hash, and a delegated credential is still checked against
+its own expiry.
