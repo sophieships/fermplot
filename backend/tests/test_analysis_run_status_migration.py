@@ -10,7 +10,7 @@ from tests.migration_fixtures import migrated_engine as migrated_engine
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "access_pending_20261107_01"
+PREVIOUS_REVISION = "link_generation_20261107_01"
 STATUS_REVISION = "analysis_status_20261107_01"
 
 _INSERT = (

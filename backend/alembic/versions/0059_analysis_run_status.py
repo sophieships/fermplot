@@ -5,14 +5,14 @@
 upgrade.
 
 Revision ID: analysis_status_20261107_01
-Revises: access_pending_20261107_01
+Revises: link_generation_20261107_01
 Create Date: 2026-11-07
 """
 
 from alembic import op
 
 revision = "analysis_status_20261107_01"
-down_revision = "access_pending_20261107_01"
+down_revision = "link_generation_20261107_01"
 branch_labels = None
 depends_on = None
 
