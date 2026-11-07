@@ -34,7 +34,7 @@ def revocation(kind: str, actor: Principal):
         "deactivated": update(identity).where(identity.id == actor.id).values(is_active=False),
         "session_revoked": update(UserSession)
         .where(UserSession.id == actor.session_id)
-        .values(revoked_at=datetime.now(timezone.utc)),
+        .values(revoked_at=datetime.now(timezone.utc), revoked_reason="logout"),
         "grant_removed": delete(grant).where(grant_owner == actor.id),
         "key_rotated": update(ServicePrincipal)
         .where(ServicePrincipal.id == actor.id)

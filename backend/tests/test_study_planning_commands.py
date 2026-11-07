@@ -44,6 +44,7 @@ from app.services.command_receipts import CommandBusyError, CommandRequest
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 
+from tests.factories.users import revoke_family
 from tests.planning_fixtures import (
     planning as planning,
     _create,
@@ -230,7 +231,7 @@ def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation,
                 db.query(Role.id).filter(Role.name == "viewer").scalar()
             )
         elif revocation == "session":
-            db.get(UserSession, session_id).revoked_at = datetime.now(timezone.utc)
+            revoke_family(db, session_id)
         elif revocation == "expired":
             actor.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
         else:
@@ -501,7 +502,8 @@ def test_history_cannot_reference_another_experiment_receipt(planning):
         "UPDATE workspaces SET status = 'archived' WHERE id = :workspace",
         "UPDATE users SET is_active = false WHERE id = :actor",
         "UPDATE workspace_memberships SET is_active = false WHERE id = :membership",
-        "UPDATE user_sessions SET revoked_at = clock_timestamp() WHERE id = :session",
+        "UPDATE user_sessions SET revoked_at = clock_timestamp(), revoked_reason = 'logout' "
+        "WHERE id = :session",
     ],
 )
 def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):

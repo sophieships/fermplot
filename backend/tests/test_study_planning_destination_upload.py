@@ -46,6 +46,7 @@ from app.services.retained_storage import reconcile_upload_reservations
 from app.services.upload_destination import UploadDestinationError
 from app.workers.ingestion import IngestionWorker
 
+from tests.factories.users import revoke_family
 from tests.planning_fixtures import (
     planning as planning,
     _counts,
@@ -275,7 +276,7 @@ def test_destination_upload_rechecks_original_credential(
             db.commit()
     elif credential == "revoked_session":
         with Session(engine) as db:
-            db.get(UserSession, actor.session_id).revoked_at = datetime.now(timezone.utc)
+            revoke_family(db, actor.session_id)
             db.commit()
     else:
         original_run = IngestionPipeline.run
