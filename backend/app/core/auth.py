@@ -22,7 +22,6 @@ from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
-from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.models.domain import (
     Role,
     ServicePrincipal,
@@ -529,12 +528,3 @@ def require_auth(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"Unknown auth mode: {auth_mode}",
     )
-
-
-def get_principal_context(
-    x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
-    principal: Principal = Depends(require_auth),
-    db: Session = Depends(get_db),
-) -> Principal:
-    """Return an authenticated principal with validated workspace context."""
-    return resolve_workspace_context(db, principal, x_workspace_id)

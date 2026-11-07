@@ -23,8 +23,9 @@ from app.api.session_cookies import (
     require_session_mode,
     signed_in,
 )
-from app.core.auth import InactiveUserError, get_principal_context
+from app.core.auth import InactiveUserError
 from app.core.auth_config import AuthMode, get_auth_mode
+from app.core.authorization import get_authorization_context
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     DemoNotConfiguredError,
@@ -89,7 +90,7 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
     request: Request,
-    current_principal: Principal = Depends(get_principal_context),
+    current_principal: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> Principal:
     """Return the resolved principal for the current request."""
