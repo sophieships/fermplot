@@ -1,10 +1,8 @@
 """Authentication dependencies with principal resolution support."""
 
-import hmac
 import logging
 import os
 from collections.abc import Callable
-from enum import Enum
 from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -12,6 +10,7 @@ from fastapi import Depends, Header, HTTPException, Request, status
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
@@ -45,55 +44,12 @@ MISSING_SESSION_TOKEN_DETAIL = "Missing session token"
 INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
 
 
-class AuthMode(str, Enum):
-    """Supported authentication modes."""
-
-    API_KEY = "api_key"
-    JWT = "jwt"
-    DISABLED = "disabled"
-
-
 class InactiveServicePrincipalError(Exception):
     """Raised when a matched service principal has been deactivated."""
 
 
 class InactiveUserError(Exception):
     """Raised when a session token names a user who has been deactivated."""
-
-
-def get_auth_mode() -> AuthMode:
-    """Get the current authentication mode from environment.
-
-    Raises:
-        RuntimeError: If AUTH_MODE=disabled when ENV is not development.
-        RuntimeError: If AUTH_MODE is not one of the supported values.
-    """
-    mode = os.getenv("AUTH_MODE", "api_key")
-    env = os.getenv("ENV", "production")
-
-    if mode == "disabled" and env != "development":
-        raise RuntimeError("AUTH_MODE=disabled only allowed when ENV=development")
-
-    try:
-        return AuthMode(mode)
-    except ValueError as exc:
-        valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
-        raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
-
-
-def _verify_api_key(api_key: str) -> bool:
-    """Verify API key against stored hash."""
-    expected_hash = os.getenv("API_KEY_HASH")
-    if not expected_hash:
-        if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
-            logger.error(
-                "API_KEY_HASH is not configured while AUTH_MODE=api_key; "
-                "rejecting API key authentication"
-            )
-        return False
-
-    key_hash = sha256_hex(api_key.encode())
-    return hmac.compare_digest(key_hash, expected_hash)
 
 
 def _extract_api_key(
@@ -440,7 +396,7 @@ def require_auth(
                 headers={"WWW-Authenticate": "X-API-Key"},
             )
 
-        if not _verify_api_key(api_key):
+        if not verify_api_key(api_key):
             logger.warning(
                 "Authentication failed: invalid API key from %s",
                 _request_client_host(request),

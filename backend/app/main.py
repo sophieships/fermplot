@@ -60,7 +60,7 @@ from app.api.endpoints import (
 )
 from app.api.refusals import refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
-from app.core.auth import get_auth_mode
+from app.core.auth_config import get_auth_mode
 from app.core.capabilities import configured_capabilities
 from app.core.delegated_policy import enforce_delegated_policy
 from app.core.performance import PerformanceTimingMiddleware, performance_timing_enabled

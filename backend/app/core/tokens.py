@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import jwt
 
+from app.core.auth_config import AuthMode
 from app.core.env import env_int
 
 ALGORITHM = "HS256"
@@ -279,8 +280,7 @@ def decode_token(raw: str, expected_type: TokenType) -> TokenClaims:
 
 
 # Fail at start-up, not on the first sign-in, when the token configuration cannot work.
-# AuthMode lives in app.core.auth, which imports this module, so the mode is a literal.
-if os.getenv("AUTH_MODE") == "jwt":
+if os.getenv("AUTH_MODE") == AuthMode.JWT:
     _secret()
     access_ttl()
     refresh_ttl()

@@ -13,11 +13,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import (
     JWT_ACCESS_COOKIE,
     JWT_CHALLENGE,
-    AuthMode,
     _resolve_user_principal,
-    get_auth_mode,
     resolve_workspace_context,
 )
+from app.core.auth_config import AuthMode, get_auth_mode
 from app.core.identity_reads import identity_read
 from app.core.tokens import access_ttl, issue_access_token, refresh_ttl
 from app.models.domain import User

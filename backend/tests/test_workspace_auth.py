@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import (
     JWT_ACCESS_COOKIE,
     _resolve_disabled_principal,
-    get_auth_mode,
     require_auth,
     resolve_workspace_context,
 )
+from app.core.auth_config import get_auth_mode
 from app.core.tokens import issue_access_token
 from app.db.seeds.runner import _require_seed_identity, seed_development
 from app.db.seeds.workspaces import (

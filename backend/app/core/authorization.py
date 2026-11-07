@@ -126,7 +126,7 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
 
 def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
     """Share-lock the live identity, then its session or delegated credential row."""
-    from app.core.auth import AuthMode, get_auth_mode
+    from app.core.auth_config import AuthMode, get_auth_mode
     from app.models.domain import DelegatedCredential, ServicePrincipal, User, UserSession
 
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
