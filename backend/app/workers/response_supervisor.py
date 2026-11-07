@@ -162,7 +162,7 @@ class ResponseSupervisor:
                 report, refusal = self._gate_and_monitor(process, handle, claimed)
         except BrokenPipeError:
             refusal = "child_start_failed"
-        except Exception:
+        except BaseException:
             logger.exception("Supervisor failed during attempt %s", claimed.attempt_id)
             refusal = "supervisor_lost"
             raise
