@@ -795,3 +795,59 @@ the audit event `<job>:<attempt>:failed`. The action records the requester in
 `job.actor`, not the worker. This supersedes the "Synchronous remap retry amendment
 (2026-09-05)": the caller now received a queued receipt, and the job's status reports
 the failure. See the queued remap and reversal amendment in `measurement-rw.md`.
+
+## Declared job and upload moves amendment (2026-11-07)
+
+Decided for issue #1753 under ADR-0010. `INGESTION_JOB` and `UPLOADED_FILE` in
+`core/ingestion_status.py` declare every status move an ingestion job and an uploaded
+file make. A guard trigger on each table refuses any other pair when the status changes,
+and an ORM write of one fails before flush. Existing rows are not judged, and
+`trg_ingestion_jobs_lease_requires_running` still judges the lease at commit.
+
+An ingestion job moves only along these pairs:
+
+| From | To | Writer |
+| --- | --- | --- |
+| `pending`, `failed` | `running` | worker claim |
+| `running` | `completed`, `failed` | pipeline |
+| `running` | `superseded` | pipeline, deduplicating an automatic job |
+| `running`, `failed` | `pending` | worker, for an automatic retry |
+| `running`, `failed` | `dead_letter` | worker |
+| `failed`, `dead_letter` | `pending` | operator retry |
+| `completed`, `failed`, `dead_letter` | `superseded` | canonical replacement |
+
+`superseded` has no exit. An uploaded file moves from `processing` to `completed` or
+`failed`, from `failed` to `completed` when a later attempt curates rows, and from
+`failed` back to `processing` on an operator retry. A `completed` upload never becomes
+`failed` or `processing`.
+
+This amends "Replay and visibility": canonical replacement supersedes only the source's
+jobs in `completed`, `failed` or `dead_letter`, and clears their `error_message`,
+`error_detail`, `failure_kind` and `terminal_failure` together. A job already
+`superseded` is left as it is.
+
+This amends "Retry and terminal states". An operator retry marks the job's worker payload
+as an operator retry, and the job runs. The deduplication that supersedes a job when its
+source already has a `completed` job applies only to automatic jobs. When an operator
+retries an ingest or assay job whose source has a `completed` job, the attempt runs as a
+reprocess: it replaces that canonical generation instead of publishing a second one
+beside it. The retry also returns a `failed` upload to `processing` and drops its
+recorded cause in the same transaction, because the upload's status follows the job. An
+upload in `completed` stays there.
+
+This amends "The upload status rule": the empty-ingestion demotion writes `failed` only
+on an upload still in `processing`.
+
+The attempt ceiling is decided in one place: a job is exhausted once its attempts reach
+the lower of its own `max_attempts` and the ceiling of the policy that applies. The claim
+uses the ingestion family's ceiling, a recorded failure its code's policy, and the lease
+reaper the policy of `attempt_lease_expired`. Before this, the claim and the reaper used
+the job's `max_attempts` alone.
+
+`make stuck-states` lists an ingestion job past its deadline when it is `running` with a
+lease that expired more than one lease length ago, or `pending` and claimable more than
+one lease length after its `available_at`. It lists a job whose owner is absent when it
+is `running` with no lease, or `pending` and never claimable because it carries
+`terminal_failure` or has used its attempts. It lists an upload whose owner is absent
+when it is `processing` and no `pending` or `running` job exists for its source. A
+`failed` upload and a `dead_letter` job wait for a person and have no deadline.
