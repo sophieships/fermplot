@@ -6,7 +6,6 @@ release requires verified child exit and absence of its registered scientific ba
 
 from __future__ import annotations
 
-import os
 import threading
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -49,7 +48,7 @@ from app.workers.attempt_updates import (
     register_attempt_backend,
     update_unfinished_attempt,
 )
-from app.workers.process_identity import HostIdentity, process_start_ticks
+from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
 from app.workers.response_run import response_run_state
 
 _POLICY = FAMILY_POLICIES["response"]
@@ -647,5 +646,13 @@ def publish_job_outcome(
 
 
 def supervisor_alive(pid: int, start_ticks: int) -> bool:
-    """Return whether the claiming supervisor process still exists on this host."""
-    return process_start_ticks(pid) == start_ticks and os.path.exists(f"/proc/{pid}")
+    """Return whether the claiming supervisor is still running; a zombie has exited."""
+    if process_start_ticks(pid) != start_ticks:
+        return False
+    handle = ChildHandle.open(pid, start_ticks)
+    if handle is None:
+        return False
+    try:
+        return not handle.wait_exit(0)
+    finally:
+        handle.close()
