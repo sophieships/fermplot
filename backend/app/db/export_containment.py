@@ -4,6 +4,8 @@ The suite needs the dedicated export image (Node, the bundled renderer, Chromium
 under the seccomp profile, memory ceiling and private temp volume the deployment gives the
 worker, so it runs here and never in the backend image or natively. Each invocation owns a
 UUID-named image and container; database work uses the explicitly guarded test target.
+The profile allows unprivileged namespaces, so the Linux test of the host PID namespace
+proof runs here too, and fails rather than skips without one.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ RENDER_ROOT = Path("/opt/fermplot-export")
 MEMORY_LIMIT = "1g"
 TEMP_SIZE = "256m"
 TEST_MODULE = "tests/test_export_containment.py"
+PID_NAMESPACE_MODULE = "tests/test_pid_namespace_release_linux.py"
 
 
 def run_container(environ: Mapping[str, str]) -> int:
@@ -111,9 +114,10 @@ def run_inside() -> int:
     return run_guarded(
         [
             sys.executable, "-m", "pytest", "-n", "1", "--durations=0",
-            TEST_MODULE, "-m", "integration and export_containment",
+            TEST_MODULE, PID_NAMESPACE_MODULE, "-m", "integration",
         ],
         config,
+        environ={**os.environ, "PID_NAMESPACE_REQUIRED": "1"},
     )
 
 
