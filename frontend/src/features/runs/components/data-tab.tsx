@@ -465,14 +465,27 @@ export function DataTab({
             title={unavailable.length > 0 ? 'No plottable metrics selected' : 'No metrics selected'}
             data-testid="no-metrics-empty-state"
           />
-        ) : domain === null && ingestion ? (
+        ) : domain === null && ingestion.job ? (
           <EmptyState
             className="rounded-lg border border-dashed bg-card"
             icon={IconLoader2}
             title="Processing upload"
             data-testid="run-data-processing-state"
           >
-            <StatusMetaBadge meta={processStatusMeta(ingestion.status)} />
+            <StatusMetaBadge meta={processStatusMeta(ingestion.job.status)} />
+            {ingestion.unreadable && (
+              <div role="alert" className="mt-3 space-y-2 text-sm">
+                <p>Upload status could not be read.</p>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={ingestion.rechecking}
+                  onClick={ingestion.recheck}
+                >
+                  {ingestion.rechecking ? 'Checking status…' : 'Retry status'}
+                </Button>
+              </div>
+            )}
           </EmptyState>
         ) : domain === null ? (
           <RunDataEmptyState runId={runId} hasVariables={data.variables.length > 0} />

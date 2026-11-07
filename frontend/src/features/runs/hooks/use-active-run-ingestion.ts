@@ -2,7 +2,7 @@
 
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef } from 'react';
-import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
+import { boundedStatusRetry, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
 import type { RunIngestionHistoryResponse } from '@/lib/validation/ingestion.schema';
@@ -21,12 +21,9 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
   const query = useQuery({
     queryKey: runKeys.ingestions(scopeKey, runId),
     queryFn: ({ signal }) => ingestionsAPI.listForRun(runId, {}, { signal }),
-    retry: false,
-    refetchInterval: ({ state }) => {
-      if (activeJob(state.data) === null) return false;
-      if (state.status !== 'error') return POLL_MS;
-      return isAccessRefusal(state.error) ? false : pollingFailureDelay(state.fetchFailureCount);
-    },
+    ...boundedStatusRetry((error) => !isAccessRefusal(error)),
+    refetchInterval: ({ state }) =>
+      state.status === 'error' || activeJob(state.data) === null ? false : POLL_MS,
   });
   const active = isAccessRefusal(query.error) ? null : activeJob(query.data);
 
@@ -40,5 +37,10 @@ export function useActiveRunIngestion(runId: string, onSettled: () => void) {
     activeRunId.current = active === null ? null : runId;
   }, [active, runId]);
 
-  return active;
+  return {
+    job: active,
+    unreadable: active !== null && query.isError,
+    rechecking: query.isFetching,
+    recheck: () => void query.refetch(),
+  };
 }
