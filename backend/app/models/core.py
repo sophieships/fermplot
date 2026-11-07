@@ -810,13 +810,20 @@ class UserSession(Base):
         last_rotated_at: When the refresh token was last rotated.
         revoked_at: When the family was revoked; NULL while live.
         revoked_reason: ``logout``, ``reuse_detected``, ``password_changed``,
-            ``deactivated``, ``lifetime_exceeded`` or ``demo_unsafe``; NULL while live.
+            ``deactivated``, ``lifetime_exceeded``, ``demo_unsafe`` or, set by a migration,
+            ``unrecorded``; NULL exactly while ``revoked_at`` is.
         user_agent: The browser that started the session.
         ip_address: The address that started the session, as the proxy reported it.
     """
 
     __tablename__ = "user_sessions"
-    __table_args__ = (Index("idx_user_sessions_user_live", "user_id", "revoked_at"),)
+    __table_args__ = (
+        CheckConstraint(
+            "(revoked_at IS NULL) = (revoked_reason IS NULL)",
+            name="chk_user_sessions_revocation_coherent",
+        ),
+        Index("idx_user_sessions_user_live", "user_id", "revoked_at"),
+    )
 
     id = Column(UUID(as_uuid=True), primary_key=True)
     user_id = Column(
