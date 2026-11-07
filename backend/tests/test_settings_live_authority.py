@@ -16,7 +16,6 @@ from tests.platform_route_support import (
     Race,
     admit_then_revoke,
     before_call,
-    expiring_in_command,
     refusal,
     revocation,
 )
@@ -77,15 +76,3 @@ def test_setting_update_holds_platform_authority_until_commit(
     assert response.status_code == 200, response.text
     assert race.observed == "Europe/Berlin"
     assert _committed() == ("Europe/Berlin", 1)
-
-
-def test_setting_update_with_a_session_expiring_mid_command_commits_nothing(
-    requires_postgres, api_client, monkeypatch
-):
-    admin = commit_platform_admin("Platform Admin", human=True)
-    expiring = expiring_in_command(monkeypatch, settings_endpoint, admin)
-
-    response = api_client(principal=expiring).put(_TIMEZONE, json={"value": "Europe/Berlin"})
-
-    assert refusal(response) == REVOKED
-    assert _committed() == ("UTC", 0)

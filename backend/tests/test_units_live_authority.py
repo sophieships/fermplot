@@ -16,7 +16,6 @@ from tests.platform_route_support import (
     Race,
     admit_then_revoke,
     before_call,
-    expiring_in_command,
     refusal,
     revocation,
 )
@@ -77,16 +76,3 @@ def test_unit_update_authority_is_locked_until_commit(unit, api_client, monkeypa
     assert response.status_code == 200, response.text
     assert race.observed == 100
     assert unit_state(unit).audit_rows == 1
-
-
-def test_unit_update_expiring_session_commits_nothing(unit, api_client, monkeypatch):
-    admin = commit_platform_admin("Platform Admin", human=True)
-    expiring = expiring_in_command(monkeypatch, units_endpoint, admin)
-    before = unit_state(unit)
-
-    response = api_client(principal=expiring).put(
-        f"/api/units/{unit}", json={"conversion_factor": "1/100"}
-    )
-
-    assert refusal(response) == REVOKED
-    assert unit_state(unit) == before

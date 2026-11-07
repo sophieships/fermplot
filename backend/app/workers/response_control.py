@@ -19,7 +19,7 @@ from sqlalchemy.pool import NullPool
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
-from app.core.authorization import assert_command_credential_current
+from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.models.domain import (
     AuditAction,
@@ -631,7 +631,7 @@ def publish_job_outcome(
         workspace_id=job.workspace_id,
     )
     require_capability_enabled("responses")
-    assert_command_credential_current(db, actor)
+    assert_deferred_credential_current(db, actor)
     if not final_attempt_fence(db, attempt.id, guard.claimed.token):
         raise AttemptRefused("publication_fence_failed")
     if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):

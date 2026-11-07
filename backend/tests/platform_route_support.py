@@ -19,7 +19,6 @@ from app.core.authorization import require_platform_admin
 from app.db.database import SessionLocal, engine
 from app.models.domain import ServicePrincipal, ServicePrincipalRole, User, UserRole, UserSession
 from app.schemas.auth import Principal
-from tests.factories.users import lapse_family
 
 BUSY = (409, "command_busy")
 REVOKED = (401, "credential_revoked")
@@ -132,24 +131,6 @@ def before_call(monkeypatch, module, name: str, step: Callable[[], None]) -> Non
         return original(*args, **kwargs)
 
     monkeypatch.setattr(module, name, wrapped)
-
-
-def expiring_in_command(
-    monkeypatch, module, actor: Principal, *, name: str = "log_event"
-) -> Principal:
-    """Return ``actor``, whose session family lapses inside the command before ``module.name``.
-
-    The lapse is written in the command's own transaction: another connection would wait on
-    the family row the command share-locks until it commits.
-    """
-    original = getattr(module, name)
-
-    def wrapped(db, *args, **kwargs):
-        lapse_family(db, actor.session_id)
-        return original(db, *args, **kwargs)
-
-    monkeypatch.setattr(module, name, wrapped)
-    return actor
 
 
 @contextmanager

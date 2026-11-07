@@ -135,7 +135,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
     if identity is None or not identity.is_active:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     if principal.credential_type == "session":
-        assert_command_credential_current(db, principal)
+        _assert_session_live(db, principal)
     elif principal.credential_type == "api_key":
         if (
             principal.principal_type != "service"
@@ -237,24 +237,39 @@ def assert_live_platform_admin(db: Session, principal: Principal) -> None:
         raise _platform_admin_required()
 
 
-def assert_command_credential_current(db: Session, principal: Principal) -> None:
-    """Reject an expiring credential that ran out before command publication.
+def _assert_session_live(db: Session, principal: Principal) -> None:
+    """Share-lock a session credential's family until commit, refusing it unless it is live."""
+    if principal.principal_type != "user" or not session_is_live(
+        db, principal.session_id, principal.id, share_lock=True
+    ):
+        raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
-    A session is current while its family is live on the database clock, however long ago
-    the access token that admitted the work expired; refreshing keeps it current and signing
-    out ends it. A delegation carries its own expiry, compared against the application
-    host's clock here; the live delegated path in ``assert_live_workspace_authority`` reads
-    the credential row against database wall time instead.
+
+def assert_command_credential_current(principal: Principal) -> None:
+    """Reject a delegation that expired before the command it admitted commits.
+
+    A session is decided once, at admission, under a share lock held until commit, so the
+    command's own writes may end it and still commit. A delegation carries its own expiry,
+    compared against the application host's clock here; the live delegated path in
+    ``assert_live_workspace_authority`` reads the credential row against database wall
+    time instead.
     """
     from datetime import datetime, timezone
 
-    if principal.credential_type == "session":
-        if principal.principal_type != "user" or not session_is_live(
-            db, principal.session_id, principal.id, share_lock=True
-        ):
-            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-    elif principal.credential_type == "delegated" and (
+    if principal.credential_type == "delegated" and (
         principal.credential_expires_at is None
         or principal.credential_expires_at <= datetime.now(timezone.utc)
     ):
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+
+
+def assert_deferred_credential_current(db: Session, principal: Principal) -> None:
+    """Reject a credential that stopped being current before deferred work publishes.
+
+    Deferred work publishes in a transaction other than the one that admitted it. A session
+    is current while its family is live on the database clock, however long ago the access
+    token that admitted the work expired.
+    """
+    if principal.credential_type == "session":
+        _assert_session_live(db, principal)
+    assert_command_credential_current(principal)

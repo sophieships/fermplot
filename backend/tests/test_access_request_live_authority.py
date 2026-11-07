@@ -2,10 +2,12 @@
 
 import pytest
 from fastapi import Depends
+from sqlalchemy import select
 
 from app.api.endpoints import access_requests as access_requests_endpoint
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
+from app.models.domain import AccessRequest
 from app.schemas.auth import Principal
 from tests.factories.access_requests import (
     APPROVE,
@@ -19,9 +21,11 @@ from tests.factories.platform_admins import commit_platform_admin
 from tests.platform_route_support import (
     ADMIN_REQUIRED,
     REVOKED,
+    Race,
     admit_then_revoke,
-    expiring_in_command,
+    before_call,
     refusal,
+    revocation,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.core, pytest.mark.usefixtures("jwt_session_mode")]
@@ -64,20 +68,22 @@ def test_a_revoked_session_of_an_active_admin_cannot_decide(api_client, admin, m
 
 
 @DECISIONS
-def test_session_expiry_after_staging_commits_nothing(
-    api_client, admin, mail, monkeypatch, decision
-):
-    expiring = expiring_in_command(
-        monkeypatch, access_requests_endpoint, admin, name="record_access_request_decided"
-    )
+def test_a_sign_out_waits_for_the_decision_to_commit(api_client, admin, mail, monkeypatch, decision):
     request_id = commit_access_request()
-    before = decision_state(request_id)
+    race = Race(
+        revocation("session_revoked", admin),
+        lambda db: db.scalar(select(AccessRequest.status).where(AccessRequest.id == request_id)),
+    )
+    before_call(
+        monkeypatch, access_requests_endpoint, "record_access_request_decided",
+        race.start_and_wait_blocked,
+    )
 
-    response = api_client(principal=expiring).post(decision.format(request_id))
+    response = api_client(principal=admin).post(decision.format(request_id))
+    race.join()
 
-    assert refusal(response) == REVOKED
-    assert decision_state(request_id) == before
-    mail.assert_not_called()
+    assert response.status_code == 200, response.text
+    assert race.observed == {APPROVE: "approved", DECLINE: "declined"}[decision]
 
 
 @DECISIONS

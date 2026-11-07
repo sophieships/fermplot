@@ -343,7 +343,7 @@ def test_receipt_failure_rolls_back_ingestion_write(technician, api_client, monk
     source_id, target = _seed_write(write)
     before = _jobs(source_id)
 
-    def fail(db, principal):
+    def fail(principal):
         raise RuntimeError("receipt publication failed")
 
     monkeypatch.setattr(command_receipts, "assert_command_credential_current", fail)
