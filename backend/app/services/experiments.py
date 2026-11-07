@@ -10,13 +10,13 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
+from app.core.experiment_status import ExperimentStatus
 from app.core.commands import versioned_etag
 from app.models.domain import (
     AuditAction,
     AuditLog,
     Experiment,
     ExperimentChange,
-    ExperimentStatus,
     TargetType,
     User,
     WorkspaceMembership,

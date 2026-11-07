@@ -78,7 +78,7 @@ def _wells(count: int, columns: int) -> list[str]:
     ]
 
 
-def _study(engine, *, placements=(), status="planned") -> UUID:
+def _study(engine, *, placements=(), status="planned", legacy_status=None) -> UUID:
     with Session(engine) as db:
         experiment = Experiment(
             id=uuid4(),
@@ -86,6 +86,7 @@ def _study(engine, *, placements=(), status="planned") -> UUID:
             name="Screen",
             experiment_type="optimization",
             status=status,
+            legacy_status=legacy_status,
             record_revision=1,
             context_revision=1,
         )

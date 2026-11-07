@@ -140,7 +140,6 @@ forbidden_modules =
     app.models
     app.schemas
 ignore_imports =
-    app.mcp.schemas -> app.models.domain
     app.mcp.schemas -> app.schemas.common
     app.mcp.schemas -> app.schemas.prepared_study
 
