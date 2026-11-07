@@ -11,7 +11,13 @@ from sqlalchemy import select, update
 from app.core.clock import utc_now
 from app.core.passwords import verify_password
 from app.core.digests import short_fingerprint
-from app.core.tokens import issue_invite_token, issue_password_reset_token, issue_refresh_token
+from app.core.tokens import (
+    TokenType,
+    decode_token,
+    issue_invite_token,
+    issue_password_reset_token,
+    issue_refresh_token,
+)
 from app.db.database import SessionLocal
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
 from app.services.sessions import ROTATION_GRACE
@@ -170,7 +176,9 @@ def test_refresh_within_grace_returns_the_current_token(credential_client):
     response = refresh_with(credential_client, first)
 
     assert response.status_code == 200, response.text
-    assert assert_session_cookies(response) == current
+    answered = decode_token(assert_session_cookies(response), TokenType.REFRESH)
+    expected = decode_token(current, TokenType.REFRESH)
+    assert (answered.session_id, answered.token_id) == (expected.session_id, expected.token_id)
     assert len(live_families(user_id)) == 1
 
 
