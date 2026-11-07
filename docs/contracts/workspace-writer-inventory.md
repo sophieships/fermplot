@@ -1156,3 +1156,22 @@ Lock order is account, then family: sign-in, demo entry and password replacement
 `users` for update, refresh share-locks it, and both take `user_sessions` after. The
 user administration writes take the identity advisory lock and then lock the target
 `users` row for update before any membership or session row.
+
+## Delegated credential revocation (2026-11-06)
+
+`delegated_credentials.revoked_at` and `revoked_reason`, with a `delegated_credential`
+audit row in the credential's workspace, gain these writers beside the holder's
+`POST /api/api-tokens/{token_id}/revoke`:
+
+| Source | Writes | Workspace duty |
+| --- | --- | --- |
+| `app/api/endpoints/api_tokens.py`, `POST /api/workspace-api-tokens/{token_id}/revoke` | One credential of any member | `run_scoped_command` with the `admin` floor; the credential is looked up in the active workspace only, so another workspace's is the generic `404` |
+| `app/api/endpoints/users.py`, `POST /api/users/{user_id}/api-tokens/{token_id}/revoke` | One credential of the named account, in any workspace | Platform command with `lock_identity_writes`; the audit row takes the credential's workspace |
+| `app/api/endpoints/users.py`, `DELETE /api/users/{user_id}/memberships/{workspace_id}` | The account's credentials in that workspace | Revoked in the membership command, before the membership row changes |
+| `app/api/endpoints/users.py`, `PATCH /api/users/{user_id}` | On deactivation, the account's credentials in every workspace | Revoked in the same command as the account change |
+| `app/db/ensure_demo_user.py --deactivate` | The demo account's credentials | Same transaction as the deactivation |
+| `app/db/corpus/replace.py` | Every credential in the retired workspace | Same transaction as the archive, after the workspace row is locked |
+| `alembic/versions/0051_revoke_suspended_credentials.py` | Credentials already suspended at upgrade | One audit row each in the credential's workspace |
+
+`docs/contracts/delegated-credentials.md`, "Lost authority revokes, and admins revoke
+(2026-11-06)", holds the rules and refusals.
