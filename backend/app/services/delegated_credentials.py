@@ -301,9 +301,12 @@ def revoke_ended_credentials(
 ) -> int:
     """Revoke every unrevoked credential whose authority an identity change just ended.
 
-    A delegated command locks the workspace, the account, its credential and then its
-    membership, so call this after locking the workspace or account and before changing
-    the membership row; the other order deadlocks against a running command.
+    A delegated command, minting included, locks the workspace and the account ``FOR
+    SHARE`` before its credential and membership. Call this after locking the workspace
+    or the holder's account ``FOR UPDATE``: that lock waits for any mint already past its
+    authority check to commit, so this sweep sees the new credential, and refuses any
+    later mint. Change the membership row only afterwards; locking it before the
+    credentials deadlocks against a running command.
 
     Returns:
         How many credentials were revoked.

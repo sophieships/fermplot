@@ -366,7 +366,9 @@ workspace, with the actor that ended the authority, and its `after` payload also
 `revoked_reason`. Both admin routes are denied to every delegated credential.
 `GET /api/capabilities` does not project them.
 
-A delegated command locks the workspace, the account, its credential and then its
-membership. The authority writers revoke after locking the workspace or account and
-before changing the membership row, so a revocation never deadlocks against a running
-command.
+A delegated command, minting included, share-locks the workspace and the account before
+its credential and membership. Each authority writer first locks the workspace or the
+holder's account `FOR UPDATE`, which waits for a mint already past its authority check to
+commit and refuses any later one, then revokes, then changes the membership row. A
+credential minted while its authority is being removed is therefore revoked with the
+rest, and the revocation never deadlocks against a running command.
