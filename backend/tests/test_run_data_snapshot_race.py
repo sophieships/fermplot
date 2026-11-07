@@ -337,7 +337,7 @@ def test_immutable_dataset_ignores_descriptive_changes_and_addresses_catalog(gua
         assert unpinned.headers["cache-control"] == "private, no-store"
         before, pinned = read(first.catalog_fingerprint)
         assert pinned.headers["cache-control"] == "private, max-age=31536000, immutable"
-        for field, value in [("name", "Renamed"), ("description", "Updated"), ("status", "running"),
+        for field, value in [("name", "Renamed"), ("description", "Updated"), ("status", "archived"),
                              ("run_metadata", {"incomplete": True, "archive_reason": "notes"})]:
             with Session(engine) as writer:
                 setattr(writer.get(Run, run_id), field, value)
