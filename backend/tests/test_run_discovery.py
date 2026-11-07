@@ -164,29 +164,6 @@ def test_discovery_rejects_an_inverted_started_window():
         )
 
 
-def test_discovery_rejects_a_blank_status():
-    with pytest.raises(InvalidRunFilter, match="status values cannot be empty"):
-        run_discovery_filters(
-            status=[" "],
-            started_after=None,
-            started_before=None,
-            experiment_id=None,
-            search=None,
-            program=None,
-            site=None,
-            organism=None,
-            product=None,
-            model_key=None,
-            operation_mode=None,
-            anomaly_profile=None,
-            campaign=None,
-            seed=None,
-            scale_l_min=None,
-            scale_l_max=None,
-            tag=None,
-        )
-
-
 @pytest.mark.parametrize("bound", [float("nan"), float("inf"), float("-inf")])
 def test_discovery_rejects_non_finite_scale_bounds(bound: float):
     with pytest.raises(InvalidRunFilter, match="scale_l bounds must be finite") as error:

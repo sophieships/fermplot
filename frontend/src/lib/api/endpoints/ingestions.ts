@@ -9,12 +9,13 @@ import {
   type RunIngestionHistoryResponse,
   RunIngestionHistoryResponseSchema,
 } from '@/lib/validation/ingestion.schema';
+import type { IngestionJobStatus } from '@/lib/validation/ingestion-status.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
 interface IngestionsListParams {
   since?: string;
-  status?: readonly string[];
+  status?: readonly IngestionJobStatus[];
   limit?: number;
   offset?: number;
 }
@@ -28,7 +29,7 @@ export const ingestionsAPI = {
     }),
   listForRun: (
     runId: string,
-    params: { status?: readonly string[]; kind?: IngestionJobKind } = {},
+    params: { status?: readonly IngestionJobStatus[]; kind?: IngestionJobKind } = {},
     config: RequestConfig = {}
   ) =>
     apiClient.get<RunIngestionHistoryResponse>(`/runs/${runId}/ingestions`, {
