@@ -52,7 +52,7 @@ const RunsTable = dynamic(() => import('./components/runs-table').then((m) => m.
 });
 
 const RUNS_PAGE_SIZE = 50;
-// `GET /runs` caps `limit` at 200 (`backend/app/api/endpoints/runs.py`).
+// `GET /runs` caps `limit` at 200.
 const EXPORT_PAGE_SIZE = 200;
 
 function nameList(names: readonly string[]): string {
@@ -326,8 +326,8 @@ function RunsViewContent() {
   const archiveSelected = useCallback(
     async (reason: string) => {
       setArchiving(true);
-      // Sequential, not Promise.all: the route is rate limited at WRITE_LIMIT (30/minute,
-      // `backend/app/core/rate_limit.py`), so a parallel burst over a large selection 429s.
+      // Sequential, not Promise.all: the route is rate limited at 30 writes a minute, so a
+      // parallel burst over a large selection 429s.
       const failed: { id: string; name: string; reason: string }[] = [];
       for (const run of selectedRuns) {
         try {

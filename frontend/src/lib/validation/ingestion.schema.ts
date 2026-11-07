@@ -3,6 +3,14 @@ import { CountSchema, DataRevisionSchema } from './common.schema';
 import { ResolutionStatusSchema } from './file-upload.schema';
 import { BoundUploadDestinationSchema } from './upload-destination.schema';
 
+export const IngestionJobKindSchema = z.enum([
+  'ingest',
+  'reprocess',
+  'remap_metric',
+  'reverse_remap',
+  'assay',
+]);
+
 const IngestionResultSchema = z.object({
   file_id: z.string().nullable().optional(),
   run_id: z.string().min(1),
@@ -95,7 +103,7 @@ export const IngestionJobListResponseSchema = z.object({
 
 export type IngestionJobListItem = z.infer<typeof IngestionJobListItemSchema>;
 export type IngestionJobListResponse = z.infer<typeof IngestionJobListResponseSchema>;
-export type IngestionJobKind = 'ingest' | 'reprocess' | 'remap_metric' | 'reverse_remap' | 'assay';
+export type IngestionJobKind = z.infer<typeof IngestionJobKindSchema>;
 export type RunIngestionHistoryResponse = z.infer<typeof RunIngestionHistoryResponseSchema>;
 export type IngestionJobDetail = z.infer<typeof IngestionJobDetailSchema>;
 export type IngestionAcceptedResponse = z.infer<typeof IngestionAcceptedResponseSchema>;

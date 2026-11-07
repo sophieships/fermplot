@@ -5,8 +5,7 @@ import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { logError } from '@/lib/error-utils';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 
-// `limit` is capped at 200 in `list_experiments` (`backend/app/api/endpoints/experiments.py`);
-// asking for more is a 422.
+// Asking for more than 200 is a 422.
 export const EXPERIMENT_PAGE_SIZE = 200;
 
 export type ExperimentsStatus = 'idle' | 'loading' | 'ready' | 'failed';

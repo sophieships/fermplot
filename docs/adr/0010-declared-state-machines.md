@@ -113,3 +113,21 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
 Medium. Each machine's trigger is one revision and its declaration one module, so a
 machine can leave the scheme without the others. The release step and the sweeps change
 runtime behaviour and are undone machine by machine.
+
+## Frontend vocabularies and job polling (2026-11-07)
+
+This replaces rule 8's "the generated types refuse a state the backend does not declare"
+and "Polling a job goes through one hook".
+
+- **Vocabularies are pinned, not generated.** OpenAPI-to-Zod generation stays not done
+  (#886, F-39). Each frontend state vocabulary is a closed `z.enum`, and a test reads the
+  golden OpenAPI snapshot and checks that the vocabulary parses exactly the values the
+  snapshot allows (`frontend/src/lib/validation/__tests__/state-vocabularies.test.ts`).
+  Adding a value to a backend `Literal` and regenerating the snapshot fails that test
+  until the frontend takes the value.
+- **Each poller stops on its machine's terminal predicate.** The job pollers do not share
+  a hook. They differ in cadence (the active-tab interval, a fixed interval, a backoff
+  loop), in what a failed read does (stop, retry with backoff, keep the last data) and in
+  what a finished job settles (a callback, a cached read, a component outcome), and one of
+  them is not a query. What they share is the rule: a poller asks again only while the
+  job it watches is in a non-terminal state of the vocabulary the API declares for it.

@@ -21,7 +21,7 @@ import type { RunDetail } from '@/lib/validation/runs.schema';
 import { downloadBlob } from '../lib/export';
 import { roleLevel, WORKSPACE_ROLE_LEVEL } from '../lib/workspace-role';
 
-// In the order `COMPONENT_MEMBERS` fixes (`run_export.py`); an id outside that dict is a 422.
+// An id the server does not list is a 422.
 const BUNDLE_COMPONENTS = [
   { id: 'metadata', label: 'Run metadata' },
   { id: 'timeseries', label: 'Time series' },
@@ -60,7 +60,7 @@ interface ExportBundleDialogProps {
 
 export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogProps) {
   // Not `permitsWorkspaceWrite`: it permits an unresolved or unknown role, but the server
-  // withholds `audit.jsonl` from every non-admin (`_is_workspace_admin`, run_export.py).
+  // withholds `audit.jsonl` from every non-admin.
   const isAdmin = (roleLevel(workspaceRole) ?? -1) >= WORKSPACE_ROLE_LEVEL.admin;
   const offered = BUNDLE_COMPONENTS.filter(({ id }) => id !== 'audit' || isAdmin);
 
@@ -100,7 +100,7 @@ export function ExportBundleDialog({ run, workspaceRole }: ExportBundleDialogPro
       const { blob, filename } = await apiClient.getBlob(
         `/runs/${encodeURIComponent(run.id)}/export`,
         {
-          // One comma-separated value: the route declares `include` as a single string (`runs.py`)
+          // One comma-separated value: the route declares `include` as a single string
           // and `buildURL` would append it once per array member.
           params: { include: included.map(({ id }) => id).join(',') },
           timeout: BUNDLE_TIMEOUT_MS,

@@ -1,6 +1,5 @@
 import { type NextRequest, NextResponse } from 'next/server';
 
-/** The backend's access cookie name (`backend/app/core/auth.py`, JWT_ACCESS_COOKIE). */
 export const ACCESS_COOKIE = 'fermplot_access';
 
 const PUBLIC_PREFIXES = [

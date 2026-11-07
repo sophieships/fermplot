@@ -3,6 +3,7 @@
 import { useState } from 'react';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { logError } from '@/lib/error-utils';
+import { unhandledKind } from '@/lib/unhandled-kind';
 import type { ArtifactReceipt, ArtifactSpec, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { useArtifactCommand } from './use-artifact-command';
 
@@ -12,7 +13,7 @@ export interface SavedArtifact {
   requestId: string | null;
 }
 
-async function savedArtifact(result: ArtifactReceipt['result']): Promise<SavedArtifact> {
+export async function savedArtifact(result: ArtifactReceipt['result']): Promise<SavedArtifact> {
   switch (result.kind) {
     case 'artifact':
       return { artifactId: result.id, requestId: null };
@@ -20,10 +21,8 @@ async function savedArtifact(result: ArtifactReceipt['result']): Promise<SavedAr
       const request = await artifactsAPI.request(result.id);
       return { artifactId: request.artifact_id, requestId: request.id };
     }
-    default: {
-      const unhandled: never = result.kind;
-      throw new Error(`Unhandled artifact receipt kind: ${String(unhandled)}`);
-    }
+    default:
+      return unhandledKind(result.kind);
   }
 }
 

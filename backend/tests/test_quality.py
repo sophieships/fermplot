@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import pytest
 
 from app.core.quality import (
+    DEFAULT_QUALITY_FILTER,
     build_validation_flag,
     classify_reading,
     normalize_quality_filter,
@@ -14,6 +18,28 @@ from app.core.quality import (
     validate_validation_flag,
     validate_validation_flags,
 )
+
+
+DEFAULT_READ_TABLE = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/quality-default-read.json"
+    ).read_text()
+)
+
+
+@pytest.mark.parametrize("row", DEFAULT_READ_TABLE, ids=lambda row: row["quality"])
+def test_default_read_holds_the_qualities_the_shared_table_lists(row):
+    default = normalize_quality_filter(None, default=DEFAULT_QUALITY_FILTER)
+
+    assert quality_matches_filter(row["quality"], default) is row["in_default_read"]
+
+
+def test_shared_quality_table_is_in_canonical_order():
+    qualities = [row["quality"] for row in DEFAULT_READ_TABLE]
+    in_default = [row["quality"] for row in DEFAULT_READ_TABLE if row["in_default_read"]]
+
+    assert normalize_quality_filter(qualities) == tuple(qualities)
+    assert normalize_quality_filter(None, default=DEFAULT_QUALITY_FILTER) == tuple(in_default)
 
 
 def _flag(**overrides) -> dict:

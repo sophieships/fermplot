@@ -10,8 +10,7 @@ import {
 } from './artifacts.schema';
 
 /**
- * Mirrors `backend/app/schemas/reports.py` and `report_publication.py`. An edition is
- * frozen: the manifest read here is the exact document the export renderer draws, so
+ * An edition is frozen: the manifest read here is the exact document the export renderer draws, so
  * every field is read from it and nothing is recovered from a current artifact.
  */
 export const PUBLICATION_ITEM_MAX = 24;

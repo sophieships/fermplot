@@ -25,9 +25,7 @@ export const PrincipalSchema = z.object({
 export type WorkspaceAccess = z.infer<typeof WorkspaceAccessSchema>;
 export type Principal = z.infer<typeof PrincipalSchema>;
 
-/** Mirrors `MIN_PASSWORD_LENGTH` in `backend/app/core/passwords.py`; the server enforces it. */
 export const MIN_PASSWORD_LENGTH = 12;
-/** Mirrors `MAX_PASSWORD_LENGTH`: the server bounds the body before hashing. */
 const MAX_PASSWORD_LENGTH = 1024;
 
 export const LoginRequestSchema = z.object({

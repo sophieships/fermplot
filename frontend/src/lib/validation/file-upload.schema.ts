@@ -31,8 +31,7 @@ export const ResolutionStatusSchema = z.object({
   unresolved: z.array(z.string()).default([]),
 });
 
-// Mirrors `FileUploadResponse` (`backend/app/schemas/bioprocess.py`): its `Optional` fields
-// serialize as explicit `null`, and `time_ranges` is `dict[str, list[float]]`, not a pair.
+// The server serializes its `Optional` fields as explicit `null`, and `time_ranges` is `dict[str, list[float]]`, not a pair.
 // Narrowing either rejects a response the server considers a success (#490).
 export const FileUploadResponseSchema = z.object({
   file_id: z.string().nullable().optional(),

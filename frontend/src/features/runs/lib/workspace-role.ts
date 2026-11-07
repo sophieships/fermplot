@@ -1,4 +1,3 @@
-/** Mirrors the ladder in `backend/app/kernel/roles.py`. */
 export const WORKSPACE_ROLE_LEVEL = {
   viewer: 0,
   technician: 1,

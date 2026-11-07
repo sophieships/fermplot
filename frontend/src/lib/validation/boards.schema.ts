@@ -11,8 +11,7 @@ import {
 } from './artifacts.schema';
 
 /**
- * Mirrors `backend/app/schemas/boards.py`. A board holds arrangement, never evidence:
- * every payload, hash and scientific value on this page comes from the artifact graph.
+ * A board holds arrangement, never evidence: every payload, hash and scientific value on this page comes from the artifact graph.
  */
 export const BOARD_ITEM_LIMIT = 24;
 export const BOARD_PAGE_DEFAULT = 25;

@@ -19,6 +19,7 @@ import {
 } from './common.schema';
 
 export const MAX_COMPARISON_RUNS = 12;
+export const RunStatusSchema = z.nativeEnum(RunStatus);
 const RunOriginKindSchema = z.enum(['declared', 'derived']);
 
 const NullableDiscoveryStringSchema = z
@@ -34,7 +35,7 @@ const NullableDiscoveryNumberSchema = z
   .optional()
   .transform((value) => value ?? null);
 
-/** Mirrors the server allowlist (`RunSortField`, `backend/app/schemas/runs.py`); anything else is a 422. */
+/** Anything else is a 422. */
 export const RunSortFieldSchema = z.enum([
   'name',
   'status',
@@ -54,7 +55,7 @@ export type RunSortOrder = z.infer<typeof RunSortOrderSchema>;
 export const RunSummarySchema = z.object({
   id: z.string().min(1),
   name: z.string().min(1),
-  status: z.nativeEnum(RunStatus),
+  status: RunStatusSchema,
   data_revision: DataRevisionSchema,
   timezone: z.string().min(1).nullable().optional(),
   origin_ts_utc: DatetimeSchema.nullable().optional(),
@@ -97,7 +98,7 @@ export const RunDetailSchema = z
     id: z.string().min(1),
     name: z.string().min(1),
     description: z.string().min(1).nullable().optional(),
-    status: z.nativeEnum(RunStatus),
+    status: RunStatusSchema,
     has_curated_generation: z.boolean(),
     data_revision: DataRevisionSchema,
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
@@ -114,11 +115,11 @@ export const RunDetailSchema = z
   })
   .transform(({ metadata, ...run }) => ({ ...run, run_metadata: metadata ?? null }));
 
-/** Mirrors `RunPatchStatus` (`backend/app/core/run_status.py`): a PATCH only restores an archived run. */
+/** `archived` is set by DELETE, not PATCH: a PATCH only restores an archived run. */
 const RunPatchStatusSchema = z.enum(['draft', 'completed']);
 
 /**
- * Mirrors `RunUpdate` (`backend/app/schemas/runs.py`). `description: null` clears the field;
+ * `description: null` clears the field;
  * `""` would come back and fail `RunDetailSchema`'s `min(1)`.
  */
 export const RunUpdateSchema = z
@@ -620,14 +621,12 @@ const RunDataVariableSchema = z
     });
   });
 
-/** Mirrors `RunDataDuplicateTime` (`backend/app/schemas/runs.py`). */
 const RunDataDuplicateTimeSchema = z.object({
   metric: z.string().min(1),
   time_hours: z.number(),
   row_indexes: z.array(CountSchema),
 });
 
-/** Mirrors `RunDataUnresolvedUnit` (`backend/app/schemas/runs.py`). */
 const RunDataUnresolvedUnitSchema = z.object({
   column_name: z.string().min(1),
   unit_symbol: z.string().nullable().optional(),
@@ -635,7 +634,6 @@ const RunDataUnresolvedUnitSchema = z.object({
   reason: z.enum(['unresolved', 'incompatible']).default('unresolved'),
 });
 
-/** Mirrors `RunDataWarning` (`backend/app/schemas/runs.py`). */
 const RunDataWarningSchema = z.object({
   code: z.enum(['duplicate_timestamp', 'unit_unresolved', 'unit_mismatch']),
   message: z.string().min(1),

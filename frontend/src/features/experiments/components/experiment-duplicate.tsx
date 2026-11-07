@@ -18,8 +18,10 @@ import {
 import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import {
   ExperimentDuplicateSchema,
+  type ExperimentActionReceipt,
   type ExperimentDuplicate,
 } from '@/lib/validation/experiment-actions.schema';
+import { unhandledKind } from '@/lib/unhandled-kind';
 import { ExperimentTypeSchema, type ExperimentDetail } from '@/lib/validation/experiments.schema';
 import { SampleRoleSchema } from '@/lib/validation/experiment-design.schema';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
@@ -91,11 +93,7 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
   async function save() {
     if (!allowed) return;
     if (command.pending) {
-      const receipt = await command.submit(command.pending.body, command.pending.revisions);
-      if (receipt?.result.kind === 'experiment') {
-        dismiss();
-        router.push(`/experiments/${receipt.result.id}`);
-      }
+      openCreated(await command.submit(command.pending.body, command.pending.revisions));
       return;
     }
     if (!units.data || units.error) return;
@@ -122,12 +120,19 @@ function DuplicateSession({ experiment }: { experiment: ExperimentDetail }) {
       command.localError(parsed.error.issues[0].message);
       return;
     }
-    const receipt = await command.submit(parsed.data, {
-      [experiment.id]: experiment.record_revision,
-    });
-    if (receipt?.result.kind === 'experiment') {
-      dismiss();
-      router.push(`/experiments/${receipt.result.id}`);
+    openCreated(await command.submit(parsed.data, { [experiment.id]: experiment.record_revision }));
+  }
+  function openCreated(receipt: ExperimentActionReceipt | null) {
+    if (!receipt) return;
+    switch (receipt.result.kind) {
+      case 'experiment':
+        dismiss();
+        router.push(`/experiments/${receipt.result.id}`);
+        return;
+      case 'experiment_move':
+        return;
+      default:
+        unhandledKind(receipt.result);
     }
   }
   if (denied || isAccessRefusal(units.error)) return <DesignUnavailable />;

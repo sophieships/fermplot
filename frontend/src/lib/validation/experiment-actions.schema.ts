@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import { RunStatusSchema } from './runs.schema';
 import { CountSchema, PageSchema, UuidSchema } from './common.schema';
 import { PreparedStudySchema } from './prepared-study.schema';
 import {
+  ArchivedFromStatusSchema,
   ExperimentReceiptSchema,
   ExperimentTypeSchema,
   RevisionSchema,
@@ -38,7 +40,7 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
       action: z.literal('classify_legacy'),
       reason: ReasonSchema,
       target_status: z.enum(['planned', 'active', 'completed', 'archived']),
-      archived_from_status: z.enum(['planned', 'active', 'completed']).optional(),
+      archived_from_status: ArchivedFromStatusSchema.optional(),
     })
     .strict(),
 ]);
@@ -55,7 +57,7 @@ const ReferenceRunSchema = z
     id: UuidSchema,
     run_id: UuidSchema,
     run_name: z.string(),
-    run_status: z.string(),
+    run_status: RunStatusSchema,
     label: z.string(),
     position: z.number().int().positive(),
     added_at: z.string(),

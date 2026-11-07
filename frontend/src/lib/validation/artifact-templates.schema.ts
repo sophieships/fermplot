@@ -6,7 +6,7 @@ import { BoardModeSchema } from './boards.schema';
 import { SELECTION_MAX_RUNS, SERIES_RUN_LIMIT } from './scientific-queries.schema';
 
 /**
- * Mirrors `backend/app/schemas/artifact_templates.py`. A template is code-owned and
+ * A template is code-owned and
  * carries no concrete run, study or response identity; every identity is a bound slot.
  */
 const NARRATIVE_TEXT_MAX = 2000;

@@ -1,10 +1,8 @@
 import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
 
 /**
- * Mirrors `DEFAULT_QUALITY_FILTER` in `backend/app/core/quality.py`: the set both plot
- * endpoints and a default analysis run apply when the caller names none. Widening it here
- * without widening the backend constant makes the client disagree with the server about
- * what a default read holds (`docs/contracts/run-data.md`).
+ * Widening this without widening the server's default makes the client disagree with the
+ * server about what a default read holds (`docs/contracts/run-data.md`).
  */
 export const DEFAULT_QUALITY_FILTER: readonly Quality[] = ['good', 'suspect'];
 

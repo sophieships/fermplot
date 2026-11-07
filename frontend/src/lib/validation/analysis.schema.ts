@@ -2,8 +2,8 @@ import { z } from 'zod';
 import { CountSchema, QualitySchema } from './common.schema';
 
 /**
- * `detail` stays nullable and optional for rows older than `analysis_warning_snapshot`
- * (`backend/app/services/audit_snapshots.py`), which always writes `code` and `message`.
+ * `detail` stays nullable and optional for rows older than `analysis_warning_snapshot`,
+ * which always writes `code` and `message`.
  */
 const AnalysisWarningSchema = z.object({
   code: z.string().min(1),
@@ -17,7 +17,7 @@ const AnalysisRunListItemSchema = z.object({
   analysis_type: z.string().min(1),
   method_version: z.string().min(1),
   // The only surviving record of the filter a derived-metric row was computed under once
-  // `latest_for_run` (`backend/app/services/derived_metrics.py`) drops it.
+  // `latest_for_run` drops it.
   quality_filter: z.array(QualitySchema).nullable().optional(),
   warnings: z.array(AnalysisWarningSchema).nullable().optional(),
   status: z.string().min(1),

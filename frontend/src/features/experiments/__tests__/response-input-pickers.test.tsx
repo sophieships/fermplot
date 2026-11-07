@@ -3,6 +3,7 @@ import { ResponseSpecFields } from '../components/response-spec-fields';
 import { specDraft, type SpecDraft } from '../lib/response-drafts';
 import { act, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { RunStatus } from '@/lib/run-status';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
@@ -36,7 +37,7 @@ const run: ResponseInputRun = {
   id: 'aaaaaaaa-1111-4222-8333-444444444444',
   name: 'Fermenter A',
   data_revision: '5',
-  status: 'completed',
+  status: RunStatus.COMPLETED,
   membership: 'home',
   reference_id: null,
   reference_label: null,
@@ -112,7 +113,7 @@ describe('Response binding discovery', () => {
       membership: 'reference',
       reference_id: acquisition.id,
       reference_label: 'Baseline',
-      status: 'archived',
+      status: RunStatus.ARCHIVED,
     };
     vi.mocked(responseInputAPI.runs).mockImplementation(async (_id, params) => ({
       study,

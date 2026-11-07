@@ -24,8 +24,8 @@ import {
 } from './series.schema';
 
 /**
- * Mirrors `backend/app/schemas/artifacts.py`. The shared fixtures under
- * `docs/contracts/fixtures/artifact-payloads/` are validated by both, so a payload one
+ * The shared fixtures under `docs/contracts/fixtures/artifact-payloads/` are validated by
+ * this and the server, so a payload one
  * side accepts and the other refuses is a contract break rather than a display bug.
  */
 export const RENDERER_PROFILE = 'interactive-v1';

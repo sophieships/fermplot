@@ -1,5 +1,6 @@
 import { RetainedRateContextSchema } from './experiment-responses.schema';
 import { z } from 'zod';
+import { RunStatusSchema } from './runs.schema';
 import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 import { MeasurementCategorySchema } from './metrics.schema';
@@ -17,7 +18,7 @@ const ResponseInputRunSchema = z
     id: UuidSchema,
     name: z.string().max(255),
     data_revision: RevisionSchema,
-    status: z.string().max(20),
+    status: RunStatusSchema,
     membership: z.enum(['home', 'reference']),
     reference_id: UuidSchema.nullable(),
     reference_label: z.string().max(120).nullable(),
