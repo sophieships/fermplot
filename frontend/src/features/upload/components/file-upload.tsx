@@ -1,9 +1,8 @@
 'use client';
 
-import Link from 'next/link';
 import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
@@ -12,15 +11,19 @@ import { formatFileSize } from '@/lib/format-number';
 import type { FileKind, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import { usePlainUpload } from '../hooks/use-plain-upload';
-import { useUploadIngestion } from '../hooks/use-upload-ingestion';
+import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
 import { DestinationBoundAlert } from './destination-outcome';
 import {
   UploadQueuedAlert,
   UploadIngestionFailureAlert,
   DestinationUnconfirmedAlert,
-  UploadUnreportedAlert,
 } from './upload-ingestion-outcome';
 import { StatusUnavailable } from './status-unavailable';
+import {
+  PlainUploadTracker,
+  ResolutionStatusDisplay,
+  UploadCompleteAlert,
+} from './plain-upload-outcome';
 import type { DestinationSelection } from './upload-destination-picker';
 import { DestinationUploadSection } from './destination-upload-section';
 import {
@@ -64,13 +67,10 @@ interface FileUploadProps {
   readOnlyReason?: string | null;
 }
 
-// A time range is a plain array on the wire (see file-upload.schema.ts); a malformed one drops this row, not the success panel.
-function formatTimeRange(range: number[]): string {
-  if (range.length < 2) {
-    return 'unavailable';
-  }
-  return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
-}
+type PlainUploadEntry = { key: string; scope: string } & (
+  | { upload: QueuedUpload }
+  | { response: FileUploadResponse }
+);
 
 export default function FileUpload({
   onUploadComplete,
@@ -92,6 +92,7 @@ export default function FileUpload({
   // Null until the header identifies a kind or the person picks one: the kind picks the parser.
   const [fileKind, setFileKind] = useState<FileKind | null>(null);
   const [fileKindInferring, setFileKindInferring] = useState(false);
+  const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
   const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
@@ -112,20 +113,13 @@ export default function FileUpload({
   });
   const {
     acceptedUpload,
-    setAcceptedUpload,
     jobDetail,
-    setJobDetail,
     boundDestination,
-    backendResponse,
-    setBackendResponse,
     pollError,
-    setPollError,
-    acceptedScope,
     isRetrying,
     retryJob,
     isTerminalFailure,
     isBoundOutcome,
-    isUnreportedOutcome,
     isProcessing,
     pollNow,
   } = ingestion;
@@ -232,10 +226,6 @@ export default function FileUpload({
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
-    setBackendResponse(null);
-    setAcceptedUpload(null);
-    setJobDetail(null);
-    setPollError(null);
 
     const data = await plainUpload.upload(file, fileKind, selectedTimezone);
     setIsUploading(false);
@@ -246,18 +236,18 @@ export default function FileUpload({
     }
     setSelectedFiles([]);
     if ('data_revision' in data) {
-      setBackendResponse(data);
+      setPlainUploads((prev) => [...prev, { key: data.data_source_id, scope: scopeKey, response: data }]);
       onUploadCompleteRef.current?.(true, data.filename);
     } else {
-      acceptedScope.current = scopeKey;
-      setAcceptedUpload({
+      const upload: QueuedUpload = {
         job_id: data.job_id,
         filename: data.filename,
         status: data.status,
         run: data,
         destination: null,
         place: null,
-      });
+      };
+      setPlainUploads((prev) => [...prev, { key: data.job_id, scope: scopeKey, upload }]);
       onUploadQueuedRef.current?.(data.filename);
     }
   }
@@ -291,7 +281,7 @@ export default function FileUpload({
     setSelectedFiles((prev) => prev.filter((file) => file.name !== fileName));
   }
 
-  const isSuccess = backendResponse !== null || boundDestination !== null;
+  const isSuccess = boundDestination !== null;
   const dropZoneClasses = isDragOver
     ? 'border-primary bg-primary/10'
     : 'border-muted-foreground/30 hover:border-muted-foreground/50 bg-background';
@@ -517,8 +507,6 @@ export default function FileUpload({
         <DestinationUnconfirmedAlert acceptedUpload={acceptedUpload} jobDetail={jobDetail} />
       )}
 
-      {isUnreportedOutcome && jobDetail && <UploadUnreportedAlert jobDetail={jobDetail} />}
-
       {boundDestination && jobDetail && (
         <DestinationBoundAlert
           job={jobDetail}
@@ -544,60 +532,22 @@ export default function FileUpload({
         </DestinationBoundAlert>
       )}
 
-      {backendResponse && (
-        <Alert variant="success" className="mt-4 p-4">
-          <AlertTitle className="mb-2">
-            {backendResponse.is_duplicate ? 'Duplicate upload recognized' : 'Ingestion complete'}
-          </AlertTitle>
-          <AlertDescription className="block text-xs">
-            {backendResponse.is_duplicate ? (
-              <p>
-                This file already exists in run{' '}
-                <span className="font-mono">{backendResponse.run_id}</span>. No new rows were added.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-current/80">Rows Processed:</span>
-                  <span className="font-mono">{backendResponse.rows_processed}</span>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-current/80">Columns Detected:</span>
-                  <span className="font-mono">{backendResponse.columns_detected.length}</span>
-                </div>
-                <div className="mt-3">
-                  <span className="text-current/80">Time Ranges:</span>
-                  <div className="mt-1 max-h-24 overflow-y-auto">
-                    {Object.entries(backendResponse.time_ranges)
-                      .slice(0, 5)
-                      .map(([variable, range]) => (
-                        <div key={variable} className="flex justify-between text-xs">
-                          <span className="text-current/80 truncate max-w-[120px]">
-                            {variable}:
-                          </span>
-                          <span className="font-mono">{formatTimeRange(range)}</span>
-                        </div>
-                      ))}
-                    {Object.keys(backendResponse.time_ranges).length > 5 && (
-                      <div className="text-xs text-current/80 italic">
-                        ...and {Object.keys(backendResponse.time_ranges).length - 5} more variables
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-            )}
-            <div className="mt-3">
-              <Link href={`/runs/${backendResponse.run_id}`} className="font-medium underline">
-                View run
-              </Link>
-            </div>
-            {backendResponse.resolution_status && (
-              <ResolutionStatusDisplay status={backendResponse.resolution_status} />
-            )}
-          </AlertDescription>
-        </Alert>
-      )}
+      {plainUploads
+        .filter((entry) => entry.scope === scopeKey)
+        .map((entry) =>
+          'response' in entry ? (
+            <UploadCompleteAlert key={entry.key} response={entry.response} />
+          ) : (
+            <PlainUploadTracker
+              key={entry.key}
+              scopeKey={scopeKey}
+              upload={entry.upload}
+              onUploadComplete={onUploadComplete}
+              onStatusUnavailableChange={onStatusUnavailableChange}
+              setUploadMessage={setUploadMessage}
+            />
+          )
+        )}
 
       {(uploadMessage ?? plainUpload.error) && (
         <Alert variant={isSuccess ? 'success' : 'error'} className="mt-4 p-3">
@@ -605,63 +555,6 @@ export default function FileUpload({
             {uploadMessage ?? plainUpload.error}
           </AlertDescription>
         </Alert>
-      )}
-    </div>
-  );
-}
-
-interface ResolutionStatusDisplayProps {
-  status: NonNullable<FileUploadResponse['resolution_status']>;
-}
-
-function ResolutionStatusDisplay({
-  status,
-}: ResolutionStatusDisplayProps): React.ReactElement | null {
-  const hasAutoCreated = status.auto_created.length > 0;
-  const hasAmbiguous = Object.keys(status.ambiguous).length > 0;
-  const hasFallback = status.fallback.length > 0;
-  const unresolved = status.unresolved ?? [];
-  const hasUnresolved = unresolved.length > 0;
-
-  if (!hasAutoCreated && !hasAmbiguous && !hasFallback && !hasUnresolved) {
-    return null;
-  }
-
-  return (
-    <div className="mt-4 border-t border-current/25 pt-3 text-xs">
-      <div className="font-medium mb-2">Metric resolution</div>
-      {hasAutoCreated && (
-        <div className="mb-2">
-          <span className="font-medium">Auto-created:</span> {status.auto_created.join(', ')}
-        </div>
-      )}
-      {hasAmbiguous && (
-        <div className="mb-2">
-          <div className="font-medium">Ambiguous:</div>
-          <ul className="mt-1 space-y-1">
-            {Object.entries(status.ambiguous).map(([column, data]) => (
-              <li key={column}>
-                {column} &rarr; {data.selected}
-                {data.candidates.length > 1 && (
-                  <span className="text-current/80">
-                    {' '}
-                    (candidates: {data.candidates.join(', ')})
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-      {hasFallback && (
-        <div>
-          <span className="font-medium">Fallback:</span> {status.fallback.join(', ')}
-        </div>
-      )}
-      {hasUnresolved && (
-        <div>
-          <span className="font-medium">Needs mapping:</span> {unresolved.join(', ')}
-        </div>
       )}
     </div>
   );
