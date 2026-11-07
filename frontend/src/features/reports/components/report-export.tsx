@@ -28,6 +28,7 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
     capabilities.data?.delegated === null;
   const waiting =
     exportId !== null &&
+    !query.error &&
     (!query.data || query.data.state === 'queued' || query.data.state === 'running');
   const permitted =
     humanTechnician &&
