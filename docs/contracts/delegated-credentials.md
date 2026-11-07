@@ -372,3 +372,23 @@ holder's account `FOR UPDATE`, which waits for a mint already past its authority
 commit and refuses any later one, then revokes, then changes the membership row. A
 credential minted while its authority is being removed is therefore revoked with the
 rest, and the revocation never deadlocks against a running command.
+
+## One liveness predicate (2026-11-07)
+
+This changes "Revocation and expiry". Whether a delegated credential is live is decided by
+one SQL predicate, `delegated_credential_live()` in `app/core/delegated_credentials.py`:
+the row is unrevoked and its `expires_at` is after `statement_timestamp()`. Losing the
+authority a credential borrows revokes it, so an unrevoked row is also one whose holder and
+workspace still stand behind it. `delegated_credential_is_live()` applies the predicate to
+one credential, optionally bound to its holder and workspace and share-locked.
+
+Every check uses it: dispatch at the edge, the response recheck, the share-locked check
+inside a command, the final check before a command commits, the settings status, the
+live-first ordering of the list, and the active count that caps issuance. The final check
+reads the credential row on the database clock, not the expiry the edge copied onto the
+principal against the application host's clock.
+
+The instant is the statement's, not the transaction's `now()`, so the final check refuses
+a delegation that expired while its command ran: the command answers
+`401 credential_revoked` and commits nothing. Issuance and revocation still stamp the
+transaction's `now()`.
