@@ -3,7 +3,8 @@
 Contained attempts are compared with the live runtime's boot and PID namespace. Run this
 inside the runtime container so the local identity is the runtime's, or pass both
 identity options. It reads in a read-only transaction and writes nothing. For each other
-PID namespace on the live boot it prints the host command that releases that namespace.
+PID namespace on the live boot, and each other boot, it prints the host command that
+releases its attempts.
 """
 
 from __future__ import annotations
@@ -39,7 +40,7 @@ class LiveRuntime:
 _INGESTION = FAMILY_POLICIES["ingestion"]
 RELEASE_COMMAND = (
     'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
-    "make release-pid-namespace PID_NAMESPACE_INODE={inode}"
+    "make release-stranded-attempts RELEASE_ARGS='{option} {value}'"
 )
 
 type Finder = Callable[[psycopg.Cursor, LiveRuntime], list[dict[str, object]]]
@@ -203,13 +204,17 @@ def stuck_states(database_url: str, live: LiveRuntime) -> dict[str, object]:
             found = find(cursor, live)
             counts[machine] = len(found)
             rows.extend({"machine": machine, **row} for row in found)
-    dead_namespaces = sorted({
-        row["pid_namespace_inode"]
-        for row in rows
-        if row["machine"] == "contained_attempt" and row["differs"] == "pid_namespace"
-    })
+    stranded = [row for row in rows if row["machine"] == "contained_attempt"]
+    targets = sorted(
+        {("--pid-namespace-inode", str(row["pid_namespace_inode"]))
+         for row in stranded if row["differs"] == "pid_namespace"}
+    ) + sorted(
+        {("--host-boot-id", row["host_boot_id"]) for row in stranded if row["differs"] == "boot"}
+    )
     return {
-        "release_commands": [RELEASE_COMMAND.format(inode=inode) for inode in dead_namespaces],
+        "release_commands": [
+            RELEASE_COMMAND.format(option=option, value=value) for option, value in targets
+        ],
         "live": {
             "host_boot_id": str(live.boot_id),
             "pid_namespace_inode": live.pid_namespace_inode,

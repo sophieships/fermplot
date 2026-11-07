@@ -99,9 +99,11 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
     assert attempts[str(other_namespace.attempt_id)]["differs"] == "pid_namespace"
     assert attempts[str(other_boot.attempt_id)]["differs"] == "boot"
     assert attempts[str(other_boot.attempt_id)]["owner_id"] == str(other_boot.job_id)
+    other_boot_id = attempts[str(other_boot.attempt_id)]["host_boot_id"]
     assert report["release_commands"] == [
         'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
-        "make release-pid-namespace PID_NAMESPACE_INODE=4026532002"
+        f"make release-stranded-attempts RELEASE_ARGS='{option}'"
+        for option in ("--pid-namespace-inode 4026532002", f"--host-boot-id {other_boot_id}")
     ]
     assert report["counts"] == {
         "storage_reservation": 1,
