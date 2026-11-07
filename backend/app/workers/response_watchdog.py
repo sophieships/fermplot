@@ -45,6 +45,17 @@ TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 
 
+def _owner_drives(handle: ChildHandle, supervisor_gone: bool) -> bool:
+    """Close ``handle`` and return True when the claiming supervisor is still alive.
+
+    That supervisor terminates and finalises its own child, and two owners must not race it.
+    """
+    if supervisor_gone:
+        return False
+    handle.close()
+    return True
+
+
 class ResponseWatchdog:
     """Terminate and release refused or orphaned attempts with verified process identity."""
 
@@ -193,10 +204,7 @@ class ResponseWatchdog:
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
-                if not supervisor_gone:
-                    # The owning supervisor is still driving this child; it terminates and
-                    # finalises its own attempt, and two owners must not race that.
-                    handle.close()
+                if _owner_drives(handle, supervisor_gone):
                     return False
                 self._stop_artifact_backend(attempt, terminate=False)
                 exited = handle.terminate(
@@ -275,9 +283,7 @@ class ResponseWatchdog:
         if preview.child_pid is not None:
             handle = ChildHandle.open(preview.child_pid, preview.child_start_ticks)
             if handle is not None:
-                if not supervisor_gone:
-                    # The owning supervisor is still driving this child; it terminates and
-                    # finalises its own preview, and two owners must not race that.
+                if _owner_drives(handle, supervisor_gone):
                     return False
                 self._stop_preview(preview, terminate=False)
                 exited = handle.terminate(
@@ -359,6 +365,8 @@ class ResponseWatchdog:
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
+                if _owner_drives(handle, supervisor_gone):
+                    return False
                 self._stop_backend(attempt, terminate=False)
                 exited = handle.terminate(
                     grace_seconds=TERMINATE_GRACE_SECONDS, kill_wait_seconds=KILL_WAIT_SECONDS
