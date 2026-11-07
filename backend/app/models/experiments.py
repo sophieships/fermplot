@@ -27,7 +27,8 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.sql import text
 
 from app.models.base import Base
-from app.core.run_status import RunStatus
+from app.core.run_status import RUN_STATUS, RunStatus
+from app.core.state_machine import guard_state_column
 from app.models.core import vocabulary_check
 
 
@@ -331,6 +332,9 @@ class Run(Base):
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
+
+
+guard_state_column(Run.status, RUN_STATUS)
 
 
 class SampleRole(StrEnum):
