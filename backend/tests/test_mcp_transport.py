@@ -20,19 +20,18 @@ from tests.mcp_adapter_fixtures import (
     WORKSPACE,
     _api,
     _call,
+    _journaled,
     _refusal,
     _settings,
 )
 
 
 def test_the_first_401_discards_the_credential_and_later_calls_send_nothing():
-    api, recorder, settings = _api(
+    server, journal, recorder = _journaled(
         httpx.Response(
             401, json={"detail": {"code": "invalid_token"}}, headers={"WWW-Authenticate": "Bearer"}
         ),
     )
-    journal = CommandJournal()
-    server = build_server(api, settings, journal)
 
     denied = _refusal(anyio.run(_call, server, "get_capabilities", {}))
     later = _refusal(anyio.run(_call, server, "find_runs", {}))

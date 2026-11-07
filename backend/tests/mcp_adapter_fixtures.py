@@ -11,6 +11,7 @@ from mcp.client._memory import InMemoryTransport
 from mcp.client.session import ClientSession
 
 from app.mcp.client import FermplotApi
+from app.mcp.journal import CommandJournal
 from app.mcp.settings import (
     API_ORIGIN,
     API_TOKEN,
@@ -19,6 +20,7 @@ from app.mcp.settings import (
     DelegatedCredential,
     WORKSPACE_ID,
 )
+from app.mcp.tools import build_server
 
 
 BACKEND = Path(__file__).resolve().parents[1]
@@ -88,6 +90,13 @@ def _api(*responses, settings: AdapterSettings | None = None):
     settings = settings or _settings()
     client = httpx.Client(transport=httpx.MockTransport(recorder), base_url=settings.api_origin)
     return FermplotApi(client, settings, DelegatedCredential(SECRET)), recorder, settings
+
+
+def _journaled(*responses):
+    """Return a server over scripted responses with its journal and request recorder."""
+    api, recorder, settings = _api(*responses)
+    journal = CommandJournal()
+    return build_server(api, settings, journal), journal, recorder
 
 
 def _refusal(result) -> dict:
