@@ -9,6 +9,8 @@ import {
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
+import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
+import { runsAPI } from '@/lib/api/endpoints/runs';
 import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
@@ -25,6 +27,12 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
     requests: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+vi.mock('@/lib/api/endpoints/runs', () => ({
+  runsAPI: { list: vi.fn(), acquisitions: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock('@/lib/api/endpoints/response-input-discovery', () => ({
+  responseInputAPI: { metrics: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/response-input-discovery')>);
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
@@ -61,23 +69,28 @@ function receipt(kind: 'artifact' | 'artifact_request', id: string) {
   };
 }
 
-async function openDialog(alignment: CompareAlignment = 'inoculation') {
+function compareHandoff(alignment: CompareAlignment) {
+  return compareEvidenceDraft({
+    runIds,
+    comparison,
+    alignment,
+    runNames: new Map(runIds.map((runId, index) => [runId, `ECP101-U0${index + 1}`])),
+    metricNames: ['Product concentration', 'Dry cell weight'],
+    xDomain: alignment === 'clock' ? null : [0, 48],
+    showInvalidated: false,
+    units: 'strict',
+    eventBands: [],
+  });
+}
+
+async function openDialog(alignment: CompareAlignment = 'inoculation', edited = false) {
   const user = userEvent.setup();
   renderWithProviders(
     <SaveEvidenceDialog
-      build={() =>
-        compareEvidenceDraft({
-          runIds,
-          comparison,
-          alignment,
-          runNames: new Map(runIds.map((runId, index) => [runId, `ECP101-U0${index + 1}`])),
-          metricNames: ['Product concentration', 'Dry cell weight'],
-          xDomain: alignment === 'clock' ? null : [0, 48],
-          showInvalidated: false,
-          units: 'strict',
-          eventBands: [],
-        })
-      }
+      build={() => {
+        const handoff = compareHandoff(alignment);
+        return edited ? { ...handoff, summary: null } : handoff;
+      }}
     />
   );
   await user.click(screen.getByRole('button', { name: 'Save as artifact' }));
@@ -87,6 +100,9 @@ async function openDialog(alignment: CompareAlignment = 'inoculation') {
 beforeEach(() => {
   vi.clearAllMocks();
   api.kinds.mockResolvedValue(kindsRead());
+  vi.mocked(runsAPI.list).mockResolvedValue({ runs: [], total: 0 } as never);
+  vi.mocked(runsAPI.acquisitions).mockResolvedValue({ run_id: runIds[0], acquisitions: [] } as never);
+  vi.mocked(responseInputAPI.metrics).mockResolvedValue({ metrics: [] } as never);
 });
 
 describe('saving a Compare view as an artifact', () => {
@@ -242,5 +258,28 @@ describe('saving a Compare view as an artifact', () => {
     await waitFor(() =>
       expect(within(dialog).getByRole('status')).toHaveTextContent('Saved and prepared.')
     );
+  });
+
+  it('shows the preparation of a background save from the field editor and never saves twice', async () => {
+    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
+    api.requests.mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead({ state: 'running' })],
+      next_cursor: null,
+    });
+    const { user, dialog } = await openDialog('inoculation', true);
+    await within(dialog).findByRole('option', { name: 'Prepare in the background' });
+    await user.selectOptions(within(dialog).getByLabelText('Preparation'), 'async');
+    await user.click(within(dialog).getByRole('button', { name: 'Save artifact' }));
+
+    expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
+    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
+      'href',
+      `/artifacts/${ids.artifact}`
+    );
+    expect(within(dialog).queryByRole('button', { name: 'Save artifact' })).not.toBeInTheDocument();
+    expect(api.create).toHaveBeenCalledTimes(1);
+    expect(api.create.mock.calls[0][1]).toBe('async');
   });
 });

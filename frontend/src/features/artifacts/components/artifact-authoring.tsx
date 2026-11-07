@@ -23,10 +23,11 @@ import {
   emptyDraft,
 } from '../lib/artifact-drafts';
 import { KIND_LABELS } from '../lib/artifact-display';
-import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
+import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { useArtifactKinds } from '../hooks/use-artifacts';
 import { KpiFields, MarkdownFields, ResponseTableFields, TimeseriesFields } from './artifact-form-fields';
+import { SaveLinkFailedAlert } from './save-view-form';
 
 /**
  * Preparation mode for one kind. Only a kind whose catalogue entry says so may be prepared
@@ -98,14 +99,14 @@ export function ArtifactEditor({
 }: {
   initial: ArtifactDraft;
   refusals?: readonly string[];
-  onSaved: (artifactId: string) => void;
+  onSaved: (saved: SavedArtifact) => void;
   onCancel: () => void;
 }) {
   const [draft, setDraft] = useState<ArtifactDraft>(initial);
   const [preparation, setPreparation] = useState<PreparationMode>('inline');
   const [errors, setErrors] = useState<string[]>([]);
   const { preview, error: previewError, busy: previewing, run, clear } = useArtifactPreview();
-  const command = useArtifactCommand(null);
+  const command = useArtifactSave();
 
   const runPreview = useCallback(async () => {
     const built = buildArtifactSpec(draft);
@@ -125,8 +126,8 @@ export function ArtifactEditor({
       return;
     }
     setErrors([]);
-    const receipt = await command.create(built.spec, preparation);
-    if (receipt && receipt.result.kind === 'artifact') onSaved(receipt.result.id);
+    const saved = await command.save(built.spec, preparation);
+    if (saved) onSaved(saved);
   }, [command, draft, onSaved, preparation]);
 
   return (
@@ -207,11 +208,13 @@ export function ArtifactEditor({
         </Alert>
       ) : null}
 
+      {command.linkFailed ? <SaveLinkFailedAlert /> : null}
+
       <div className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => void runPreview()} disabled={previewing}>
           {previewing ? 'Preparing preview…' : 'Preview'}
         </Button>
-        <Button type="button" onClick={() => void save()} disabled={command.busy}>
+        <Button type="button" onClick={() => void save()} disabled={command.busy || command.committed}>
           {command.busy ? 'Saving…' : 'Save artifact'}
         </Button>
         <Button type="button" variant="ghost" onClick={onCancel}>
@@ -252,9 +255,9 @@ export function ArtifactAuthoring() {
         </DialogHeader>
         <ArtifactEditor
           initial={emptyDraft('timeseries:v1')}
-          onSaved={(id) => {
+          onSaved={({ artifactId }) => {
             setOpen(false);
-            router.push(`/artifacts/${id}`);
+            router.push(`/artifacts/${artifactId}`);
           }}
           onCancel={() => setOpen(false)}
         />
