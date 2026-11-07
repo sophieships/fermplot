@@ -140,9 +140,10 @@ def _issue(
     ttl: timedelta,
     extra_claims: dict[str, str] | None = None,
     token_id: str | None = None,
+    issued_at: datetime | None = None,
 ) -> str:
     """Sign one token for a principal."""
-    issued_at = datetime.now(UTC)
+    issued_at = issued_at or datetime.now(UTC)
     payload = {
         "sub": str(principal_id),
         "typ": token_type.value,
@@ -192,16 +193,21 @@ def issue_invite_token(
     *,
     password_fingerprint: str,
     ttl: timedelta | None = None,
+    issued_at: datetime | None = None,
+    token_id: str | None = None,
 ) -> str:
     """Issue a token that lets its holder set the account's password once.
 
     ``password_fingerprint`` is bound in so the token dies when the password changes.
+    The same ``issued_at``, ``ttl`` and ``token_id`` sign the same token again.
     """
     return _issue(
         principal_id,
         TokenType.INVITE,
         ttl if ttl is not None else invite_ttl(),
         {PASSWORD_FINGERPRINT_CLAIM: password_fingerprint},
+        token_id=token_id,
+        issued_at=issued_at,
     )
 
 

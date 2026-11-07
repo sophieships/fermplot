@@ -27048,7 +27048,7 @@
     },
     "/api/access-requests/{request_id}/approve": {
       "post": {
-        "description": "Create the account, its workspace and any default storage allowance, then email an invite.\n\nThe invite URL is also in the response: the mail hop is best effort.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone or the decider is not a user; 404\n        ``access_request_not_found``; 409 ``access_request_not_pending``,\n        ``email_already_exists`` or ``access_request_conflict``; 422\n        ``unknown_role`` when the role vocabulary is missing a row.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Create the account, its workspace and any default storage allowance, then email an invite.\n\nThe invite URL is also in the response: the mail hop is best effort. The same\ndecider sending the same ``Idempotency-Key`` and options again gets the same answer\nwith ``Command-Replayed: true``, and nothing is written or emailed.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone or the decider is not a user; 404\n        ``access_request_not_found``; 409 ``access_request_not_pending``,\n        ``email_already_exists``, ``access_request_conflict`` or\n        ``idempotency_key_mismatch``; 422 ``unknown_role`` when the role\n        vocabulary is missing a row, ``idempotency_key_invalid`` for a malformed key.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "approve_request_api_access_requests__request_id__approve_post",
         "parameters": [
           {
@@ -27091,6 +27091,22 @@
                 }
               ],
               "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],

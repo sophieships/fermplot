@@ -5,10 +5,20 @@ from __future__ import annotations
 import logging
 from collections.abc import Iterator
 from contextlib import contextmanager
+from dataclasses import dataclass
 from typing import Literal
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    HTTPException,
+    Query,
+    Request,
+    Response,
+    status,
+)
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -16,9 +26,11 @@ from app.api.command_routes import run_platform_command
 from app.api.endpoints.users import _serialize as serialize_user
 from app.api.invites import invite_response, queue_invite_email
 from app.core.authorization import require_platform_admin
+from app.core.commands import optional_idempotency_key
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AccessRequest
+from app.kernel.wire import REPLAYED_HEADER
+from app.models.domain import AccessRequest, User
 from app.schemas.access_requests import (
     AccessRequestApprove,
     AccessRequestApproved,
@@ -34,13 +46,15 @@ from app.services.access_requests import (
     AccessRequestNotPendingError,
     ApprovalResult,
     IssuedInvite,
+    approval_invite,
     approve_access_request,
     decline_access_request,
     get_access_request,
-    issue_invite,
     list_access_requests,
+    replayed_approval,
 )
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import canonical_request_hash
 from app.services.retained_storage_operations import grant_default_workspace_budget
 from app.services.identity_audit import (
     record_access_request_decided,
@@ -73,6 +87,14 @@ def serialize_request(request: AccessRequest) -> AccessRequestRead:
         decided_by_user_id=request.decided_by_user_id,
         user_id=request.user_id,
     )
+
+
+@dataclass(frozen=True)
+class _Approval:
+    request: AccessRequest
+    user: User
+    invite: IssuedInvite
+    created: ApprovalResult | None
 
 
 def _decider_id(principal: Principal) -> UUID:
@@ -128,30 +150,47 @@ def list_requests(
 @limiter.limit(WRITE_LIMIT)
 def approve_request(
     request: Request,
+    response: Response,
     request_id: UUID,
     background_tasks: BackgroundTasks,
     payload: AccessRequestApprove | None = None,
+    idempotency_key: str | None = Depends(optional_idempotency_key),
     db: Session = Depends(get_db),
     principal: Principal = Depends(require_platform_admin),
 ) -> AccessRequestApproved:
     """Create the account, its workspace and any default storage allowance, then email an invite.
 
-    The invite URL is also in the response: the mail hop is best effort.
+    The invite URL is also in the response: the mail hop is best effort. The same
+    decider sending the same ``Idempotency-Key`` and options again gets the same answer
+    with ``Command-Replayed: true``, and nothing is written or emailed.
 
     Raises:
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone or the decider is not a user; 404
             ``access_request_not_found``; 409 ``access_request_not_pending``,
-            ``email_already_exists`` or ``access_request_conflict``; 422
-            ``unknown_role`` when the role vocabulary is missing a row.
+            ``email_already_exists``, ``access_request_conflict`` or
+            ``idempotency_key_mismatch``; 422 ``unknown_role`` when the role
+            vocabulary is missing a row, ``idempotency_key_invalid`` for a malformed key.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     options = payload or AccessRequestApprove()
     ctx = AuditContext.from_request(request, principal)
+    request_hash = canonical_request_hash(
+        path={"request_id": str(request_id)}, body=options.model_dump(), precondition=None
+    )
 
-    def stage(deadline: float) -> tuple[AccessRequest, ApprovalResult, IssuedInvite]:
+    def stage(deadline: float) -> _Approval:
         decided_by = _decider_id(principal)
         access_request = get_access_request(db, request_id)
+        replayed = replayed_approval(
+            db,
+            access_request,
+            decided_by=decided_by,
+            idempotency_key=idempotency_key,
+            request_hash=request_hash,
+        )
+        if replayed is not None:
+            return _Approval(access_request, replayed, approval_invite(access_request), None)
         try:
             result = approve_access_request(
                 db,
@@ -160,6 +199,8 @@ def approve_request(
                 platform_admin=options.platform_admin,
                 grant_demo_workspace=options.grant_demo_workspace,
                 workspace_name=options.workspace_name,
+                idempotency_key=idempotency_key,
+                request_hash=request_hash,
             )
         except IntegrityError as exc:
             # Only these inserts can lose a concurrent create; an integrity failure
@@ -167,7 +208,7 @@ def approve_request(
             raise AccessRequestConflictError(str(request_id)) from exc
         # Minted before the commit so a signing-secret fault cannot leave an approved
         # account behind with no way to reach it.
-        invite = issue_invite(result.user)
+        invite = approval_invite(access_request)
         record_user_created(
             db,
             ctx,
@@ -192,28 +233,31 @@ def approve_request(
             strict=True,
         )
         record_invite_issued(db, ctx, result.user, expires_at=invite.expires_at, strict=True)
-        return access_request, result, invite
+        return _Approval(access_request, result.user, invite, result)
 
-    access_request, result, invite = run_platform_command(
+    approval = run_platform_command(
         db,
         principal,
         handler=stage,
         serializer=lambda: lock_identity_writes(db),
         errors=access_request_errors(request_id),
     )
-    queue_invite_email(background_tasks, result.user, invite)
-    logger.info(
-        "Approved access request %s: user %s, workspace %s, platform_admin=%s, demo=%s",
-        access_request.id,
-        result.user.id,
-        result.workspace.id,
-        options.platform_admin,
-        result.demo_workspace is not None,
-    )
+    if approval.created is None:
+        response.headers[REPLAYED_HEADER] = "true"
+    else:
+        queue_invite_email(background_tasks, approval.user, approval.invite)
+        logger.info(
+            "Approved access request %s: user %s, workspace %s, platform_admin=%s, demo=%s",
+            approval.request.id,
+            approval.user.id,
+            approval.created.workspace.id,
+            options.platform_admin,
+            approval.created.demo_workspace is not None,
+        )
     return AccessRequestApproved(
-        request=serialize_request(access_request),
-        user=serialize_user(load_user_profile(db, result.user)),
-        **invite_response(invite).model_dump(),
+        request=serialize_request(approval.request),
+        user=serialize_user(load_user_profile(db, approval.user)),
+        **invite_response(approval.invite).model_dump(),
     )
 
 

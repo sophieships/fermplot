@@ -33,6 +33,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
+from app.services.command_receipts import IdempotencyKeyMismatchError
 from app.services.users import DuplicateEmailError, UserServiceError, _role_by_name, lock_user
 
 logger = logging.getLogger(__name__)
@@ -225,8 +226,13 @@ def approve_access_request(
     platform_admin: bool,
     grant_demo_workspace: bool,
     workspace_name: str | None,
+    idempotency_key: str | None = None,
+    request_hash: str | None = None,
 ) -> ApprovalResult:
     """Turn a pending request into an active, password-less account with its own workspace.
+
+    ``idempotency_key`` and ``request_hash`` are kept on the request so
+    ``replayed_approval`` can answer the same key again.
 
     Raises:
         AccessRequestNotPendingError: If the request was already decided.
@@ -238,6 +244,10 @@ def approve_access_request(
     if _user_by_email(db, request.email) is not None:
         raise DuplicateEmailError(request.email)
     _claim_pending(db, request, status=APPROVED, decided_by=decided_by)
+    request.invite_expires_at = request.decided_at + invite_ttl()
+    if idempotency_key is not None:
+        request.approval_idempotency_key = idempotency_key
+        request.approval_request_hash = request_hash
 
     workspace_role = _role_by_name(db, WORKSPACE_ADMIN_ROLE)
     demo_role = _role_by_name(db, DEMO_WORKSPACE_ROLE)
@@ -289,6 +299,31 @@ def approve_access_request(
     return ApprovalResult(user=user, workspace=workspace, demo_workspace=demo_workspace)
 
 
+def replayed_approval(
+    db: Session,
+    request: AccessRequest,
+    *,
+    decided_by: UUID,
+    idempotency_key: str | None,
+    request_hash: str,
+) -> User | None:
+    """Return the account this decider's key already approved, or ``None`` if it approved none.
+
+    Raises:
+        IdempotencyKeyMismatchError: The key approved this request with other options.
+    """
+    if (
+        idempotency_key is None
+        or request.approval_idempotency_key != idempotency_key
+        or request.decided_by_user_id != decided_by
+        or request.user_id is None
+    ):
+        return None
+    if request.approval_request_hash != request_hash:
+        raise IdempotencyKeyMismatchError(idempotency_key)
+    return db.get(User, request.user_id)
+
+
 def decline_access_request(
     db: Session, request: AccessRequest, *, decided_by: UUID
 ) -> AccessRequest:
@@ -302,15 +337,35 @@ def decline_access_request(
     return request
 
 
+def _credential_fingerprint(password_hash: str | None) -> str:
+    return short_fingerprint((password_hash or "").encode())
+
+
 def issue_invite(user: User) -> IssuedInvite:
     """Mint an invite for an account, bound to its current credential."""
     ttl = invite_ttl()
     token = issue_invite_token(
         user.id,
-        password_fingerprint=short_fingerprint((user.password_hash or "").encode()),
+        password_fingerprint=_credential_fingerprint(user.password_hash),
         ttl=ttl,
     )
     return IssuedInvite(token=token, expires_at=utc_now() + ttl)
+
+
+def approval_invite(request: AccessRequest) -> IssuedInvite:
+    """Sign the invite an approved request hands out; every call signs the same link.
+
+    The link is re-signed from the request's decision, never stored. It is bound to the
+    password-less account approval created, so it dies once the password is set.
+    """
+    token = issue_invite_token(
+        request.user_id,
+        password_fingerprint=_credential_fingerprint(None),
+        ttl=request.invite_expires_at - request.decided_at,
+        issued_at=request.decided_at,
+        token_id=request.id.hex,
+    )
+    return IssuedInvite(token=token, expires_at=request.invite_expires_at)
 
 
 def _decode_invite(token: str) -> TokenClaims:
@@ -325,7 +380,7 @@ def _validate_invite(user: User | None, claims: TokenClaims) -> User:
         raise InvalidInviteError("Invite names no active account")
     if claims.expired:
         raise InvalidInviteError("Invite expired while it waited for the account")
-    if claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode()):
+    if claims.password_fingerprint != _credential_fingerprint(user.password_hash):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
 
