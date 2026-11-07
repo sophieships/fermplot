@@ -19,7 +19,7 @@ def test_run_patch_serializes_each_writable_status(status, expected):
     assert update.model_dump(mode="json", exclude_unset=True) == {"status": expected}
 
 
-def test_discovery_normalizes_arbitrary_status_filters():
+def test_discovery_keeps_each_declared_status_once():
     app = FastAPI()
 
     @app.get("/")
@@ -29,12 +29,8 @@ def test_discovery_normalizes_arbitrary_status_filters():
     with TestClient(app) as client:
         response = client.get(
             "/",
-            params=[
-                ("status", " legacy-finished "),
-                ("status", "legacy-finished"),
-                ("status", "completed"),
-            ],
+            params=[("status", "completed"), ("status", "draft"), ("status", "completed")],
         )
 
     assert response.status_code == 200
-    assert response.json() == ["legacy-finished", "completed"]
+    assert response.json() == ["completed", "draft"]

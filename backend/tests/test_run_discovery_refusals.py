@@ -7,7 +7,6 @@ import pytest
 REFUSALS = [
     ("unassigned=true&experiment_id=00000000-0000-0000-0000-000000000001",
      "unassigned cannot be combined with experiment_id"),
-    ("status=%20", "status values cannot be empty"),
     ("started_after=last-tuesday", "started_after must be an ISO 8601 date or datetime"),
     ("started_before=2024-13-01", "started_before must be an ISO 8601 date or datetime"),
     ("started_after=2024-07-02&started_before=2024-07-01",

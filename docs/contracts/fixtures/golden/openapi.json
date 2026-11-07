@@ -21599,6 +21599,17 @@
         "title": "RunStatistics",
         "type": "object"
       },
+      "RunStatus": {
+        "description": "Lifecycle statuses used by run writers and explicit filters.",
+        "enum": [
+          "draft",
+          "running",
+          "completed",
+          "archived"
+        ],
+        "title": "RunStatus",
+        "type": "string"
+      },
       "RunSummary": {
         "description": "Summary information for a run in list views.",
         "properties": {
@@ -38729,7 +38740,7 @@
               "anyOf": [
                 {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/IngestionJobStatus"
                   },
                   "type": "array"
                 },
@@ -41296,7 +41307,7 @@
               "anyOf": [
                 {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/RunStatus"
                   },
                   "type": "array"
                 },
@@ -41801,7 +41812,7 @@
               "anyOf": [
                 {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/RunStatus"
                   },
                   "type": "array"
                 },
@@ -44020,7 +44031,7 @@
               "anyOf": [
                 {
                   "items": {
-                    "type": "string"
+                    "$ref": "#/components/schemas/IngestionJobStatus"
                   },
                   "type": "array"
                 },

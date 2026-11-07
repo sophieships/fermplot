@@ -131,3 +131,13 @@ and "Polling a job goes through one hook".
   what a finished job settles (a callback, a cached read, a component outcome), and one of
   them is not a query. What they share is the rule: a poller asks again only while the
   job it watches is in a non-terminal state of the vocabulary the API declares for it.
+
+## Status filters (2026-11-07)
+
+A list's status or state query parameter is typed with its machine's vocabulary, so a
+value the machine does not declare is a `422`, never an empty or unfiltered page. The run
+list and facets, both ingestion lists, the study list and a publication's export list
+take the enum; the artifact, artifact request and board `state` parameters keep their
+regex `pattern`. A frontend list
+that reads a status from its URL keeps an undeclared value as an applied filter that
+matches no row, shown in the filter chip that clears it, and never sends it to the API.

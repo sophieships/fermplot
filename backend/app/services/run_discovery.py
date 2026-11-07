@@ -31,7 +31,7 @@ from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import parse_day_bound
 from app.core.listing import escape_like
 from app.core.quality import FLAGGED_QUALITIES
-from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
@@ -70,7 +70,7 @@ MAX_DOUBLE_PRECISION = "1.7976931348623157e308"
 class RunDiscoveryFilters:
     """Validated filters shared by run lists and facets."""
 
-    statuses: tuple[str, ...]
+    statuses: tuple[RunStatus, ...]
     experiment_id: UUID | None
     search: str | None
     program: str | None
@@ -96,7 +96,7 @@ class RunDiscoveryFilters:
 
 def validate_run_discovery_filters(
     *,
-    status: list[str] | None = None,
+    status: list[RunStatus] | None = None,
     started_after: str | None = None,
     started_before: str | None = None,
     experiment_id: UUID | None = None,
@@ -124,13 +124,6 @@ def validate_run_discovery_filters(
     """
     if unassigned and experiment_id is not None:
         raise InvalidRunFilter("unassigned cannot be combined with experiment_id")
-    normalized_statuses: list[str] = []
-    for raw_status in status or []:
-        normalized_status = raw_status.strip()
-        if not normalized_status:
-            raise InvalidRunFilter("status values cannot be empty")
-        if normalized_status not in normalized_statuses:
-            normalized_statuses.append(normalized_status)
     after_bound = parse_day_bound(started_after, "started_after")
     before_bound = parse_day_bound(started_before, "started_before", end_of_day=True)
     # `>=`, not `>`: the upper bound is exclusive, so equal bounds are an empty window and
@@ -149,7 +142,7 @@ def validate_run_discovery_filters(
     if scale_l_min is not None and scale_l_max is not None and scale_l_min > scale_l_max:
         raise InvalidRunFilter("scale_l_min must be less than or equal to scale_l_max")
     return RunDiscoveryFilters(
-        statuses=tuple(normalized_statuses),
+        statuses=tuple(dict.fromkeys(status or ())),
         experiment_id=experiment_id,
         unassigned=unassigned,
         flagged=flagged,

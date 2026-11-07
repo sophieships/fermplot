@@ -22,6 +22,7 @@ import {
   RunIngestionHistoryResponseSchema,
 } from '../ingestion.schema';
 import {
+  IngestionJobStatusSchema,
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
@@ -33,6 +34,7 @@ import {
   RunDetailSchema,
   RunListItemSchema,
   RunSortFieldSchema,
+  RunStatusSchema,
   RunSummarySchema,
   RunUpdateSchema,
 } from '../runs.schema';
@@ -53,6 +55,12 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('AnalysisRunRead', 'status'),
   ],
   ['run sort field', RunSortFieldSchema, { path: '/api/runs', method: 'get', parameter: 'sort' }],
+  ['run status filter', RunStatusSchema, { path: '/api/runs', method: 'get', parameter: 'status' }],
+  [
+    'run facets status filter',
+    RunStatusSchema,
+    { path: '/api/runs/facets', method: 'get', parameter: 'status' },
+  ],
   [
     'reference run status',
     fieldSchema(ReferenceRunPageSchema, 'references', 'run_status'),
@@ -160,6 +168,16 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'ingestion job kind',
     IngestionJobKindSchema,
     { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'kind' },
+  ],
+  [
+    'ingestion list status filter',
+    IngestionJobStatusSchema,
+    { path: '/api/ingestions', method: 'get', parameter: 'status' },
+  ],
+  [
+    'run ingestion history status filter',
+    IngestionJobStatusSchema,
+    { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'status' },
   ],
   [
     'ingestion job status',

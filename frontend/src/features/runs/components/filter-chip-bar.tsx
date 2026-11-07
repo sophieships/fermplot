@@ -102,14 +102,14 @@ export function FilterChipBar({
     if (attribute.kind === 'status') {
       const status = value as RunStatus;
       if (operator === 'is') {
-        apply({ status: [status] });
+        apply({ status: [status], undeclaredStatus: [] });
         return;
       }
       // "is any of" keeps the popover open, because a set is built one member at a time.
       const next = filters.status.includes(status)
         ? filters.status.filter((entry) => entry !== status)
         : [...filters.status, status];
-      onFiltersChange({ status: next });
+      onFiltersChange({ status: next, undeclaredStatus: [] });
       return;
     }
     if (attribute.field) apply({ [attribute.field]: value });

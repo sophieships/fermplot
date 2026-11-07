@@ -21,7 +21,7 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
-from app.core.ingestion_status import INGESTION_FAILED
+from app.core.ingestion_status import INGESTION_FAILED, IngestionJobStatus
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
@@ -137,7 +137,7 @@ def _job_detail(
 def list_run_ingestions(
     request: Request,
     run_id: str,
-    status: list[str] | None = Query(None),
+    status: list[IngestionJobStatus] | None = Query(None),
     kind: WorkerJobKind | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
@@ -208,7 +208,7 @@ def list_ingestions(
     limit: int = Query(20, ge=1, le=200),
     offset: Offset = 0,
     since: datetime | None = Query(None),
-    status: list[str] | None = Query(None),
+    status: list[IngestionJobStatus] | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):

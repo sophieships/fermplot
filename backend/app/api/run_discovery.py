@@ -5,12 +5,13 @@ from uuid import UUID
 
 from fastapi import Query
 
+from app.core.run_status import RunStatus
 from app.schemas.runs import MAX_SEED, MIN_SEED
 from app.services.run_discovery import RunDiscoveryFilters, validate_run_discovery_filters
 
 
 def run_discovery_filters(
-    status: list[str] | None = Query(None),
+    status: list[RunStatus] | None = Query(None),
     # `str`, not `datetime`: FastAPI's datetime coercion reads a date-only value as midnight
     # and erases the whole-day meaning `parse_day_bound` gives it.
     started_after: str | None = Query(None),

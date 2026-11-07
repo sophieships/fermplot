@@ -185,14 +185,15 @@ export const STATUS_OPTIONS: readonly RunStatus[] = [
   RunStatus.ARCHIVED,
 ];
 
-function statusChip(statuses: readonly RunStatus[]): FilterChip {
+function statusChip(statuses: readonly RunStatus[], undeclared: readonly string[]): FilterChip {
+  const labels = [...statuses.map((status) => runStatusMeta(status).label), ...undeclared];
   return {
     key: 'status',
     attribute: 'Status',
-    operator: statuses.length === 1 ? 'is' : 'is any of',
-    value: statuses.map((status) => runStatusMeta(status).label).join(', '),
+    operator: labels.length === 1 ? 'is' : 'is any of',
+    value: labels.join(', '),
     icon: IconTag,
-    clear: { status: [] },
+    clear: { status: [], undeclaredStatus: [] },
   };
 }
 
@@ -206,7 +207,9 @@ export function filterChips(
 ): FilterChip[] {
   const chips: FilterChip[] = [];
 
-  if (filters.status.length > 0) chips.push(statusChip(filters.status));
+  if (filters.status.length > 0 || filters.undeclaredStatus.length > 0) {
+    chips.push(statusChip(filters.status, filters.undeclaredStatus));
+  }
 
   if (filters.experimentId) {
     chips.push({

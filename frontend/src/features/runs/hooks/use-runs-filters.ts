@@ -36,6 +36,7 @@ function toQueryString({ filters, page, sort, metricColumns }: RunsQueryState): 
   const params = new URLSearchParams();
 
   for (const status of filters.status) params.append('status', status);
+  for (const status of filters.undeclaredStatus) params.append('status', status);
   if (filters.searchQuery) params.set('search', filters.searchQuery);
   if (filters.startedAfter) params.set('started_after', filters.startedAfter);
   if (filters.startedBefore) params.set('started_before', filters.startedBefore);
@@ -97,11 +98,12 @@ function dateParam(searchParams: URLSearchParams, name: string): string {
 }
 
 function initialFilters(searchParams: URLSearchParams): RunsFilterState {
-  const validStatuses = Object.values(RunStatus) as string[];
-  const requested = new Set(searchParams.getAll('status').filter((v) => validStatuses.includes(v)));
+  const declared = Object.values(RunStatus) as string[];
+  const requested = new Set(searchParams.getAll('status').filter(Boolean));
   const status = (Object.values(RunStatus) as RunStatus[]).filter((value) => requested.has(value));
   return {
     status,
+    undeclaredStatus: [...requested].filter((value) => !declared.includes(value)),
     startedAfter: dateParam(searchParams, 'started_after'),
     startedBefore: dateParam(searchParams, 'started_before'),
     searchQuery: searchParams.get('search') || '',
