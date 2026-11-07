@@ -201,19 +201,41 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning, api_client)
     assert response.json()["detail"]["code"] == "owner_membership_unavailable"
 
 
-@pytest.mark.parametrize(
-    "revocation",
-    ["workspace", "user", "membership", "role", "session", "lapsed", "missing_session"],
-)
-def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation, api_client):
-    client, engine, actor = planning
+def _sign_in(engine, actor, lifetime: timedelta):
     session_id = uuid4()
     with Session(engine) as db:
         db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
         db.commit()
     actor.credential_type = "session"
     actor.session_id = session_id
-    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(minutes=10)
+    actor.credential_expires_at = datetime.now(timezone.utc) + lifetime
+    return session_id
+
+
+def _create_in_command(db, actor, key: str, handler) -> None:
+    command = CommandRequest(
+        operation="experiment.create",
+        idempotency_key=key,
+        path={},
+        body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
+    )
+    outcome = run_scoped_command(
+        _REQUEST, db, actor, command,
+        handler=handler,
+        check_visibility=lambda: None,
+        minimum_role="scientist",
+        capability="planning",
+    )
+    assert outcome.receipt.status_code == 201
+
+
+@pytest.mark.parametrize(
+    "revocation",
+    ["workspace", "user", "membership", "role", "session", "lapsed", "missing_session"],
+)
+def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation, api_client):
+    client, engine, actor = planning
+    session_id = _sign_in(engine, actor, timedelta(minutes=10))
     first = _create(client)
     assert first.status_code == 201, first.text
     api_client(authorization=actor, client=client)
@@ -509,19 +531,7 @@ def test_history_cannot_reference_another_experiment_receipt(planning):
 def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):
 
     _, engine, actor = planning
-    session_id = uuid4()
-    with Session(engine) as db:
-        db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
-        db.commit()
-    actor.credential_type = "session"
-    actor.session_id = session_id
-    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(minutes=1)
-    command = CommandRequest(
-        operation="experiment.create",
-        idempotency_key="authority-lock-01",
-        path={},
-        body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
-    )
+    session_id = _sign_in(engine, actor, timedelta(minutes=1))
     with Session(engine) as db, engine.connect() as revoker:
         revoker.execute(text("SET lock_timeout = 100"))
         revoker.commit()
@@ -541,33 +551,14 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
             revoker.rollback()
             return create_experiment(db, context)
 
-        outcome = run_scoped_command(
-            _REQUEST, db, actor, command,
-            handler=handler,
-            check_visibility=lambda: None,
-            minimum_role="scientist",
-            capability="planning",
-        )
-        assert outcome.receipt.status_code == 201
+        _create_in_command(db, actor, "authority-lock-01", handler)
     assert _counts(engine) == (1, 1, 1, 1)
 
 
 def test_access_expiring_during_command_publishes_while_the_session_lives(planning):
 
     _, engine, actor = planning
-    session_id = uuid4()
-    with Session(engine) as db:
-        db.add(UserSession(id=session_id, user_id=actor.id, current_token_id=uuid4().hex))
-        db.commit()
-    actor.credential_type = "session"
-    actor.session_id = session_id
-    actor.credential_expires_at = datetime.now(timezone.utc) + timedelta(milliseconds=150)
-    command = CommandRequest(
-        operation="experiment.create",
-        idempotency_key="expiry-during-01",
-        path={},
-        body=ExperimentCreate(name="Study", experiment_type="other").model_dump(mode="json"),
-    )
+    _sign_in(engine, actor, timedelta(milliseconds=150))
     with Session(engine) as db:
 
         def handler(context):
@@ -575,14 +566,7 @@ def test_access_expiring_during_command_publishes_while_the_session_lives(planni
             db.execute(text("SELECT pg_sleep(0.2)"))
             return result
 
-        outcome = run_scoped_command(
-            _REQUEST, db, actor, command,
-            handler=handler,
-            check_visibility=lambda: None,
-            minimum_role="scientist",
-            capability="planning",
-        )
-        assert outcome.receipt.status_code == 201
+        _create_in_command(db, actor, "expiry-during-01", handler)
     assert _counts(engine) == (1, 1, 1, 1)
 
 
