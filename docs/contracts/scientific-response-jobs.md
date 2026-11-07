@@ -697,3 +697,19 @@ the runtime host unless it ran there too, and an unconfirmed backend keeps the a
 occupied until a rerun confirms it. An attempt that had already finished keeps its own
 terminal reason. A rerun with nothing left releases nothing. `stuck_states` prints the
 command for each other PID namespace on the live boot and for each other boot.
+
+## A session family has an absolute lifetime (2026-11-07)
+
+Decided for #1816. This amends "Deferred work lives with its session". A session family is
+live while it is not revoked, is inside its refresh window, and started less than the
+session lifetime ago: `JWT_SESSION_TTL_SECONDS`, default 30 days, counted from
+`user_sessions.created_at` on the database clock. Rotation does not extend it. The one
+session-liveness predicate carries the bound, so refresh, reads, command admission and
+deferred publication all refuse a family past it, however recently it rotated, with the
+refusals they give a family past its refresh window: `401 invalid_refresh_token` on
+refresh, the `401` of an expired access token on a read, `401 credential_revoked` on a
+command, and revoked authority on deferred work. The family is not marked revoked; the
+purge deletes it as it deletes any family that is no longer live.
+
+A session lifetime shorter than the refresh lifetime is accepted and ends every session at
+that age; each bound applies on its own, and the shorter one decides.

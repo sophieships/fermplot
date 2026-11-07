@@ -48,7 +48,8 @@ only the family's current refresh token is accepted, and presenting a rotated-aw
 revokes the whole family. Any refusal is `401 {"code": "invalid_refresh_token"}` and
 clears both cookies. `/logout` clears the cookies and revokes the family its refresh cookie
 names. Every request re-reads the family its access token names: once that family is
-revoked or past its refresh window, the token gets the `401` an expired one gets.
+revoked, past its refresh window or older than `JWT_SESSION_TTL_SECONDS` (default 30 days,
+counted from sign-in), the token gets the `401` an expired one gets and refresh is refused.
 
 ### Demo session
 
