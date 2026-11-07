@@ -20,7 +20,7 @@ from app.core.tokens import (
     password_reset_ttl,
 )
 from app.models.domain import User
-from app.services.users import link_is_current, lock_user, retire_links
+from app.services.users import link_is_current, lock_user, retire_resets
 
 
 class InvalidPasswordResetError(Exception):
@@ -36,20 +36,23 @@ class IssuedReset:
 
 
 def issue_password_reset(user: User) -> IssuedReset:
-    """Mint a reset link bound to the account's link generation and credential, set or not."""
+    """Mint a reset link bound to the account's reset generation and credential, set or not."""
     ttl = password_reset_ttl()
     token = issue_password_reset_token(
         user.id,
         password_fingerprint=short_fingerprint((user.password_hash or "").encode()),
-        link_generation=user.link_generation,
+        link_generation=user.reset_generation,
         ttl=ttl,
     )
     return IssuedReset(token=token, expires_at=datetime.now(UTC) + ttl)
 
 
 def reissue_password_reset(db: Session, user: User) -> IssuedReset | None:
-    """Retire the account's earlier links and mint a fresh reset; ``None`` once it is inactive."""
-    if not retire_links(db, user):
+    """Retire the account's earlier reset links and mint a fresh one; ``None`` once it is inactive.
+
+    Its invites stay live: anyone may ask for a reset, and the account's own email gets it.
+    """
+    if not retire_resets(db, user):
         return None
     return issue_password_reset(user)
 

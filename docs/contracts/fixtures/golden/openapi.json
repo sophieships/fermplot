@@ -29888,7 +29888,7 @@
     },
     "/api/auth/forgot-password": {
       "post": {
-        "description": "Mail a one-hour, single-use reset link to an account, if there is one.\n\nThe new link retires every earlier invite and reset link of the account. Answers\n``202 received`` for every well-formed address, known or not, so the form cannot\nenumerate accounts.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured, or when the identity\n        store cannot be read or written.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
+        "description": "Mail a one-hour, single-use reset link to an account, if there is one.\n\nThe new link retires every earlier reset link of the account, never an invite. Answers\n``202 received`` for every well-formed address, known or not, so the form cannot\nenumerate accounts.\n\nRaises:\n    HTTPException: 503 when session sign-in is not configured, or when the identity\n        store cannot be read or written.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
         "operationId": "forgot_password_api_auth_forgot_password_post",
         "requestBody": {
           "content": {

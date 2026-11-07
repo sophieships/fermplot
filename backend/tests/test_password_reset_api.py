@@ -44,7 +44,7 @@ def test_resolve_password_reset_refuses_an_unusable_link(state):
     if state == "used":
         user.password_hash = hash_password(PASSWORD)
     elif state == "superseded":
-        user.link_generation += 1
+        user.reset_generation += 1
     elif state == "invite":
         token = issue_invite_token(user.id, password_fingerprint=NO_PASSWORD_FINGERPRINT, link_generation=0)
     elif state == "expired":
