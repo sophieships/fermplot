@@ -123,3 +123,32 @@ def test_classification_refuses_fields_its_target_does_not_take(planning, target
     refused = _classify(client, legacy_id, target, **fields)
     assert refused.status_code == 422, refused.text
     assert client.get(f"/api/experiments/{legacy_id}").json()["status"] == "legacy"
+
+
+def test_reopen_and_restore_keep_the_last_completion_and_archive_times(planning):
+    client, engine, actor = planning
+    _planning_role(engine, actor, "admin")
+    study = _create(client).json()["result"]["id"]
+    run_id = _execution_rows(engine)[0]
+    binding = _binding_command(
+        client, study, {"bindings": [{"run_id": run_id, "unit": {"sample_role": "control"}}]}
+    )
+    assert binding.status_code == 200, binding.text
+    moves = (
+        {"action": "complete", "conclusion": "Done", "acknowledge_incomplete": True,
+         "reason": "Responses unavailable"},
+        {"action": "reopen", "reason": "More runs"},
+        {"action": "archive", "reason": "Paused"},
+        {"action": "restore", "reason": "Resumed"},
+    )
+    reads = []
+    for body in moves:
+        moved = _transition(client, study, body)
+        assert moved.status_code == 200, moved.text
+        reads.append(client.get(f"/api/experiments/{study}").json())
+    completed, reopened, archived, restored = reads
+    assert reopened["status"] == restored["status"] == "active"
+    assert reopened["completed_at"] == completed["completed_at"] is not None
+    assert restored["archived_at"] == archived["archived_at"] is not None
+    assert restored["completed_at"] == completed["completed_at"]
+    assert restored["archived_from_status"] is None
