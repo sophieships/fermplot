@@ -435,11 +435,8 @@ the successor's attempt as a transient failure.
   together or not at all.
 - completed, failed and dead_letter carry a `completed_at`.
 - Only a running job carries a lease. This one is a `DEFERRABLE INITIALLY
-  DEFERRED` constraint trigger rather than a check constraint, because
-  `IngestionWorker.run_job` called directly — as `CorrectionService` calls it —
-  runs an attached attempt whose terminal status `IngestionPipeline` flushes one
-  statement before the worker clears the lease. The rule holds of what a
-  transaction commits.
+  DEFERRED` constraint trigger rather than a check constraint, so the rule holds
+  of what a transaction commits, not of each statement inside it.
 
 Two rules this contract implies are deliberately not enforced:
 
