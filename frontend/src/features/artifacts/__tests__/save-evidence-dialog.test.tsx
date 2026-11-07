@@ -15,7 +15,13 @@ import { SeriesPayloadSchema } from '@/lib/validation/artifacts.schema';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { SaveEvidenceDialog } from '../components/save-evidence-dialog';
 import { compareEvidenceDraft } from '../lib/save-evidence';
-import { ids, kindsRead, requestRead } from './artifact-test-fixtures';
+import {
+  createReceipt,
+  ids,
+  kindsRead,
+  requestRead,
+  saveInBackground,
+} from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
@@ -58,15 +64,21 @@ const comparison = {
   missing_series: [],
 } as unknown as RunComparisonResponse;
 
-function receipt(kind: 'artifact' | 'artifact_request', id: string) {
-  return {
-    receipt_id: ids.manifest,
-    operation: 'artifacts.create',
-    idempotency_key: 'k',
-    status_code: 201,
-    committed_at: '2026-09-02T00:00:00Z',
-    result: { kind, id, record_revision: '1' },
-  };
+function prepareInBackground(state: 'running' | 'succeeded') {
+  api.create.mockResolvedValue(createReceipt('artifact_request'));
+  api.request.mockResolvedValue(requestRead({ state: 'queued' }));
+  api.requests.mockResolvedValue({
+    schema_version: 1,
+    items: [requestRead({ state })],
+    next_cursor: null,
+  });
+}
+
+function expectArtifactLink(dialog: HTMLElement) {
+  expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
+    'href',
+    `/artifacts/${ids.artifact}`
+  );
 }
 
 function compareHandoff(alignment: CompareAlignment) {
@@ -149,22 +161,13 @@ describe('saving a Compare view as an artifact', () => {
   });
 
   it('prepares in the background and links to the artifact while preparation runs', async () => {
-    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
-    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
-    api.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'running' })],
-      next_cursor: null,
-    });
+    prepareInBackground('running');
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
     expect(api.create.mock.calls[0][1]).toBe('async');
-    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
-      'href',
-      `/artifacts/${ids.artifact}`
-    );
+    expectArtifactLink(dialog);
   });
 
   it('refuses to save when the preparation catalogue did not load', async () => {
@@ -211,7 +214,7 @@ describe('saving a Compare view as an artifact', () => {
   });
 
   it('does not create a second artifact when the saved link cannot be read', async () => {
-    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.create.mockResolvedValue(createReceipt('artifact_request'));
     api.request.mockRejectedValue(new APIError(503, 'Unavailable'));
     const { user, dialog } = await openDialog();
     const save = within(dialog).getByRole('button', { name: 'Save' });
@@ -228,7 +231,7 @@ describe('saving a Compare view as an artifact', () => {
   });
 
   it('says the preparation could not be checked when the status read fails', async () => {
-    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
+    api.create.mockResolvedValue(createReceipt('artifact_request'));
     api.request.mockResolvedValue(requestRead({ state: 'queued' }));
     api.requests.mockRejectedValue(new APIError(503, 'Unavailable'));
     const { user, dialog } = await openDialog();
@@ -239,20 +242,11 @@ describe('saving a Compare view as an artifact', () => {
         'Saved. The preparation could not be checked.'
       )
     );
-    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
-      'href',
-      `/artifacts/${ids.artifact}`
-    );
+    expectArtifactLink(dialog);
   });
 
   it('says the artifact is prepared once the background request succeeds', async () => {
-    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
-    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
-    api.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'succeeded' })],
-      next_cursor: null,
-    });
+    prepareInBackground('succeeded');
     const { user, dialog } = await openDialog();
     await user.click(within(dialog).getByRole('button', { name: 'Save' }));
     await waitFor(() =>
@@ -261,23 +255,12 @@ describe('saving a Compare view as an artifact', () => {
   });
 
   it('shows the preparation of a background save from the field editor and never saves twice', async () => {
-    api.create.mockResolvedValue(receipt('artifact_request', ids.request));
-    api.request.mockResolvedValue(requestRead({ state: 'queued' }));
-    api.requests.mockResolvedValue({
-      schema_version: 1,
-      items: [requestRead({ state: 'running' })],
-      next_cursor: null,
-    });
+    prepareInBackground('running');
     const { user, dialog } = await openDialog('inoculation', true);
-    await within(dialog).findByRole('option', { name: 'Prepare in the background' });
-    await user.selectOptions(within(dialog).getByLabelText('Preparation'), 'async');
-    await user.click(within(dialog).getByRole('button', { name: 'Save artifact' }));
+    await saveInBackground(user, dialog);
 
     expect(await within(dialog).findByText(/Preparation is still running/)).toBeInTheDocument();
-    expect(within(dialog).getByRole('link', { name: 'Open artifact' })).toHaveAttribute(
-      'href',
-      `/artifacts/${ids.artifact}`
-    );
+    expectArtifactLink(dialog);
     expect(within(dialog).queryByRole('button', { name: 'Save artifact' })).not.toBeInTheDocument();
     expect(api.create).toHaveBeenCalledTimes(1);
     expect(api.create.mock.calls[0][1]).toBe('async');

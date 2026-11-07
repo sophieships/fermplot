@@ -1,3 +1,5 @@
+import { within } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
 import type {
@@ -198,4 +200,24 @@ export function kindsRead(): ArtifactKindsRead {
 
 export function page(items: ArtifactRead[], next: string | null = null) {
   return { schema_version: 1 as const, items, next_cursor: next };
+}
+
+export function createReceipt(kind: 'artifact' | 'artifact_request') {
+  return {
+    receipt_id: ids.manifest,
+    operation: 'artifacts.create',
+    idempotency_key: 'k',
+    status_code: kind === 'artifact' ? 201 : 202,
+    committed_at: '2026-09-02T00:00:00Z',
+    result: { kind, id: kind === 'artifact' ? ids.artifact : ids.request, record_revision: '1' },
+  };
+}
+
+export async function saveInBackground(
+  user: ReturnType<typeof userEvent.setup>,
+  scope: HTMLElement
+) {
+  await within(scope).findByRole('option', { name: 'Prepare in the background' });
+  await user.selectOptions(within(scope).getByLabelText('Preparation'), 'async');
+  await user.click(within(scope).getByRole('button', { name: 'Save artifact' }));
 }

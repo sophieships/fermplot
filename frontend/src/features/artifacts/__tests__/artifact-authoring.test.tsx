@@ -13,7 +13,13 @@ import { APIError } from '@/lib/api/errors';
 import { navigation } from '@/__tests__/navigation-mock';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
-import { ids, kindsRead, requestRead } from './artifact-test-fixtures';
+import {
+  createReceipt,
+  ids,
+  kindsRead,
+  requestRead,
+  saveInBackground,
+} from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
@@ -71,6 +77,11 @@ function acquisition(id: string, instrumentLabel: string | null) {
 
 async function pickRun(user: ReturnType<typeof userEvent.setup>) {
   await user.click(await screen.findByRole('checkbox', { name: RUN_NAME }));
+}
+
+async function titleRun(user: ReturnType<typeof userEvent.setup>, scope = document.body) {
+  await user.type(within(scope).getByLabelText('Title'), 'Titer');
+  await pickRun(user);
 }
 
 const preview = vi.mocked(artifactsAPI.preview);
@@ -138,17 +149,6 @@ function editor(kind: Parameters<typeof emptyDraft>[0] = 'timeseries:v1') {
   return onSaved;
 }
 
-function backgroundReceipt() {
-  return {
-    receipt_id: ids.manifest,
-    operation: 'artifacts.create',
-    idempotency_key: 'k',
-    status_code: 202,
-    committed_at: '2026-09-02T00:00:00Z',
-    result: { kind: 'artifact_request' as const, id: ids.request, record_revision: '1' },
-  };
-}
-
 describe('artifact authoring', () => {
   it('refuses an incomplete definition without calling the server', async () => {
     const user = userEvent.setup();
@@ -162,8 +162,7 @@ describe('artifact authoring', () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Find metrics' }));
     await user.click(await screen.findByRole('option', { name: /^Titer/ }));
     await user.keyboard('{Escape}');
@@ -191,8 +190,7 @@ describe('artifact authoring', () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(await screen.findByTestId('chart')).toHaveTextContent('Synthetic artifact titer');
@@ -203,8 +201,7 @@ describe('artifact authoring', () => {
     preview.mockRejectedValue(new APIError(422, 'Unprocessable', { detail: { code: 'refused' } }));
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(await screen.findByText(/nothing was prepared/)).toBeInTheDocument();
   });
@@ -220,8 +217,7 @@ describe('artifact authoring', () => {
     );
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(
@@ -238,8 +234,7 @@ describe('artifact authoring', () => {
     );
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(/scientific read service is busy and answered nothing/)
@@ -271,8 +266,7 @@ describe('artifact authoring', () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-unequal-lengths')));
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
     expect(
       await screen.findByText(/This version of fermPlot cannot display this evidence\./)
@@ -281,18 +275,10 @@ describe('artifact authoring', () => {
   });
 
   it('saves with an idempotency key and hands back the committed artifact', async () => {
-    create.mockResolvedValue({
-      receipt_id: ids.request,
-      operation: 'artifacts.create',
-      idempotency_key: 'k',
-      status_code: 201,
-      committed_at: '2026-09-02T00:00:00Z',
-      result: { kind: 'artifact', id: ids.artifact, record_revision: '1' },
-    });
+    create.mockResolvedValue(createReceipt('artifact'));
     const user = userEvent.setup();
     const onSaved = editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await user.click(screen.getByRole('button', { name: 'Save artifact' }));
 
     await waitFor(() =>
@@ -303,17 +289,14 @@ describe('artifact authoring', () => {
   });
 
   it('closes on a background save and opens the artifact while it is prepared', async () => {
-    create.mockResolvedValue(backgroundReceipt());
+    create.mockResolvedValue(createReceipt('artifact_request'));
     request.mockResolvedValue(requestRead({ state: 'queued' }));
     const user = userEvent.setup();
     renderWithProviders(<ArtifactAuthoring />);
     await user.click(screen.getByRole('button', { name: 'New artifact' }));
     const dialog = await screen.findByRole('dialog', { name: 'New artifact' });
-    await user.type(within(dialog).getByLabelText('Title'), 'Titer');
-    await pickRun(user);
-    await within(dialog).findByRole('option', { name: 'Prepare in the background' });
-    await user.selectOptions(within(dialog).getByLabelText('Preparation'), 'async');
-    await user.click(within(dialog).getByRole('button', { name: 'Save artifact' }));
+    await titleRun(user, dialog);
+    await saveInBackground(user, dialog);
 
     await waitFor(() => expect(navigation.push).toHaveBeenCalledWith(`/artifacts/${ids.artifact}`));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -322,12 +305,11 @@ describe('artifact authoring', () => {
   });
 
   it('does not save a second artifact when the background request cannot be read', async () => {
-    create.mockResolvedValue(backgroundReceipt());
+    create.mockResolvedValue(createReceipt('artifact_request'));
     request.mockRejectedValue(new APIError(503, 'Unavailable'));
     const user = userEvent.setup();
     const onSaved = editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     const save = screen.getByRole('button', { name: 'Save artifact' });
     await user.click(save);
 
@@ -408,8 +390,7 @@ describe('artifact authoring', () => {
     preview.mockResolvedValue(previewRead(artifactFixture('timeseries-v1')));
     const user = userEvent.setup();
     editor();
-    await user.type(screen.getByLabelText('Title'), 'Titer');
-    await pickRun(user);
+    await titleRun(user);
     await screen.findByRole('checkbox', { name: `${RUN_NAME} · Acquisition 2` });
     await user.click(screen.getByRole('checkbox', { name: `${RUN_NAME} · pH probe` }));
     await user.click(screen.getByRole('button', { name: 'Preview' }));
