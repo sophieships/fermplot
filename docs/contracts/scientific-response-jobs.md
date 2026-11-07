@@ -587,5 +587,5 @@ without live-restore, a change to its service) creates a new namespace, and atte
 claimed in the old one stay unreleased unless the new namespace reuses the old inode. A different boot id is not evidence either:
 on a single host it means the old processes are gone, but it cannot be told apart from a
 different host. The rule that a different host or namespace is never a proof of death
-stands. `python -m app.db.stranded_attempts` lists such attempts without writing;
+stands. `python -m app.db.stuck_states` lists such attempts without writing;
 releasing them needs the old namespace's absence proven on the host.

@@ -168,6 +168,27 @@ it. The request id is the response job.
   (something in the workspace's chunk tree is not a chunk file or pending temporary),
   or the refusal code from the removal or release.
 
+## Stuck states
+
+```sh
+make stuck-states
+make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'
+```
+
+`python -m app.db.stuck_states` needs `DATABASE_URL`, reads in one read-only transaction
+and writes nothing. It prints one JSON report with a count per machine and one row per
+stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent`.
+
+- `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
+  plus one interval (25 hours by default), so the sweep has run on it and left it, or
+  the ingestion worker is not sweeping. The worker log names the reason.
+- `contained_attempt`, `owner_absent`: an unreleased response, preview or artifact
+  attempt claimed under another boot or PID namespace than the live runtime's
+  ([Stranded attempts](response-runtime.md#stranded-attempts)). Run the report inside the
+  response runtime so the local identity is the runtime's, or pass both identity options.
+
+A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
+
 ## Backup bundle
 
 ```sh
