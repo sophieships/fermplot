@@ -98,6 +98,24 @@ describe('Response job control', () => {
     expect(etag).toBe(`"response_job:${ids.job}:9007199254740993"`);
   });
 
+  it.each([
+    ['queued', 'cancelled', 'Job cancelled.'],
+    ['running', 'succeeded', 'Nothing was cancelled: the job already succeeded.'],
+  ] as const)(
+    'reports a %s job that is %s after the cancel commits',
+    async (before, after, message) => {
+      jobs.mockResolvedValue(page([job({ state: before })]));
+      const user = await openJobs();
+      vi.mocked(experimentResponsesAPI.cancelJob).mockResolvedValue(jobReceipt());
+      vi.mocked(experimentResponsesAPI.job).mockResolvedValue(
+        job({ state: after, finished_at: '2026-09-05T01:00:00Z' })
+      );
+      await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+      expect(await screen.findByText(message)).toBeInTheDocument();
+      expect(screen.queryByText(/next checkpoint/)).toBeNull();
+    }
+  );
+
   it('asks for a reload when the job control revision moved under a cancel', async () => {
     const user = await openJobs();
     vi.mocked(experimentResponsesAPI.cancelJob).mockRejectedValue(

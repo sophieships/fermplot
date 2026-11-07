@@ -13,10 +13,13 @@ import { retryUnlessRefused } from '@/lib/query-client';
 import {
   JOB_PAGE_SIZE,
   type RecomputeRequest,
+  type ResponseJob,
   type ResponseJobState,
   TERMINAL_JOB_STATES,
 } from '@/lib/validation/experiment-responses.schema';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
+import { logError } from '@/lib/error-utils';
+import { JOB_STATE_LABELS } from '@/lib/results-display';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function isJobActive(job: { state: ResponseJobState }): boolean {
@@ -91,6 +94,13 @@ const jobFailures: Record<string, string> = {
   selection_ineligible: 'Nothing was queued. Review the selected runs and responses.',
 };
 
+function cancelMessage(job: ResponseJob | null): string {
+  if (job === null) return 'Cancellation requested. Reload the jobs to see its state.';
+  if (job.state === 'cancelled') return 'Job cancelled.';
+  if (isJobActive(job)) return 'Cancellation requested. The job stops at its next checkpoint.';
+  return `Nothing was cancelled: the job already ${JOB_STATE_LABELS[job.state].toLowerCase()}.`;
+}
+
 export type JobCommand =
   | { kind: 'refresh'; body: RefreshRequest; etag: string }
   | { kind: 'recompute'; body: RecomputeRequest; etag: string }
@@ -164,11 +174,20 @@ export function useResponseJobCommand({
         queryKey: ['experiment', scopeKey, experimentId, 'matrix'],
       });
       await client.invalidateQueries({ queryKey: ['response-job', scopeKey] });
+      const cancelled =
+        command.kind === 'cancel'
+          ? await experimentResponsesAPI
+              .job(command.jobId, { signal: request.signal })
+              .catch((readError: unknown) => {
+                logError(readError, { context: 'useResponseJobCommand.cancel' });
+                return null;
+              })
+          : null;
       if (!mounted.current || request.signal.aborted) return false;
       setMessage(
         command.kind !== 'cancel'
           ? `Queued batch ${receipt.result.id}. Values stay unchanged until a job succeeds.`
-          : 'Cancellation requested. The job stops at its next checkpoint.'
+          : cancelMessage(cancelled)
       );
       return true;
     } catch (failure) {
