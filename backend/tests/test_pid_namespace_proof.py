@@ -64,6 +64,21 @@ def test_a_member_process_a_bind_mount_and_an_unreadable_process_each_refuse():
     ]
 
 
+def test_an_unreaped_process_is_judged_by_its_namespace_link_alone():
+    unreaped = OSError(errno.EINVAL, "Invalid argument")
+    proc = FakeProc({
+        1: ("pid:[4026531836]", HOST_MOUNTS),
+        50: ("pid:[4026532001]", unreaped),
+        51: (f"pid:[{DEAD}]", unreaped),
+        52: ("pid:[4026532001]", PermissionError(errno.EACCES, "Permission denied")),
+    })
+
+    assert namespace_references(proc, DEAD) == [
+        "process 51 lives in it",
+        "process 52 mount table cannot be read (Permission denied)",
+    ]
+
+
 def test_procfs_reads_links_and_mount_tables_under_its_root(tmp_path):
     for pid, link, table in ((1, "pid:[4026531836]", HOST_MOUNTS), (40, f"pid:[{DEAD}]", "")):
         (tmp_path / str(pid) / "ns").mkdir(parents=True)

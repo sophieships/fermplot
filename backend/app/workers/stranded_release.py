@@ -11,6 +11,7 @@ finalisers the watchdog uses, after confirming the registered backend absent.
 from __future__ import annotations
 
 import argparse
+import errno
 import json
 import os
 import re
@@ -167,13 +168,14 @@ def namespace_references(proc: ProcReader, inode: int) -> list[str]:
     """Describe every process and bind mount that refers to PID namespace ``inode``.
 
     A process that cannot be read counts as a reference, because it cannot be ruled out.
+    An unreaped process has dropped its mount namespace, so its mount table reads EINVAL
+    and holds no bind mount, but its PID namespace link still resolves and is checked.
     """
     references: list[str] = []
     mounts: dict[str, int] = {}
     for pid in proc.pids():
         try:
             link = proc.pid_namespace(pid)
-            table = proc.mountinfo(pid)
         except (FileNotFoundError, ProcessLookupError):
             continue
         except OSError as exc:
@@ -181,6 +183,14 @@ def namespace_references(proc: ProcReader, inode: int) -> list[str]:
             continue
         if namespace_link_inode(link) == inode:
             references.append(f"process {pid} lives in it")
+        try:
+            table = proc.mountinfo(pid)
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+        except OSError as exc:
+            if exc.errno != errno.EINVAL:
+                references.append(f"process {pid} mount table cannot be read ({exc.strerror})")
+            continue
         for point in nsfs_mount_points(table, inode):
             mounts.setdefault(point, pid)
     references.extend(

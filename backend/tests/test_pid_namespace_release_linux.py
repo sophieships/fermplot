@@ -1,13 +1,15 @@
 """A real PID namespace: the release refuses while its process lives and releases after it exits.
 
 It needs Linux and an unprivileged user namespace in which to create the PID namespace.
-`make ci-export-containment` runs it under the export seccomp profile, which allows that,
-and sets PID_NAMESPACE_REQUIRED so a missing capability fails there instead of skipping.
+The integration lane runs it on hosts that allow one. `make ci-export-containment` runs it
+under the export seccomp profile, which allows that, and sets PID_NAMESPACE_REQUIRED so a
+missing capability fails there instead of skipping.
 """
 
 import os
 import subprocess
 import sys
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -78,7 +80,27 @@ def namespace_process():
         holder.wait()
 
 
-def test_release_waits_for_the_namespace_process_to_exit(namespace_process, responses, monkeypatch):
+def _state(pid: int) -> str:
+    stat = open(f"/proc/{pid}/stat").read()
+    return stat[stat.rindex(")") + 2]
+
+
+@pytest.fixture
+def unrelated_zombie():
+    child = subprocess.Popen([sys.executable, "-c", ""])
+    deadline = monotonic() + 10
+    while _state(child.pid) != "Z":
+        assert monotonic() < deadline, "the child never exited"
+        sleep(0.05)
+    try:
+        yield child.pid
+    finally:
+        child.wait()
+
+
+def test_release_waits_for_the_namespace_process_to_exit(
+    namespace_process, responses, monkeypatch, unrelated_zombie
+):
     client, engine, _actor, catalogue = responses
     holder, inode = namespace_process
     assert inode != os.stat("/proc/self/ns/pid").st_ino
@@ -97,6 +119,7 @@ def test_release_waits_for_the_namespace_process_to_exit(namespace_process, resp
     result = release_pid_namespace(engine, inode=inode, boot_id=boot, proc=OwnProcesses())
 
     assert result["released"] == [{"family": "response", "attempt_id": str(claimed.attempt_id)}]
+    assert _state(unrelated_zombie) == "Z"
     with Session(engine) as db:
         attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
         assert attempt.released_at is not None
