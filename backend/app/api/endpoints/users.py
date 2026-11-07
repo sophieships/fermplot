@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
@@ -110,6 +111,11 @@ def _run_identity_command[ResultT](
     )
 
 
+def _refuse_demo_account(email: str | None) -> None:
+    if is_demo_address(email):
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail={"code": "demo_account"})
+
+
 def _serialize(profile: UserProfile) -> UserRead:
     """Render one resolved profile, never touching the stored password hash."""
     return UserRead(
@@ -202,12 +208,16 @@ def update_user_account(
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 404 ``user_not_found``; 409
             ``last_platform_admin`` if deactivation would remove the last active
-            administrator with a password.
+            administrator with a password, or ``demo_account`` for a password on the
+            demo account.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
 
     def stage(deadline: float) -> UserRead:
+        if payload.password is not None:
+            # Unlocked read: update_user locks the admin role before the user row.
+            _refuse_demo_account(db.scalar(select(User.email).where(User.id == user_id)))
         update = update_user(
             db,
             user_id,
@@ -267,10 +277,7 @@ def invite_user(
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT, detail={"code": "user_inactive"}
             )
-        if is_demo_address(user.email):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT, detail={"code": "demo_account"}
-            )
+        _refuse_demo_account(user.email)
         invite = issue_invite(user)
         record_invite_issued(db, ctx, user, expires_at=invite.expires_at, strict=True)
         return invite_response(invite), invite_email(user, invite)
@@ -295,13 +302,15 @@ def assign_user_membership(
     Raises:
         HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
             when live authority is gone; 404 ``user_not_found`` or
-            ``workspace_not_found``; 422 ``unknown_role``.
+            ``workspace_not_found``; 409 ``demo_account`` for the demo account, which
+            holds only its one viewer membership; 422 ``unknown_role``.
         CommandBusyError: A lock wait or the command budget ran out.
     """
     ctx = AuditContext.from_request(request, principal)
 
     def stage(deadline: float) -> UserRead:
         user = lock_existing_user(db, user_id)
+        _refuse_demo_account(user.email)
         if assign_membership(db, user, workspace_id=payload.workspace_id, role_name=payload.role):
             record_membership_changed(
                 db,

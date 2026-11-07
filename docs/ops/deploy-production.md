@@ -514,10 +514,11 @@ It reads the address from `DEMO_USER_EMAIL` (or `--email`), creates the account 
 no password, and makes it a `viewer` of the example workspace `DEMO_WORKSPACE_SLUG`
 names (`alpha-studies` on alpha; `--workspace-slug` overrides it). It
 is idempotent, and it refuses, writing nothing, when the address belongs to an
-account with a password, a platform role or another membership. The backend applies
-the same check on every demo request: if anyone later grants the account more than
-`viewer` on one workspace, `/api/auth/demo` answers `503` and the login page hides
-the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
+account with a password, a platform role or another membership. The users API
+refuses to invite the account, set its password or grant it a membership
+(`409 demo_account`). The backend applies the same check on every demo request: if
+the account later holds more than `viewer` on one workspace, `/api/auth/demo` answers
+`503` and the login page hides the button. `GET https://alpha.fermplot.com/api/auth/demo` answering
 `{"available":true}` is the check that the entry works.
 
 Demo sessions cannot be renewed after `DEMO_SESSION_HOURS` (default 4), each visitor
