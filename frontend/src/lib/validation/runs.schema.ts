@@ -98,6 +98,7 @@ export const RunDetailSchema = z
     name: z.string().min(1),
     description: z.string().min(1).nullable().optional(),
     status: z.nativeEnum(RunStatus),
+    has_curated_generation: z.boolean(),
     data_revision: DataRevisionSchema,
     catalog_fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
     timezone: z.string().min(1).nullable().optional(),

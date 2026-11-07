@@ -13,6 +13,7 @@ const relativeRun = RunDetailSchema.parse({
   id: 'run-relative',
   name: 'Relative hours only',
   status: 'completed',
+  has_curated_generation: true,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '3',
   origin_ts_utc: null,

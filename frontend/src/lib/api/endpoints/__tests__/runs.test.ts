@@ -142,6 +142,7 @@ const runDetailResponse = {
   id: runAId,
   name: 'Run A',
   status: 'completed',
+  has_curated_generation: true,
   catalog_fingerprint: 'a'.repeat(64),
   data_revision: '7',
   origin_ts_utc: null,

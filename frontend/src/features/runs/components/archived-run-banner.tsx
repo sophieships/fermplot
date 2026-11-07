@@ -14,16 +14,14 @@ interface ArchivedRunBannerProps {
   workspaceRole: string | undefined;
 }
 
-// `archived` is not a status the PATCH route accepts (`backend/app/schemas/runs.py`), and
-// `archive_run` overwrites `status` in place, so there is no previous value to restore;
-// `completed` is a choice.
 export function ArchivedRunBanner({ run, workspaceRole }: ArchivedRunBannerProps) {
   const command = useRunCommand(run.id, RESTORE_DENIED);
   const canRestore = permitsWorkspaceWrite(workspaceRole, 'scientist');
 
   async function restore() {
-    const receipt = await command.update({ status: 'completed' });
-    if (receipt) toast.success(`Restored "${run.name}" as completed.`);
+    const status = run.has_curated_generation ? 'completed' : 'draft';
+    const receipt = await command.update({ status });
+    if (receipt) toast.success(`Restored "${run.name}" as ${status}.`);
   }
 
   return (
@@ -46,7 +44,7 @@ export function ArchivedRunBanner({ run, workspaceRole }: ArchivedRunBannerProps
           disabled={command.busy || !canRestore}
           title={canRestore ? undefined : RESTORE_DENIED}
         >
-          Restore as completed
+          Restore
         </Button>
       </div>
     </Alert>
