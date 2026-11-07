@@ -530,6 +530,34 @@ class ReservationReconciliation:
     reason: str | None = None
     removed_paths: tuple[str, ...] = ()
 
+    @classmethod
+    def of(
+        cls,
+        purpose: Literal["upload", "scalar"],
+        reservation: ScientificStorageReservation,
+        outcome: Literal["published", "abandoned", "needs_operator"],
+        reason: str | None,
+        leftovers: tuple[Path, ...],
+        storage_root: Path,
+    ) -> ReservationReconciliation:
+        """Report one reservation; leftovers count as removed only when it was abandoned."""
+        root = storage_root.absolute()
+        return cls(
+            purpose=purpose,
+            reservation_id=reservation.id,
+            workspace_id=reservation.workspace_id,
+            request_id=reservation.request_id,
+            byte_ceiling=reservation.byte_ceiling,
+            created_at=reservation.created_at,
+            outcome=outcome,
+            reason=reason,
+            removed_paths=(
+                tuple(str(path.absolute().relative_to(root)) for path in leftovers)
+                if outcome == "abandoned"
+                else ()
+            ),
+        )
+
 
 def _row_less_writer_leftovers(storage_root: Path, request: str) -> tuple[Path, ...] | None:
     """Return what an upload or screening writer left for ``request``, files first.
@@ -714,20 +742,8 @@ def reconcile_upload_reservations(
             except RetainedStorageError as exc:
                 outcome, reason = "needs_operator", exc.code
         results.append(
-            ReservationReconciliation(
-                purpose="upload",
-                reservation_id=reservation.id,
-                workspace_id=reservation.workspace_id,
-                request_id=reservation.request_id,
-                byte_ceiling=reservation.byte_ceiling,
-                created_at=reservation.created_at,
-                outcome=outcome,
-                reason=reason,
-                removed_paths=(
-                    tuple(str(path.relative_to(storage_root)) for path in leftovers)
-                    if outcome == "abandoned"
-                    else ()
-                ),
+            ReservationReconciliation.of(
+                "upload", reservation, outcome, reason, leftovers, storage_root
             )
         )
     return results

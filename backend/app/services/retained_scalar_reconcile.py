@@ -142,20 +142,8 @@ def reconcile_scalar_reservations(
             except RetainedStorageError as exc:
                 outcome, reason = "needs_operator", exc.code
         results.append(
-            ReservationReconciliation(
-                purpose="scalar",
-                reservation_id=reservation.id,
-                workspace_id=reservation.workspace_id,
-                request_id=reservation.request_id,
-                byte_ceiling=reservation.byte_ceiling,
-                created_at=reservation.created_at,
-                outcome=outcome,
-                reason=reason,
-                removed_paths=(
-                    tuple(str(path.relative_to(storage_root.absolute())) for path in leftovers)
-                    if outcome == "abandoned"
-                    else ()
-                ),
+            ReservationReconciliation.of(
+                "scalar", reservation, outcome, reason, leftovers, storage_root
             )
         )
     return results

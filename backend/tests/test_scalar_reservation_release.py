@@ -96,6 +96,12 @@ def test_a_failure_whose_chunks_all_dedupe_returns_the_full_reserve(
     assert _ledger(fixture) == before
 
 
+def _reconcile_now(fixture):
+    return reconcile_scalar_reservations(
+        fixture.engine, storage_root=fixture.root, older_than=timedelta(0), apply=True
+    )
+
+
 def _reconcile_cli(fixture, monkeypatch, capsys, *args):
     monkeypatch.setenv("MIGRATION_DATABASE_URL", fixture.database_url)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(fixture.root))
@@ -169,9 +175,7 @@ def test_the_reconciler_keeps_the_charge_of_an_attempt_that_was_never_released(
     )
     leaked = _ledger(fixture)
 
-    results = reconcile_scalar_reservations(
-        fixture.engine, storage_root=fixture.root, older_than=timedelta(0), apply=True
-    )
+    results = _reconcile_now(fixture)
 
     assert [(result.outcome, result.reason) for result in results] == [
         ("needs_operator", "attempt_unreleased")
@@ -203,9 +207,7 @@ def test_an_interrupted_install_stays_charged_until_the_reconciler_removes_its_f
     later.write_bytes(b"another attempt's install")
     os.utime(later, (time.time() + 3600,) * 2)
 
-    results = reconcile_scalar_reservations(
-        fixture.engine, storage_root=fixture.root, older_than=timedelta(0), apply=True
-    )
+    results = _reconcile_now(fixture)
 
     assert [(result.outcome, result.removed_paths) for result in results] == [
         ("abandoned", (str(interrupted[0].relative_to(fixture.root)),))
