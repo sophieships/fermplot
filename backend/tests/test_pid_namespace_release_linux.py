@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJobAttempt
 from app.workers import response_control
-from app.workers.pid_namespace_release import NamespaceInUse, ProcFs, release_pid_namespace
+from app.workers.stranded_release import NamespaceInUse, ProcFs, release_pid_namespace
 from app.workers.process_identity import HostIdentity, host_boot_id
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 

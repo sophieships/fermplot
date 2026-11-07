@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob, ResponseJobAttempt
 from app.workers import response_control
-from app.workers.pid_namespace_release import NamespaceInUse, release_pid_namespace
+from app.workers.stranded_release import NamespaceInUse, release_pid_namespace
 from app.workers.process_identity import HostIdentity
 from tests.response_fixtures import FakeProc, _queued_jobs, claim_under, responses as responses
 

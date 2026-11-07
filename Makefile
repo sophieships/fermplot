@@ -54,7 +54,7 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
 	@echo "  make stuck-states          Read-only list of rows past their deadline or whose owner is absent"
-	@echo "  make release-pid-namespace PID_NAMESPACE_INODE=N  On the host as root: release a dead namespace's attempts"
+	@echo "  make release-stranded-attempts RELEASE_ARGS=...  On the host as root: release a dead namespace's or earlier boot's attempts"
 	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
 	@echo "  make ci-export-containment  Linux report export worker containment in the task-owned export image (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"

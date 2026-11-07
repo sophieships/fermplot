@@ -198,6 +198,28 @@ class FakeProc:
         return self._read(self._processes[pid][1])
 
 
+class FakeJournal:
+    """A boot list, as journalctl output text or as the error reading it raises."""
+
+    def __init__(self, listing: object) -> None:
+        self._listing = listing
+
+    def list_boots(self) -> str:
+        if isinstance(self._listing, BaseException):
+            raise self._listing
+        return self._listing
+
+
+def plain_boot_list(*boots: UUID) -> str:
+    """Render ``journalctl --list-boots`` plain output, oldest first and the last current."""
+    lines = ["IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY"]
+    for index, boot in enumerate(boots, start=1 - len(boots)):
+        lines.append(
+            f"{index:>3} {boot.hex} Mon 2026-11-02 08:11:02 UTC Wed 2026-11-04 19:40:13 UTC"
+        )
+    return "\n".join(lines) + "\n"
+
+
 def runtime_supervisor_settings(monkeypatch, tmp_path, builder: str) -> dict:
     """Return the keyword arguments a response runtime builder gives its supervisor."""
     for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):

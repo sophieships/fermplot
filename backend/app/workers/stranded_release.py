@@ -1,17 +1,20 @@
-"""Release contained attempts recorded under a PID namespace the host proves is gone.
+"""Release contained attempts whose PID namespace or boot the host proves is gone.
 
 Run it on the host as root, never in a container: only the host's PID namespace shows
-every process, and only root can read every process's namespace link. A namespace no
-process lives in has lost its init, so no process can enter it again. The command then
-finalises each of its unreleased attempts on this boot as ``supervisor_lost`` through
-the same finalisers the watchdog uses, after confirming the registered backend absent.
+every process, only root can read every process's namespace link, and only the host's
+journal lists its earlier boots. A PID namespace no process lives in has lost its init,
+so no process can enter it again, and an earlier boot of this host has no process left.
+The command then finalises each unreleased attempt as ``supervisor_lost`` through the
+finalisers the watchdog uses, after confirming the registered backend absent.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
+import subprocess
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -19,7 +22,7 @@ from pathlib import Path
 from typing import Protocol
 from uuid import UUID
 
-from sqlalchemy import Engine, select
+from sqlalchemy import ColumnElement, Engine, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -39,24 +42,44 @@ from app.workers.response_control import (
 )
 
 INITIAL_PID_NAMESPACE_INODE = 0xEFFFFFFC
-RELEASE_ACTOR = "pid-namespace-release"
+RELEASE_ACTOR = "stranded-attempt-release"
 SUPERVISOR_LOST = "supervisor_lost"
 _NAMESPACE_LINK = re.compile(r"pid:\[(\d+)\]")
+_BOOT_ID = re.compile(r"[0-9a-f]{32}")
+
+type Released = dict[str, list[dict[str, str]]]
 
 
-class NamespaceInUse(Exception):
+class NotProvenGone(Exception):
+    """The host cannot prove that what attempts were recorded under is gone."""
+
+    def __init__(self, subject: str, reasons: list[str]) -> None:
+        super().__init__(f"{subject} is not proven gone: " + "; ".join(reasons))
+        self.reasons = reasons
+
+
+class NamespaceInUse(NotProvenGone):
     """The host still holds a reference to the PID namespace, or cannot rule one out."""
 
     def __init__(self, inode: int, references: list[str]) -> None:
-        super().__init__(
-            f"PID namespace {inode} is not proven gone: " + "; ".join(references)
-        )
+        super().__init__(f"PID namespace {inode}", references)
         self.inode = inode
-        self.references = references
+
+
+class BootNotProven(NotProvenGone):
+    """The host journal does not show the boot as an earlier boot of this host."""
+
+    def __init__(self, boot_id: UUID, reason: str) -> None:
+        super().__init__(f"Boot {boot_id}", [reason])
+        self.boot_id = boot_id
+
+
+class JournalUnreadable(Exception):
+    """The journal's boot list could not be read."""
 
 
 class ProcReader(Protocol):
-    """The parts of procfs the proof reads."""
+    """The parts of procfs the namespace proof reads."""
 
     def pids(self) -> list[int]:
         """List the process IDs procfs shows."""
@@ -66,6 +89,17 @@ class ProcReader(Protocol):
 
     def mountinfo(self, pid: int) -> str:
         """Read ``/proc/<pid>/mountinfo``."""
+
+
+class BootJournal(Protocol):
+    """The host journal's list of boots."""
+
+    def list_boots(self) -> str:
+        """Return ``journalctl --list-boots`` output, JSON or plain text.
+
+        Raises:
+            JournalUnreadable: The journal could not be read.
+        """
 
 
 @dataclass(frozen=True)
@@ -85,6 +119,29 @@ class ProcFs:
     def mountinfo(self, pid: int) -> str:
         """Read the process's mount table."""
         return (self.root / str(pid) / "mountinfo").read_text()
+
+
+@dataclass(frozen=True)
+class Journalctl:
+    """The host's systemd journal."""
+
+    def _list(self, *options: str) -> subprocess.CompletedProcess[str]:
+        try:
+            return subprocess.run(
+                ["journalctl", "--list-boots", "--no-pager", *options],
+                capture_output=True, text=True, check=False, timeout=60,
+            )
+        except (OSError, subprocess.TimeoutExpired) as exc:
+            raise JournalUnreadable(str(exc)) from exc
+
+    def list_boots(self) -> str:
+        """List boots as JSON, or as plain text where this systemd cannot."""
+        listed = self._list("--output=json")
+        if listed.returncode != 0:
+            listed = self._list()
+        if listed.returncode != 0:
+            raise JournalUnreadable(listed.stderr.strip() or f"journalctl exit {listed.returncode}")
+        return listed.stdout
 
 
 def namespace_link_inode(link: str) -> int | None:
@@ -132,6 +189,44 @@ def namespace_references(proc: ProcReader, inode: int) -> list[str]:
     return references
 
 
+def listed_boots(output: str) -> list[UUID]:
+    """Return the boot ids a ``journalctl --list-boots`` listing names, JSON or plain text.
+
+    Raises:
+        ValueError: JSON output that is not a list of boots with ids.
+    """
+    text = output.strip()
+    if text.startswith("["):
+        try:
+            return [UUID(entry["boot_id"]) for entry in json.loads(text)]
+        except (KeyError, TypeError) as exc:
+            raise ValueError(f"unexpected JSON boot list: {exc!r}") from exc
+    boots = []
+    for line in text.splitlines():
+        token = next((token for token in line.split() if _BOOT_ID.fullmatch(token)), None)
+        if token is not None:
+            boots.append(UUID(token))
+    return boots
+
+
+def previous_boot_refusal(journal: BootJournal, boot_id: UUID, current: UUID) -> str | None:
+    """Say why ``boot_id`` is not proven an earlier boot of this host, or None when it is.
+
+    An id the journal does not list may be another host's, so absence is never proof.
+    """
+    if boot_id == current:
+        return "it is the current boot"
+    try:
+        boots = listed_boots(journal.list_boots())
+    except (JournalUnreadable, ValueError) as exc:
+        return f"the journal's boot list cannot be read ({exc})"
+    if not any(boot != current for boot in boots):
+        return "the journal keeps no earlier boots (is its storage volatile?)"
+    if boot_id not in boots:
+        return "the journal does not list it as a boot of this host"
+    return None
+
+
 def _backend_absent(engine: Engine, model: AttemptModel, attempt: ContainedAttempt) -> bool:
     with Session(engine) as db:
         bound_control_session(db)
@@ -174,28 +269,16 @@ FAMILIES: tuple[tuple[str, AttemptModel, Callable[..., str | None]], ...] = (
 )
 
 
-def release_pid_namespace(
-    engine: Engine, *, inode: int, boot_id: UUID, proc: ProcReader
-) -> dict[str, object]:
-    """Prove PID namespace ``inode`` gone, then release its unreleased attempts on ``boot_id``.
-
-    Raises:
-        NamespaceInUse: A process or bind mount still refers to the namespace.
-    """
-    references = namespace_references(proc, inode)
-    if references:
-        raise NamespaceInUse(inode, references)
+def _release(
+    engine: Engine, recorded_under: Callable[[AttemptModel], ColumnElement[bool]]
+) -> Released:
     released: list[dict[str, str]] = []
     retained: list[dict[str, str]] = []
     for family, model, finalize in FAMILIES:
         with Session(engine) as db:
             attempts = db.execute(
                 select(model)
-                .where(
-                    awaiting_release(model),
-                    model.host_boot_id == boot_id,
-                    model.pid_namespace_inode == inode,
-                )
+                .where(awaiting_release(model), recorded_under(model))
                 .order_by(model.claimed_at, model.id)
             ).scalars().all()
             db.expunge_all()
@@ -208,42 +291,78 @@ def release_pid_namespace(
                 continue
             entry = {"family": family, "attempt_id": str(attempt.id)}
             (released if backend else retained).append(entry)
-    return {
-        "pid_namespace_inode": inode,
-        "host_boot_id": str(boot_id),
-        "released": released,
-        "retained_backend_unconfirmed": retained,
-    }
+    return {"released": released, "retained_backend_unconfirmed": retained}
+
+
+def release_pid_namespace(
+    engine: Engine, *, inode: int, boot_id: UUID, proc: ProcReader
+) -> Released:
+    """Prove PID namespace ``inode`` gone, then release its unreleased attempts on ``boot_id``.
+
+    Raises:
+        NamespaceInUse: A process or bind mount still refers to the namespace.
+    """
+    references = namespace_references(proc, inode)
+    if references:
+        raise NamespaceInUse(inode, references)
+    return _release(
+        engine,
+        lambda model: (model.host_boot_id == boot_id) & (model.pid_namespace_inode == inode),
+    )
+
+
+def release_previous_boot(
+    engine: Engine, *, boot_id: UUID, current_boot_id: UUID, journal: BootJournal
+) -> Released:
+    """Prove ``boot_id`` an earlier boot of this host, then release its unreleased attempts.
+
+    Raises:
+        BootNotProven: It is the current boot, or the journal does not list it.
+    """
+    refusal = previous_boot_refusal(journal, boot_id, current_boot_id)
+    if refusal is not None:
+        raise BootNotProven(boot_id, refusal)
+    return _release(engine, lambda model: model.host_boot_id == boot_id)
 
 
 def main() -> int:
-    """Release one dead PID namespace's attempts and print each attempt it released or retained."""
+    """Release a dead PID namespace's or an earlier boot's attempts and print each one."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--pid-namespace-inode", type=int, required=True)
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("--pid-namespace-inode", type=int)
+    target.add_argument("--host-boot-id", type=UUID)
     args = parser.parse_args()
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         parser.error("DATABASE_URL is required")
     if os.geteuid() != 0:
-        parser.error("run as root: only root can read every process's PID namespace")
+        parser.error("run as root: only root can read every process and the whole journal")
     own = pid_namespace_inode()
     if own != INITIAL_PID_NAMESPACE_INODE:
         parser.error(f"run on the host: this process is in PID namespace {own}")
     engine = control_engine(database_url, RELEASE_ACTOR)
     try:
-        result = release_pid_namespace(
-            engine, inode=args.pid_namespace_inode, boot_id=host_boot_id(), proc=ProcFs()
-        )
-    except NamespaceInUse as refusal:
+        if args.host_boot_id is None:
+            subject = f"PID namespace {args.pid_namespace_inode}"
+            result = release_pid_namespace(
+                engine, inode=args.pid_namespace_inode, boot_id=host_boot_id(), proc=ProcFs()
+            )
+        else:
+            subject = f"Boot {args.host_boot_id}"
+            result = release_previous_boot(
+                engine, boot_id=args.host_boot_id, current_boot_id=host_boot_id(),
+                journal=Journalctl(),
+            )
+    except NotProvenGone as refusal:
         print(refusal, file=sys.stderr)
         return 2
     finally:
         engine.dispose()
-    for state in ("released", "retained_backend_unconfirmed"):
-        for attempt in result[state]:
+    for state, attempts in result.items():
+        for attempt in attempts:
             print(f"{state} {attempt['family']} attempt {attempt['attempt_id']}")
-    if not result["released"] and not result["retained_backend_unconfirmed"]:
-        print(f"PID namespace {args.pid_namespace_inode} has no unreleased attempts on this boot")
+    if not any(result.values()):
+        print(f"{subject} has no unreleased attempts")
     return 1 if result["retained_backend_unconfirmed"] else 0
 
 

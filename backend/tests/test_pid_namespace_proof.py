@@ -6,8 +6,8 @@ import sys
 
 import pytest
 
-from app.workers import pid_namespace_release
-from app.workers.pid_namespace_release import (
+from app.workers import stranded_release
+from app.workers.stranded_release import (
     INITIAL_PID_NAMESPACE_INODE,
     ProcFs,
     namespace_link_inode,
@@ -85,11 +85,11 @@ def test_the_command_runs_only_as_root_in_the_host_pid_namespace(
 ):
     monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://unused@localhost/unused")
     monkeypatch.setattr(sys, "argv", ["release", "--pid-namespace-inode", str(DEAD)])
-    monkeypatch.setattr(pid_namespace_release.os, "geteuid", lambda: euid)
-    monkeypatch.setattr(pid_namespace_release, "pid_namespace_inode", lambda: own)
-    monkeypatch.setattr(pid_namespace_release, "control_engine", pytest.fail)
+    monkeypatch.setattr(stranded_release.os, "geteuid", lambda: euid)
+    monkeypatch.setattr(stranded_release, "pid_namespace_inode", lambda: own)
+    monkeypatch.setattr(stranded_release, "control_engine", pytest.fail)
 
     with pytest.raises(SystemExit):
-        pid_namespace_release.main()
+        stranded_release.main()
 
     assert refusal in capsys.readouterr().err
