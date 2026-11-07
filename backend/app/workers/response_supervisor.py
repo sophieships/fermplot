@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
+from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
 from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
@@ -152,6 +153,7 @@ class ResponseSupervisor:
         )
         report: dict | None = None
         refusal: str | None = None
+        exited = backend_confirmed = False
         handle = ChildHandle.open(process.pid)
         try:
             if handle is None:
@@ -160,6 +162,10 @@ class ResponseSupervisor:
                 report, refusal = self._gate_and_monitor(process, handle, claimed)
         except BrokenPipeError:
             refusal = "child_start_failed"
+        except Exception:
+            logger.exception("Supervisor failed during attempt %s", claimed.attempt_id)
+            refusal = "supervisor_lost"
+            raise
         finally:
             try:
                 self._stop_backend(claimed, terminate=False)
@@ -173,7 +179,7 @@ class ResponseSupervisor:
                 finally:
                     if handle is not None:
                         handle.close()
-        self._finalise(claimed, report, refusal, exited, backend_confirmed)
+                    self._finalise(claimed, report, refusal, exited, backend_confirmed)
 
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claimed: Any
@@ -279,7 +285,13 @@ class ResponseSupervisor:
                 backend_cancelled = True
                 sql_deadline = monotonic() + TERMINATE_GRACE_SECONDS
             if not published and moment >= next_heartbeat:
-                reason = self._consumer.heartbeat(self._engine, claimed, self._lease_seconds)
+                try:
+                    reason = self._consumer.heartbeat(self._engine, claimed, self._lease_seconds)
+                except DBAPIError as exc:
+                    if not is_lock_timeout_error(exc):
+                        raise
+                    logger.warning("Missed a heartbeat for attempt %s", claimed.attempt_id)
+                    reason = None
                 if reason == PUBLISHED:
                     published = True
                 elif reason is not None:
