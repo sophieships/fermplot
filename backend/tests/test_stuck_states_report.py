@@ -18,15 +18,9 @@ from app.models.domain import (
 )
 from app.workers import response_control
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import claim_next_attempt
-from tests.response_fixtures import _queued_jobs, responses as responses
+from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 
 pytestmark = pytest.mark.integration
-
-
-def _claim_under(engine, host):
-    with Session(engine) as db:
-        return claim_next_attempt(db, host=host, supervisor_pid=4242, supervisor_start_ticks=1)
 
 
 def _reservation_aged(engine, workspace_id, age):
@@ -82,9 +76,9 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
     _queued_jobs(client, engine, catalogue, runs=3)
     monkeypatch.setattr(response_control, "ACTIVE_LIMIT_PER_WORKSPACE", 3)
     live = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026532001, service_instance_id=uuid4())
-    local = _claim_under(engine, live)
-    other_namespace = _claim_under(engine, HostIdentity(live.boot_id, 4026532002, uuid4()))
-    other_boot = _claim_under(engine, HostIdentity(uuid4(), live.pid_namespace_inode, uuid4()))
+    local = claim_under(engine, live)
+    other_namespace = claim_under(engine, HostIdentity(live.boot_id, 4026532002, uuid4()))
+    other_boot = claim_under(engine, HostIdentity(uuid4(), live.pid_namespace_inode, uuid4()))
     workspace_id = actor.active_workspace.id
     overdue = _reservation_aged(engine, workspace_id, timedelta(days=2))
     _reservation_aged(engine, workspace_id, timedelta(0))
@@ -105,6 +99,10 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
     assert attempts[str(other_namespace.attempt_id)]["differs"] == "pid_namespace"
     assert attempts[str(other_boot.attempt_id)]["differs"] == "boot"
     assert attempts[str(other_boot.attempt_id)]["owner_id"] == str(other_boot.job_id)
+    assert report["release_commands"] == [
+        'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
+        "make release-pid-namespace PID_NAMESPACE_INODE=4026532002"
+    ]
     assert report["counts"] == {
         "storage_reservation": 1,
         "contained_attempt": 2,
