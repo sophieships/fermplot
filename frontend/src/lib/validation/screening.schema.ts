@@ -16,6 +16,15 @@ export const SCREENING_REPORTED_PROBLEMS = 100;
 export const ScreeningModeSchema = z.enum(['culture_endpoint:v1', 'sample_assay:v1']);
 export const PlateFormatSchema = z.enum(['96', '384']);
 const ScreeningStateSchema = z.enum(['previewed', 'queued', 'running', 'published', 'failed']);
+export const OpenScreeningBatchStateSchema = ScreeningStateSchema.extract([
+  'previewed',
+  'queued',
+  'running',
+]);
+export const TerminalScreeningBatchStateSchema = ScreeningStateSchema.extract([
+  'published',
+  'failed',
+]);
 const CultureWellStateSchema = z.enum([
   'unoccupied',
   'planned_unexecuted',

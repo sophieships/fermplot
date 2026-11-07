@@ -279,11 +279,12 @@ export const ResponseJobStateSchema = z.enum([
   'failed',
   'cancelled',
 ]);
-export const TERMINAL_JOB_STATES: readonly ResponseJobState[] = [
+export const OpenResponseJobStateSchema = ResponseJobStateSchema.extract(['queued', 'running']);
+export const TerminalResponseJobStateSchema = ResponseJobStateSchema.extract([
   'succeeded',
   'failed',
   'cancelled',
-];
+]);
 const RECOMPUTE_MAX_RUNS = 512;
 const RECOMPUTE_MAX_VERSIONS = 12;
 const RECOMPUTE_MAX_PAIRS = 6144;

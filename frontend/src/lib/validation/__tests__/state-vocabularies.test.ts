@@ -1,4 +1,4 @@
-import { describe, it } from 'vitest';
+import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 import { AccessRequestListResponseSchema } from '../access-request.schema';
 import { AnalysisRunReadSchema } from '../analysis.schema';
@@ -6,12 +6,18 @@ import {
   ArtifactFreshnessSchema,
   ArtifactReadSchema,
   ArtifactRequestReadSchema,
+  OpenArtifactRequestStateSchema,
+  TerminalArtifactRequestStateSchema,
 } from '../artifacts.schema';
 import { BoardDetailSchema, BoardReadSchema } from '../boards.schema';
 import { CurationActionSchema, CurationMutationResponseSchema } from '../curation.schema';
 import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schema';
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
-import { ResponseJobStateSchema } from '../experiment-responses.schema';
+import {
+  OpenResponseJobStateSchema,
+  ResponseJobStateSchema,
+  TerminalResponseJobStateSchema,
+} from '../experiment-responses.schema';
 import { ExperimentDetailSchema, ExperimentStatusFilterSchema } from '../experiments.schema';
 import { FileUploadOutcomeSchema } from '../file-upload.schema';
 import {
@@ -26,8 +32,16 @@ import {
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
-import { PreparedCellSchema } from '../prepared-study.schema';
-import { ReportExportReadSchema } from '../report-exports.schema';
+import {
+  OpenPreparedRefreshStatusSchema,
+  PreparedCellSchema,
+  TerminalPreparedRefreshStatusSchema,
+} from '../prepared-study.schema';
+import {
+  OpenReportExportStateSchema,
+  ReportExportReadSchema,
+  TerminalReportExportStateSchema,
+} from '../report-exports.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import {
@@ -38,7 +52,12 @@ import {
   RunSummarySchema,
   RunUpdateSchema,
 } from '../runs.schema';
-import { ScreeningBatchSchema, ScreeningPreviewSchema } from '../screening.schema';
+import {
+  OpenScreeningBatchStateSchema,
+  ScreeningBatchSchema,
+  ScreeningPreviewSchema,
+  TerminalScreeningBatchStateSchema,
+} from '../screening.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -200,11 +219,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('IngestionAcceptedResponse', 'status'),
   ],
   [
-    'open and terminal ingestion job statuses',
-    z.enum([...OpenIngestionJobStatusSchema.options, ...TerminalIngestionJobStatusSchema.options]),
-    field('IngestionJobDetail', 'status'),
-  ],
-  [
     'accepted upload job status',
     fieldSchema(FileUploadOutcomeSchema.options[1], 'status'),
     field('FileUploadAcceptedResponse', 'status'),
@@ -216,8 +230,60 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ],
 ];
 
+type StateSet = z.ZodEnum<Record<string, string>>;
+
+const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
+  [
+    'ingestion job',
+    OpenIngestionJobStatusSchema,
+    TerminalIngestionJobStatusSchema,
+    field('IngestionJobDetail', 'status'),
+  ],
+  [
+    'report export',
+    OpenReportExportStateSchema,
+    TerminalReportExportStateSchema,
+    field('ReportExportRead', 'state'),
+  ],
+  [
+    'prepared refresh',
+    OpenPreparedRefreshStatusSchema,
+    TerminalPreparedRefreshStatusSchema,
+    field('PreparedRefresh', 'status'),
+  ],
+  [
+    'response job',
+    OpenResponseJobStateSchema,
+    TerminalResponseJobStateSchema,
+    field('ResponseJobRead', 'state'),
+  ],
+  [
+    'prepared job',
+    OpenResponseJobStateSchema,
+    TerminalResponseJobStateSchema,
+    field('PreparedJob', 'state'),
+  ],
+  [
+    'artifact request',
+    OpenArtifactRequestStateSchema,
+    TerminalArtifactRequestStateSchema,
+    field('ArtifactRequestRead', 'state'),
+  ],
+  [
+    'screening batch',
+    OpenScreeningBatchStateSchema,
+    TerminalScreeningBatchStateSchema,
+    field('ScreeningBatchRead', 'state'),
+  ],
+];
+
 describe('state vocabularies', () => {
   it.each(vocabularies)('%s parses exactly the values the OpenAPI snapshot allows', (_, schema, location) => {
     expectSnapshotVocabulary(schema, location);
+  });
+
+  it.each(machines)('%s states are each either open or terminal', (_, open, terminal, location) => {
+    expect(open.options.filter((state) => terminal.options.includes(state))).toEqual([]);
+    expectSnapshotVocabulary(z.enum([...open.options, ...terminal.options]), location);
   });
 });

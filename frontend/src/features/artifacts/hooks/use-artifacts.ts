@@ -3,19 +3,21 @@
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { isAccessRefusal } from '@/lib/api/errors';
-import type {
-  ArtifactKindName,
-  ArtifactPage,
-  ArtifactRequestPage,
-  ArtifactRequestRead,
-  ArtifactRequestState,
-  ArtifactState,
-  DataState,
+import {
+  type ArtifactKindName,
+  type ArtifactPage,
+  type ArtifactRequestPage,
+  type ArtifactRequestRead,
+  type ArtifactRequestState,
+  type ArtifactState,
+  type DataState,
+  OpenArtifactRequestStateSchema,
 } from '@/lib/validation/artifacts.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 
-/** The request states a durable materialization request can still leave. */
-export const OPEN_REQUEST_STATES: readonly ArtifactRequestState[] = ['queued', 'running'];
+export function isOpenRequest(request: { state: ArtifactRequestState }): boolean {
+  return OpenArtifactRequestStateSchema.safeParse(request.state).success;
+}
 
 /** The narrowing `GET /api/artifacts` applies itself; a cursor belongs to one selection. */
 export type ArtifactNarrowing = {
@@ -93,7 +95,7 @@ export function requestPollInterval(
 ): number | false {
   if (status === 'error') return isAccessRefusal(error) ? false : JOB_POLL_MS;
   if (status !== 'success') return false;
-  return (items ?? []).some((item) => OPEN_REQUEST_STATES.includes(item.state))
+  return (items ?? []).some(isOpenRequest)
     ? JOB_POLL_MS
     : false;
 }

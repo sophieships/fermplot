@@ -10,10 +10,11 @@ import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
 import { retryUnlessRefused } from '@/lib/query-client';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type {
-  PreparedStudy,
-  MatrixSort,
-  MatrixValueFilter,
+import {
+  OpenPreparedRefreshStatusSchema,
+  type PreparedStudy,
+  type MatrixSort,
+  type MatrixValueFilter,
 } from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
@@ -142,8 +143,7 @@ function awaitsJobs(study: PreparedStudy | undefined): boolean {
     study?.rows.some((row) =>
       row.cells.some(
         (cell) =>
-          cell.refresh?.status === 'queued' ||
-          cell.refresh?.status === 'running' ||
+          OpenPreparedRefreshStatusSchema.safeParse(cell.refresh?.status).success ||
           (cell.latest_job !== null && isJobActive(cell.latest_job))
       )
     )

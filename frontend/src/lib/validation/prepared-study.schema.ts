@@ -359,6 +359,25 @@ export const PreparedEvidenceSchema = z
   })
   .strict();
 
+const PreparedRefreshStatusSchema = z.enum([
+  'current',
+  'needed',
+  'queued',
+  'running',
+  'failed',
+  'cancelled',
+]);
+export const OpenPreparedRefreshStatusSchema = PreparedRefreshStatusSchema.extract([
+  'queued',
+  'running',
+]);
+export const TerminalPreparedRefreshStatusSchema = PreparedRefreshStatusSchema.extract([
+  'current',
+  'needed',
+  'failed',
+  'cancelled',
+]);
+
 export const PreparedCellSchema = z
   .object({
     response_id: UuidSchema,
@@ -373,7 +392,7 @@ export const PreparedCellSchema = z
     refresh: z
       .object({
         dependency_digest: DigestSchema,
-        status: z.enum(['current', 'needed', 'queued', 'running', 'failed', 'cancelled']),
+        status: PreparedRefreshStatusSchema,
         job_id: UuidSchema.nullable(),
       })
       .strict()

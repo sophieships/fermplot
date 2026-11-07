@@ -597,6 +597,15 @@ const ArtifactRequestStateSchema = z.enum([
   'failed',
   'cancelled',
 ]);
+export const OpenArtifactRequestStateSchema = ArtifactRequestStateSchema.extract([
+  'queued',
+  'running',
+]);
+export const TerminalArtifactRequestStateSchema = ArtifactRequestStateSchema.extract([
+  'succeeded',
+  'failed',
+  'cancelled',
+]);
 
 export const ArtifactRequestReadSchema = z
   .object({
