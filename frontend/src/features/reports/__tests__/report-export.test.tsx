@@ -148,6 +148,7 @@ async function requestAndPollForAMinute() {
   await renderExport();
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await user.click(screen.getByRole('button', { name: 'Request export' }));
+  await waitFor(() => expect(reportExportsAPI.get).toHaveBeenCalled());
   await act(async () => {
     await vi.advanceTimersByTimeAsync(60000);
   });
