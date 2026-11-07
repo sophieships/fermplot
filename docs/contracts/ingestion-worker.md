@@ -851,3 +851,13 @@ is `running` with no lease, or `pending` and never claimable because it carries
 `terminal_failure` or has used its attempts. It lists an upload whose owner is absent
 when it is `processing` and no `pending` or `running` job exists for its source. A
 `failed` upload and a `dead_letter` job wait for a person and have no deadline.
+
+## The demotion flag follows the run's move amendment (2026-11-07)
+
+Decided for issue #1833. This amends "Empty initial ingestion amendment". An empty
+ingestion that moves a run from `completed` to `draft` sets
+`run_metadata.ingestion_incomplete` in the same transaction. A later attempt that curates
+rows for the same source clears the flag only when its move from `draft` to `completed`
+applies. When the run has moved in the meantime, such as archived, the flag stays and the
+worker logs a warning; a later attempt that finds the run in `draft` restores it. The
+audit row of each move records `ingestion_incomplete` before and after beside the status.

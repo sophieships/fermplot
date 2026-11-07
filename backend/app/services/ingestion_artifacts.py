@@ -1,5 +1,7 @@
 """Demote and restore the artifacts of incomplete ingestion."""
 
+import logging
+
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import UploadedFileStatus
@@ -9,6 +11,12 @@ from app.services.audit_context import AuditContext
 from app.services.run_status_moves import publish_run_status
 
 RUN_INGESTION_INCOMPLETE_KEY = "ingestion_incomplete"
+
+logger = logging.getLogger(__name__)
+
+
+def _run_metadata(run: Run) -> dict:
+    return dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
 
 
 def _source_upload(
@@ -59,8 +67,20 @@ def demote_empty_ingestion_artifacts(
     run = db.get(Run, data_source.run_id)
     if run is None:
         return
-    if publish_run_status(db, run, ctx, source=RunStatus.COMPLETED, target=RunStatus.DRAFT):
-        run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
+    run_metadata = _run_metadata(run)
+    if publish_run_status(
+        db,
+        run,
+        ctx,
+        source=RunStatus.COMPLETED,
+        target=RunStatus.DRAFT,
+        alongside={
+            RUN_INGESTION_INCOMPLETE_KEY: (
+                bool(run_metadata.get(RUN_INGESTION_INCOMPLETE_KEY, False)),
+                True,
+            )
+        },
+    ):
         run_metadata[RUN_INGESTION_INCOMPLETE_KEY] = True
         run.run_metadata = run_metadata
 
@@ -78,8 +98,22 @@ def restore_demoted_ingestion_artifacts(
     run = db.get(Run, data_source.run_id)
     if run is None:
         return
-    run_metadata = dict(run.run_metadata) if isinstance(run.run_metadata, dict) else {}
-    if not run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY, False):
+    run_metadata = _run_metadata(run)
+    if not run_metadata.get(RUN_INGESTION_INCOMPLETE_KEY, False):
         return
+    if not publish_run_status(
+        db,
+        run,
+        ctx,
+        source=RunStatus.DRAFT,
+        target=RunStatus.COMPLETED,
+        alongside={RUN_INGESTION_INCOMPLETE_KEY: (True, False)},
+    ):
+        logger.warning(
+            "Run %s left its draft status before a rerun could restore it; it stays "
+            "marked ingestion_incomplete",
+            run.id,
+        )
+        return
+    run_metadata.pop(RUN_INGESTION_INCOMPLETE_KEY)
     run.run_metadata = run_metadata
-    publish_run_status(db, run, ctx, source=RunStatus.DRAFT, target=RunStatus.COMPLETED)
