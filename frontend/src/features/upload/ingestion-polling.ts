@@ -1,6 +1,7 @@
 import { isAPIError } from '@/lib/api/errors';
+import { TerminalIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
 
-export const TERMINAL_JOB_STATUSES = new Set(['completed', 'failed', 'dead_letter', 'superseded']);
+export const TERMINAL_JOB_STATUSES: ReadonlySet<string> = new Set(TerminalIngestionJobStatusSchema.options);
 
 export function pollingFailureMessage(error: unknown): string {
   if (isAPIError(error)) {

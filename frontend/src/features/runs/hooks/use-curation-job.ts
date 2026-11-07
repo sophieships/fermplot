@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '@/features/upload/ingestion-polling';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { isAccessRefusal } from '@/lib/api/errors';
+import { OpenIngestionJobStatusSchema } from '@/lib/validation/ingestion-status.schema';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
@@ -53,8 +54,6 @@ export function useCurationJob(
   return jobId !== null && finished === null && refusal === null;
 }
 
-const OPEN_JOB_STATUSES = ['pending', 'running'] as const;
-
 export function useReversalJob(runId: string, onSettled: (outcome: CurationJobOutcome) => void) {
   const { scopeKey } = useCurrentUser();
   const queryClient = useQueryClient();
@@ -66,7 +65,7 @@ export function useReversalJob(runId: string, onSettled: (outcome: CurationJobOu
       (
         await ingestionsAPI.listForRun(
           runId,
-          { kind: 'reverse_remap', status: OPEN_JOB_STATUSES },
+          { kind: 'reverse_remap', status: OpenIngestionJobStatusSchema.options },
           { signal }
         )
       ).jobs[0]?.id ?? null,

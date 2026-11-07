@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CountSchema, DataRevisionSchema } from './common.schema';
 import { ResolutionStatusSchema } from './file-upload.schema';
+import { IngestionJobStatusSchema } from './ingestion-status.schema';
 import { BoundUploadDestinationSchema } from './upload-destination.schema';
 
 export const IngestionJobKindSchema = z.enum([
@@ -31,7 +32,7 @@ export const IngestionJobDetailSchema = z.object({
   data_source_id: z.string().min(1),
   run_id: z.string().min(1),
   filename: z.string().nullable().optional(),
-  status: z.string().min(1),
+  status: IngestionJobStatusSchema,
   actor: z.string().nullable().optional(),
   current_step: z.string().nullable().optional(),
   step_details: z.record(z.string(), z.unknown()).default({}),
@@ -53,7 +54,7 @@ export const IngestionAcceptedResponseSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
   run_id: z.string().min(1),
-  status: z.string().min(1),
+  status: IngestionJobStatusSchema,
   current_step: z.string().nullable().optional(),
   created_at: z.string(),
   completed_at: z.string().nullable().optional(),
@@ -62,7 +63,7 @@ export const IngestionAcceptedResponseSchema = z.object({
 const RunIngestionJobSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
-  status: z.string().min(1),
+  status: IngestionJobStatusSchema,
   current_step: z.string().nullable().optional(),
   created_at: z.string(),
   completed_at: z.string().nullable().optional(),
@@ -76,7 +77,7 @@ export const RunIngestionHistoryResponseSchema = z.object({
 const IngestionJobListItemSchema = z.object({
   id: z.string().min(1),
   data_source_id: z.string().min(1),
-  status: z.string().min(1),
+  status: IngestionJobStatusSchema,
   // No `min(1)` on display-only strings: no column behind them is CHECKed for emptiness.
   current_step: z.string().nullable().optional(),
   created_at: z.string(),

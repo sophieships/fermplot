@@ -1,5 +1,5 @@
 import { describe, it } from 'vitest';
-import type { z } from 'zod';
+import { z } from 'zod';
 import { AccessRequestListResponseSchema } from '../access-request.schema';
 import {
   ArtifactFreshnessSchema,
@@ -12,7 +12,18 @@ import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schem
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import { ResponseJobStateSchema } from '../experiment-responses.schema';
 import { ExperimentDetailSchema, ExperimentStatusFilterSchema } from '../experiments.schema';
-import { IngestionJobKindSchema } from '../ingestion.schema';
+import { FileUploadOutcomeSchema } from '../file-upload.schema';
+import {
+  IngestionAcceptedResponseSchema,
+  IngestionJobDetailSchema,
+  IngestionJobKindSchema,
+  IngestionJobListResponseSchema,
+  RunIngestionHistoryResponseSchema,
+} from '../ingestion.schema';
+import {
+  OpenIngestionJobStatusSchema,
+  TerminalIngestionJobStatusSchema,
+} from '../ingestion-status.schema';
 import { PreparedCellSchema } from '../prepared-study.schema';
 import { ReportExportReadSchema } from '../report-exports.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
@@ -143,6 +154,41 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'ingestion job kind',
     IngestionJobKindSchema,
     { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'kind' },
+  ],
+  [
+    'ingestion job status',
+    fieldSchema(IngestionJobDetailSchema, 'status'),
+    field('IngestionJobDetail', 'status'),
+  ],
+  [
+    'ingestion job list status',
+    fieldSchema(IngestionJobListResponseSchema, 'jobs', 'status'),
+    field('IngestionJobListItem', 'status'),
+  ],
+  [
+    'run ingestion history status',
+    fieldSchema(RunIngestionHistoryResponseSchema, 'jobs', 'status'),
+    field('IngestionJobSummary', 'status'),
+  ],
+  [
+    'accepted ingestion status',
+    fieldSchema(IngestionAcceptedResponseSchema, 'status'),
+    field('IngestionAcceptedResponse', 'status'),
+  ],
+  [
+    'open and terminal ingestion job statuses',
+    z.enum([...OpenIngestionJobStatusSchema.options, ...TerminalIngestionJobStatusSchema.options]),
+    field('IngestionJobDetail', 'status'),
+  ],
+  [
+    'accepted upload job status',
+    fieldSchema(FileUploadOutcomeSchema.options[1], 'status'),
+    field('FileUploadAcceptedResponse', 'status'),
+  ],
+  [
+    'upload status',
+    fieldSchema(FileUploadOutcomeSchema.options[0], 'status'),
+    field('FileUploadResponse', 'status'),
   ],
 ];
 

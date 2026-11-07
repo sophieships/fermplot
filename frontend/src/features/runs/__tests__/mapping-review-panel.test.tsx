@@ -365,7 +365,7 @@ describe('MappingReviewPanel', () => {
       id: 'job-1',
       data_source_id: glucose.data_source_id,
       run_id: runId,
-      status: 'queued',
+      status: 'pending' as const,
       created_at: '2026-10-28T00:00:00Z',
     };
 

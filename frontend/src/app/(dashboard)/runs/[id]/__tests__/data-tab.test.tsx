@@ -91,6 +91,7 @@ import { DataTab } from '@/features/runs/components/data-tab';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
+import type { IngestionJobStatus } from '@/lib/validation/ingestion-status.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
@@ -917,7 +918,7 @@ describe('DataTab empty states', () => {
   });
 
   it('says the upload is processing while its ingestion job runs, then refreshes', async () => {
-    const job = (status: string) => ({
+    const job = (status: IngestionJobStatus) => ({
       run_id: RUN_ID,
       jobs: [
         {
