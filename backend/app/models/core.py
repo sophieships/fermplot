@@ -173,6 +173,17 @@ MAPPING_UNIT_RESOLUTION_STATES = tuple(
 )
 
 
+MAPPING_UNIT_BEARING_STATES = (
+    UnitResolutionState.RESOLVED.value,
+    UnitResolutionState.ABSENT_DEFAULT.value,
+)
+
+
+def mapping_unit_state_fits(unit_resolution: str, unit_id: object | None) -> bool:
+    """Say whether a mapping's unit state agrees with whether it carries a unit."""
+    return (unit_resolution in MAPPING_UNIT_BEARING_STATES) == (unit_id is not None)
+
+
 def unit_resolution_check(column: str, states: tuple[str, ...] = UNIT_RESOLUTION_STATES) -> str:
     """Build the CHECK expression restricting a column to the given resolution states."""
     allowed = ",".join(f"'{state}'" for state in states)

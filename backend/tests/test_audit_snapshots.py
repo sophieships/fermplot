@@ -5,8 +5,14 @@ from __future__ import annotations
 import json
 from uuid import uuid4
 
+import pytest
+
 from app.models.domain import Measurement, MeasurementType, MetricMapping, Unit
-from app.services.audit_snapshots import mapping_snapshot, measurement_snapshot
+from app.services.audit_snapshots import (
+    mapping_snapshot,
+    measurement_snapshot,
+    restore_mapping_state,
+)
 
 
 def test_measurement_state_round_trips_through_json():
@@ -87,3 +93,34 @@ def test_mapping_state_round_trips_through_json():
         "candidates": [{"code": "od600", "confidence": 100.0}],
         "is_confirmed": True,
     }
+
+
+KEPT_UNIT, RESTORED_UNIT = uuid4(), uuid4()
+
+
+@pytest.mark.parametrize(
+    ("current", "restored_unit", "expected"),
+    [
+        (("resolved", KEPT_UNIT), None, (None, "absent")),
+        (("absent", None), RESTORED_UNIT, (RESTORED_UNIT, "resolved")),
+        (("explicit_unresolved", None), None, (None, "explicit_unresolved")),
+        (("absent_default", KEPT_UNIT), RESTORED_UNIT, (RESTORED_UNIT, "absent_default")),
+    ],
+)
+def test_a_snapshot_without_unit_state_restores_a_state_that_fits_its_unit(
+    current, restored_unit, expected
+):
+    state, unit_id = current
+    mapping = MetricMapping(id=uuid4(), unit_id=unit_id, unit_resolution=state)
+    legacy = {
+        "measurement_type_id": None,
+        "unit_id": str(restored_unit) if restored_unit else None,
+        "resolution_method": "fuzzy",
+        "confidence": 50.0,
+        "candidates": [],
+        "is_confirmed": False,
+    }
+
+    restore_mapping_state(mapping, legacy)
+
+    assert (mapping.unit_id, mapping.unit_resolution) == expected
