@@ -11,7 +11,7 @@ export const ReportExportCreateSchema = z
   })
   .strict();
 
-export const ReportExportStateSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
+const ReportExportStateSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
 
 export const ReportExportReadSchema = z
   .object({
