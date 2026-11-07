@@ -2091,6 +2091,9 @@ class FakeRunMutationDB:
             return result
         self.audit_rows.append(statement.compile(dialect=postgresql.dialect()).params)
 
+    def scalar(self, statement):
+        return False
+
     def flush(self):
         self.flushes += 1
 

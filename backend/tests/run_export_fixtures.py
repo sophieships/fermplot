@@ -92,6 +92,9 @@ class FakeExportDB:
         query.is_single_entity = len(entities) == 1
         return query
 
+    def scalar(self, statement):
+        return bool(self.rows.get("measurements") or self.rows.get("assays"))
+
 
 def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=None, value_text=None):
     measurement = SimpleNamespace(

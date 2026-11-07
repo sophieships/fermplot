@@ -20569,6 +20569,10 @@
             ],
             "title": "Experiment Id"
           },
+          "has_curated_generation": {
+            "title": "Has Curated Generation",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"
@@ -20671,6 +20675,7 @@
           "id",
           "name",
           "status",
+          "has_curated_generation",
           "catalog_fingerprint",
           "data_revision",
           "created_at",

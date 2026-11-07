@@ -1,6 +1,8 @@
 """Run status moves: the declared compare-and-set, its fences and the publication audit row."""
 
-from sqlalchemy import ColumnElement, exists, or_
+from uuid import UUID
+
+from sqlalchemy import ColumnElement, exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.run_status import RUN_STATUS, RunStatus, RunStatusActor
@@ -15,6 +17,11 @@ def _curated_generation() -> ColumnElement[bool]:
         exists().where(Measurement.run_id == Run.id),
         exists().where(AssayResult.run_id == Run.id),
     )
+
+
+def has_curated_generation(db: Session, run_id: UUID) -> bool:
+    """Return whether the run has curated observations or assay results."""
+    return bool(db.scalar(select(_curated_generation().label("curated")).where(Run.id == run_id)))
 
 
 def _fences(source: str, target: str) -> tuple[ColumnElement[bool], ...]:

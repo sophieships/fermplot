@@ -144,3 +144,18 @@ def test_an_archived_run_with_curated_data_restores_as_completed(api_key, client
         ("completed", "archived"),
         ("archived", "completed"),
     ]
+
+
+def test_the_run_read_says_whether_the_run_has_a_curated_generation(api_key, client):
+    headers = {"X-Api-Key": api_key}
+    empty = _draft_run("no generation")
+    curated = _draft_run("with generation")
+    ingest(client, api_key, "good.csv", GOOD_CSV, curated)
+
+    reads = {
+        run_id: client.get(f"/api/runs/{run_id}", headers=headers).json()
+        for run_id in (empty, curated)
+    }
+
+    assert reads[empty]["has_curated_generation"] is False
+    assert reads[curated]["has_curated_generation"] is True
