@@ -1,0 +1,14 @@
+[
+  {
+    "quality": "good",
+    "in_default_read": true
+  },
+  {
+    "quality": "suspect",
+    "in_default_read": true
+  },
+  {
+    "quality": "bad",
+    "in_default_read": false
+  }
+]

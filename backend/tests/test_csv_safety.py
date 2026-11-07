@@ -1,7 +1,9 @@
 """Tests for formula-safe CSV cell rendering and its export call sites."""
 
+import json
 from datetime import datetime, timezone
 from io import StringIO
+from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
@@ -11,55 +13,16 @@ from app.api.endpoints.audit import _serialize_csv
 from app.services.csv_safety import SafeCsvWriter, safe_cell
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        "=1+1",
-        "+cmd|' /C calc'!A0",
-        "-2+3+cmd|' /C calc'!A0",
-        "@SUM(1:9)",
-        "\t=1+1",
-        " =cmd",
-        "\r=1+1",
-        "-",
-        "+",
-        # A trigger followed by digits is still a trigger: the numeric exemption
-        # must not be reached by stripping the control character in front of it.
-        "\t-5",
-        "\r+1",
-        "\t0",
-        "-1,000",
-        "-inf",
-    ],
+FORMULA_CELLS = json.loads(
+    (Path(__file__).resolve().parents[2] / "docs/contracts/fixtures/csv-formula-cells.json").read_text()
 )
-def test_formula_triggering_cells_are_prefixed(value):
-    rendered = safe_cell(value)
-
-    assert rendered == f"'{value}"
 
 
-@pytest.mark.parametrize(
-    "value",
-    [
-        "-5",
-        "-3.14",
-        "+1",
-        "+1e-3",
-        "-1E5",
-        ".5",
-        "-.5",
-        "0",
-        "plain text",
-        "pH = 7.0",
-        "od600",
-        "",
-        " ",
-        "-5 ",
-        " -5",
-    ],
-)
-def test_legitimate_cells_are_untouched(value):
-    assert safe_cell(value) == value
+@pytest.mark.parametrize("row", FORMULA_CELLS, ids=lambda row: repr(row["cell"]))
+def test_cells_are_prefixed_as_the_shared_table_says(row):
+    expected = f"'{row['cell']}" if row["prefixed"] else row["cell"]
+
+    assert safe_cell(row["cell"]) == expected
 
 
 def test_non_string_values_are_rendered_without_escaping():

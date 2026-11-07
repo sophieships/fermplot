@@ -1,0 +1,134 @@
+[
+  {
+    "cell": "=1+1",
+    "prefixed": true
+  },
+  {
+    "cell": "+cmd|' /C calc'!A0",
+    "prefixed": true
+  },
+  {
+    "cell": "-2+3+cmd|' /C calc'!A0",
+    "prefixed": true
+  },
+  {
+    "cell": "@SUM(1:9)",
+    "prefixed": true
+  },
+  {
+    "cell": "=SUM(A1:A9)",
+    "prefixed": true
+  },
+  {
+    "cell": "\t=1+1",
+    "prefixed": true
+  },
+  {
+    "cell": " =cmd",
+    "prefixed": true
+  },
+  {
+    "cell": "  @cmd",
+    "prefixed": true
+  },
+  {
+    "cell": "\r=1+1",
+    "prefixed": true
+  },
+  {
+    "cell": "-",
+    "prefixed": true
+  },
+  {
+    "cell": "+",
+    "prefixed": true
+  },
+  {
+    "cell": "\t-5",
+    "prefixed": true
+  },
+  {
+    "cell": "\r+1",
+    "prefixed": true
+  },
+  {
+    "cell": "\t0",
+    "prefixed": true
+  },
+  {
+    "cell": "-1,000",
+    "prefixed": true
+  },
+  {
+    "cell": "-inf",
+    "prefixed": true
+  },
+  {
+    "cell": "-5",
+    "prefixed": false
+  },
+  {
+    "cell": "-3.14",
+    "prefixed": false
+  },
+  {
+    "cell": "+1",
+    "prefixed": false
+  },
+  {
+    "cell": "+42",
+    "prefixed": false
+  },
+  {
+    "cell": "+1e-3",
+    "prefixed": false
+  },
+  {
+    "cell": "-1E5",
+    "prefixed": false
+  },
+  {
+    "cell": "-1.5e3",
+    "prefixed": false
+  },
+  {
+    "cell": ".5",
+    "prefixed": false
+  },
+  {
+    "cell": "-.5",
+    "prefixed": false
+  },
+  {
+    "cell": "0",
+    "prefixed": false
+  },
+  {
+    "cell": "plain text",
+    "prefixed": false
+  },
+  {
+    "cell": "pH = 7.0",
+    "prefixed": false
+  },
+  {
+    "cell": "od600",
+    "prefixed": false
+  },
+  {
+    "cell": "",
+    "prefixed": false
+  },
+  {
+    "cell": " ",
+    "prefixed": false
+  },
+  {
+    "cell": "-5 ",
+    "prefixed": false
+  },
+  {
+    "cell": " -5",
+    "prefixed": false
+  }
+]
