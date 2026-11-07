@@ -36,6 +36,11 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 
 REVOKED_BY_HOLDER = "revoked_by_holder"
+REVOKED_BY_WORKSPACE_ADMIN = "revoked_by_workspace_admin"
+REVOKED_BY_PLATFORM_ADMIN = "revoked_by_platform_admin"
+MEMBERSHIP_REVOKED = "membership_revoked"
+USER_DEACTIVATED = "user_deactivated"
+WORKSPACE_ARCHIVED = "workspace_archived"
 ISSUANCE_LOCK = "delegated_credential.issue"
 
 
@@ -236,37 +241,12 @@ def create_credential(
     return credential, secret
 
 
-def revoke_credential(
-    db: Session,
-    *,
-    actor: Principal,
-    audit: AuditContext,
-    workspace_id: UUID,
-    credential_id: UUID,
-) -> DelegatedCredential:
-    """Revoke the caller's own credential inside the caller's command transaction.
-
-    Raises:
-        NotVisible: The credential is not the caller's own in this workspace.
-    """
-    credential = (
-        db.query(DelegatedCredential)
-        .filter(
-            DelegatedCredential.id == credential_id,
-            DelegatedCredential.workspace_id == workspace_id,
-            DelegatedCredential.user_id == actor.id,
-        )
-        .populate_existing()
-        .with_for_update()
-        .first()
-    )
-    if credential is None:
-        raise NotVisible()
-    if credential.revoked_at is not None:
-        return credential
+def _revoke_locked(
+    db: Session, credential: DelegatedCredential, *, audit: AuditContext, reason: str
+) -> None:
     before = audit_snapshot(summarize(db, credential))
     credential.revoked_at = database_now(db)
-    credential.revoked_reason = REVOKED_BY_HOLDER
+    credential.revoked_reason = reason
     db.flush()
     log_event(
         db,
@@ -275,8 +255,75 @@ def revoke_credential(
         target_type=TargetType.DELEGATED_CREDENTIAL,
         target_id=str(credential.id),
         before=before,
-        after=audit_snapshot(summarize(db, credential)),
-        workspace_id=workspace_id,
+        after={**audit_snapshot(summarize(db, credential)), "revoked_reason": reason},
+        workspace_id=credential.workspace_id,
         strict=True,
     )
+
+
+def revoke_credential(
+    db: Session,
+    *,
+    audit: AuditContext,
+    credential_id: UUID,
+    reason: str,
+    workspace_id: UUID | None = None,
+    holder_id: UUID | None = None,
+) -> DelegatedCredential:
+    """Revoke one credential inside the caller's command transaction.
+
+    ``workspace_id`` and ``holder_id`` narrow which credential the caller can see; a
+    credential outside them is the generic not-found.
+
+    Raises:
+        NotVisible: No credential the caller can see has this id.
+    """
+    query = db.query(DelegatedCredential).filter(DelegatedCredential.id == credential_id)
+    if workspace_id is not None:
+        query = query.filter(DelegatedCredential.workspace_id == workspace_id)
+    if holder_id is not None:
+        query = query.filter(DelegatedCredential.user_id == holder_id)
+    credential = query.populate_existing().with_for_update().first()
+    if credential is None:
+        raise NotVisible()
+    if credential.revoked_at is None:
+        _revoke_locked(db, credential, audit=audit, reason=reason)
     return credential
+
+
+def revoke_ended_credentials(
+    db: Session,
+    *,
+    audit: AuditContext,
+    reason: str,
+    user_id: UUID | None = None,
+    workspace_id: UUID | None = None,
+) -> int:
+    """Revoke every unrevoked credential whose authority an identity change just ended.
+
+    A delegated command, minting included, locks the workspace and the account ``FOR
+    SHARE`` before its credential and membership. Call this after locking the workspace
+    or the holder's account ``FOR UPDATE``: that lock waits for any mint already past its
+    authority check to commit, so this sweep sees the new credential, and refuses any
+    later mint. Change the membership row only afterwards; locking it before the
+    credentials deadlocks against a running command.
+
+    Returns:
+        How many credentials were revoked.
+
+    Raises:
+        ValueError: Neither a holder nor a workspace was named.
+    """
+    if user_id is None and workspace_id is None:
+        raise ValueError("Name the holder, the workspace or both")
+    query = db.query(DelegatedCredential).filter(DelegatedCredential.revoked_at.is_(None))
+    if user_id is not None:
+        query = query.filter(DelegatedCredential.user_id == user_id)
+    if workspace_id is not None:
+        query = query.filter(DelegatedCredential.workspace_id == workspace_id)
+    credentials = (
+        query.order_by(DelegatedCredential.id).populate_existing().with_for_update().all()
+    )
+    for credential in credentials:
+        _revoke_locked(db, credential, audit=audit, reason=reason)
+    return len(credentials)

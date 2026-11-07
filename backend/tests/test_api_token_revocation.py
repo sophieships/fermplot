@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import threading
 from time import monotonic
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -18,7 +18,7 @@ from app.core.delegated_credentials import (
 )
 from app.core.digests import sha256_hex
 from app.main import app
-from app.models.domain import AuditLog, CommandReceipt, DelegatedCredential
+from app.models.domain import AuditLog, CommandReceipt
 from tests.database_synchronization import wait_for_blocked_session
 from tests.delegated_fixtures import (
     ADMIN,
@@ -27,7 +27,9 @@ from tests.delegated_fixtures import (
     SCIENTIST,
     _bearer,
     _mint,
+    _revocations,
     _sign_in,
+    _stored,
     delegated as delegated,
 )
 
@@ -36,24 +38,6 @@ pytestmark = pytest.mark.integration
 
 def _revoke(client, token_id, **headers):
     return client.post(f"/api/api-tokens/{token_id}/revoke", headers={**HUMAN, **headers})
-
-
-def _revocations(engine, token_id) -> list[AuditLog]:
-    with Session(engine) as db:
-        return list(
-            db.scalars(
-                select(AuditLog).where(
-                    AuditLog.target_type == "delegated_credential",
-                    AuditLog.action == "update",
-                    AuditLog.target_id == str(token_id),
-                )
-            )
-        )
-
-
-def _stored(engine, token_id) -> DelegatedCredential:
-    with Session(engine) as db:
-        return db.get(DelegatedCredential, UUID(str(token_id)))
 
 
 def _receipts(engine) -> list[CommandReceipt]:
@@ -104,8 +88,7 @@ def test_revocation_revokes_once_and_writes_one_audit_row(delegated):
     assert second.headers["Cache-Control"] == "private, no-store"
     assert len(_revocations(engine, token_id)) == 1
     assert [
-        (str(row.id), row.idempotency_key, row.status_code, str(row.result_id))
-        for row in receipts
+        (str(row.id), row.idempotency_key, row.status_code, str(row.result_id)) for row in receipts
     ] == [(first.headers["Command-Receipt-ID"], token_id, 200, token_id)]
     assert second.headers["Command-Receipt-ID"] == first.headers["Command-Receipt-ID"]
 

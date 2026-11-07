@@ -33,4 +33,10 @@ export const apiTokensAPI = {
       undefined,
       { ...config, cache: 'no-store', schema: DelegatedCredentialSummarySchema }
     ),
+  revokeInWorkspace: (credentialId: string, config: RequestConfig = {}) =>
+    apiClient.post<DelegatedCredentialSummary>(
+      `/workspace-api-tokens/${encodeURIComponent(credentialId)}/revoke`,
+      undefined,
+      { ...config, cache: 'no-store', schema: DelegatedCredentialSummarySchema }
+    ),
 };

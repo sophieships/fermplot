@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 from app.api.command_routes import no_store_route, run_scoped_command
 from app.core.authorization import (
     active_workspace,
+    require_workspace_admin,
     require_workspace_scientist,
     require_workspace_viewer,
 )
@@ -23,6 +24,7 @@ from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import DelegatedCredential
 from app.schemas.auth import Principal
+from app.schemas.capabilities import CapabilityName
 from app.schemas.delegated_credentials import (
     DelegatedCredentialCreate,
     DelegatedCredentialCreated,
@@ -36,6 +38,8 @@ from app.services.command_receipts import (
     command_budget,
 )
 from app.services.delegated_credentials import (
+    REVOKED_BY_HOLDER,
+    REVOKED_BY_WORKSPACE_ADMIN,
     create_credential,
     list_credentials,
     revoke_credential,
@@ -49,7 +53,9 @@ router = APIRouter(
 HUMAN_SESSION_REQUIRED_DETAIL = {"code": "human_session_required"}
 MINTING_ROLE = "scientist"
 HOLDER_ROLE = "viewer"
+ADMIN_ROLE = "admin"
 REVOKE_OPERATION = "delegated_credential.revoke"
+ADMIN_REVOKE_OPERATION = "delegated_credential.admin_revoke"
 
 
 def _human_agent_access(actor: Principal) -> Principal:
@@ -178,30 +184,29 @@ def post_api_token(
     )
 
 
-@router.post(
-    "/api-tokens/{token_id}/revoke",
-    response_model=DelegatedCredentialSummary,
-    operation_id="revoke_api_token",
-    dependencies=[Depends(require_holder_access)],
-)
-@limiter.limit(AUTH_LIMIT)
-def post_api_token_revocation(
+def _revoke(
     request: Request,
     response: Response,
+    db: Session,
+    actor: Principal,
     token_id: UUID,
-    actor: Principal = Depends(require_holder_access),
-    db: Session = Depends(get_db),
+    *,
+    operation: str,
+    minimum_role: str,
+    capability: CapabilityName | None,
+    holder_id: UUID | None,
+    reason: str,
 ) -> DelegatedCredentialSummary:
-    """Revoke one of the caller's credentials; a repeat replays the first revocation."""
     revoked: dict[str, DelegatedCredentialSummary] = {}
 
     def handler(context: CommandContext) -> CommandResult:
         credential = revoke_credential(
             db,
-            actor=actor,
             audit=context.audit,
-            workspace_id=context.workspace_id,
             credential_id=token_id,
+            reason=reason,
+            workspace_id=context.workspace_id,
+            holder_id=holder_id,
         )
         revoked["summary"] = summarize(db, credential)
         return CommandResult(
@@ -217,18 +222,81 @@ def post_api_token_revocation(
         db,
         actor,
         CommandRequest(
-            operation=REVOKE_OPERATION,
+            operation=operation,
             idempotency_key=str(token_id),
             path={"token_id": str(token_id)},
             body={},
         ),
         handler=handler,
         check_visibility=lambda: None,
-        minimum_role=HOLDER_ROLE,
-        capability="agent_access",
+        minimum_role=minimum_role,
+        capability=capability,
     )
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
     if not outcome.replayed:
         return revoked["summary"]
-    with command_budget(db, REVOKE_OPERATION):
+    with command_budget(db, operation):
         return summarize(db, db.get(DelegatedCredential, outcome.receipt.result_id))
+
+
+@router.post(
+    "/api-tokens/{token_id}/revoke",
+    response_model=DelegatedCredentialSummary,
+    operation_id="revoke_api_token",
+    dependencies=[Depends(require_holder_access)],
+)
+@limiter.limit(AUTH_LIMIT)
+def post_api_token_revocation(
+    request: Request,
+    response: Response,
+    token_id: UUID,
+    actor: Principal = Depends(require_holder_access),
+    db: Session = Depends(get_db),
+) -> DelegatedCredentialSummary:
+    """Revoke one of the caller's credentials; a repeat replays the first revocation."""
+    return _revoke(
+        request,
+        response,
+        db,
+        actor,
+        token_id,
+        operation=REVOKE_OPERATION,
+        minimum_role=HOLDER_ROLE,
+        capability="agent_access",
+        holder_id=actor.id,
+        reason=REVOKED_BY_HOLDER,
+    )
+
+
+@router.post(
+    "/workspace-api-tokens/{token_id}/revoke",
+    response_model=DelegatedCredentialSummary,
+    operation_id="revoke_workspace_api_token",
+    dependencies=[Depends(require_workspace_admin)],
+    responses={404: {"description": "No credential in the active workspace has this id"}},
+)
+@limiter.limit(AUTH_LIMIT)
+def post_workspace_api_token_revocation(
+    request: Request,
+    response: Response,
+    token_id: UUID,
+    actor: Principal = Depends(require_workspace_admin),
+    db: Session = Depends(get_db),
+) -> DelegatedCredentialSummary:
+    """Revoke any member's credential in the active workspace; a repeat replays it.
+
+    Not gated on ``agent_access``: a credential an admin could not revoke while the
+    capability is off would authenticate again once it is on.
+    """
+    return _revoke(
+        request,
+        response,
+        db,
+        actor,
+        token_id,
+        operation=ADMIN_REVOKE_OPERATION,
+        minimum_role=ADMIN_ROLE,
+        capability=None,
+        holder_id=None,
+        reason=REVOKED_BY_WORKSPACE_ADMIN,
+    )

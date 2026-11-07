@@ -319,3 +319,56 @@ admin to remove their membership. Another holder's credential stays the generic
 
 `GET /api/capabilities` lists `agent_access.list` and `agent_access.revoke` with the
 `viewer` floor, and `agent_access.mint` with the `scientist` floor.
+
+## Lost authority revokes, and admins revoke (2026-11-06)
+
+This changes "Revocation and expiry", "Audit" and the holder-only revocation of the
+2026-10-25 sections. A credential whose holder loses the authority it borrows is revoked,
+not suspended: restoring that authority later does not bring the credential back. A
+role change is not a loss of authority and revokes nothing, because the credential
+already works at `min(live membership, role_ceiling)`.
+
+Each writer that ends authority revokes, in its own transaction, every unrevoked
+credential that authority covered, and records why in `revoked_reason`:
+
+- `DELETE /api/users/{user_id}/memberships/{workspace_id}` revokes the account's
+  credentials in that workspace, `membership_revoked`;
+- `PATCH /api/users/{user_id}` with `is_active: false` revokes the account's credentials
+  in every workspace, `user_deactivated`;
+- `python -m app.db.ensure_demo_user --deactivate` revokes the demo account's
+  credentials, `user_deactivated`;
+- corpus replacement (`retire_for_replacement`, `app/db/corpus/replace.py`) revokes every
+  credential in the retired workspace, `workspace_archived`.
+
+Revision `revoke_suspended_20261106_01` revoked the credentials already suspended when it
+ran, with `workspace_archived` or `workspace_quarantined`, `user_deactivated` or
+`membership_revoked`.
+
+A workspace admin revokes any credential in the active workspace with
+`POST /api/workspace-api-tokens/{token_id}/revoke`. It runs through the shared command
+executor as `delegated_credential.admin_revoke` with the `admin` floor, any principal that
+holds that role, and a receipt keyed by the credential id, so a repeat replays the first
+answer. It is not gated on `agent_access`: a credential an admin could not revoke while
+the capability is off would authenticate again once it is on. A member below admin is
+`403 workspace_permission_denied`; a credential in another workspace or no credential at
+all is the generic `404 not_found`; a workspace the caller cannot see is
+`404 workspace_not_found`. The reason is `revoked_by_workspace_admin`.
+
+A platform admin revokes any credential with
+`POST /api/users/{user_id}/api-tokens/{token_id}/revoke`, on the platform command rule
+with the user administration serializer and no receipt. A credential the account does not
+hold is `404 not_found`; a repeat answers `200` with the revoked credential and writes no
+audit row. The reason is `revoked_by_platform_admin`. The holder's own revocation keeps
+`revoked_by_holder`.
+
+Every revocation writes the one audit row "Audit" describes, scoped to the credential's
+workspace, with the actor that ended the authority, and its `after` payload also carries
+`revoked_reason`. Both admin routes are denied to every delegated credential.
+`GET /api/capabilities` does not project them.
+
+A delegated command, minting included, share-locks the workspace and the account before
+its credential and membership. Each authority writer first locks the workspace or the
+holder's account `FOR UPDATE`, which waits for a mint already past its authority check to
+commit and refuses any later one, then revokes, then changes the membership row. A
+credential minted while its authority is being removed is therefore revoked with the
+rest, and the revocation never deadlocks against a running command.

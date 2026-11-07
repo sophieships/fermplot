@@ -7,7 +7,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, Response, status
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_platform_command
@@ -17,7 +17,9 @@ from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import User
+from app.kernel.wire import NO_STORE
 from app.schemas.access_requests import InviteIssued
+from app.schemas.delegated_credentials import DelegatedCredentialSummary
 from app.schemas.auth import Principal
 from app.services.access_requests import issue_invite
 from app.services.audit_context import AuditContext
@@ -27,6 +29,14 @@ from app.services.identity_audit import (
     record_user_created,
     record_user_updated,
     user_snapshot,
+)
+from app.services.delegated_credentials import (
+    MEMBERSHIP_REVOKED,
+    REVOKED_BY_PLATFORM_ADMIN,
+    USER_DEACTIVATED,
+    revoke_credential,
+    revoke_ended_credentials,
+    summarize,
 )
 from app.services.sessions import (
     REASON_DEACTIVATED,
@@ -214,6 +224,8 @@ def update_user_account(
             revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
         elif payload.is_active is False:
             revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+        if payload.is_active is False:
+            revoke_ended_credentials(db, audit=ctx, reason=USER_DEACTIVATED, user_id=user.id)
         return _read(db, user)
 
     updated = _run_identity_command(db, principal, stage)
@@ -328,6 +340,9 @@ def revoke_user_membership(
 
     def stage(deadline: float) -> UserRead:
         user = lock_existing_user(db, user_id)
+        revoke_ended_credentials(
+            db, audit=ctx, reason=MEMBERSHIP_REVOKED, user_id=user.id, workspace_id=workspace_id
+        )
         if revoke_membership(db, user, workspace_id=workspace_id):
             record_membership_changed(
                 db,
@@ -342,4 +357,46 @@ def revoke_user_membership(
 
     revoked = _run_identity_command(db, principal, stage)
     logger.info("Revoked user %s membership in workspace %s", user_id, workspace_id)
+    return revoked
+
+
+@router.post(
+    "/users/{user_id}/api-tokens/{token_id}/revoke",
+    response_model=DelegatedCredentialSummary,
+    responses={404: {"description": "The account holds no credential with this id"}},
+)
+@limiter.limit(WRITE_LIMIT)
+def revoke_user_api_token(
+    request: Request,
+    response: Response,
+    user_id: UUID,
+    token_id: UUID,
+    db: Session = Depends(get_db),
+    principal: Principal = Depends(require_platform_admin),
+) -> DelegatedCredentialSummary:
+    """Revoke one of an account's delegated credentials in any workspace.
+
+    Revoking a revoked credential changes nothing and answers it as it stands.
+
+    Raises:
+        HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``
+            when live authority is gone; 404 ``not_found`` when the account holds no
+            credential with this id.
+        CommandBusyError: A lock wait or the command budget ran out.
+    """
+    ctx = AuditContext.from_request(request, principal)
+
+    def stage(deadline: float) -> DelegatedCredentialSummary:
+        credential = revoke_credential(
+            db,
+            audit=ctx,
+            credential_id=token_id,
+            reason=REVOKED_BY_PLATFORM_ADMIN,
+            holder_id=user_id,
+        )
+        return summarize(db, credential)
+
+    response.headers.update(NO_STORE)
+    revoked = _run_identity_command(db, principal, stage)
+    logger.info("Revoked delegated credential %s of user %s", token_id, user_id)
     return revoked

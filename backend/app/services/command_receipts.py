@@ -31,6 +31,7 @@ from app.core.digests import ASCII_COMPACT_STR, canonical_digest, signed_lock_ke
 
 UNGATED_OPERATIONS = frozenset(
     {
+        "delegated_credential.admin_revoke",
         "response_job.cancel",
         "run.update",
         "run.archive",
@@ -332,8 +333,10 @@ def _execute_command(
     for ``UNGATED_OPERATIONS``: the run, sample, upload, curation, metric mapping and
     ingestion queue commands of the core product, which no capability switches off, and
     ``response_job.cancel``, the one control command that stays available while responses
-    are disabled. Each keeps every other gate, including live authority, visibility,
-    receipt replay, precondition and the final credential check.
+    are disabled, and ``delegated_credential.admin_revoke``, because a credential an admin
+    could not revoke while ``agent_access`` is off would work again once it is on. Each
+    keeps every other gate, including live authority, visibility, receipt replay,
+    precondition and the final credential check.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
