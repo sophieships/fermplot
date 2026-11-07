@@ -52,3 +52,34 @@ Archive was a status change through a service that committed on its own
 ## Reversibility
 
 High. The CHECK is one revision; the archive command is one handler.
+
+## Allowed moves (2026-11-06)
+
+This replaces "Restoring is a `PATCH` to any non-archived status". The status moves only
+along the pairs below, each made by one actor. The declaration is `RUN_STATUS` in
+`core/run_status.py` (ADR-0010); a guard trigger on `runs` refuses every other pair.
+
+| From | To | Actor | Only when |
+| --- | --- | --- | --- |
+| `draft` | `completed` | publication | the run has a curated generation |
+| `completed` | `draft` | publication | an empty ingestion left the run with no curated observation |
+| `draft`, `running`, `completed` | `archived` | command (`DELETE /api/runs/{id}`) | |
+| `archived` | `draft` | command (`PATCH` status) | |
+| `archived` | `completed` | command (`PATCH` status) | the run has a curated generation |
+
+- **Publication** is a curated generation committing: the ingestion worker, the
+  reprocess sweep and the corpus loader. The corpus loader inserts its run as `draft` and
+  moves it to `completed` when its generation commits, so its runs carry the same audit
+  row as an uploaded run's.
+- A run is inserted as `draft`, or as `completed` by a writer that commits the run's
+  first generation in the same transaction (the screening import). An insert is not a
+  move.
+- Nothing moves into `running` until a live-acquisition writer exists. A `PATCH` never
+  moves between `draft` and `completed`; it only restores an archived run.
+- Every move is a compare-and-set on the status the writer read, so a move made on a stale
+  copy matches no row. A publication that finds the run moved, such as archived while the
+  result published, leaves it where it is.
+- No move sets another column. `data_revision` follows what a chart shows, and a status
+  does not change it; the publication that completes a run bumps it with the generation.
+- Every move stages one audit row with the status before and after, whichever actor made
+  it.
