@@ -325,3 +325,24 @@ def test_replace_revokes_the_credentials_delegated_in_the_retired_workspace(sess
     assert [(row.actor, row.workspace_id, row.after_json["revoked_reason"]) for row in audited] == [
         ("replacement", old_id, "workspace_archived")
     ]
+
+
+@pytest.mark.integration
+def test_replace_records_each_moved_membership(session, tmp_path):
+    old_id, viewer_id, _ = _loaded_workspace(session, tmp_path)
+
+    _replace(session, tmp_path, retire_user_content=True)
+
+    current_id = session.scalar(select(Workspace.id).where(Workspace.slug == "example-studies"))
+    audited = session.scalars(
+        select(AuditLog)
+        .where(AuditLog.target_type == "user", AuditLog.target_id == str(viewer_id))
+        .order_by(AuditLog.id)
+    ).all()
+    assert [(row.actor, row.after_json) for row in audited] == [
+        ("replacement", {"event": "membership_revoked", "workspace_id": str(old_id), "role": None}),
+        (
+            "replacement",
+            {"event": "membership_assigned", "workspace_id": str(current_id), "role": "viewer"},
+        ),
+    ]
