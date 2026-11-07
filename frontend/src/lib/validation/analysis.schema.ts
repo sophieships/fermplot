@@ -20,7 +20,7 @@ const AnalysisRunListItemSchema = z.object({
   // `latest_for_run` drops it.
   quality_filter: z.array(QualitySchema).nullable().optional(),
   warnings: z.array(AnalysisWarningSchema).nullable().optional(),
-  status: z.string().min(1),
+  status: z.enum(['completed']),
   created_at: z.string(),
   // No `min(1)`: no CHECK keeps the column from holding an empty string.
   created_by: z.string().nullable().optional(),

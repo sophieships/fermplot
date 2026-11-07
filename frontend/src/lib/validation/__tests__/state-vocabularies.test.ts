@@ -1,6 +1,7 @@
 import { describe, it } from 'vitest';
 import { z } from 'zod';
 import { AccessRequestListResponseSchema } from '../access-request.schema';
+import { AnalysisRunReadSchema } from '../analysis.schema';
 import {
   ArtifactFreshnessSchema,
   ArtifactReadSchema,
@@ -46,6 +47,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ['run list status', fieldSchema(RunListItemSchema, 'status'), field('RunListItem', 'status')],
   ['run summary status', fieldSchema(RunSummarySchema, 'status'), field('RunSummary', 'status')],
   ['run PATCH status', fieldSchema(RunUpdateSchema, 'status'), field('RunUpdate', 'status')],
+  [
+    'analysis run status',
+    fieldSchema(AnalysisRunReadSchema, 'status'),
+    field('AnalysisRunRead', 'status'),
+  ],
   ['run sort field', RunSortFieldSchema, { path: '/api/runs', method: 'get', parameter: 'sort' }],
   [
     'reference run status',
