@@ -69,6 +69,11 @@ def credential_client(requires_postgres, login_mode):
 @pytest.fixture
 def demo_account(requires_postgres, login_mode, monkeypatch) -> UUID:
     """Commit the password-less demo viewer of an active demo workspace; return its id."""
+    return commit_demo_account(monkeypatch)
+
+
+def commit_demo_account(monkeypatch: pytest.MonkeyPatch) -> UUID:
+    """Configure and commit the demo viewer of an active demo workspace; return its id."""
     monkeypatch.setenv("DEMO_USER_EMAIL", DEMO_EMAIL)
     monkeypatch.setenv("DEMO_WORKSPACE_SLUG", "demo-lab")
     monkeypatch.delenv("DEMO_SESSION_HOURS", raising=False)

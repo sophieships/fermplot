@@ -46492,7 +46492,7 @@
     },
     "/api/users/{user_id}/invite": {
       "post": {
-        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Email an account a fresh link to set its password, and return that link.\n\nWorks whether or not the account already has a password. Issuing a new link does\nnot retire an older unused one; setting the password does.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409 ``user_inactive``,\n        or ``demo_account`` for the demo account, which must never hold a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "invite_user_api_users__user_id__invite_post",
         "parameters": [
           {
