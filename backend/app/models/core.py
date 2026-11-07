@@ -761,6 +761,9 @@ class AccessRequest(Base):
         decided_at: When it was approved or declined; NULL while pending.
         decided_by_user_id: The administrator who decided; NULL while pending.
         user_id: The account approval created; NULL unless approved.
+        approval_idempotency_key: Client key the approval was sent with, if any.
+        approval_request_hash: Canonical hash of the keyed approval request.
+        invite_expires_at: When the approval's invite stops being accepted.
     """
 
     __tablename__ = "access_requests"
@@ -769,7 +772,18 @@ class AccessRequest(Base):
             "status IN ('pending', 'approved', 'declined')",
             name="chk_access_requests_status",
         ),
+        CheckConstraint(
+            "(approval_idempotency_key IS NULL) = (approval_request_hash IS NULL) "
+            "AND (approval_idempotency_key IS NULL OR status = 'approved')",
+            name="chk_access_requests_approval_key",
+        ),
         Index("idx_access_requests_status_created", "status", "created_at"),
+        Index(
+            "uq_access_requests_pending_email",
+            text("lower(btrim(email))"),
+            unique=True,
+            postgresql_where=text("status = 'pending'"),
+        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -794,6 +808,9 @@ class AccessRequest(Base):
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
+    approval_idempotency_key = Column(String(128), nullable=True)
+    approval_request_hash = Column(String(64), nullable=True)
+    invite_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class UserSession(Base):
