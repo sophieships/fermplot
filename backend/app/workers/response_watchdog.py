@@ -168,22 +168,9 @@ class ResponseWatchdog:
             db.expunge_all()
         return sum(1 for attempt in attempts if self._recover_artifact(attempt))
 
-    def _artifact_reason(
-        self, attempt: ArtifactMaterializationAttempt, now: datetime
-    ) -> str | None:
-        if attempt.finished_at is not None:
-            return attempt.terminal_reason
-        if attempt.cancel_requested_at is not None:
-            return "cancelled"
-        if attempt.wall_deadline_at <= now:
-            return "deadline_exceeded"
-        if attempt.lease_expires_at <= now:
-            return "lease_expired"
-        return None
-
     def _recover_artifact(self, attempt: ArtifactMaterializationAttempt) -> bool:
         now = self._now()
-        reason = self._artifact_reason(attempt, now)
+        reason = self._reason(attempt, now)
         if reason is None:
             # Only the preparation deadline selected it: end the registered backend and
             # leave the attempt to its own supervisor.
@@ -332,7 +319,9 @@ class ResponseWatchdog:
             )
             return False
 
-    def _reason(self, attempt: ResponseJobAttempt, now: datetime) -> str | None:
+    def _reason(
+        self, attempt: ResponseJobAttempt | ArtifactMaterializationAttempt, now: datetime
+    ) -> str | None:
         if attempt.finished_at is not None:
             return attempt.terminal_reason
         if attempt.cancel_requested_at is not None:
