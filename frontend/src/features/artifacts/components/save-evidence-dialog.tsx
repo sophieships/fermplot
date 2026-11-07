@@ -13,10 +13,11 @@ import {
 } from '@/components/ui/dialog';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { cn } from '@/lib/utils';
+import type { SavedArtifact } from '../hooks/use-artifact-save';
 import { OPEN_REQUEST_STATES, useArtifactRequests } from '../hooks/use-artifacts';
 import type { EvidenceHandoff } from '../lib/save-evidence';
 import { ArtifactEditor } from './artifact-authoring';
-import { type SavedArtifact, SaveViewForm } from './save-view-form';
+import { SaveViewForm } from './save-view-form';
 
 function preparationLine(
   saved: SavedArtifact,
@@ -107,7 +108,7 @@ export function SaveEvidenceDialog({
           <ArtifactEditor
             initial={handoff.draft}
             refusals={handoff.refusals}
-            onSaved={(artifactId) => setSaved({ artifactId, requestId: null })}
+            onSaved={setSaved}
             onCancel={() => setOpen(false)}
           />
         ) : null}

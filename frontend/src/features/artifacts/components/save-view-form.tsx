@@ -8,10 +8,8 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { logError } from '@/lib/error-utils';
-import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { PREVIEW_RENDER, useArtifactPreview } from '../hooks/use-artifact-preview';
+import { type SavedArtifact, useArtifactSave } from '../hooks/use-artifact-save';
 import { useArtifactKinds } from '../hooks/use-artifacts';
 import { type ArtifactDraft, buildArtifactSpec } from '../lib/artifact-drafts';
 import type { EvidenceSummary } from '../lib/save-evidence';
@@ -22,10 +20,17 @@ const ArtifactChartCanvas = dynamic(() => import('./artifact-chart-canvas'), {
   loading: () => <Skeleton className="h-44 w-full" />,
 });
 
-export interface SavedArtifact {
-  artifactId: string;
-  /** The background preparation request, or null when the artifact was prepared on save. */
-  requestId: string | null;
+export function SaveLinkFailedAlert() {
+  return (
+    <Alert variant="warning">
+      <AlertDescription>
+        Saved, but the link could not be loaded.{' '}
+        <Link className="underline" href="/artifacts">
+          Open the Artifacts page
+        </Link>
+      </AlertDescription>
+    </Alert>
+  );
 }
 
 function NameList({ label, names }: { label: string; names: readonly string[] }) {
@@ -64,9 +69,8 @@ export function SaveViewForm({
 }) {
   const [title, setTitle] = useState(initial.title);
   const [errors, setErrors] = useState<string[]>([]);
-  const [saveLinkFailed, setSaveLinkFailed] = useState(false);
   const { preview, error: previewError, busy: previewing, run } = useArtifactPreview();
-  const command = useArtifactCommand(null);
+  const command = useArtifactSave();
   // Preparation follows the catalogue, so a catalogue that did not load is not guessed at:
   // saving inline instead would quietly change how the artifact is built.
   const kinds = useArtifactKinds();
@@ -87,24 +91,11 @@ export function SaveViewForm({
     if (spec) await run(spec, title.trim());
   };
 
-  // The receipt carries the preparation request, not the artifact, so a failed read of the
-  // request leaves no link. The artifact is saved: pressing Save again would create a second one.
   const save = async () => {
     const spec = build();
     if (!spec) return;
-    const receipt = await command.create(spec, background ? 'async' : 'inline');
-    if (!receipt) return;
-    if (receipt.result.kind === 'artifact') {
-      onSaved({ artifactId: receipt.result.id, requestId: null });
-      return;
-    }
-    try {
-      const request = await artifactsAPI.request(receipt.result.id);
-      onSaved({ artifactId: request.artifact_id, requestId: request.id });
-    } catch (error) {
-      logError(error);
-      setSaveLinkFailed(true);
-    }
+    const saved = await command.save(spec, background ? 'async' : 'inline');
+    if (saved) onSaved(saved);
   };
 
   return (
@@ -142,16 +133,7 @@ export function SaveViewForm({
           </Alert>
         ) : null}
 
-        {saveLinkFailed ? (
-          <Alert variant="warning">
-            <AlertDescription>
-              Saved, but the link could not be loaded.{' '}
-              <Link className="underline" href="/artifacts">
-                Open the Artifacts page
-              </Link>
-            </AlertDescription>
-          </Alert>
-        ) : null}
+        {command.linkFailed ? <SaveLinkFailedAlert /> : null}
 
         {[
           ...errors,
@@ -213,7 +195,7 @@ export function SaveViewForm({
           type="button"
           onClick={() => void save()}
           disabled={
-            command.busy || kinds.isPending || kinds.isError || saveLinkFailed || !titled
+            command.busy || command.committed || kinds.isPending || kinds.isError || !titled
           }
         >
           {command.busy ? 'Saving…' : 'Save'}
