@@ -159,14 +159,9 @@ def _apply_review_fields(
     mapping: MetricMapping, payload: MetricMappingUpdate, identity_changed: bool
 ) -> bool:
     changed = False
-    if (
-        payload.resolution_method is not MISSING
-        and mapping.resolution_method != payload.resolution_method
-    ):
-        mapping.resolution_method = payload.resolution_method
-        changed = True
-    elif identity_changed and mapping.resolution_method != "manual":
-        mapping.resolution_method = "manual"
+    method = "manual" if identity_changed else payload.resolution_method
+    if method is not MISSING and mapping.resolution_method != method:
+        mapping.resolution_method = method
         changed = True
     if payload.confidence is not MISSING and mapping.confidence != payload.confidence:
         mapping.confidence = payload.confidence
