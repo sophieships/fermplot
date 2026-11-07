@@ -20,7 +20,7 @@ from app.core.tokens import (
     password_reset_ttl,
 )
 from app.models.domain import User
-from app.services.users import lock_user, retire_links
+from app.services.users import link_is_current, lock_user, retire_links
 
 
 class InvalidPasswordResetError(Exception):
@@ -66,10 +66,7 @@ def _validate_password_reset(user: User | None, claims: TokenClaims) -> User:
         raise InvalidPasswordResetError("Reset names no active account")
     if claims.expired:
         raise InvalidPasswordResetError("Reset expired while it waited for the account")
-    if (
-        claims.password_fingerprint != short_fingerprint((user.password_hash or "").encode())
-        or claims.link_generation != user.link_generation
-    ):
+    if not link_is_current(user, claims):
         raise InvalidPasswordResetError("Reset was already used or superseded")
     return user
 

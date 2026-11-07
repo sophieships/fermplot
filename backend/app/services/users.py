@@ -14,8 +14,9 @@ from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.digests import signed_lock_key
+from app.core.digests import short_fingerprint, signed_lock_key
 from app.core.passwords import hash_password
+from app.core.tokens import TokenClaims
 from app.models.domain import (
     Role,
     User,
@@ -215,6 +216,14 @@ def retire_links(db: Session, user: User) -> bool:
         execution_options={"synchronize_session": "fetch"},
     )
     return retired.rowcount == 1
+
+
+def link_is_current(user: User, claims: TokenClaims) -> bool:
+    """Return whether an invite or reset link matches the account's credential and generation."""
+    return (
+        claims.password_fingerprint == short_fingerprint((user.password_hash or "").encode())
+        and claims.link_generation == user.link_generation
+    )
 
 
 def _address_taken(db: Session, email: str) -> bool:

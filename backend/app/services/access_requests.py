@@ -39,6 +39,7 @@ from app.services.users import (
     DuplicateEmailError,
     UserServiceError,
     _role_by_name,
+    link_is_current,
     lock_user,
     retire_links,
 )
@@ -402,10 +403,7 @@ def _validate_invite(user: User | None, claims: TokenClaims) -> User:
         raise InvalidInviteError("Invite names no active account")
     if claims.expired:
         raise InvalidInviteError("Invite expired while it waited for the account")
-    if (
-        claims.password_fingerprint != _credential_fingerprint(user.password_hash)
-        or claims.link_generation != user.link_generation
-    ):
+    if not link_is_current(user, claims):
         raise InvalidInviteError("Invite was already used or superseded")
     return user
 
