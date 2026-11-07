@@ -1294,6 +1294,12 @@ class RunMetric(Base):
     )
 
 
+class AnalysisRunStatus(StrEnum):
+    """Status of one persisted analysis execution; every writer records a finished run."""
+
+    COMPLETED = "completed"
+
+
 class AnalysisRun(Base):
     """Persisted execution record for reproducible analysis results.
 
@@ -1311,7 +1317,7 @@ class AnalysisRun(Base):
         quality_filter: JSONB quality values included in the run.
         selected_variables: JSONB variable selections by role.
         warnings: JSONB non-fatal analysis warnings.
-        status: Execution status.
+        status: Execution status, one of ``AnalysisRunStatus``.
         created_at: Timestamp of analysis execution.
         created_by: Actor who created the analysis run.
     """
@@ -1332,6 +1338,9 @@ class AnalysisRun(Base):
             "AND (input_manifest_id IS NULL OR (status = 'completed' "
             "AND input_measurement_ids IS NULL AND run_id IS NOT NULL))",
             name="chk_analysis_run_scientific_manifest",
+        ),
+        CheckConstraint(
+            vocabulary_check("status", AnalysisRunStatus), name="chk_analysis_runs_status"
         ),
         Index("idx_analysis_runs_uploaded_file_id", "uploaded_file_id"),
         Index("idx_analysis_runs_run_id", "run_id"),

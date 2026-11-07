@@ -18,6 +18,7 @@ from app.core.quality import (
 from app.models.domain import (
     AnalysisResult,
     AnalysisRun,
+    AnalysisRunStatus,
     Measurement,
     MeasurementType,
     Run,
@@ -351,7 +352,7 @@ class AnalysisService:
             quality_filter=list(quality_filter) if quality_filter is not None else None,
             selected_variables=json_safe(selected_variables),
             warnings=warnings,
-            status="completed",
+            status=AnalysisRunStatus.COMPLETED,
             created_by=ctx.actor_name,
         )
         db.add(analysis_run)
