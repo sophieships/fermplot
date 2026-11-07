@@ -7,12 +7,14 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.authorization import workspace_not_found
-from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.run_status import ARCHIVED_RUN_STATUS, RUN_ARCHIVED, RUN_STATUS, RunStatusActor
+from app.core.state_machine import MoveRefused
 from app.models.domain import AuditAction, ProcessPhase, Run, RunEvent, TargetType
 from app.schemas.runs import ProcessPhaseCreate, ProcessPhaseUpdate, RunEventCreate, RunUpdate
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.run_status_moves import move_run_status
 from app.services.run_temporal_boundaries import declare_run_origin
 
 # Fields the server sets in response to a patched one, which the patch schema
@@ -61,6 +63,14 @@ def _run_result(run: Run, *, status_code: int = 200) -> CommandResult:
     )
 
 
+def _move_status(db: Session, run: Run, target: str) -> None:
+    source = run.status
+    if source == target:
+        return
+    if move_run_status(db, run, source=source, target=target, actor=RunStatusActor.COMMAND) is None:
+        raise MoveRefused(RUN_STATUS, source, target)
+
+
 def _bump(db: Session, run: Run) -> int:
     (revision,) = bump_run_data_revisions(db, workspace_id=run.workspace_id, run_ids=[run.id])
     return revision.data_revision
@@ -69,13 +79,20 @@ def _bump(db: Session, run: Run) -> int:
 def update_run(
     db: Session, context: CommandContext, run_id: UUID, update: RunUpdate
 ) -> CommandResult:
-    """Edit run details or declare the absolute origin used by elapsed time.
+    """Edit run details, restore an archived run, or declare the origin of elapsed time.
 
     Archiving is its own command, so no status here can archive.
+
+    Raises:
+        MoveRefused: The status is a move ADR-0006 does not give a command, or a restore
+            to ``completed`` of a run with no curated generation.
     """
     run = locked_run(db, context, run_id)
     before = run_audit_payload(run)
     updates = update.model_dump(exclude_unset=True)
+    status = updates.pop("status", None)
+    if status is not None:
+        _move_status(db, run, status)
     declared_origin = updates.pop("origin_ts_utc", None)
     origin_result = (
         None if declared_origin is None else declare_run_origin(db, run, declared_origin)
@@ -114,12 +131,11 @@ def archive_run(
 ) -> CommandResult:
     """Archive a run. Nothing is hard-deleted, so the run stays restorable."""
     run = locked_run(db, context, run_id)
-    if run.status == ARCHIVED_RUN_STATUS:
+    if RUN_ARCHIVED.holds(run.status):
         return _run_result(run)
     # `archive_reason` on both sides so before and after have the same shape.
     before = {**run_audit_payload(run), "archive_reason": None}
-    run.status = ARCHIVED_RUN_STATUS
-    db.flush()
+    _move_status(db, run, ARCHIVED_RUN_STATUS)
     stage_required_audit(
         db,
         ctx=context.audit,

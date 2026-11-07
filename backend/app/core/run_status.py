@@ -22,7 +22,7 @@ class RunStatusActor(StrEnum):
     PUBLICATION = "publication"
 
 
-RunPatchStatus = Literal[RunStatus.DRAFT, RunStatus.RUNNING, RunStatus.COMPLETED]
+RunPatchStatus = Literal[RunStatus.DRAFT, RunStatus.COMPLETED]
 ARCHIVED_RUN_STATUS = RunStatus.ARCHIVED
 
 _COMMAND = frozenset({RunStatusActor.COMMAND})

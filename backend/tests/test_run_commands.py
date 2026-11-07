@@ -133,11 +133,40 @@ def test_archive_is_an_audited_status_change_and_repeating_it_is_a_no_op(
     assert repeated.status_code == 200, repeated.text
     assert _audit_rows(run_id, "delete") == 1
 
-    restored = client.patch(
+    as_completed = client.patch(
         f"/api/runs/{run_id}", json={"status": "completed"}, headers=_headers(f"restore-{uuid4()}")
     )
+    assert as_completed.status_code == 409, as_completed.text
+    assert as_completed.json()["detail"] == {
+        "code": "run_status_move_refused", "from": "archived", "to": "completed"
+    }
+
+    restored = client.patch(
+        f"/api/runs/{run_id}", json={"status": "draft"}, headers=_headers(f"restore-{uuid4()}")
+    )
     assert restored.status_code == 200, restored.text
-    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["status"] == "completed"
+    assert client.get(f"/api/runs/{run_id}", headers=_headers()).json()["status"] == "draft"
+    (audit,) = _audit_entries(run_id, "update")
+    assert (audit.before_json["status"], audit.after_json["status"]) == ("archived", "draft")
+
+
+@pytest.mark.parametrize(
+    ("status", "code"), [("draft", 409), ("running", 422), ("archived", 422)]
+)
+def test_a_patch_never_moves_a_live_run(requires_postgres, client, monkeypatch, status, code):
+    authorize_ingest_api_key(monkeypatch, API_KEY)
+    run_id = _run("live")
+
+    moved = client.patch(
+        f"/api/runs/{run_id}",
+        json={"name": "renamed", "status": status},
+        headers=_headers(f"live-{uuid4()}"),
+    )
+
+    assert moved.status_code == code, moved.text
+    detail = client.get(f"/api/runs/{run_id}", headers=_headers()).json()
+    assert (detail["name"], detail["status"]) == ("live", "completed")
+    assert _audit_rows(run_id, "update") == 0
 
 
 def test_events_and_phases_publish_data_revisions_only_when_the_plot_changes(

@@ -13,7 +13,7 @@ from app.services.run_discovery import RunDiscoveryFilters
 
 @pytest.mark.parametrize(
     ("status", "expected"),
-    [("draft", "draft"), ("running", "running"), ("completed", "completed")],
+    [("draft", "draft"), ("completed", "completed")],
 )
 def test_run_patch_serializes_each_writable_status(status, expected):
     update = RunUpdate.model_validate({"status": status})

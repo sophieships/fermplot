@@ -12,6 +12,7 @@ from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
     ingest,
+    keyed,
     prepare_ingest_env,
 )
 
@@ -123,3 +124,23 @@ def test_an_empty_ingestion_leaves_a_run_with_curated_data_completed(api_key, cl
 
     assert _status(run_id) == "completed"
     assert _status_moves(run_id) == [("draft", "completed")]
+
+
+def test_an_archived_run_with_curated_data_restores_as_completed(api_key, client):
+    run_id = _draft_run("restored with data")
+    ingest(client, api_key, "good.csv", GOOD_CSV, run_id)
+    headers = {"X-Api-Key": api_key}
+
+    archived = client.delete(f"/api/runs/{run_id}", headers=keyed(headers))
+    assert archived.status_code == 200, archived.text
+    restored = client.patch(
+        f"/api/runs/{run_id}", json={"status": "completed"}, headers=keyed(headers)
+    )
+
+    assert restored.status_code == 200, restored.text
+    assert _status(run_id) == "completed"
+    assert _status_moves(run_id) == [
+        ("draft", "completed"),
+        ("completed", "archived"),
+        ("archived", "completed"),
+    ]
