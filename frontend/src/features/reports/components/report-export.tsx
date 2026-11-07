@@ -30,8 +30,9 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
     capabilities.data?.delegated === null;
   const waiting =
     exportId !== null &&
-    !query.error &&
-    (!query.data || query.data.state === 'queued' || query.data.state === 'running');
+    (query.data
+      ? query.data.state === 'queued' || query.data.state === 'running'
+      : !query.error);
   const permitted =
     humanTechnician &&
     !capabilities.isLoading &&
@@ -110,12 +111,16 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
       {query.error ? (
         <div role="alert">
           <p>Export status could not be read.</p>
-          <Button variant="outline" onClick={() => void query.refetch()}>
-            Retry status
+          <Button
+            variant="outline"
+            disabled={query.isFetching}
+            onClick={() => void query.refetch()}
+          >
+            {query.isFetching ? 'Checking status…' : 'Retry status'}
           </Button>
         </div>
       ) : null}
-      {query.data && !query.error ? (
+      {query.data ? (
         <p role="status">
           Export {query.data.state}.
           {query.data.failure_code ? ` ${humanizeCode(query.data.failure_code)}.` : ''}

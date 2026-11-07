@@ -143,15 +143,26 @@ it('stops on failed status and offers a fresh request without a download', async
   expect(screen.queryByRole('button', { name: 'Download PDF' })).not.toBeInTheDocument();
 });
 
-async function requestAndPollForAMinute() {
+async function requestAndPoll(ms = 60000) {
   vi.useFakeTimers({ shouldAdvanceTime: true });
   await renderExport();
   const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
   await user.click(screen.getByRole('button', { name: 'Request export' }));
   await waitFor(() => expect(reportExportsAPI.get).toHaveBeenCalled());
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(60000);
+    await vi.advanceTimersByTimeAsync(ms);
   });
+}
+
+async function advance(ms: number) {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+}
+
+function failReads(mock: ReturnType<typeof vi.mocked<typeof reportExportsAPI.get>>, count: number) {
+  for (let i = 0; i < count; i += 1) mock.mockRejectedValueOnce(new APIError(503, 'Unavailable', {}));
+  return mock;
 }
 
 it('keeps polling through transient status errors until the export ends', async () => {
@@ -159,7 +170,7 @@ it('keeps polling through transient status errors until the export ends', async 
     .mockRejectedValueOnce(new NetworkError('connection lost'))
     .mockRejectedValueOnce(new APIError(503, 'Unavailable', {}))
     .mockResolvedValue(exportRead('succeeded'));
-  await requestAndPollForAMinute();
+  await requestAndPoll();
   expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
   expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(3);
@@ -167,10 +178,49 @@ it('keeps polling through transient status errors until the export ends', async 
 
 it('stops polling on a client error and lets a new export be requested', async () => {
   vi.mocked(reportExportsAPI.get).mockRejectedValue(new APIError(404, 'Not Found', {}));
-  await requestAndPollForAMinute();
+  await requestAndPoll();
   expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(1);
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+});
+
+it('gives up after ten failed reads in a row, keeps the last state and the request locked, and retries on request', async () => {
+  vi.mocked(reportExportsAPI.get)
+    .mockResolvedValueOnce(exportRead('running'))
+    .mockRejectedValue(new APIError(503, 'Unavailable', {}));
+  await requestAndPoll();
+  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  await advance(200000);
+  expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
+  expect(screen.getByText('Export running.')).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(11);
+  await advance(600000);
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(11);
+
+  vi.mocked(reportExportsAPI.get)
+    .mockResolvedValueOnce(exportRead('running'))
+    .mockResolvedValue(exportRead('succeeded'));
+  await userEvent
+    .setup({ advanceTimers: vi.advanceTimersByTime })
+    .click(screen.getByRole('button', { name: 'Retry status' }));
+  expect(await screen.findByText('Export running.')).toBeInTheDocument();
+  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
+  await advance(2000);
+  expect(await screen.findByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(13);
+});
+
+it('counts only consecutive failed reads toward the bound', async () => {
+  const get = vi.mocked(reportExportsAPI.get).mockResolvedValueOnce(exportRead('running'));
+  failReads(get, 9).mockResolvedValueOnce(exportRead('running'));
+  failReads(get, 9).mockResolvedValue(exportRead('succeeded'));
+  await requestAndPoll(600000);
+  expect(screen.getByRole('button', { name: 'Download PDF' })).toBeInTheDocument();
+  expect(screen.queryByText('Export status could not be read.')).not.toBeInTheDocument();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(21);
 });
 
 it.each([

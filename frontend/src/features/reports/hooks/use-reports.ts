@@ -36,6 +36,8 @@ function isTransient(error: unknown): boolean {
   return isAPIError(error) && (error.status >= 500 || error.status === 429);
 }
 
+const MAX_FAILED_STATUS_READS = 10;
+
 const OPEN_EXPORT_STATES = ['queued', 'running'] as const;
 
 export function useOpenReportExport(publicationId: string) {
@@ -71,7 +73,7 @@ export function useReportExport(id: string | null) {
     },
     staleTime: 0,
     gcTime: 0,
-    retry: (_failures, error) => isTransient(error),
+    retry: (failures, error) => failures < MAX_FAILED_STATUS_READS - 1 && isTransient(error),
     retryDelay: (failures) => pollingFailureDelay(failures + 1),
   });
 }
