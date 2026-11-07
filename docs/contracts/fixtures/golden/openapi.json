@@ -46406,7 +46406,7 @@
     },
     "/api/users/{user_id}": {
       "patch": {
-        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409\n        ``last_platform_admin`` if deactivation would remove the last active\n        administrator with a password.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Rename an account, activate or deactivate it, or set its password.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found``; 409\n        ``last_platform_admin`` if deactivation would remove the last active\n        administrator with a password, or ``demo_account`` for a password on the\n        demo account.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "update_user_account_api_users__user_id__patch",
         "parameters": [
           {
@@ -46657,7 +46657,7 @@
     },
     "/api/users/{user_id}/memberships": {
       "post": {
-        "description": "Grant or re-role one workspace membership; a grant that changes nothing is not recorded.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``workspace_not_found``; 422 ``unknown_role``.\n    CommandBusyError: A lock wait or the command budget ran out.",
+        "description": "Grant or re-role one workspace membership; a grant that changes nothing is not recorded.\n\nRaises:\n    HTTPException: 401 ``credential_revoked`` or 403 ``platform_admin_required``\n        when live authority is gone; 404 ``user_not_found`` or\n        ``workspace_not_found``; 409 ``demo_account`` for the demo account, which\n        holds only its one viewer membership; 422 ``unknown_role``.\n    CommandBusyError: A lock wait or the command budget ran out.",
         "operationId": "assign_user_membership_api_users__user_id__memberships_post",
         "parameters": [
           {

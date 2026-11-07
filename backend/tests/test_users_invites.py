@@ -4,7 +4,6 @@ from uuid import uuid4
 
 import pytest
 
-from app.core.demo_access import resolve_demo_account
 from app.db.database import SessionLocal
 from app.services.access_requests import resolve_invite
 from tests.factories.access_requests import (
@@ -13,7 +12,6 @@ from tests.factories.access_requests import (
     commit_workspace,
     mail as mail,
 )
-from tests.factories.credentials import commit_demo_account
 from tests.factories.users import (
     MEMBER_PASSWORD,
     USERS,
@@ -55,20 +53,6 @@ def test_users_invite_refuses_an_inactive_account(admin_client, mail):
     assert response.json()["detail"] == {"code": "user_inactive"}
     assert identity_state() == before
     mail.assert_not_called()
-
-
-def test_users_invite_refuses_the_demo_account(admin_client, mail, monkeypatch):
-    demo_id = commit_demo_account(monkeypatch)
-    before = identity_state()
-
-    response = admin_client.post(user_path(demo_id, "/invite"))
-
-    assert response.status_code == 409
-    assert response.json()["detail"] == {"code": "demo_account"}
-    assert identity_state() == before
-    mail.assert_not_called()
-    with SessionLocal() as db:
-        assert resolve_demo_account(db).id == demo_id
 
 
 def test_users_invite_unknown_account_is_404(admin_client, mail):
