@@ -43894,7 +43894,7 @@
     },
     "/api/runs/{run_id}/ingestions": {
       "get": {
-        "description": "List ingestion jobs for a run (via DataSource join).",
+        "description": "List a run's ingestion jobs newest first, optionally only of some statuses and one kind.",
         "operationId": "list_run_ingestions_api_runs__run_id__ingestions_get",
         "parameters": [
           {
@@ -43904,6 +43904,48 @@
             "schema": {
               "title": "Run Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "enum": [
+                    "ingest",
+                    "reprocess",
+                    "remap_metric",
+                    "reverse_remap",
+                    "assay"
+                  ],
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Kind"
             }
           },
           {

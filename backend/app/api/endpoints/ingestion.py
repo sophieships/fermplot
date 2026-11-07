@@ -42,6 +42,7 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from app.workers.failure_envelope import PRIVATE_CONTEXT_KEYS
 from app.workers.ingestion import (
     IngestionWorker,
+    WorkerJobKind,
     enqueue_reprocess_job,
     processed_row_count,
     single_attempt_job,
@@ -138,10 +139,12 @@ def _job_detail(
 def list_run_ingestions(
     request: Request,
     run_id: str,
+    status: list[str] | None = Query(None),
+    kind: WorkerJobKind | None = Query(None),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List ingestion jobs for a run (via DataSource join)."""
+    """List a run's ingestion jobs newest first, optionally only of some statuses and one kind."""
     run_uuid = parse_id_or_not_found(run_id)
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, principal)
@@ -157,12 +160,12 @@ def list_run_ingestions(
     )
     ds_ids = [str(ds.id) for ds in data_sources]
 
-    jobs = (
-        db.query(IngestionJob)
-        .filter(IngestionJob.data_source_id.in_(ds_ids))
-        .order_by(IngestionJob.created_at.desc())
-        .all()
-    )
+    query = db.query(IngestionJob).filter(IngestionJob.data_source_id.in_(ds_ids))
+    if status:
+        query = query.filter(IngestionJob.status.in_(status))
+    if kind is not None:
+        query = query.filter(IngestionJob.step_details["worker"]["kind"].astext == kind)
+    jobs = query.order_by(IngestionJob.created_at.desc()).all()
 
     return RunIngestionHistoryResponse(
         run_id=run_id,
