@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
+import { savedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
 import {
   buildArtifactSpec,
   citedInOrder,
@@ -136,7 +137,8 @@ export function BoardTextCell({
           : null;
       if (!artifact) {
         const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
-        const saved = await artifactsAPI.get(receipt.result.id);
+        const { artifactId } = await savedArtifact(receipt.result);
+        const saved = await artifactsAPI.get(artifactId);
         const head = saved.data.head_materialization;
         const payload = ArtifactPayloadSchema.safeParse(head?.payload);
         if (!head || !payload.success || payload.data.kind !== 'markdown:v1') {
@@ -148,7 +150,7 @@ export function BoardTextCell({
         artifact = {
           source,
           citations,
-          artifactId: receipt.result.id,
+          artifactId,
           title: saved.data.artifact.title,
           materializationId: head.id,
           frozen: payload.data.citations,
