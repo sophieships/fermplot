@@ -3,6 +3,7 @@ import { cleanup, render, screen, waitFor, within } from '@testing-library/react
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { accessRequestsAPI } from '@/lib/api/endpoints/access-requests';
+import { APIError } from '@/lib/api/errors';
 import { usersAPI } from '@/lib/api/endpoints/users';
 import type { AccessRequest } from '@/lib/validation/access-request.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -117,16 +118,34 @@ describe('AccessRequestsView', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Approve and create account' }));
 
     await waitFor(() =>
-      expect(accessRequestsAPI.approve).toHaveBeenCalledWith(pending.id, {
-        workspace_name: 'Acme Bio',
-        grant_demo_workspace: true,
-        platform_admin: true,
-      })
+      expect(accessRequestsAPI.approve).toHaveBeenCalledWith(
+        pending.id,
+        { workspace_name: 'Acme Bio', grant_demo_workspace: true, platform_admin: true },
+        expect.stringMatching(/^ui-/)
+      )
     );
     expect(await screen.findByLabelText('Invite link')).toHaveValue(
       'https://beta.fermplot.com/invite/accept?token=abc'
     );
     expect(screen.getByText(/forward this link if it doesn't arrive/i)).toBeInTheDocument();
+  });
+
+  it('closes the approve dialog on a 409 and refreshes the list', async () => {
+    vi.mocked(accessRequestsAPI.approve).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'access_request_not_pending' } })
+    );
+    const user = userEvent.setup();
+    renderView();
+
+    await screen.findByText('New Person');
+    const listed = vi.mocked(accessRequestsAPI.list).mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Approve and create account' }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(screen.getByRole('alert')).toHaveTextContent('That request was already decided.');
+    expect(vi.mocked(accessRequestsAPI.list).mock.calls.length).toBeGreaterThan(listed);
   });
 
   it('declines after confirmation', async () => {

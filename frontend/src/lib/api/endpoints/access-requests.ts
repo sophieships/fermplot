@@ -31,11 +31,15 @@ export const accessRequestsAPI = {
       schema: AccessRequestListResponseSchema,
     }),
 
-  approve: (requestId: string, body: ApproveAccessRequestBody = {}) =>
+  approve: (requestId: string, body: ApproveAccessRequestBody, key: string) =>
     apiClient.post<ApproveAccessRequestResponse>(
       `/access-requests/${encodeURIComponent(requestId)}/approve`,
       parseRequest(ApproveAccessRequestBodySchema, body),
-      { ...noWorkspace, schema: ApproveAccessRequestResponseSchema }
+      {
+        ...noWorkspace,
+        headers: { 'Idempotency-Key': key },
+        schema: ApproveAccessRequestResponseSchema,
+      }
     ),
 
   decline: (requestId: string) =>
