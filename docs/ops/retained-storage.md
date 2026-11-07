@@ -98,8 +98,14 @@ An upload, a screening preview and a corpus-loader entry each hold an `upload`
 reservation while they write, and release it after their transaction commits (publish)
 or after their files are removed (abandon). When that release itself fails, the writer
 logs `... reservation <id> requires reconciliation` with the cause, and the reservation
-stays `active`, charging its full ceiling against volume headroom until this command
-settles it.
+stays `active`, charging its full ceiling against volume headroom until it is settled.
+
+The ingestion worker (`python -m app.workers`) owns storage reservations. Every
+`RESERVATION_SWEEP_INTERVAL_SECONDS` (default 3600) it runs the same reconcile as
+`--apply`, with `--older-than-hours` taken from `RESERVATION_SWEEP_AGE_HOURS` (default
+24, minimum 1), and logs each reservation it published or abandoned and each one that
+needs an operator. The command below does the same on demand and is how an operator
+settles a `needs_operator` reservation once its cause is fixed.
 
 It needs `MIGRATION_DATABASE_URL` and an absolute `UPLOAD_STORAGE_DIR`, reads the oldest
 1,000 active upload reservations and the oldest 1,000 active scalar reservations created more than `--older-than-hours` ago (default 24,
@@ -145,8 +151,8 @@ moves its bytes from reserved to accounted when its blob row commits. When the a
 fails, its child returns the unwritten reserve at once, unless a new chunk's file was
 installed and its row did not commit. That reservation, and every reservation of an
 attempt that ended without reaching its own release (the wall-time alarm, the post-grace
-kill, a supervisor that died), stays `active` until this command settles it. The request
-id is the response job.
+kill, a supervisor that died), stays `active` until the sweep or this command settles
+it. The request id is the response job.
 
 - `abandoned`: the attempt with the reservation's attempt id is released, more than
   `--older-than-hours` ago, and the reservation is still active, so its job did not

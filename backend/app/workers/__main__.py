@@ -1,4 +1,4 @@
-"""Run the durable ingestion and screening import workers and the session purge."""
+"""Run the ingestion and screening workers, the session purge and the reservation sweep."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from sqlalchemy.orm import sessionmaker
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.env import env_float, env_int
+from app.services import reservation_sweep
+from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import IngestionWorker
 from app.workers.screening import ScreeningImportWorker
@@ -65,6 +67,18 @@ def main() -> int:
         name="session-purge",
     )
     purge_thread.start()
+    sweep_interval, sweep_age = reservation_sweep.sweep_settings()
+    sweep_thread = threading.Thread(
+        target=reservation_sweep.run_until_stopped,
+        args=(engine, stopping),
+        kwargs={
+            "storage_root": resolve_upload_storage_dir(),
+            "interval_seconds": sweep_interval,
+            "older_than": sweep_age,
+        },
+        name="reservation-sweep",
+    )
+    sweep_thread.start()
     screening_exit_reported = False
 
     def should_stop() -> bool:
@@ -95,6 +109,7 @@ def main() -> int:
         stopping.set()
         screening_thread.join()
         purge_thread.join()
+        sweep_thread.join()
         screening_db.close()
         db.close()
         engine.dispose()
