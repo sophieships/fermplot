@@ -607,6 +607,26 @@ def test_a_target_bound_after_the_preview_fails_the_batch_and_writes_nothing(scr
     assert (counts["runs"], counts["bindings"]) == (1, 1)
 
 
+def test_committing_a_failed_batch_is_refused_and_leaves_it_failed(screening):
+    client, engine, catalogue = screening
+    experiment_id, admitted = _admit_two_wells(client, engine, catalogue)
+    _bind_second_well_by_hand(engine, experiment_id)
+    assert _publish(engine).failure_code == "targets_changed"
+    snapshot = (
+        "SELECT state, failure_code, receipt_id, committed_at, control_revision"
+        " FROM screening_import_batches WHERE id = :b"
+    )
+    with Session(engine) as db:
+        before = db.execute(text(snapshot), {"b": admitted["batch_id"]}).one()
+
+    refused = _commit(client, admitted, key="screening-commit-after-failure")
+
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["detail"]["code"] == "screening_import_failed"
+    with Session(engine) as db:
+        assert db.execute(text(snapshot), {"b": admitted["batch_id"]}).one() == before
+
+
 def test_a_failed_batch_is_revalidated_in_place_with_its_failure_cleared(screening):
     client, engine, catalogue = screening
     experiment_id, admitted = _admit_two_wells(client, engine, catalogue)

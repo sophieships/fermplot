@@ -112,6 +112,7 @@ const REFUSALS: Record<string, string> = {
   retained_source_changed: 'The retained file no longer matches the preview. Preview it again.',
   retained_source_missing: 'The retained file is gone. Preview the file again.',
   screening_import_running: 'This batch is already publishing. Watch its status rather than committing again.',
+  screening_import_failed: 'This batch failed to publish. Preview the file again before committing it.',
   experiment_not_editable: 'This experiment is completed or archived and takes no import.',
   scientific_catalogue_changed:
     'The metric catalogue changed while this commit was admitted. Preview the file again.',
