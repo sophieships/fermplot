@@ -53,7 +53,7 @@ from app.workers.response_run import response_run_state
 
 _POLICY = FAMILY_POLICIES["response"]
 TRANSIENT_FAILURES = frozenset(
-    {"supervisor_lost", "lease_expired", "busy_contention", "catalogue_changed"}
+    {"supervisor_lost", "lease_expired", "worker_stopped", "busy_contention", "catalogue_changed"}
 )
 PUBLISHED = "published"
 SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
@@ -463,7 +463,7 @@ class ResponseAttemptGuard:
     def check_active(self) -> None:
         """Raise on a stop request, the wall deadline, or the SQL deadline while reading."""
         if self._stop.is_set():
-            raise AttemptRefused("cancelled")
+            raise AttemptRefused("worker_stopped")
         now = monotonic()
         if now > self._deadline:
             raise AttemptRefused("deadline_exceeded")

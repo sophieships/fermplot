@@ -53,6 +53,12 @@ def _running_attempt(engine, experiment_id, ready: Path, mode: str):
     return supervisor, attempt
 
 
+def _kill_attempt(supervisor: subprocess.Popen, attempt) -> None:
+    for pid in (supervisor.pid, attempt.child_pid):
+        os.kill(pid, signal.SIGKILL)
+    supervisor.wait(timeout=10)
+
+
 def test_a_new_runtime_in_the_kept_namespace_releases_a_killed_runtimes_attempt(
     contained, monkeypatch, tmp_path
 ):
@@ -60,9 +66,7 @@ def test_a_new_runtime_in_the_kept_namespace_releases_a_killed_runtimes_attempt(
     supervisor, attempt = _running_attempt(
         engine, experiment_id, tmp_path / "extraction-ready", "spin_uncooperative"
     )
-    for pid in (supervisor.pid, attempt.child_pid):
-        os.kill(pid, signal.SIGKILL)
-    supervisor.wait(timeout=10)
+    _kill_attempt(supervisor, attempt)
     _wait(lambda: not _alive(attempt.child_pid, attempt.child_start_ticks), timeout=10)
     watchdog, instance = _new_runtime()
     try:
@@ -97,9 +101,21 @@ def test_a_second_runtime_leaves_a_live_runtimes_attempt_alone(contained, tmp_pa
         assert watchdog.poll() is None
     finally:
         _stop(watchdog)
-        for pid in (supervisor.pid, attempt.child_pid):
-            os.kill(pid, signal.SIGKILL)
-        supervisor.wait(timeout=10)
+        _kill_attempt(supervisor, attempt)
+
+
+def test_a_lapsed_lease_under_a_live_supervisor_leaves_its_child_running(contained, tmp_path):
+    client, engine, actor, experiment_id, host = contained
+    supervisor, attempt = _running_attempt(
+        engine, experiment_id, tmp_path / "computation-ready", "spin_cooperative"
+    )
+    try:
+        assert ResponseWatchdog(engine, host=host, now=clock_after(5)).run_once() == 0
+        assert _alive(attempt.child_pid, attempt.child_start_ticks)
+        current = _attempt(engine, experiment_id)
+        assert current.finished_at is None and current.released_at is None
+    finally:
+        _kill_attempt(supervisor, attempt)
 
 
 def test_a_zombie_supervisor_counts_as_exited(contained):

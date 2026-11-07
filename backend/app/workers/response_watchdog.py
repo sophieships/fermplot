@@ -45,6 +45,17 @@ TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 
 
+def _owner_drives(handle: ChildHandle, supervisor_gone: bool) -> bool:
+    """Close ``handle`` and return True when the claiming supervisor is still alive.
+
+    That supervisor terminates and finalises its own child, and two owners must not race it.
+    """
+    if supervisor_gone:
+        return False
+    handle.close()
+    return True
+
+
 class ResponseWatchdog:
     """Terminate and release refused or orphaned attempts with verified process identity."""
 
@@ -157,22 +168,9 @@ class ResponseWatchdog:
             db.expunge_all()
         return sum(1 for attempt in attempts if self._recover_artifact(attempt))
 
-    def _artifact_reason(
-        self, attempt: ArtifactMaterializationAttempt, now: datetime
-    ) -> str | None:
-        if attempt.finished_at is not None:
-            return attempt.terminal_reason
-        if attempt.cancel_requested_at is not None:
-            return "cancelled"
-        if attempt.wall_deadline_at <= now:
-            return "deadline_exceeded"
-        if attempt.lease_expires_at <= now:
-            return "lease_expired"
-        return None
-
     def _recover_artifact(self, attempt: ArtifactMaterializationAttempt) -> bool:
         now = self._now()
-        reason = self._artifact_reason(attempt, now)
+        reason = self._reason(attempt, now)
         if reason is None:
             # Only the preparation deadline selected it: end the registered backend and
             # leave the attempt to its own supervisor.
@@ -193,10 +191,7 @@ class ResponseWatchdog:
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
-                if not supervisor_gone:
-                    # The owning supervisor is still driving this child; it terminates and
-                    # finalises its own attempt, and two owners must not race that.
-                    handle.close()
+                if _owner_drives(handle, supervisor_gone):
                     return False
                 self._stop_artifact_backend(attempt, terminate=False)
                 exited = handle.terminate(
@@ -275,9 +270,7 @@ class ResponseWatchdog:
         if preview.child_pid is not None:
             handle = ChildHandle.open(preview.child_pid, preview.child_start_ticks)
             if handle is not None:
-                if not supervisor_gone:
-                    # The owning supervisor is still driving this child; it terminates and
-                    # finalises its own preview, and two owners must not race that.
+                if _owner_drives(handle, supervisor_gone):
                     return False
                 self._stop_preview(preview, terminate=False)
                 exited = handle.terminate(
@@ -326,7 +319,9 @@ class ResponseWatchdog:
             )
             return False
 
-    def _reason(self, attempt: ResponseJobAttempt, now: datetime) -> str | None:
+    def _reason(
+        self, attempt: ResponseJobAttempt | ArtifactMaterializationAttempt, now: datetime
+    ) -> str | None:
         if attempt.finished_at is not None:
             return attempt.terminal_reason
         if attempt.cancel_requested_at is not None:
@@ -359,6 +354,8 @@ class ResponseWatchdog:
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
+                if _owner_drives(handle, supervisor_gone):
+                    return False
                 self._stop_backend(attempt, terminate=False)
                 exited = handle.terminate(
                     grace_seconds=TERMINATE_GRACE_SECONDS, kill_wait_seconds=KILL_WAIT_SECONDS
