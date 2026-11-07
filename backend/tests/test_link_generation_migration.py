@@ -7,7 +7,7 @@ from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "access_pending_20261107_01"
+PREVIOUS_REVISION = "ingest_status_guard_20261107_01"
 REVISION = "link_generation_20261107_01"
 
 
