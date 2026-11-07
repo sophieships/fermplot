@@ -424,3 +424,12 @@ The ruff allowlist, by reason:
   `app/workers/response_child.py`, `app/workers/response_supervisor.py`,
   `app/mcp/client.py`, `app/mcp/tools.py`.
 - Log lines and spreadsheet cells: `app/core/performance.py`, `app/services/csv_safety.py`.
+
+## A stop signal is not a cancellation (2026-11-07)
+
+This amends typed asynchronous materialization. A materialization child that receives a
+stop signal (a runtime shutdown or a watchdog stop) reports `worker_stopped`, not
+`cancelled`. `worker_stopped` is transient, beside `supervisor_lost`, `lease_expired` and
+`busy_contention`, and retries within the request's three attempts. A cancellation is
+recorded on the request, and a request with a cancellation becomes `cancelled` whatever
+code its attempt reports, so a signal alone never ends a request as cancelled.
