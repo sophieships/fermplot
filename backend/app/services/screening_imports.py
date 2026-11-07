@@ -639,8 +639,8 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
     commit of an accepted identity never appends a second set of rows.
 
     Raises:
-        HTTPException: The batch is expired, still carries problems, names another
-            manifest or mode, or its study moved since the preview.
+        HTTPException: The batch failed or is expired, still carries problems, names
+            another manifest or mode, or its study moved since the preview.
     """
     body = context.request.body
     batch = visible_batch(db, context.workspace_id, batch_id, lock=True)
@@ -661,6 +661,8 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
         )
     if batch.state in {ScreeningImportState.QUEUED, ScreeningImportState.RUNNING}:
         raise ScreeningImportError(409, "screening_import_running")
+    if batch.state == ScreeningImportState.FAILED:
+        raise ScreeningImportError(409, "screening_import_failed")
     if batch.manifest_digest != body["manifest_digest"]:
         raise ScreeningImportError(409, "manifest_digest_mismatch")
     if batch.mode != body["mode"]:
