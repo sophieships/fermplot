@@ -1,4 +1,4 @@
-"""Report, or with --apply settle, upload reservations whose finish or abandon failed."""
+"""Report, or with --apply settle, storage reservations whose finish or abandon never ran."""
 
 import argparse
 import json
@@ -9,11 +9,12 @@ from pathlib import Path
 
 from sqlalchemy import create_engine
 
+from app.services.retained_scalar_reconcile import reconcile_scalar_reservations
 from app.services.retained_storage import reconcile_upload_reservations
 
 
 def main() -> int:
-    """Reconcile active upload reservations older than the given age; dry run by default."""
+    """Reconcile stale upload and scalar reservations; a dry run unless --apply is given."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--apply",
@@ -33,12 +34,15 @@ def main() -> int:
 
     engine = create_engine(database_url)
     try:
-        results = reconcile_upload_reservations(
-            engine,
-            storage_root=Path(storage_root),
-            older_than=timedelta(hours=args.older_than_hours),
-            apply=args.apply,
-        )
+        settings = {
+            "storage_root": Path(storage_root),
+            "older_than": timedelta(hours=args.older_than_hours),
+            "apply": args.apply,
+        }
+        results = [
+            *reconcile_upload_reservations(engine, **settings),
+            *reconcile_scalar_reservations(engine, **settings),
+        ]
     finally:
         engine.dispose()
     counts = {"published": 0, "abandoned": 0, "needs_operator": 0}

@@ -192,3 +192,19 @@ configured or no capacity row exists, and it never changes an existing budget. T
 takes no volume measurement; every reservation still checks the measured floor and
 outstanding reserve. An operator plan reviews a granted budget like any other and may raise
 it. Without a configured default, the original rule stands: no allowance is implicit.
+
+## Failed scalar attempt release amendment (2026-11-06)
+
+A failed scalar attempt returns its unwritten reserve; the bytes of blobs it committed
+stay accounted as charged orphans. A chunk that dedupes against an existing blob charges
+nothing and does not hold the reserve. Only a new chunk whose file was installed without
+its blob row committing is an unknown outcome, and its reservation keeps the full charge.
+
+That charge is settled from durable state once the owning attempt is released (child
+exit and backend absence proven) and the reservation is still active, which means its job
+did not publish with it. Chunk files under the workspace's tree that no blob row names
+and that were written before the release are the attempt's possible leftovers. The
+operator reconciler removes them under the exclusive volume lock after re-checking that
+no blob or manifest source names them, and then returns the remaining reserve. A file no
+row references is not retained evidence, so this removal is not scientific orphan
+garbage collection, which stays disabled.

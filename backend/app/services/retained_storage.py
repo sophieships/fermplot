@@ -40,9 +40,9 @@ if TYPE_CHECKING:
 
 MAX_RETAINED_BYTES = 2 * 1024**3
 LOCK_WAIT_SECONDS = 0.250
-# Reservations whose chunk install began in this process. A failed install or ledger
-# commit can leave a file that no ScientificBlob row names, so these stay charged.
-_chunk_install_started: set[UUID] = set()
+# New chunk installs in this process whose blob row has not committed. Such an install
+# can leave a file that no ScientificBlob row names, so its reservation stays charged.
+_uncommitted_chunk_installs: set[tuple[UUID, str]] = set()
 
 
 class RetainedStorageError(Exception):
@@ -331,22 +331,23 @@ def store_scientific_chunk(
         raise RetainedStorageError("retained_record_limit")
     workspace_id = active_workspace(actor).id
     namespace = storage_root / ".scientific-inputs"
+    digest = sha256_hex(payload)
     with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
         checkpoint()
         assert_live_workspace_authority(db, actor, "scientist")
         capacity, budget, reservation = lock_scientific_reservation(
             db, workspace_id, reservation_id, storage_root=storage_root
         )
-        digest = sha256_hex(payload)
         existing = db.scalar(
             select(ScientificBlob).where(
                 ScientificBlob.workspace_id == workspace_id,
                 ScientificBlob.sha256 == digest,
             )
         )
-        if existing is None and reservation.remaining_bytes < len(payload):
-            raise RetainedStorageError("retained_reservation_exhausted")
-        _chunk_install_started.add(reservation_id)
+        if existing is None:
+            if reservation.remaining_bytes < len(payload):
+                raise RetainedStorageError("retained_reservation_exhausted")
+            _uncommitted_chunk_installs.add((reservation_id, digest))
         proof = install_retained_chunk(storage_root, workspace_id, payload, checkpoint=checkpoint)
         if existing is not None:
             if (
@@ -371,7 +372,8 @@ def store_scientific_chunk(
         capacity.reserved_bytes -= len(payload)
         budget.reserved_bytes -= len(payload)
         budget.accounted_bytes += len(payload)
-        return blob_id, proof
+    _uncommitted_chunk_installs.discard((reservation_id, digest))
+    return blob_id, proof
 
 
 def _upload_reservation(
@@ -510,14 +512,15 @@ UPLOAD_RECONCILE_BATCH = 1000
 
 
 @dataclass(frozen=True)
-class UploadReconciliation:
-    """What reconciliation did, or in a dry run would do, with one stale upload reservation.
+class ReservationReconciliation:
+    """What reconciliation did, or in a dry run would do, with one stale reservation.
 
     ``reason`` is set only for ``needs_operator``: why the reservation keeps its charge.
     ``removed_paths`` lists, relative to the storage root, the files and directories a
     row-less writer left that an ``abandoned`` reconciliation removes before releasing.
     """
 
+    purpose: Literal["upload", "scalar"]
     reservation_id: UUID
     workspace_id: UUID
     request_id: UUID
@@ -526,6 +529,34 @@ class UploadReconciliation:
     outcome: Literal["published", "abandoned", "needs_operator"]
     reason: str | None = None
     removed_paths: tuple[str, ...] = ()
+
+    @classmethod
+    def of(
+        cls,
+        purpose: Literal["upload", "scalar"],
+        reservation: ScientificStorageReservation,
+        outcome: Literal["published", "abandoned", "needs_operator"],
+        reason: str | None,
+        leftovers: tuple[Path, ...],
+        storage_root: Path,
+    ) -> ReservationReconciliation:
+        """Report one reservation; leftovers count as removed only when it was abandoned."""
+        root = storage_root.absolute()
+        return cls(
+            purpose=purpose,
+            reservation_id=reservation.id,
+            workspace_id=reservation.workspace_id,
+            request_id=reservation.request_id,
+            byte_ceiling=reservation.byte_ceiling,
+            created_at=reservation.created_at,
+            outcome=outcome,
+            reason=reason,
+            removed_paths=(
+                tuple(str(path.absolute().relative_to(root)) for path in leftovers)
+                if outcome == "abandoned"
+                else ()
+            ),
+        )
 
 
 def _row_less_writer_leftovers(storage_root: Path, request: str) -> tuple[Path, ...] | None:
@@ -570,19 +601,21 @@ def _refuse_owned_leftovers(
     _refuse_referenced_paths(db, leftovers, storage_root)
 
 
-def _remove_writer_leftovers(
-    bind: Engine, request_id: UUID, leftovers: tuple[Path, ...], storage_root: Path
+def remove_row_less_leftovers(
+    bind: Engine,
+    leftovers: tuple[Path, ...],
+    storage_root: Path,
+    refuse_owned: Callable[[Session], None],
 ) -> None:
-    """Delete a row-less writer's leftovers after re-checking that nothing owns them.
+    """Delete a row-less writer's leftovers after ``refuse_owned`` re-checks that nothing owns them.
 
-    Every upload, screening and corpus writer holds the volume lock shared while it
-    writes and commits, so holding it exclusively means no writer can commit a row
-    for these paths between the check and the deletion. A live writer makes this
-    refuse with ``retained_storage_busy``.
+    Every retained writer holds the volume lock shared while it writes and commits, so
+    holding it exclusively means no writer can commit a row for these paths between the
+    check and the deletion. A live writer makes this refuse with ``retained_storage_busy``.
     """
     with retained_file_exclusion(storage_root, whole_volume=True):
         with Session(bind) as db:
-            _refuse_owned_leftovers(db, request_id, leftovers, storage_root)
+            refuse_owned(db)
         try:
             for path in leftovers:
                 checked = _safe_path(path, storage_root)
@@ -664,7 +697,7 @@ def _plan_upload_reconciliation(
 
 def reconcile_upload_reservations(
     bind: Engine, *, storage_root: Path, older_than: timedelta, apply: bool
-) -> list[UploadReconciliation]:
+) -> list[ReservationReconciliation]:
     """Publish or abandon active upload reservations whose finish or abandon never ran.
 
     Only reservations older than ``older_than`` are considered, so their writers have
@@ -697,8 +730,11 @@ def reconcile_upload_reservations(
                     )
                 else:
                     if leftovers:
-                        _remove_writer_leftovers(
-                            bind, reservation.request_id, leftovers, storage_root
+                        remove_row_less_leftovers(
+                            bind, leftovers, storage_root,
+                            lambda db: _refuse_owned_leftovers(
+                                db, reservation.request_id, leftovers, storage_root
+                            ),
                         )
                     abandon_retained_upload(
                         bind, reservation.id, cleaned_paths=paths, storage_root=storage_root
@@ -706,19 +742,8 @@ def reconcile_upload_reservations(
             except RetainedStorageError as exc:
                 outcome, reason = "needs_operator", exc.code
         results.append(
-            UploadReconciliation(
-                reservation_id=reservation.id,
-                workspace_id=reservation.workspace_id,
-                request_id=reservation.request_id,
-                byte_ceiling=reservation.byte_ceiling,
-                created_at=reservation.created_at,
-                outcome=outcome,
-                reason=reason,
-                removed_paths=(
-                    tuple(str(path.relative_to(storage_root)) for path in leftovers)
-                    if outcome == "abandoned"
-                    else ()
-                ),
+            ReservationReconciliation.of(
+                "upload", reservation, outcome, reason, leftovers, storage_root
             )
         )
     return results
@@ -731,27 +756,32 @@ def abandon_scientific_reservation(
     *,
     storage_root: Path,
 ) -> None:
-    """Release a failed scalar attempt's reserve only when the attempt wrote nothing.
+    """Release a failed scalar attempt's unwritten reserve unless a chunk install is unsettled.
 
     Call it from the process that ran the attempt, after its publication exclusion has
-    ended. It takes the locks ``store_scientific_chunk`` holds, so it cannot interleave
-    with a chunk write, and a later write finds the reservation inactive. A reservation
-    that any ``ScientificBlob`` names, or whose chunk install began, keeps its charge.
+    ended. Blobs the attempt committed keep their accounted bytes. A new chunk whose row
+    did not commit may have left a file no row names, so that reservation keeps its
+    charge until ``reconcile_scalar_reservations`` settles it.
     """
-    if reservation_id in _chunk_install_started:
+    if any(marked == reservation_id for marked, _ in _uncommitted_chunk_installs):
         return
+    release_scientific_reserve(bind, workspace_id, reservation_id, storage_root=storage_root)
+
+
+def release_scientific_reserve(
+    bind: Engine, workspace_id: UUID, reservation_id: UUID, *, storage_root: Path
+) -> None:
+    """Abandon an active scalar reservation, returning only its unwritten reserve.
+
+    It takes the locks ``store_scientific_chunk`` holds, so it cannot interleave with a
+    chunk write, and a later write finds the reservation inactive.
+    """
     namespace = storage_root / ".scientific-inputs"
     with retained_file_exclusion(storage_root, (namespace,)), storage_transaction(bind) as db:
         capacity, budget, reservation = lock_scientific_reservation(
             db, workspace_id, reservation_id, storage_root=storage_root
         )
-        written = db.scalar(
-            select(ScientificBlob.id)
-            .where(ScientificBlob.creating_reservation_id == reservation_id)
-            .limit(1)
-        )
-        if written is None:
-            _release_reserve(capacity, reservation, "abandoned", budget)
+        _release_reserve(capacity, reservation, "abandoned", budget)
 
 
 def assert_retained_paths_unpinned(

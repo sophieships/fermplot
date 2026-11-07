@@ -87,7 +87,7 @@ granted row as the existing budget and can raise or replace the allowance. Alpha
 `RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four 2 GiB scalar
 reservations, two of which a response job holds at once.
 
-## Reconcile upload reservations
+## Reconcile storage reservations
 
 ```sh
 make retained-reconcile
@@ -102,13 +102,13 @@ stays `active`, charging its full ceiling against volume headroom until this com
 settles it.
 
 It needs `MIGRATION_DATABASE_URL` and an absolute `UPLOAD_STORAGE_DIR`, reads the oldest
-1,000 active upload reservations created more than `--older-than-hours` ago (default 24,
+1,000 active upload reservations and the oldest 1,000 active scalar reservations created more than `--older-than-hours` ago (default 24,
 minimum 1, so a writer still open is never touched), and prints one JSON report with a
-count per outcome and every reservation's id, workspace, request id, ceiling, age and
-outcome. The default is a dry run that writes nothing; `--apply` performs the releases.
+count per outcome and every reservation's purpose, id, workspace, request id, ceiling,
+age and outcome. The default is a dry run that writes nothing; `--apply` performs the releases.
 Run it again to continue past 1,000.
 
-Each reservation is traced through the id it reserved with:
+Each upload reservation is traced through the id it reserved with:
 
 - `published`: an uploaded-file row with that id exists in the reservation's workspace
   and every file it names is on the volume. The release runs the writer's own finish,
@@ -137,6 +137,30 @@ therefore always `writer_files_present`: the reservation does not record which o
 directory's files it admitted, so the command cannot prove the publish and lists it
 instead. For any other `writer_files_present`, remove the files no uploaded-file row
 references and run the command again.
+
+### Scalar reservations
+
+A response attempt holds a `scalar` reservation while it prepares chunks. Each new chunk
+moves its bytes from reserved to accounted when its blob row commits. When the attempt
+fails, its child returns the unwritten reserve at once, unless a new chunk's file was
+installed and its row did not commit. That reservation, and every reservation of an
+attempt that ended without reaching its own release (the wall-time alarm, the post-grace
+kill, a supervisor that died), stays `active` until this command settles it. The request
+id is the response job.
+
+- `abandoned`: the attempt with the reservation's attempt id is released, more than
+  `--older-than-hours` ago, and the reservation is still active, so its job did not
+  publish with it. `removed_paths` lists the files under
+  `.scientific-inputs/<workspace>/` that no blob row names and that were written before
+  the attempt was released: chunk files an interrupted install left and `.pending-*`
+  temporaries. With `--apply` they are deleted holding the volume lock exclusively
+  (a live writer makes this refuse with `retained_storage_busy` after a short bounded
+  wait) after re-checking that no blob or manifest source names them, and then the
+  remaining reserve returns. Bytes of blobs the attempt committed stay accounted.
+- `needs_operator`, with a `reason`: `attempt_unreleased` (no exit and backend proof
+  yet), `attempt_recently_released`, `attempt_missing`, `writer_files_present`
+  (something in the workspace's chunk tree is not a chunk file or pending temporary),
+  or the refusal code from the removal or release.
 
 ## Backup bundle
 
