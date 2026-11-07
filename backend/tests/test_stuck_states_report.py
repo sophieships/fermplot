@@ -105,7 +105,7 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
     assert attempts[str(other_namespace.attempt_id)]["differs"] == "pid_namespace"
     assert attempts[str(other_boot.attempt_id)]["differs"] == "boot"
     assert attempts[str(other_boot.attempt_id)]["owner_id"] == str(other_boot.job_id)
-    assert report["counts"] == {"storage_reservation": 1, "contained_attempt": 2}
+    assert report["counts"] == {"storage_reservation": 1, "contained_attempt": 2, "corpus_load": 0}
     assert _snapshot(engine) == before
 
 

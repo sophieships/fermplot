@@ -18,6 +18,7 @@ from uuid import UUID
 import psycopg
 from sqlalchemy.engine import make_url
 
+from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
 from app.db.stranded_attempts import stranded_attempts
 from app.services.reservation_sweep import reservation_deadline
@@ -73,9 +74,45 @@ def _contained_attempts(cursor: psycopg.Cursor, live: LiveRuntime) -> list[dict[
     ]
 
 
+def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    cursor.execute(
+        """
+        SELECT id, workspace_id, corpus_name, actor_label, updated_at
+        FROM corpus_loads
+        WHERE status = 'running'
+        ORDER BY updated_at, id
+        """
+    )
+    running = cursor.fetchall()
+    if not running:
+        return []
+    cursor.execute(
+        """
+        SELECT (classid::bigint << 32) | objid::bigint
+        FROM pg_locks
+        WHERE locktype = 'advisory' AND objsubid = 1 AND granted
+          AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        """
+    )
+    held = {key for (key,) in cursor.fetchall()}
+    return [
+        {
+            "stuck": "owner_absent",
+            "corpus_load_id": str(load_id),
+            "workspace_id": str(workspace_id),
+            "corpus_name": corpus_name,
+            "actor_label": actor_label,
+            "updated_at": updated_at.isoformat(),
+        }
+        for load_id, workspace_id, corpus_name, actor_label, updated_at in running
+        if workspace_lock_key(workspace_id) not in held
+    ]
+
+
 MACHINES: tuple[tuple[str, Finder], ...] = (
     ("storage_reservation", _storage_reservations),
     ("contained_attempt", _contained_attempts),
+    ("corpus_load", _corpus_loads),
 )
 
 
