@@ -87,13 +87,38 @@ When both the lease and the wall deadline have run out, the one that ran out fir
 the failure, read against the database clock; a tie is `deadline_exceeded`. An attempt
 whose lease lapsed and whose supervisor is gone is recorded as `supervisor_lost`.
 
-Failure codes that retry automatically (at most three attempts): `supervisor_lost`,
-`lease_expired`, `worker_stopped` (the child was signalled to stop without a cancellation),
-`busy_contention`, `catalogue_changed`. Every other code is terminal and
-needs a new explicit recompute command after the cause is fixed: `authority_revoked`,
-`capability_disabled`, `plan_changed`, `implementation_changed`, `spec_version_stale`,
-`response_retired`, `storage_refused`, `deadline_exceeded`, `sql_deadline_exceeded`,
-`internal_error`.
+A failed job's `failure_code` is one of the codes below (`ResponseFailureCode` in
+`core/response_job_status.py`; a CHECK on `response_jobs` refuses any other). An attempt
+that ends without publishing records the same code as its `terminal_reason`. The codes
+marked retry requeue the job, within three attempts; the last attempt's code is the
+failure. Every other code fails the job at once and needs a new explicit recompute
+command after the cause is fixed. A job with a cancellation request ends `cancelled`,
+whatever code its attempt reports.
+
+| Code | Retry | Meaning |
+| --- | --- | --- |
+| `authority_revoked` | | The initiating principal no longer holds live scientist authority in the workspace. |
+| `busy_contention` | yes | A lock or statement wait ran past its bound, or publication ran past its 60 s budget. |
+| `cancelled` | | The attempt was cancelled, or another owner finished it, before it published. |
+| `capability_disabled` | | The `responses` capability was turned off. |
+| `catalogue_changed` | yes | The catalogue epoch changed while the attempt read its inputs. |
+| `child_identity_mismatch` | | The child's handshake named a PID or start time other than the process the supervisor started. |
+| `child_start_failed` | | The child could not be started, or its handshake was missing, malformed or incomplete. |
+| `deadline_exceeded` | | The wall deadline ran out, before the lease or at the same instant. |
+| `dependencies_changed` | | The run revision, catalogue epoch or resolver no longer match the job's admission pins. |
+| `fence_missing` | | Publication began without the publication fence holding the job and attempt. |
+| `implementation_changed` | | The evaluator or resolver implementation differs from the one pinned at admission. |
+| `internal_error` | | The child failed unexpectedly, or its report was unreadable, too large or named an undeclared code. |
+| `lease_expired` | yes | The lease ran out before the wall deadline. |
+| `lease_lost` | | The attempt no longer matched its token when the child or its backend was recorded. |
+| `plan_changed` | | The active pilot plan is not the plan the job pinned. |
+| `publication_fence_failed` | | At the final fence the attempt was no longer live, so nothing was published. |
+| `response_retired` | | The response definition was retired. |
+| `spec_version_stale` | | A newer spec version of the response exists. |
+| `sql_deadline_exceeded` | | The SQL deadline ran out while a scientific backend was registered. |
+| `storage_refused` | | Retained storage refused the reservation; `failure_detail` names the refusal and its figures. |
+| `supervisor_lost` | yes | The claiming supervisor died, or host evidence proved its processes gone. |
+| `worker_stopped` | yes | The child was signalled to stop without a cancellation. |
 
 An artifact materialization request retries `supervisor_lost`, `lease_expired`,
 `worker_stopped` (the child was signalled to stop without a cancellation) and
