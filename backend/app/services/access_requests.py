@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from uuid import UUID
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.digests import short_fingerprint
@@ -47,6 +48,7 @@ ACTIVE_STATUS = "active"
 MAX_WORKSPACE_NAME_LENGTH = 255
 MAX_SLUG_LENGTH = 80
 FALLBACK_SLUG = "lab"
+PENDING_EMAIL_INDEX = "uq_access_requests_pending_email"
 
 
 class AccessRequestNotFoundError(UserServiceError):
@@ -80,6 +82,10 @@ class ApprovalResult:
     user: User
     workspace: Workspace
     demo_workspace: Workspace | None
+
+
+def _constraint(exc: IntegrityError) -> str | None:
+    return getattr(getattr(exc.orig, "diag", None), "constraint_name", None)
 
 
 def _pending_request_for(db: Session, email: str) -> AccessRequest | None:
@@ -124,8 +130,15 @@ def submit_access_request(
         status=PENDING,
         created_at=utc_now(),
     )
-    db.add(request)
-    db.flush()
+    try:
+        with db.begin_nested():
+            db.add(request)
+            db.flush()
+    except IntegrityError as exc:
+        if _constraint(exc) != PENDING_EMAIL_INDEX:
+            raise
+        logger.info("Access request ignored: %s lost a concurrent submit", email)
+        return None
     return request
 
 
