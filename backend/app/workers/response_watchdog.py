@@ -19,6 +19,7 @@ from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import KILL_WAIT_SECONDS, TERMINATE_GRACE_SECONDS
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
@@ -41,8 +42,6 @@ from app.workers.response_control import (
 
 logger = logging.getLogger(__name__)
 WATCHDOG_ACTOR = "response-watchdog"
-TERMINATE_GRACE_SECONDS = 5.0
-KILL_WAIT_SECONDS = 10.0
 
 
 def _owner_drives(handle: ChildHandle, supervisor_gone: bool) -> bool:

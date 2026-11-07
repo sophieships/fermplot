@@ -19,7 +19,7 @@ import threading
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from app.core.attempt_policies import FAMILY_POLICIES
+from app.core.attempt_policies import FAMILY_POLICIES, watchdog_interval
 from app.core.env import env_float, env_int
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
@@ -181,10 +181,7 @@ def build_watchdog() -> tuple[ResponseWatchdog, float, object]:
     """Construct the watchdog from the environment; returns it with its interval and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-watchdog")
-    interval = env_float(
-        "RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
-    )
-    return ResponseWatchdog(engine, host=_host()), interval, engine
+    return ResponseWatchdog(engine, host=_host()), watchdog_interval(), engine
 
 
 class _ConsumerKeeper:

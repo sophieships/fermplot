@@ -14,19 +14,21 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
 import psycopg
 from sqlalchemy.engine import make_url
 
-from app.core.attempt_policies import FAMILY_POLICIES
+from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
-from app.db.stranded_attempts import stranded_attempts
+from app.db.stranded_attempts import FAMILIES, stranded_attempts
+from app.services.report_exports import WORKER_FRESH_SECONDS
 from app.services.reservation_sweep import reservation_deadline
+from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY_SWEEP_AGE
 
 
 @dataclass(frozen=True)
@@ -38,12 +40,38 @@ class LiveRuntime:
 
 
 _INGESTION = FAMILY_POLICIES["ingestion"]
+_LEASED_BOUND = "least(lease_expires_at, wall_deadline_at)"
+_SCREENING = FAMILY_POLICIES["screening"]
+_EXPORT = FAMILY_POLICIES["export"]
+CLAIM_DEADLINES = {
+    family: timedelta(
+        seconds=FAMILY_POLICIES[family].wall_deadline_seconds
+        + FAMILY_POLICIES[family].lease_seconds
+    )
+    for family in ("response", "artifact", "export")
+}
 RELEASE_COMMAND = (
     'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
     "make release-stranded-attempts RELEASE_ARGS='{option} {value}'"
 )
 
 type Finder = Callable[[psycopg.Cursor, LiveRuntime], list[dict[str, object]]]
+
+
+def _plain(value: object) -> object:
+    if isinstance(value, UUID):
+        return str(value)
+    if isinstance(value, datetime):
+        return value.isoformat()
+    return value
+
+
+def _records(cursor: psycopg.Cursor) -> list[dict[str, object]]:
+    names = [column.name for column in cursor.description]
+    return [
+        {name: _plain(value) for name, value in zip(names, row, strict=True)}
+        for row in cursor.fetchall()
+    ]
 
 
 def _storage_reservations(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
@@ -77,12 +105,33 @@ def _storage_reservations(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[di
 
 
 def _contained_attempts(cursor: psycopg.Cursor, live: LiveRuntime) -> list[dict[str, object]]:
-    return [
+    rows: list[dict[str, object]] = [
         {"stuck": "owner_absent", **attempt}
         for attempt in stranded_attempts(
             cursor, boot_id=live.boot_id, pid_namespace_inode=live.pid_namespace_inode
         )
     ]
+    for family, table, owner, claimed in FAMILIES:
+        bound = "deadline_at" if family == "preview" else _LEASED_BOUND
+        cursor.execute(
+            f"""
+            SELECT 'past_deadline' AS stuck, %(family)s AS family, id AS attempt_id,
+                   {owner} AS owner_id, workspace_id, claimed_at, {bound} AS deadline,
+                   finished_at, terminal_reason, exit_confirmed_at IS NOT NULL AS exit_confirmed,
+                   backend_pid IS NOT NULL AS backend_registered
+            FROM {table}
+            WHERE released_at IS NULL AND {claimed}
+              AND host_boot_id = %(boot)s AND pid_namespace_inode = %(inode)s
+              AND {bound} < now() - %(grace)s
+            ORDER BY claimed_at, id
+            """,
+            {
+                "family": family, "boot": live.boot_id, "inode": live.pid_namespace_inode,
+                "grace": watchdog_pass(),
+            },
+        )
+        rows.extend(_records(cursor))
+    return rows
 
 
 def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
@@ -183,12 +232,139 @@ def _uploaded_files(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str
     ]
 
 
+def _queued(
+    cursor: psycopg.Cursor, family: str, requests: str, attempts: str, owner: str, *,
+    absent: str = "FALSE", claimable: str = "TRUE",
+) -> list[dict[str, object]]:
+    cursor.execute(
+        f"""
+        WITH queued AS (
+            SELECT r.*, greatest(r.created_at, max(a.released_at)) AS queued_since
+            FROM {requests} AS r
+            LEFT JOIN {attempts} AS a ON a.{owner} = r.id
+            WHERE r.state = 'queued'
+            GROUP BY r.id
+        )
+        SELECT 'owner_absent' AS stuck, r.id AS {"job_id" if owner == "job_id" else "request_id"},
+               r.workspace_id, r.attempt_count, r.queued_since
+        FROM queued AS r
+        WHERE ({absent})
+           OR (r.queued_since < now() - %(grace)s AND {claimable}
+               AND NOT EXISTS (
+                   SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > r.queued_since
+               ))
+        ORDER BY r.queued_since, r.id
+        """,
+        {
+            "grace": CLAIM_DEADLINES[family],
+            "ceiling": FAMILY_POLICIES[family].max_attempts,
+            "slots": ACTIVE_LIMIT_PER_WORKSPACE,
+            "fresh": timedelta(seconds=WORKER_FRESH_SECONDS),
+        },
+    )
+    return _records(cursor)
+
+
+def _response_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    return _queued(
+        cursor, "response", "response_jobs", "response_job_attempts", "job_id",
+        claimable="""r.cancel_requested_at IS NULL AND (
+            SELECT count(*) FROM response_job_attempts AS o
+            WHERE o.workspace_id = r.workspace_id AND o.released_at IS NULL
+        ) < %(slots)s""",
+    )
+
+
+def _artifact_requests(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    return _queued(
+        cursor, "artifact", "artifact_materialization_requests",
+        "artifact_materialization_attempts", "request_id",
+        absent="r.cancel_requested_at IS NULL AND r.attempt_count >= %(ceiling)s",
+        claimable="r.cancel_requested_at IS NULL",
+    )
+
+
+def _report_exports(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    queued = _queued(
+        cursor, "export", "report_export_requests", "report_export_attempts", "request_id",
+        absent="""r.attempt_count >= %(ceiling)s OR NOT EXISTS (
+            SELECT 1 FROM report_export_workers AS w
+            WHERE w.renderer_profile = r.renderer_profile AND w.heartbeat_at > now() - %(fresh)s
+        )""",
+    )
+    cursor.execute(
+        """
+        SELECT 'past_deadline' AS stuck, r.id AS request_id, r.workspace_id, r.attempt_count,
+               a.id AS attempt_id, a.lease_expires_at AS deadline
+        FROM report_export_requests AS r
+        JOIN report_export_attempts AS a
+          ON a.request_id = r.id AND a.attempt_number = r.attempt_count
+        WHERE r.state = 'running' AND a.finished_at IS NULL
+          AND a.lease_expires_at < now() - %(grace)s
+        ORDER BY a.lease_expires_at, r.id
+        """,
+        {"grace": timedelta(seconds=_EXPORT.lease_seconds)},
+    )
+    return queued + _records(cursor)
+
+
+def _screening_batches(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    cursor.execute(
+        """
+        SELECT CASE WHEN b.state = 'running' AND a.id IS NULL THEN 'owner_absent'
+                    ELSE 'past_deadline' END AS stuck,
+               b.id AS batch_id, b.workspace_id, b.state,
+               CASE WHEN b.state = 'queued' THEN b.available_at ELSE a.lease_expires_at END
+                   AS deadline
+        FROM screening_import_batches AS b
+        LEFT JOIN screening_import_attempts AS a
+          ON a.batch_id = b.id AND a.released_at IS NULL
+        WHERE (b.state = 'queued' AND b.available_at < now() - %(grace)s)
+           OR (b.state = 'running'
+               AND (a.id IS NULL OR a.lease_expires_at < now() - %(grace)s))
+        ORDER BY b.created_at, b.id
+        """,
+        {"grace": timedelta(seconds=_SCREENING.lease_seconds)},
+    )
+    return _records(cursor)
+
+
+def _preparation_admissions(
+    cursor: psycopg.Cursor, _live: LiveRuntime
+) -> list[dict[str, object]]:
+    cursor.execute(
+        """
+        SELECT 'past_deadline' AS stuck, p.id AS admission_id, p.workspace_id, p.principal_id,
+               p.expires_at AS deadline
+        FROM scientific_preparation_admissions AS p
+        WHERE p.expires_at < now() - %(grace)s
+          AND NOT EXISTS (
+              SELECT 1 FROM scientific_preview_attempts AS v
+              WHERE v.admission_id = p.id AND v.released_at IS NULL
+                AND v.claimed_at IS NOT NULL
+                AND (v.child_pid IS NOT NULL OR v.backend_pid IS NOT NULL)
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM artifact_materialization_attempts AS m WHERE m.admission_id = p.id
+          )
+        ORDER BY p.expires_at, p.id
+        """,
+        {"grace": EXPIRY_SWEEP_AGE + watchdog_pass()},
+    )
+    return _records(cursor)
+
+
 MACHINES: tuple[tuple[str, Finder], ...] = (
     ("storage_reservation", _storage_reservations),
     ("contained_attempt", _contained_attempts),
     ("corpus_load", _corpus_loads),
     ("ingestion_job", _ingestion_jobs),
     ("uploaded_file", _uploaded_files),
+    ("response_job", _response_jobs),
+    ("artifact_request", _artifact_requests),
+    ("report_export", _report_exports),
+    ("screening_batch", _screening_batches),
+    ("preparation_admission", _preparation_admissions),
 )
 
 
@@ -207,9 +383,10 @@ def stuck_states(database_url: str, live: LiveRuntime) -> dict[str, object]:
     stranded = [row for row in rows if row["machine"] == "contained_attempt"]
     targets = sorted(
         {("--pid-namespace-inode", str(row["pid_namespace_inode"]))
-         for row in stranded if row["differs"] == "pid_namespace"}
+         for row in stranded if row.get("differs") == "pid_namespace"}
     ) + sorted(
-        {("--host-boot-id", row["host_boot_id"]) for row in stranded if row["differs"] == "boot"}
+        {("--host-boot-id", row["host_boot_id"])
+         for row in stranded if row.get("differs") == "boot"}
     )
     return {
         "release_commands": [
