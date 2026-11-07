@@ -233,16 +233,15 @@ class CorrectionService:
             workspace_id=self._workspace_id,
         )
 
-    def load_action(self, action_id: str | UUID) -> CurationAction:
+    def load_action(self, action_id: str | UUID, *, for_update: bool = False) -> CurationAction:
         """Return the workspace's curation action, or refuse it as not found."""
-        action = (
-            self._db.query(CurationAction)
-            .filter(
-                CurationAction.id == coerce_uuid(action_id),
-                CurationAction.workspace_id == self._workspace_id,
-            )
-            .first()
+        query = self._db.query(CurationAction).filter(
+            CurationAction.id == coerce_uuid(action_id),
+            CurationAction.workspace_id == self._workspace_id,
         )
+        if for_update:
+            query = query.with_for_update().populate_existing()
+        action = query.first()
         if action is None:
             raise CurationNotFoundError("CurationAction", str(action_id))
         self._adopt_workspace(action.workspace_id, target="CurationAction")
@@ -256,7 +255,7 @@ class CorrectionService:
         reason: str,
     ) -> CurationAction | IngestionJob:
         """Reverse a prior correction, or queue the single-attempt job that reverses a remap."""
-        action = self.load_action(action_id)
+        action = self.load_action(action_id, for_update=True)
         if action.action_type == "reverse_action":
             raise CurationConflictError("reverse_action records cannot be reversed")
         if action.status != "applied":

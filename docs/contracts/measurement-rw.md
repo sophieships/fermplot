@@ -289,3 +289,11 @@ Decided 2026-10-28 for #1660. A curated value edit keeps the measurement's value
 (numeric, text or JSON). An edit that changes the kind is refused before mutation with
 `422 {"detail": {"code": "value_kind_change"}}`. An edit within the same kind uses the
 existing correction journal and reversal path.
+
+## Single reversal amendment (2026-11-07)
+
+Decided 2026-11-07 for #1758. An action is reversed at most once, whatever the
+idempotency keys of the requests. A reversal locks the action row before it checks the
+action is applied, so a second reversal waits for the first to commit and is refused
+with `409`. The database allows one applied `reverse_action` per reversed action and
+refuses a recorded reverser on an action that is not `reversed`.

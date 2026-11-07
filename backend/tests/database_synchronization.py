@@ -25,6 +25,22 @@ def wait_for_blocked_session(
     )
 
 
+def wait_for_lock_waiters(observer: Session, *, minimum_waiters: int, timeout: float = 10.0) -> None:
+    """Wait until the requested number of backends in this database wait on any lock."""
+    _wait_for_waiters(
+        observer,
+        text(
+            "SELECT count(DISTINCT pid) FROM pg_locks WHERE NOT granted AND pid IN"
+            " (SELECT pid FROM pg_locks WHERE database ="
+            " (SELECT oid FROM pg_database WHERE datname = current_database()))"
+        ),
+        {},
+        minimum_waiters=minimum_waiters,
+        timeout=timeout,
+        failure=f"fewer than {minimum_waiters} sessions waited on a lock",
+    )
+
+
 def wait_for_advisory_lock_waiter(
     observer: Session, lock_key: int, *, timeout: float = 10.0
 ) -> None:
