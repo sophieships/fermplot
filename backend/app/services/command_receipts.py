@@ -249,7 +249,7 @@ def _committed_receipt(
         return None
     if existing.request_hash != request.request_hash:
         raise IdempotencyKeyMismatchError(request.idempotency_key)
-    assert_command_credential_current(actor)
+    assert_command_credential_current(db, actor)
     return existing
 
 
@@ -414,7 +414,7 @@ def _execute_command(
             for row in references
         )
         db.flush()
-        assert_command_credential_current(actor)
+        assert_command_credential_current(db, actor)
         db.expunge(receipt)
         db.commit()
     return CommandOutcome(receipt=receipt, replayed=False, experiments=result.experiments)

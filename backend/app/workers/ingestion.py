@@ -1072,7 +1072,9 @@ class IngestionWorker:
                     }
                     job.step_details = details
                 self._clear_lease(job)
-                assert_upload_publication_authorized(prepared_destination.context.actor)
+                assert_upload_publication_authorized(
+                    self._db, prepared_destination.context.actor
+                )
                 if lease is not None:
                     self._write_attempt_state(self._db, job, lease, require_unexpired=True)
                 if commit_lifecycle:

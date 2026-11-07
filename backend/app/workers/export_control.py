@@ -330,7 +330,7 @@ def reauthorize(db: Session, claim: ExportClaim) -> Principal:
             db, workspace_id=claim.workspace_id, fields=dict(zip(INITIATING_AUTHORITY_FIELDS, row))
         )
         assert_live_workspace_authority(db, actor, "viewer")
-        assert_command_credential_current(actor)
+        assert_command_credential_current(db, actor)
     except HTTPException as exc:
         raise AttemptRefused("authorization_revoked") from exc
     return actor
@@ -473,7 +473,7 @@ def attach_output(
                 raise AttemptRefused("deadline_exceeded")
             stored = file.id
             try:
-                assert_command_credential_current(actor)
+                assert_command_credential_current(db, actor)
             except HTTPException as exc:
                 raise AttemptRefused("authorization_revoked") from exc
             db.commit()

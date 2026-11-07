@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 from time import monotonic
 from uuid import uuid4
 
-from fastapi import HTTPException, Request
+from fastapi import Request
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.exc import DBAPIError, IntegrityError
 from sqlalchemy.orm import Session
@@ -44,7 +44,7 @@ from app.services.command_receipts import CommandBusyError, CommandRequest
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 
-from tests.factories.users import revoke_family
+from tests.factories.users import lapse_family, revoke_family
 from tests.planning_fixtures import (
     planning as planning,
     _create,
@@ -203,7 +203,7 @@ def test_inactive_owner_is_retained_but_cannot_be_assigned(planning, api_client)
 
 @pytest.mark.parametrize(
     "revocation",
-    ["workspace", "user", "membership", "role", "session", "expired", "missing_session"],
+    ["workspace", "user", "membership", "role", "session", "lapsed", "missing_session"],
 )
 def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation, api_client):
     client, engine, actor = planning
@@ -232,8 +232,8 @@ def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation,
             )
         elif revocation == "session":
             revoke_family(db, session_id)
-        elif revocation == "expired":
-            actor.credential_expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        elif revocation == "lapsed":
+            lapse_family(db, session_id)
         else:
             actor.session_id = None
         db.commit()
@@ -552,7 +552,7 @@ def test_live_authority_locks_prevent_revocation_during_publication(planning, re
     assert _counts(engine) == (1, 1, 1, 1)
 
 
-def test_access_expiring_during_command_cannot_publish(planning):
+def test_access_expiring_during_command_publishes_while_the_session_lives(planning):
 
     _, engine, actor = planning
     session_id = uuid4()
@@ -575,16 +575,15 @@ def test_access_expiring_during_command_cannot_publish(planning):
             db.execute(text("SELECT pg_sleep(0.2)"))
             return result
 
-        with pytest.raises(HTTPException) as caught:
-            run_scoped_command(
-                _REQUEST, db, actor, command,
-                handler=handler,
-                check_visibility=lambda: None,
-                minimum_role="scientist",
-                capability="planning",
-            )
-        assert caught.value.status_code == 401
-    assert _counts(engine) == (0, 0, 0, 0)
+        outcome = run_scoped_command(
+            _REQUEST, db, actor, command,
+            handler=handler,
+            check_visibility=lambda: None,
+            minimum_role="scientist",
+            capability="planning",
+        )
+        assert outcome.receipt.status_code == 201
+    assert _counts(engine) == (1, 1, 1, 1)
 
 
 def test_guarded_workspace_reset_removes_planning_children_and_keeps_audit(planning, tmp_path):

@@ -16,11 +16,6 @@ from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.schemas.auth import Principal, WorkspaceAccess
 
-# The credential kinds that carry their own expiry and must still be current when a
-# command commits, however long the work between admission and publication took.
-EXPIRING_CREDENTIALS = frozenset({"session", "delegated"})
-
-
 def get_authorization_context(
     x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
     principal: Principal = Depends(require_auth),
@@ -140,11 +135,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
     if identity is None or not identity.is_active:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     if principal.credential_type == "session":
-        if principal.principal_type != "user" or principal.session_id is None:
-            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-        if not session_is_live(db, principal.session_id, principal.id, share_lock=True):
-            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-        assert_command_credential_current(principal)
+        assert_command_credential_current(db, principal)
     elif principal.credential_type == "api_key":
         if (
             principal.principal_type != "service"
@@ -246,17 +237,23 @@ def assert_live_platform_admin(db: Session, principal: Principal) -> None:
         raise _platform_admin_required()
 
 
-def assert_command_credential_current(principal: Principal) -> None:
+def assert_command_credential_current(db: Session, principal: Principal) -> None:
     """Reject an expiring credential that ran out before command publication.
 
-    A session and an agent's delegation both carry their own expiry, and deferred work
-    can reach publication long after either ran out. This compares against the
-    application host's clock; the live delegated path in ``assert_live_workspace_authority``
-    reads the credential row against database wall time instead.
+    A session is current while its family is live on the database clock, however long ago
+    the access token that admitted the work expired; refreshing keeps it current and signing
+    out ends it. A delegation carries its own expiry, compared against the application
+    host's clock here; the live delegated path in ``assert_live_workspace_authority`` reads
+    the credential row against database wall time instead.
     """
     from datetime import datetime, timezone
 
-    if principal.credential_type in EXPIRING_CREDENTIALS and (
+    if principal.credential_type == "session":
+        if principal.principal_type != "user" or not session_is_live(
+            db, principal.session_id, principal.id, share_lock=True
+        ):
+            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
+    elif principal.credential_type == "delegated" and (
         principal.credential_expires_at is None
         or principal.credential_expires_at <= datetime.now(timezone.utc)
     ):

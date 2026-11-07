@@ -270,22 +270,6 @@ def _await_lock_waiter(engine, relation: str, *, timeout: float = 10.0) -> None:
     raise AssertionError(f"nothing waited on a lock over {relation}")
 
 
-def _hold_until_waited(engine, statement: str, relation: str, *, on_wait, **parameters):
-    """Hold ``statement``'s locks in a thread until a backend waits on them, then run ``on_wait``."""
-    held = threading.Event()
-
-    def hold():
-        with _holding(engine, statement, **parameters):
-            held.set()
-            _await_lock_waiter(engine, relation)
-            on_wait()
-
-    thread = threading.Thread(target=hold, daemon=True)
-    thread.start()
-    assert held.wait(10)
-    return thread
-
-
 def _disconnect_when(monkeypatch, *, first=lambda: None) -> None:
     """Report the caller gone on the route's first check, after running ``first``."""
 

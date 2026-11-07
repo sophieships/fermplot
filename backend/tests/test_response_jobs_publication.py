@@ -92,12 +92,12 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
 
         original_credential_check = response_control.assert_command_credential_current
 
-        def cross_deadline(actor):
+        def cross_deadline(db, actor):
             sleep(
                 max(0, (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds())
                 + 0.1
             )
-            original_credential_check(actor)
+            original_credential_check(db, actor)
 
         monkeypatch.setattr(response_control, "assert_command_credential_current", cross_deadline)
     outcome = run_attempt(

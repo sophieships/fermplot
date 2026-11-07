@@ -631,7 +631,7 @@ def publish_job_outcome(
         workspace_id=job.workspace_id,
     )
     require_capability_enabled("responses")
-    assert_command_credential_current(actor)
+    assert_command_credential_current(db, actor)
     if not final_attempt_fence(db, attempt.id, guard.claimed.token):
         raise AttemptRefused("publication_fence_failed")
     if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):

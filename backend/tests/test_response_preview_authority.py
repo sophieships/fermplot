@@ -18,11 +18,9 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 
+from tests.factories.users import revoke_family
 from tests.preview_fixtures import (
-    HOLD_MEMBERSHIP,
-    MEMBERSHIP,
     _consume_on_first_poll,
-    _hold_until_waited,
     _only_preview,
     _post,
     _rows,
@@ -85,39 +83,29 @@ def test_a_membership_removed_while_the_child_runs_is_a_generic_404(
     assert _only_preview(previewable.engine).payload is None
 
 
-def test_release_withholds_output_when_the_session_expires_during_release(
+def test_release_withholds_output_when_the_session_signs_out_after_the_child_prepared(
     previewable, api_client, monkeypatch, tmp_path
 ):
     session_id = uuid4()
     with Session(previewable.engine) as db:
         db.add(UserSession(id=session_id, user_id=DEVELOPER_USER_ID, current_token_id="preview"))
         db.commit()
-    sessions = []
 
     def session_principal(actor: Principal = Depends(_admitted)) -> Principal:
-        sessions.append(actor.model_copy(update={
+        return actor.model_copy(update={
             "credential_type": "session",
             "session_id": session_id,
             "credential_expires_at": utc_now() + timedelta(hours=1),
-        }))
-        return sessions[0]
+        })
 
-    def expire():
-        sessions[0].credential_expires_at = utc_now() - timedelta(seconds=1)
+    def sign_out():
+        with Session(previewable.engine) as db:
+            revoke_family(db, session_id)
+            db.commit()
 
-    holders = []
     api_client(overrides={require_workspace_scientist: session_principal}, client=previewable.client)
-    _consume_on_first_poll(
-        monkeypatch,
-        previewable,
-        tmp_path,
-        then=lambda: holders.append(_hold_until_waited(
-            previewable.engine, HOLD_MEMBERSHIP, "workspace_memberships", on_wait=expire,
-            **MEMBERSHIP,
-        )),
-    )
+    _consume_on_first_poll(monkeypatch, previewable, tmp_path, then=sign_out)
     response = _post(previewable)
-    holders[0].join(10)
 
     assert response.status_code == 401, response.text
     assert response.json() == {"detail": {"code": "credential_revoked"}}

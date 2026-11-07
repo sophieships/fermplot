@@ -20,6 +20,7 @@ from app.schemas.auth import DelegatedGrant
 from app.services.users import lock_user
 
 from tests.factories.platform_admins import create_platform_admin, create_platform_admin_service
+from tests.factories.users import lapse_family
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -140,13 +141,16 @@ def _unknown_identity(engine, actor):
     return actor.model_copy(update={"id": uuid4()})
 
 
-def _expired(engine, actor):
-    return actor.model_copy(update={"credential_expires_at": datetime.now(timezone.utc)})
+def _lapse_session(engine, actor):
+    with Session(engine) as db:
+        lapse_family(db, actor.session_id)
+        db.commit()
+    return actor
 
 
 @pytest.mark.parametrize(
     "lose_authority",
-    [_revoke_session, _deactivate, _delegate, _unknown_identity, _expired],
+    [_revoke_session, _deactivate, _delegate, _unknown_identity, _lapse_session],
 )
 def test_a_platform_credential_that_is_no_longer_live_answers_401(platform, lose_authority):
     engine, first, second = platform
@@ -256,7 +260,7 @@ def test_a_lock_held_on_the_admin_role_does_not_block_a_platform_command(
     assert _name(engine, second.id) == "unblocked"
 
 
-def test_credential_expiring_during_the_handler_answers_401_and_commits_nothing(platform):
+def test_access_expiring_during_the_handler_commits_while_the_session_lives(platform):
     engine, first, second = platform
     expires_at = datetime.now(timezone.utc) + timedelta(milliseconds=200)
     actor = first.model_copy(update={"credential_expires_at": expires_at})
@@ -267,8 +271,8 @@ def test_credential_expiring_during_the_handler_answers_401_and_commits_nothing(
 
     with Session(engine) as db:
         outcome = _outcome(db, actor, rename_past_the_expiry)
-    assert outcome == _REVOKED
-    assert _name(engine, second.id) == "second-admin"
+    assert outcome == _COMMITTED
+    assert _name(engine, second.id) == "after-expiry"
 
 
 def test_serializer_past_the_statement_timeout_is_busy(platform, monkeypatch):
