@@ -647,13 +647,20 @@ so every attempt admission counts as held is one the watchdog recovers.
 ## Deferred work lives with its session (2026-11-07)
 
 This amends the signed-expiry recheck. Deferred work started from a browser session
-stores the session family's id in its credential snapshot. Before publication, and at the
-commit of every command, a session credential is current while that family is live: not
-revoked and inside its refresh window, read on the database clock through the one
-session-liveness predicate. The access token's own expiry no longer gates publication. A
+stores the session family's id in its credential snapshot. Before publication, a session
+credential is current while that family is live: not revoked and inside its refresh
+window, read on the database clock through the one session-liveness predicate. The access token's own expiry no longer gates publication. A
 job queued a minute before its access token expires publishes once the browser has
 refreshed, and a sign-out, password change, reuse detection or deactivation before
 publication refuses it as revoked authority: `authority_revoked` for response jobs and
 screening imports, `authorization_revoked` for artifact and export requests. An API key is
 still matched against its live hash, and a delegated credential is still checked against
 its own expiry.
+
+A command that commits in the transaction that admitted it decides session liveness once,
+at admission. The session row stays share-locked until commit, and liveness reads the
+transaction's start time, so the session can stop being live before commit only through
+the command's own writes. Those commit: an administrator who sets their own password
+revokes their own session in the same change. Deferred work publishes in a later
+transaction, so it rechecks the session family, under the same share lock, before it
+publishes.

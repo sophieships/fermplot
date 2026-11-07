@@ -146,8 +146,10 @@ is taken.
 Planned and active are the only editable states. The experiment read carries this as
 `editable`, and every writer that refuses an edit to a closed study uses one predicate.
 
-## A session command is checked against its family (2026-11-07)
+## A session command is decided at admission (2026-11-07)
 
-A command made with a session credential is current at commit while its session family is
-live on the database clock. The signed access expiry is checked when the request is
-authenticated and not again at commit; a delegated credential's expiry still is.
+A command made with a session credential checks the session family's liveness once, at
+admission, on the database clock, and share-locks the family until commit. A sign-out
+from another connection waits for the commit. The signed access expiry is checked when the
+request is authenticated and not again at commit; a delegated credential's expiry still
+is.
