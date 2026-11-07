@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.core import delegated_policy
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -650,4 +651,56 @@ def test_a_draft_key_reused_with_different_bindings_is_refused_by_the_api(workfl
     conflict = workflow.last_response(f"/api/templates/{COMPARISON}/instantiate")
     assert conflict.status_code == 409
     assert conflict.headers["Cache-Control"] == NO_STORE
+    assert workflow.board_rows() == (1, 2)
+
+
+def test_a_draft_whose_credential_is_revoked_before_the_response_stays_unknown(
+    workflow, monkeypatch
+):
+    revoked = workflow.mint()
+    journal = CommandJournal()
+    server = workflow.adapter(revoked["secret"], journal)
+    recheck = delegated_policy.assert_credential_undisturbed
+
+    def revoke_then_recheck(credential_id):
+        with workflow.engine.begin() as db:
+            db.execute(
+                text(
+                    "UPDATE delegated_credentials SET revoked_at = now(),"
+                    " revoked_reason = 'revoked_by_holder' WHERE id = :id"
+                ),
+                {"id": credential_id},
+            )
+        recheck(credential_id)
+
+    monkeypatch.setattr(delegated_policy, "assert_credential_undisturbed", revoke_then_recheck)
+    arguments = {
+        "template_key": COMPARISON,
+        "bindings": workflow.bindings(),
+        "draft_key": "draft-revoked-1",
+    }
+
+    withheld = refusal(call(server, "create_draft_evidence", arguments))
+    monkeypatch.setattr(delegated_policy, "assert_credential_undisturbed", recheck)
+
+    assert (withheld["code"], withheld["status"]) == ("invalid_token", 401)
+    assert withheld["operation_id"] == "draft-revoked-1"
+    assert workflow.board_rows() == (1, 2)
+    assert journal.get("draft-revoked-1").status == "submitted"
+    pending = refusal(call(server, "get_operation", {"operation_id": "draft-revoked-1"}))
+    assert (pending["code"], pending["operation_id"]) == ("credential_unusable", "draft-revoked-1")
+    replaced = refusal(
+        call(
+            server,
+            "create_draft_evidence",
+            {**arguments, "bindings": workflow.bindings(title="Replacement")},
+        )
+    )
+    assert replaced["code"] == "draft_key_reused"
+
+    fresh = workflow.mint()
+    replayed = body(call(workflow.adapter(fresh["secret"]), "create_draft_evidence", arguments))
+
+    assert (replayed["status"], replayed["replayed"]) == ("committed", True)
+    assert workflow.human.get(f"/api/boards/{replayed['board_id']}").status_code == 200
     assert workflow.board_rows() == (1, 2)
