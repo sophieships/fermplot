@@ -7324,6 +7324,11 @@
           "archived_from_status": {
             "anyOf": [
               {
+                "enum": [
+                  "planned",
+                  "active",
+                  "completed"
+                ],
                 "type": "string"
               },
               {
@@ -7492,8 +7497,7 @@
             "title": "Started At"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ExperimentStatus"
           },
           "updated_at": {
             "format": "date-time",
@@ -8059,8 +8063,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ExperimentStatus"
           }
         },
         "required": [
@@ -8089,6 +8092,11 @@
           "archived_from_status": {
             "anyOf": [
               {
+                "enum": [
+                  "planned",
+                  "active",
+                  "completed"
+                ],
                 "type": "string"
               },
               {
@@ -8237,8 +8245,7 @@
             "title": "Started At"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ExperimentStatus"
           },
           "updated_at": {
             "format": "date-time",
@@ -15895,6 +15902,12 @@
             "type": "string"
           },
           "run_status": {
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Run Status",
             "type": "string"
           }
@@ -17505,7 +17518,12 @@
             "title": "Reference Label"
           },
           "status": {
-            "maxLength": 20,
+            "enum": [
+              "draft",
+              "running",
+              "completed",
+              "archived"
+            ],
             "title": "Status",
             "type": "string"
           }

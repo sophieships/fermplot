@@ -8,6 +8,7 @@ from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, model_valida
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
+from app.models.domain import ExperimentStatus
 from app.schemas.common import CommandReceiptRead as CommonCommandReceiptRead, Revision
 
 ExperimentTypeInput = Literal[
@@ -74,7 +75,7 @@ class ExperimentPredecessor(BaseModel):
 
     id: UUID
     name: str
-    status: str
+    status: ExperimentStatus
 
 
 class ExperimentRead(BaseModel):
@@ -83,7 +84,7 @@ class ExperimentRead(BaseModel):
     id: UUID
     name: str
     description: str | None = None
-    status: str
+    status: ExperimentStatus
     editable: bool
     run_count: int = Field(ge=0)
     created_at: datetime
@@ -101,7 +102,7 @@ class ExperimentRead(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     archived_at: datetime | None = None
-    archived_from_status: str | None = None
+    archived_from_status: Literal["planned", "active", "completed"] | None = None
 
 
 class ExperimentDetail(ExperimentRead):

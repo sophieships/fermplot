@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.core.listing import OffsetPage
+from app.core.run_status import RunStatusValue
 from app.schemas.catalogue_readiness import RateApproval, RateUnitPin
 from app.schemas.common import ClosedStrict, Revision
 from app.schemas.metrics import MeasurementCategoryType
@@ -45,7 +46,7 @@ class ResponseInputRun(ClosedStrict):
     id: UUID
     name: str = Field(max_length=255)
     data_revision: Revision
-    status: str = Field(max_length=20)
+    status: RunStatusValue
     membership: Literal["home", "reference"]
     reference_id: UUID | None
     reference_label: str | None = Field(max_length=120)

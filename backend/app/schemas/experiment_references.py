@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.listing import OffsetPage
+from app.core.run_status import RunStatusValue
 
 
 class ReferenceRunAdd(BaseModel):
@@ -23,7 +24,7 @@ class ReferenceRunRead(BaseModel):
     id: UUID
     run_id: UUID
     run_name: str
-    run_status: str
+    run_status: RunStatusValue
     label: str
     position: int
     added_at: datetime
