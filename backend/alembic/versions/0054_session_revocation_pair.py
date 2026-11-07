@@ -6,14 +6,14 @@ A row that breaks the pairing is corrected first, failing closed: a reason witho
 is revoked now, and a time without a reason records ``unrecorded``.
 
 Revision ID: session_revocation_20261107_01
-Revises: ph_au_units_20261027_01
+Revises: single_reversal_20261107_01
 Create Date: 2026-11-07
 """
 
 from alembic import op
 
 revision = "session_revocation_20261107_01"
-down_revision = "ph_au_units_20261027_01"
+down_revision = "single_reversal_20261107_01"
 branch_labels = None
 depends_on = None
 
