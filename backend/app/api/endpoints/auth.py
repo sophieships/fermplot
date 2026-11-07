@@ -23,12 +23,9 @@ from app.api.session_cookies import (
     require_session_mode,
     signed_in,
 )
-from app.core.auth import (
-    AuthMode,
-    InactiveUserError,
-    get_auth_mode,
-    get_principal_context,
-)
+from app.core.auth import InactiveUserError
+from app.core.auth_config import AuthMode, get_auth_mode
+from app.core.authorization import get_authorization_context
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     DemoNotConfiguredError,
@@ -93,7 +90,7 @@ def _rehash_password_if_needed(user: User, raw_password: str) -> None:
 @limiter.limit(AUTH_LIMIT)
 def get_current_principal(
     request: Request,
-    current_principal: Principal = Depends(get_principal_context),
+    current_principal: Principal = Depends(get_authorization_context),
     db: Session = Depends(get_db),
 ) -> Principal:
     """Return the resolved principal for the current request."""
@@ -175,8 +172,7 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
     """Clear both session cookies and revoke the refresh-token family behind them.
 
     Succeeds whether or not the caller held a session, in every ``AUTH_MODE``: reporting
-    nothing-to-clear would leak session state to an unauthenticated caller. Access tokens
-    already issued stay valid until they expire; deactivate the account to cut it off.
+    nothing-to-clear would leak session state to an unauthenticated caller.
     """
     response = Response(status_code=status.HTTP_204_NO_CONTENT)
     clear_session_cookies(response)

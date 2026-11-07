@@ -38,6 +38,7 @@ from app.models.domain import (
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services import screening_publish
 from app.workers.screening import ScreeningImportWorker
+from tests.factories.users import revoke_family
 from tests.screening_fixtures import (
     WORKSPACE,
     _assay_csv,
@@ -1146,7 +1147,7 @@ def test_screening_publication_checks_the_committer_not_the_previewer(screening,
     with Session(engine) as db:
         batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
         assert (batch.principal_id, batch.session_id) == (user_id, session_id)
-        db.get(UserSession, session_id).revoked_at = datetime.now(timezone.utc)
+        revoke_family(db, session_id)
         db.commit()
     assert _publish(engine).failure_code == "authority_revoked"
     assert _counts(engine, experiment_id)["runs"] == 0

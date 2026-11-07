@@ -6,6 +6,7 @@ import pytest
 from fastapi import HTTPException
 
 from app.core import auth
+from app.core.auth_config import verify_api_key
 from app.core.delegated_credentials import InvalidDelegatedCredential, load_live_credential
 from app.core.tokens import TokenType, decode_token
 from app.services import delegated_credentials as credential_service
@@ -32,8 +33,8 @@ API_KEY_HASH = "f022772bbc78c3fcc2021b42debde5e8d3ba664db85e75c3dca7b9d7066e9217
 def test_an_api_key_authenticates_against_its_stored_hash(monkeypatch):
     monkeypatch.setenv("API_KEY_HASH", API_KEY_HASH)
     monkeypatch.setattr(auth, "_resolve_service_principal", lambda db, key_hash: SimpleNamespace())
-    assert auth._verify_api_key(API_KEY)
-    assert not auth._verify_api_key("fermplot-µ-kez")
+    assert verify_api_key(API_KEY)
+    assert not verify_api_key("fermplot-µ-kez")
     assert auth._resolve_api_key_principal(None, API_KEY).api_key_hash == API_KEY_HASH
 
 

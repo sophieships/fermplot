@@ -97,6 +97,13 @@ def commit_session(user_id: UUID, *, revoked_reason: str | None = None) -> UUID:
         return session.id
 
 
+def revoke_family(db, session_id: UUID) -> None:
+    """Revoke one session family as a sign-out would, inside ``db``'s transaction."""
+    family = db.get(UserSession, session_id)
+    family.revoked_at = datetime.now(timezone.utc)
+    family.revoked_reason = "logout"
+
+
 def session_reasons(user_id: UUID) -> dict[UUID, str | None]:
     """Return each of ``user_id``'s sessions with its revocation reason."""
     with SessionLocal() as db:

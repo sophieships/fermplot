@@ -117,7 +117,7 @@ def test_actor_who_lost_the_grant_after_admission_is_refused_and_writes_nothing(
 
 def _revoke_session(engine, actor):
     _write(engine, update(UserSession).where(UserSession.id == actor.session_id).values(
-        revoked_at=datetime.now(timezone.utc)
+        revoked_at=datetime.now(timezone.utc), revoked_reason="logout"
     ))
     return actor
 

@@ -796,7 +796,9 @@ def restore_phase(window: int) -> None:
                 )
             )
             member.is_active = True
-            db.get(UserSession, actor.session_id).revoked_at = datetime.now(timezone.utc)
+            family = db.get(UserSession, actor.session_id)
+            family.revoked_at = datetime.now(timezone.utc)
+            family.revoked_reason = "logout"
             db.commit()
         with pytest.raises(HTTPException) as revoked_session:
             replay_retained_scalar(

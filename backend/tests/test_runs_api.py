@@ -16,11 +16,7 @@ from sqlalchemy.dialects import postgresql
 from starlette.requests import Request
 
 from app.core import performance
-from app.core.auth import (
-    AuthMode,
-    get_auth_mode,
-    _verify_api_key,
-)
+from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.measurement_identity import measurement_metric_identity
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.main import app
@@ -195,7 +191,7 @@ class TestApiKeyVerification:
         ],
         ids=["matching_key", "wrong_key", "empty_key"],
     )
-    def test_verify_api_key(
+    def testverify_api_key(
         self,
         monkeypatch: pytest.MonkeyPatch,
         configured_key: str,
@@ -204,13 +200,13 @@ class TestApiKeyVerification:
     ):
         monkeypatch.setenv("API_KEY_HASH", hashlib.sha256(configured_key.encode()).hexdigest())
 
-        assert _verify_api_key(supplied_key) is expected
+        assert verify_api_key(supplied_key) is expected
 
-    def test_verify_api_key_no_hash_configured(self):
+    def testverify_api_key_no_hash_configured(self):
         with patch.dict(os.environ, {}, clear=True):
             os.environ.pop("API_KEY_HASH", None)
             os.environ["DATABASE_URL"] = "postgresql+psycopg://test:test@localhost:5532/test"
-            assert _verify_api_key("any-key") is False
+            assert verify_api_key("any-key") is False
 
 
 class TestRunSchemas:

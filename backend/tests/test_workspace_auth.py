@@ -14,10 +14,10 @@ from sqlalchemy.orm import Session
 from app.core.auth import (
     JWT_ACCESS_COOKIE,
     _resolve_disabled_principal,
-    get_auth_mode,
     require_auth,
     resolve_workspace_context,
 )
+from app.core.auth_config import get_auth_mode
 from app.core.tokens import issue_access_token
 from app.db.seeds.runner import _require_seed_identity, seed_development
 from app.db.seeds.workspaces import (
@@ -33,6 +33,7 @@ from app.models.domain import (
     ServicePrincipal,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -576,9 +577,11 @@ def test_session_token_resolves_a_persona_with_roles_and_workspaces(
     monkeypatch.setenv("JWT_SECRET", "workspace-session-secret-of-sufficient-length")
     db = workspace_db
     seed_development(db)
+    session = UserSession(id=uuid4(), user_id=WORKSPACE_ADMIN_USER_ID, current_token_id=uuid4().hex)
+    db.add(session)
     db.commit()
 
-    token = issue_access_token(WORKSPACE_ADMIN_USER_ID)
+    token = issue_access_token(WORKSPACE_ADMIN_USER_ID, session_id=session.id)
     principal = require_auth(
         request=_request(cookies={JWT_ACCESS_COOKIE: token}),
         x_api_key=None,

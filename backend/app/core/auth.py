@@ -1,33 +1,34 @@
 """Authentication dependencies with principal resolution support."""
 
-import hmac
 import logging
 import os
 from collections.abc import Callable
-from enum import Enum
+from datetime import timedelta
 from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Depends, Header, HTTPException, Request, status
+from sqlalchemy import ColumnElement, and_, func
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
 from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
 from app.core.rate_limit import budget_identity, client_rate_key
-from app.core.tokens import InvalidToken, TokenType, decode_token
+from app.core.tokens import InvalidToken, TokenType, decode_token, refresh_ttl
 from app.db.database import get_db
 from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.db.seeds.workspaces import PERSONAS_BY_KEY
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
-from app.kernel.wire import WORKSPACE_ID_HEADER
 from app.models.domain import (
     Role,
     ServicePrincipal,
     ServicePrincipalRole,
     User,
     UserRole,
+    UserSession,
     Workspace,
     WorkspaceMembership,
 )
@@ -43,14 +44,8 @@ JWT_ACCESS_COOKIE = "fermplot_access"
 JWT_CHALLENGE = {"WWW-Authenticate": "Bearer"}
 MISSING_SESSION_TOKEN_DETAIL = "Missing session token"
 INVALID_SESSION_TOKEN_DETAIL = "Invalid session token"
-
-
-class AuthMode(str, Enum):
-    """Supported authentication modes."""
-
-    API_KEY = "api_key"
-    JWT = "jwt"
-    DISABLED = "disabled"
+# Long enough for two tabs racing the same refresh; short enough that a replayed copy is useless.
+ROTATION_GRACE = timedelta(seconds=60)
 
 
 class InactiveServicePrincipalError(Exception):
@@ -59,41 +54,6 @@ class InactiveServicePrincipalError(Exception):
 
 class InactiveUserError(Exception):
     """Raised when a session token names a user who has been deactivated."""
-
-
-def get_auth_mode() -> AuthMode:
-    """Get the current authentication mode from environment.
-
-    Raises:
-        RuntimeError: If AUTH_MODE=disabled when ENV is not development.
-        RuntimeError: If AUTH_MODE is not one of the supported values.
-    """
-    mode = os.getenv("AUTH_MODE", "api_key")
-    env = os.getenv("ENV", "production")
-
-    if mode == "disabled" and env != "development":
-        raise RuntimeError("AUTH_MODE=disabled only allowed when ENV=development")
-
-    try:
-        return AuthMode(mode)
-    except ValueError as exc:
-        valid_modes = ", ".join(auth_mode.value for auth_mode in AuthMode)
-        raise RuntimeError(f"Invalid AUTH_MODE={mode!r}. Valid values: {valid_modes}.") from exc
-
-
-def _verify_api_key(api_key: str) -> bool:
-    """Verify API key against stored hash."""
-    expected_hash = os.getenv("API_KEY_HASH")
-    if not expected_hash:
-        if os.getenv("AUTH_MODE", AuthMode.API_KEY.value) == AuthMode.API_KEY.value:
-            logger.error(
-                "API_KEY_HASH is not configured while AUTH_MODE=api_key; "
-                "rejecting API key authentication"
-            )
-        return False
-
-    key_hash = sha256_hex(api_key.encode())
-    return hmac.compare_digest(key_hash, expected_hash)
 
 
 def _extract_api_key(
@@ -130,6 +90,36 @@ def _load_token_user(db: Session, user_id: UUID) -> User | None:
     if user is not None and not user.is_active:
         raise InactiveUserError(f"User {user.id} is inactive")
     return user
+
+
+def session_live() -> ColumnElement[bool]:
+    """Return the one predicate, on the database clock, that a ``user_sessions`` row is live.
+
+    A family is live until it is revoked or its newest refresh token has expired. The grace
+    re-signs the current token without moving ``last_rotated_at``, so that token expires up
+    to ``ROTATION_GRACE`` after ``last_rotated_at`` plus the refresh lifetime.
+    """
+    return and_(
+        UserSession.revoked_at.is_(None),
+        UserSession.last_rotated_at > func.now() - (refresh_ttl() + ROTATION_GRACE),
+    )
+
+
+def session_is_live(
+    db: Session, session_id: UUID | None, user_id: UUID, *, share_lock: bool = False
+) -> bool:
+    """Return whether ``session_id`` is a live family of ``user_id``.
+
+    ``share_lock`` holds the row until the transaction ends, so a revocation waits for it.
+    """
+    if session_id is None:
+        return False
+    query = db.query(session_live()).filter(
+        UserSession.id == session_id, UserSession.user_id == user_id
+    )
+    if share_lock:
+        query = query.with_for_update(read=True)
+    return bool(query.scalar())
 
 
 def _resolve_dev_persona(db: Session, request: Request) -> Principal:
@@ -440,7 +430,7 @@ def require_auth(
                 headers={"WWW-Authenticate": "X-API-Key"},
             )
 
-        if not _verify_api_key(api_key):
+        if not verify_api_key(api_key):
             logger.warning(
                 "Authentication failed: invalid API key from %s",
                 _request_client_host(request),
@@ -514,6 +504,20 @@ def require_auth(
                 detail=INVALID_SESSION_TOKEN_DETAIL,
                 headers=JWT_CHALLENGE,
             )
+        with identity_read("Failed to read session %s", claims.session_id):
+            live = session_is_live(db, claims.session_id, user.id)
+        if not live:
+            logger.warning(
+                "Authentication failed: session %s of user %s is not live, from %s",
+                claims.session_id,
+                user.id,
+                _request_client_host(request),
+            )
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail=INVALID_SESSION_TOKEN_DETAIL,
+                headers=JWT_CHALLENGE,
+            )
         principal = _resolve_user_principal(db, user)
         principal.credential_type = "session"
         principal.session_id = claims.session_id
@@ -524,12 +528,3 @@ def require_auth(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
         detail=f"Unknown auth mode: {auth_mode}",
     )
-
-
-def get_principal_context(
-    x_workspace_id: str | None = Header(None, alias=WORKSPACE_ID_HEADER),
-    principal: Principal = Depends(require_auth),
-    db: Session = Depends(get_db),
-) -> Principal:
-    """Return an authenticated principal with validated workspace context."""
-    return resolve_workspace_context(db, principal, x_workspace_id)
