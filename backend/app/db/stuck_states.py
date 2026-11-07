@@ -12,12 +12,15 @@ import json
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
 
 import psycopg
 from sqlalchemy.engine import make_url
 
+from app.core.attempt_policies import FAMILY_POLICIES
+from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
 from app.db.stranded_attempts import stranded_attempts
@@ -31,6 +34,8 @@ class LiveRuntime:
     boot_id: UUID
     pid_namespace_inode: int
 
+
+_INGESTION = FAMILY_POLICIES["ingestion"]
 
 type Finder = Callable[[psycopg.Cursor, LiveRuntime], list[dict[str, object]]]
 
@@ -109,10 +114,75 @@ def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, 
     ]
 
 
+def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    cursor.execute(
+        """
+        SELECT id, data_source_id, status,
+               CASE
+                   WHEN status = 'running' AND lease_expires_at IS NULL THEN 'owner_absent'
+                   WHEN status = 'pending' AND (terminal_failure
+                       OR job_attempt >= least(max_attempts, %(ceiling)s)) THEN 'owner_absent'
+                   ELSE 'past_deadline'
+               END AS stuck,
+               COALESCE(lease_expires_at, available_at) AS deadline
+        FROM ingestion_jobs
+        WHERE (status = 'running'
+               AND (lease_expires_at IS NULL OR lease_expires_at < now() - %(grace)s))
+           OR (status = 'pending'
+               AND (terminal_failure OR job_attempt >= least(max_attempts, %(ceiling)s)
+                    OR available_at < now() - %(grace)s))
+        ORDER BY created_at, id
+        """,
+        {
+            "grace": timedelta(seconds=_INGESTION.lease_seconds or 0),
+            "ceiling": _INGESTION.max_attempts,
+        },
+    )
+    return [
+        {
+            "stuck": stuck,
+            "job_id": str(job_id),
+            "data_source_id": str(data_source_id),
+            "status": status,
+            "deadline": deadline.isoformat(),
+        }
+        for job_id, data_source_id, status, stuck, deadline in cursor.fetchall()
+    ]
+
+
+def _uploaded_files(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    cursor.execute(
+        """
+        SELECT u.id, u.workspace_id, u.created_at
+        FROM uploaded_files AS u
+        WHERE u.status = 'processing'
+          AND NOT EXISTS (
+              SELECT 1
+              FROM data_sources AS d
+              JOIN ingestion_jobs AS j ON j.data_source_id = d.id
+              WHERE d.uploaded_file_id = u.id AND j.status = ANY(%(active)s)
+          )
+        ORDER BY u.created_at, u.id
+        """,
+        {"active": sorted(INGESTION_ACTIVE.states)},
+    )
+    return [
+        {
+            "stuck": "owner_absent",
+            "uploaded_file_id": str(file_id),
+            "workspace_id": str(workspace_id),
+            "created_at": created_at.isoformat() if created_at is not None else None,
+        }
+        for file_id, workspace_id, created_at in cursor.fetchall()
+    ]
+
+
 MACHINES: tuple[tuple[str, Finder], ...] = (
     ("storage_reservation", _storage_reservations),
     ("contained_attempt", _contained_attempts),
     ("corpus_load", _corpus_loads),
+    ("ingestion_job", _ingestion_jobs),
+    ("uploaded_file", _uploaded_files),
 )
 
 
