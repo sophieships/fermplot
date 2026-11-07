@@ -859,8 +859,7 @@
             "title": "Selected Variables"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/AnalysisRunStatus"
           },
           "uploaded_file_id": {
             "anyOf": [
@@ -900,6 +899,14 @@
         ],
         "title": "AnalysisRunRead",
         "type": "object"
+      },
+      "AnalysisRunStatus": {
+        "description": "Status of one persisted analysis execution; every writer records a finished run.",
+        "enum": [
+          "completed"
+        ],
+        "title": "AnalysisRunStatus",
+        "type": "string"
       },
       "ArtifactAttribution": {
         "additionalProperties": false,
