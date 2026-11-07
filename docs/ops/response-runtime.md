@@ -70,6 +70,11 @@ supervisor and child gone or verifies their exit by pidfd, then releases the att
 `supervisor_lost`. A response job requeues once its lease has expired; a preview is
 released at its deadline. A supervisor that is a zombie counts as exited.
 
+A `Missed a heartbeat` warning means a publication held the attempt row past the 2 s
+lock timeout; the supervisor keeps running and the next beat renews the lease. Any other
+supervisor error ends the supervisor after it finalises the attempt as `supervisor_lost`,
+and the runtime restarts it.
+
 Failure codes that retry automatically (at most three attempts): `supervisor_lost`,
 `lease_expired`, `busy_contention`, `catalogue_changed`. Every other code is terminal and
 needs a new explicit recompute command after the cause is fixed: `authority_revoked`,

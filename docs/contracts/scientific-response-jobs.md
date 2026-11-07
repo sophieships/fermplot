@@ -589,3 +589,20 @@ on a single host it means the old processes are gone, but it cannot be told apar
 different host. The rule that a different host or namespace is never a proof of death
 stands. `python -m app.db.stranded_attempts` lists such attempts without writing;
 releasing them needs the old namespace's absence proven on the host.
+
+## Missed heartbeat (2026-11-07)
+
+This amends contained execution. The heartbeat locks the attempt row under the 2,000 ms
+control lock timeout, and a child's publication holds that row from its fence to commit,
+for up to its 60 s budget. A heartbeat that cannot take the row within its lock timeout
+is a missed beat: the supervisor logs it, keeps supervising and beats again one interval
+later. Only that lock timeout is a missed beat. Any other error in the supervisor ends
+it, after the supervisor has contained the child and finalised the attempt as
+`supervisor_lost`; an attempt that had already finished keeps its own terminal reason.
+
+A missed beat never renews the lease, so the lease still lapses when a supervisor stops
+renewing it, and the publication fence, the heartbeat and the watchdog all compare it with
+the database clock. With the default 120 s lease and 20 s heartbeat, each missed beat
+costs about 22 s, so four consecutive missed beats leave the lease live and the fifth
+beat, about 108 s after the last renewal, must renew it. A publication that holds the row
+for its whole 60 s budget misses at most three beats.
