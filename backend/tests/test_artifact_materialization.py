@@ -40,7 +40,7 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.database_synchronization import wait_for_blocked_session
-from tests.export_control_fixtures import _lapse_lease
+from tests.export_control_fixtures import await_database_clock
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -897,9 +897,11 @@ def test_a_supervisor_whose_attempt_was_finished_elsewhere_stops_on_its_next_hea
 
 
 def test_an_attempt_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
-    claim = _claimed_refresh(series_study)
+    _async_refresh(series_study, _created_artifact(series_study, _timeseries_spec(series_study)))
+    claim = _claim(series_study.engine, lease_seconds=1)
     with Session(series_study.engine) as db:
-        expiry = _lapse_lease(db, claim.attempt_id, table="artifact_materialization_attempts")
+        expiry = db.get_one(ArtifactMaterializationAttempt, claim.attempt_id).lease_expires_at
+        await_database_clock(db, expiry)
 
     assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) == "lease_expired"
     with Session(series_study.engine) as db:
@@ -932,11 +934,11 @@ def test_a_heartbeat_renews_the_lease_from_database_time(series_study, monkeypat
         lambda: datetime(2099, 1, 1, tzinfo=timezone.utc),
     )
 
-    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 60) is None
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) is None
     with Session(series_study.engine) as db:
         remaining = db.scalar(
             select(ArtifactMaterializationAttempt.lease_expires_at - func.clock_timestamp()).where(
                 ArtifactMaterializationAttempt.id == claim.attempt_id
             )
         )
-    assert timedelta(0) < remaining <= timedelta(seconds=60)
+    assert timedelta(0) < remaining <= timedelta(seconds=120)
