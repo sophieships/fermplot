@@ -184,7 +184,6 @@ function ReverseActionDialog({
 
 export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { principal, scopeKey } = useCurrentUser();
-  // Every curation write requires `require_workspace_scientist` (`endpoints/curation.py`).
   const canCurate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'scientist');
   const writeBlockedReason = canCurate ? undefined : CURATION_DENIED;
   const command = useCurationCommand();

@@ -18,8 +18,7 @@ import {
 import { RevisionSchema } from './experiments.schema';
 
 /**
- * Mirrors `backend/app/schemas/prepared_study.py` and the retained records it reuses from
- * `backend/app/schemas/retained_inputs.py`. Every object is strict: the server freezes these
+ * Every object is strict: the server freezes these
  * projections, so a payload it would not produce must never render as retained science.
  */
 export const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);

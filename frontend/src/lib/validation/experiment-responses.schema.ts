@@ -4,7 +4,7 @@ import { ConditionDecimalSchema } from './experiment-design.schema';
 import { RevisionSchema } from './experiments.schema';
 
 /**
- * Mirrors `backend/app/schemas/scientific_specs.py` field for field. Every object is strict
+ * Every object is strict
  * because the server stores the closed effective spec; a value it would reject must never be
  * shown as a definition.
  */
@@ -289,8 +289,7 @@ const RECOMPUTE_MAX_VERSIONS = 12;
 const RECOMPUTE_MAX_PAIRS = 6144;
 export const JOB_PAGE_SIZE = 50;
 
-// `job_etag` in `backend/app/services/response_jobs.py`; cancellation sends it back as
-// If-Match, so a value that is not a job control ETag must never reach that header.
+// Cancellation sends it back as If-Match, so a value that is not a job control ETag must never reach that header.
 const JobEtagSchema = z.string().regex(/^"response_job:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
 
 export const ResponseJobSchema = z

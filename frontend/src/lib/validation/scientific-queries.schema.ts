@@ -4,8 +4,7 @@ import { matrixControlFields, refineMatrixControls } from './prepared-study.sche
 import { SeriesRepresentationSchema } from './series.schema';
 
 /**
- * Mirrors the closed request models in `backend/app/schemas/scientific_queries.py`. An
- * artifact definition embeds one of these verbatim, so the client must refuse a selection
+ * An artifact definition embeds one of these verbatim, so the client must refuse a selection
  * the server would refuse rather than send it and read the 422 back.
  */
 export const SELECTION_MAX_RUNS = 512;

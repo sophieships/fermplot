@@ -15,8 +15,7 @@ import { ResponseInputStudySchema } from './response-input-discovery.schema';
 import { AcquisitionReadSchema } from './series.schema';
 
 /**
- * Mirrors `backend/app/schemas/response_preview.py` and the retained records it reuses from
- * `backend/app/schemas/retained_inputs.py`. Every object is strict: a payload the server would
+ * Every object is strict: a payload the server would
  * not produce must never render beside a saved result.
  */
 export const PREVIEW_REQUEST_BYTES = 64 * 1024;
@@ -151,8 +150,6 @@ export const ResponsePreviewSchema = z
   })
   .strict();
 
-// `preview_refusal` in `backend/app/services/response_preview.py`, the bounding refusals the
-// route raises before it, and the admission detail `admit_preparation` refuses with.
 export const PreviewRefusalSchema = z.object({
   detail: z.object({
     code: z.string(),

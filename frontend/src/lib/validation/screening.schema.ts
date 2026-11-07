@@ -8,7 +8,6 @@ import {
 } from './common.schema';
 import { RevisionSchema } from './experiments.schema';
 
-/** `SCREENING_LIMITS` in `backend/app/core/capabilities.py`. */
 export const SCREENING_MAX_FILE_BYTES = 16 * 1024 * 1024;
 export const SCREENING_MAX_ROWS = 500;
 export const SCREENING_MAX_MAPPED_METRICS = 12;
@@ -26,7 +25,6 @@ const CultureWellStateSchema = z.enum([
 
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
-// `batch_etag` in `backend/app/services/screening_imports.py`.
 const BatchEtagSchema = z.string().regex(/^"screening_import:[0-9a-fA-F-]{36}:(0|[1-9][0-9]*)"$/);
 
 /**

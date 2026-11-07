@@ -22,15 +22,14 @@ export const ANALYSIS_WRITE_DENIED = 'Running analysis needs the scientist role 
 export const ANALYSIS_READ_DENIED =
   "You no longer have access to this run's analysis in this workspace.";
 
-// The 403 from `require_workspace_role` (`backend/app/core/authorization.py`) carries
+// The 403 carries
 // `detail: {"code": ...}`, an object the shared extractor cannot turn into a sentence.
 export function analysisErrorMessage(error: unknown, permissionDenied: string): string {
   if (isAPIError(error) && error.status === 403) return permissionDenied;
   return getApiErrorMessage(error);
 }
 
-// Both writes commit before they serialize a response (`analysis_results.py`,
-// `derived_metrics.py`), so a timeout or a rejected response body leaves the server
+// Both writes commit before they serialize a response, so a timeout or a rejected response body leaves the server
 // changed. A rejected request body (`parseRequest`, `endpoints/analysis.ts`) never reached it.
 function writeOutcomeUnknown(error: unknown): boolean {
   if (isTimeoutError(error) || isNetworkError(error)) return true;

@@ -18,7 +18,7 @@ import {
 import { RevisionSchema } from './experiments.schema';
 
 /**
- * Mirrors `backend/app/schemas/study_summary.py`. The server computes every number here from
+ * The server computes every number here from
  * the complete cohort; the UI formats them and never recomputes a statistic or a rank.
  */
 const ExclusionReasonSchema = z.enum([
