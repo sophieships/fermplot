@@ -361,16 +361,6 @@ class ResponseSupervisor:
             logger.info("Attempt %s ended with %s; state now %s", claimed.attempt_id, code, state)
 
 
-def _attempt(engine: Engine, claimed: ClaimedAttempt) -> ResponseJobAttempt:
-    with Session(engine) as db:
-        bound_control_session(db)
-        attempt = db.execute(
-            sql_select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id)
-        ).scalar_one()
-        db.expunge(attempt)
-        return attempt
-
-
 def _attempt_at_database_time(
     engine: Engine, claimed: ClaimedAttempt
 ) -> tuple[ResponseJobAttempt, datetime]:
@@ -405,7 +395,7 @@ def _heartbeat(engine: Engine, claimed: ClaimedAttempt, _lease_seconds: int) -> 
 
 
 def _stop_backend(engine: Engine, claimed: ClaimedAttempt, terminate: bool) -> bool:
-    attempt = _attempt(engine, claimed)
+    attempt, _ = _attempt_at_database_time(engine, claimed)
     with Session(engine) as db:
         confirmed = stop_registered_backend(db, attempt, terminate=terminate)
         db.commit()
