@@ -44,6 +44,7 @@ and [bootstrapping an empty database](empty-database-bootstrap.md) have their ow
         |   fermplot-backend  (ghcr.io/sophieships/...-backend)   |
         |   fermplot-worker   (same backend image)               |
         |   fermplot-response-runtime (same backend image)       |
+        |   fermplot-response-pid-holder (pinned pause image)    |
         |   fermplot-db       (postgres:16-alpine)               |
         +---------------------------|----------------------------+
                                     | bind mounts
@@ -57,7 +58,7 @@ and [bootstrapping an empty database](empty-database-bootstrap.md) have their ow
               s3://fermplot-backups-695259538164/alpha/
 ```
 
-The default stack has six services. The optional `exports` profile adds the
+The default stack has seven services. The optional `exports` profile adds the
 `export-worker` service (`ghcr.io/sophieships/fermplot-export`, published at the same
 tag as the other two) and needs measured host capacity. The profile does not enable reports;
 `FEATURE_REPORTS_ENABLED` does. See the
@@ -354,7 +355,7 @@ entrypoint runs `alembic upgrade head`, so an unpinned stack migrates the databa
 whatever `pull` happens next.
 
 Alpha enables all six workbench capabilities (`docs/ops/workbench-capabilities.md`).
-Artifacts, boards, templates and screening run inside the default six containers.
+Artifacts, boards, templates and screening run inside the default seven containers.
 Reports publish with the flag alone; PDF and HTML export needs the `exports` profile,
 which is off, so export requests stay queued. Mint agent credentials with short
 lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
@@ -412,8 +413,8 @@ echo "alias fp='docker compose --env-file /srv/fermplot/deploy/.env.prod -f /srv
 ### 5. Health checks
 
 ```bash
-# On the box. Six default containers, all Up; backend and frontend also "(healthy)".
-# A deliberately enabled exports profile adds its seventh container.
+# On the box. Seven default containers, all Up; backend and frontend also "(healthy)".
+# A deliberately enabled exports profile adds its eighth container.
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml ps
 
 # Frontend through the compose nginx.
@@ -882,13 +883,14 @@ Run after every deploy that changed compose, and whenever cost looks wrong:
 ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
 ```
 
-**Six default containers:**
+**Seven default containers:**
 
 | Container | Image |
 | --- | --- |
 | `fermplot-backend` | `ghcr.io/sophieships/fermplot-backend` |
 | `fermplot-worker` | `ghcr.io/sophieships/fermplot-backend` |
 | `fermplot-response-runtime` | `ghcr.io/sophieships/fermplot-backend` |
+| `fermplot-response-pid-holder` | `registry.k8s.io/pause:3.10`, pinned by digest |
 | `fermplot-frontend` | `ghcr.io/sophieships/fermplot-frontend` |
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |

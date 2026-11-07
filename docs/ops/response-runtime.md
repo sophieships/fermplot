@@ -16,6 +16,9 @@ image. It never starts on macOS.
   attempt fails closed with `capability_disabled`.
 - An active registered pilot plan (`docs/ops/pilot-catalogue.md`), otherwise recompute
   admission refuses with `pilot_plan_inactive`.
+- The `response-pid-holder` service, whose PID namespace the runtime joins
+  (`pid: service:response-pid-holder`). Never recreate it while attempts run; see
+  [Stranded attempts](#stranded-attempts).
 - Connection budget: four unpooled connections (watchdog, supervisor, and the child's
   control plus science connection). `scripts/check-worker-compose.py` counts them.
 - Preview handshake: a preview child has `RESPONSE_PREVIEW_HANDSHAKE_SECONDS` (default 5)
@@ -58,9 +61,14 @@ checkpoint, and both the supervisor and the watchdog cancel and then terminate t
 matched by PID, start time and application name (`fermplot-response:<attempt id>`).
 
 An attempt claimed on another host or PID namespace is never touched by a local watchdog.
-Reclaiming that slot requires verified termination of the service or container that
-claimed it; there is no cross-host recovery. Read `response_job_attempts` for the recorded
-host boot id and namespace before acting.
+The runtime therefore runs in the PID namespace of `response-pid-holder`, a `pause`
+container pinned by digest whose PID 1 owns the namespace and reaps the processes it
+inherits. Recreating `response-runtime` (a deploy, `up -d --force-recreate`, a crash and
+restart) keeps that namespace. When the old runtime's main process exits, Docker kills
+every other process of its container, and the new runtime's watchdog finds each recorded
+supervisor and child gone or verifies their exit by pidfd, then releases the attempt as
+`supervisor_lost`. A response job requeues once its lease has expired; a preview is
+released at its deadline. A supervisor that is a zombie counts as exited.
 
 Failure codes that retry automatically (at most three attempts): `supervisor_lost`,
 `lease_expired`, `busy_contention`, `catalogue_changed`. Every other code is terminal and
@@ -68,6 +76,31 @@ needs a new explicit recompute command after the cause is fixed: `authority_revo
 `capability_disabled`, `plan_changed`, `implementation_changed`, `spec_version_stale`,
 `response_retired`, `storage_refused`, `deadline_exceeded`, `sql_deadline_exceeded`,
 `internal_error`.
+
+## Stranded attempts
+
+Two cases still leave attempts unreleased, because their exit cannot be proven from
+inside a container:
+
+- The holder was recreated or restarted (`docker compose down`, a Docker daemon restart
+  without live-restore, an edit to its service), so the runtime now runs in a new
+  namespace.
+- The host rebooted, so the boot id differs. On one host this does mean the old processes
+  are gone, but a different boot id cannot be told apart from a different host.
+
+List them from inside the running runtime, so the report compares against its identity:
+
+```sh
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec response-runtime python -m app.db.stranded_attempts
+```
+
+`make db-stranded-attempts STRANDED_ARGS='--boot-id UUID --pid-namespace-inode N'` runs
+the same report from an operator checkout. It reads in a read-only transaction and writes
+nothing. Each listed attempt still holds its workspace slot, and an artifact or preview
+attempt its preparation admission. No command releases them yet; that needs the old
+namespace's absence proven on the host, which is tracked separately. Do not edit the
+rows by hand.
 
 ## Verifying containment
 
@@ -83,7 +116,9 @@ availability, writable uploads, and distinct named-volume/tmpfs devices. Native
 integration excludes containment; the dedicated lane requires Linux. It proves parent
 loss before and after extraction, cancellation during pure computation and SQL with a
 surviving supervisor, the child's own wall timer with parent and watchdog gone, refusal
-to signal a recycled PID, foreign-host attempts left alone, backend cancellation of a
+to signal a recycled PID, foreign-host attempts left alone, release of a killed
+runtime's attempt by a new runtime in the same namespace, a second runtime leaving a live
+runtime's attempt alone, a zombie supervisor counting as exited, backend cancellation of a
 long SQL statement and same-volume admission with a mismatched-device refusal.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands

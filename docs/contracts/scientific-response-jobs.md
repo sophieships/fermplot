@@ -550,3 +550,42 @@ gate. The workspace-admin review that confirmed such rows one batch at a time is
 removed, and review evidence it wrote earlier no longer admits a row to a response job;
 those rows return after their source is reprocessed under an adopting approval or with a
 unit declared on the column mapping.
+
+## Runtime recreate keeps the PID namespace (2026-11-06)
+
+This amends contained execution. Each `response-runtime` container used to have its own
+PID namespace, so recreating it left every attempt it had claimed in a namespace no
+watchdog acts on, and their execution slots, preview admissions and artifact requests
+stayed held.
+
+`response-runtime` joins the PID namespace of `response-pid-holder`, a `pause` container
+pinned by image digest. Its PID 1 owns the namespace and reaps every process it inherits.
+Recreating the runtime keeps the namespace and its inode. A container that does not own
+its PID namespace is killed whole: when its main process exits, containerd sends SIGKILL
+to every process left in the container's cgroup (`runc kill --all`). The new runtime's
+watchdog is then in the namespace the attempts were claimed in, and releases them on the
+same evidence as any local attempt:
+
+- The recorded PID no longer exists, or carries different kernel start ticks, or its
+  pidfd reports exit after SIGTERM and SIGKILL. A zombie has exited: a supervisor whose
+  pidfd reports exit counts as gone.
+- The registered scientific backend is confirmed absent by PID, start time and
+  application name.
+
+This suffices because a PID plus its start ticks names one process for the life of a
+boot, and only one live namespace can carry a given inode. An inode can be reused after
+its namespace is freed, so a reused inode names a namespace whose processes all exited,
+and the PID and start-tick check still refuses any newer process.
+
+A runtime-held advisory lock was rejected as evidence. PostgreSQL ends a session, and its
+locks, when the backend is terminated or the server restarts while the client still
+runs. When a process dies, the kernel closes its files before it kills the rest of its
+PID namespace. Either way a new runtime could hold the lock while old children run.
+
+Limits. Recreating or restarting the holder (`docker compose down`, a daemon restart
+without live-restore, a change to its service) creates a new namespace, and attempts
+claimed in the old one stay unreleased unless the new namespace reuses the old inode. A different boot id is not evidence either:
+on a single host it means the old processes are gone, but it cannot be told apart from a
+different host. The rule that a different host or namespace is never a proof of death
+stands. `python -m app.db.stranded_attempts` lists such attempts without writing;
+releasing them needs the old namespace's absence proven on the host.
