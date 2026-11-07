@@ -12,7 +12,17 @@ from sqlalchemy.orm import Session
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
-from app.models.domain import Experiment, MeasurementType, Role, Run, Unit, User, WorkspaceMembership
+from app.models.domain import (
+    AuditLog,
+    DelegatedCredential,
+    Experiment,
+    MeasurementType,
+    Role,
+    Run,
+    Unit,
+    User,
+    WorkspaceMembership,
+)
 from tests.password_fixtures import suite_password_hash
 
 SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
@@ -32,17 +42,13 @@ METRIC_CODE = "delegated_probe_metric"
 
 
 def _sign_in(client, email: str) -> None:
-    answered = client.post(
-        "/api/auth/login", json={"email": email, "password": SUITE_PASSWORD}
-    )
+    answered = client.post("/api/auth/login", json={"email": email, "password": SUITE_PASSWORD})
     assert answered.status_code == 200, answered.text
 
 
 def _seed_member(db, *, user_id: UUID, email: str, name: str, role: str, password: str) -> None:
     role_id = db.query(Role.id).filter(Role.name == role).scalar()
-    db.add(
-        User(id=user_id, email=email, display_name=name, password_hash=password, is_active=True)
-    )
+    db.add(User(id=user_id, email=email, display_name=name, password_hash=password, is_active=True))
     db.flush()
     db.add(
         WorkspaceMembership(
@@ -71,7 +77,9 @@ def delegated(guarded_database, monkeypatch):
             for run_id, name in ((FIRST_RUN, "granted run"), (SECOND_RUN, "withheld run"))
         )
         db.add(Experiment(id=STUDY, workspace_id=DEVELOPMENT_SANDBOX_ID, name="Probe study"))
-        unit = Unit(id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration")
+        unit = Unit(
+            id=uuid4(), symbol="dpm", name="Delegated probe unit", unit_type="concentration"
+        )
         db.add(unit)
         db.flush()
         db.add(
@@ -111,7 +119,7 @@ def delegated(guarded_database, monkeypatch):
     engine.dispose()
 
 
-def _mint(client, **overrides) -> tuple[str, dict]:
+def _mint(client, workspace: str = SANDBOX, **overrides) -> tuple[str, dict]:
     body = {
         "name": "local agent",
         "scopes": ["data:read"],
@@ -121,7 +129,10 @@ def _mint(client, **overrides) -> tuple[str, dict]:
     }
     response = client.post(
         "/api/api-tokens",
-        headers={**HUMAN, "Idempotency-Key": overrides.pop("key", f"mint-{uuid4()}")},
+        headers={
+            "X-Workspace-ID": workspace,
+            "Idempotency-Key": overrides.pop("key", f"mint-{uuid4()}"),
+        },
         json=body,
     )
     assert response.status_code == 201, response.text
@@ -131,3 +142,23 @@ def _mint(client, **overrides) -> tuple[str, dict]:
 
 def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
     return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
+
+
+def _signed_in(email: str) -> TestClient:
+    client = TestClient(app)
+    _sign_in(client, email)
+    return client
+
+
+def _stored(engine, token_id) -> DelegatedCredential:
+    with Session(engine) as db:
+        return db.get(DelegatedCredential, UUID(str(token_id)))
+
+
+def _revocations(engine, token_id) -> list[AuditLog]:
+    with Session(engine) as db:
+        return (
+            db.query(AuditLog)
+            .filter_by(target_type="delegated_credential", action="update", target_id=str(token_id))
+            .all()
+        )

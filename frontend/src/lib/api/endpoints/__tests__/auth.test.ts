@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from '../../client';
 import { ValidationError } from '../../errors';
 import { accessRequestsAPI } from '../access-requests';
+import { apiTokensAPI } from '../api-tokens';
 import { authAPI } from '../auth';
 import { usersAPI } from '../users';
 
@@ -288,5 +289,50 @@ describe('accessRequestsAPI and usersAPI', () => {
       'http://localhost:3100/api/users/22222222-2222-2222-2222-222222222222/invite'
     );
     expect(result.invite_url).toContain('token=new');
+  });
+});
+
+describe('admin credential revocation', () => {
+  const revoked = {
+    id: '33333333-3333-3333-3333-333333333333',
+    name: 'local agent',
+    fingerprint: '0123456789abcdef',
+    workspace_id: workspace.id,
+    role_ceiling: 'viewer',
+    resource_mode: 'workspace',
+    scopes: ['data:read'],
+    run_ids: [],
+    includes_future_study_runs: true,
+    status: 'revoked',
+    issued_at: '2026-11-01T00:00:00Z',
+    expires_at: '2026-12-01T00:00:00Z',
+    revoked_at: '2026-11-06T00:00:00Z',
+    last_used_at: null,
+  };
+
+  beforeEach(() => {
+    apiClient.setActiveWorkspace(workspace.id);
+    fetchMock.mockResolvedValueOnce(jsonResponse(revoked));
+  });
+
+  it('revokes a member credential in the active workspace', async () => {
+    const result = await apiTokensAPI.revokeInWorkspace(revoked.id);
+
+    const { url, init } = lastRequest();
+    expect(url).toBe(`http://localhost:3100/api/workspace-api-tokens/${revoked.id}/revoke`);
+    expect(init.method).toBe('POST');
+    expect(new Headers(init.headers).get('X-Workspace-ID')).toBe(workspace.id);
+    expect(result.status).toBe('revoked');
+  });
+
+  it('revokes any account credential with no workspace header', async () => {
+    const result = await usersAPI.revokeApiToken(principal.id, revoked.id);
+
+    const { url, init } = lastRequest();
+    expect(url).toBe(
+      `http://localhost:3100/api/users/${principal.id}/api-tokens/${revoked.id}/revoke`
+    );
+    expect(new Headers(init.headers).has('X-Workspace-ID')).toBe(false);
+    expect(result.revoked_at).toBe(revoked.revoked_at);
   });
 });
