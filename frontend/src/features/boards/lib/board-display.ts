@@ -152,6 +152,9 @@ export function refusalMessage(failure: unknown, fallback: string, notFound?: st
   if (failure.status === 404) return notFound ?? BOARD_REFUSALS.not_found;
   const detail = problemDetail(failure.body, RefusalDetailSchema);
   if (detail === null) return fallback;
+  if (detail.code === 'artifact_archived' && detail.item_key) {
+    return `The artifact for ${detail.item_key} was archived, so it cannot be placed on a board. Remove it and save again.`;
+  }
   return (
     templateMessage(detail) ??
     BOARD_REFUSALS[detail.code] ??
