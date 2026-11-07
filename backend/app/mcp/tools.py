@@ -116,7 +116,13 @@ RECOVERY_REPAIR = (
     "Call get_operation with this operation_id: the same command is repeated under the same "
     "draft_key and the API replays its retained receipt instead of creating a second board."
 )
-UNSETTLED_GATEWAY_STATUSES = frozenset({502, 503, 504})
+RESTART_REPAIR = (
+    "Whether this draft committed is unknown, and this adapter process holds no usable "
+    "credential to ask: restart it with a new credential from the same human and repeat "
+    "create_draft_evidence with this draft_key and the same bindings; the API replays its "
+    "receipt if the draft committed."
+)
+UNSETTLED_STATUSES = frozenset({401, 502, 503, 504})
 
 
 def _error(payload: dict[str, Any]) -> ToolError:
@@ -152,10 +158,12 @@ def _outcome_unsettled(exc: ApiRefusal) -> bool:
     """Return whether the refusal leaves it unknown if the command committed.
 
     ``command_busy`` means the same command was still executing when the API's lock wait
-    ended, and a gateway answering for an unreachable API knows nothing about the
-    command; the only safe next step is to repeat the identical command under its key.
+    ended, a gateway answering for an unreachable API knows nothing about the command,
+    and a 401 may be the API withholding the receipt of a command that committed while
+    its credential was revoked; the only safe next step is to repeat the identical
+    command under its key.
     """
-    return exc.status_code in UNSETTLED_GATEWAY_STATUSES or exc.code == "command_busy"
+    return exc.status_code in UNSETTLED_STATUSES or exc.code == "command_busy"
 
 
 @contextmanager
@@ -250,6 +258,8 @@ def build_server(
         except ApiRefusal as exc:
             payload = _refusal_payload(exc)
             if _outcome_unsettled(exc):
+                if exc.status_code == 401:
+                    payload["repair"] = RESTART_REPAIR
                 payload.setdefault("repair", RECOVERY_REPAIR)
                 raise _error({**payload, "operation_id": entry.key}) from None
             journal.refuse(entry.key, payload)
@@ -259,8 +269,12 @@ def build_server(
                 "response_lost", operation_id=entry.key, detail=str(exc), repair=RECOVERY_REPAIR
             ) from None
         except CredentialUnusable:
-            journal.refuse(entry.key, dict(CREDENTIAL_UNUSABLE))
-            raise _error(dict(CREDENTIAL_UNUSABLE)) from None
+            if entry.attempts == 1:
+                journal.refuse(entry.key, dict(CREDENTIAL_UNUSABLE))
+                raise _error(dict(CREDENTIAL_UNUSABLE)) from None
+            raise _error(
+                {**CREDENTIAL_UNUSABLE, "operation_id": entry.key, "repair": RESTART_REPAIR}
+            ) from None
         journal.commit(entry.key, response.body, replayed=response.replayed)
         return _draft_result(entry, recovered=recovered)
 

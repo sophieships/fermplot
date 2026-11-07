@@ -173,3 +173,19 @@ The SDK pin moves to `mcp==2.2.0`, the first 2.x release fixed for GHSA-84m7-p3x
 (unbounded session accumulation in the StreamableHTTP transport). The adapter uses stdio
 only, so that transport is not reachable here; the pin moves so the dependency audit stays
 clean. The newest protocol revision is still `2026-07-28`.
+
+## A 401 after submission is an unknown outcome (2026-11-07)
+
+The delegated policy re-reads the credential after the endpoint returns, so a draft
+command can commit and still answer `401 invalid_token` when its credential was revoked
+while it ran. The adapter cannot tell that 401 from one the edge raised before the
+command, so after a submission a `401` joins `409 command_busy` and the gateway
+`502`/`503`/`504` as unsettled: the journal entry stays `submitted` with its key and
+body, the refusal carries `operation_id`, and a different body under the same key is
+`draft_key_reused`. The credential is still discarded, so `get_operation` answers
+`credential_unusable` with the `operation_id` instead of replaying. The repair is to
+restart the adapter with a new credential from the same human and repeat
+`create_draft_evidence` with the same key and bindings: the API replays the receipt if
+the command committed, and otherwise runs it or refuses it definitively. A draft whose
+credential was already discarded before it was first sent is still `refused`, since
+nothing reached the API.

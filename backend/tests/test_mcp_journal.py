@@ -21,6 +21,7 @@ from tests.mcp_adapter_fixtures import (
     RECEIPT,
     _api,
     _call,
+    _journaled,
     _refusal,
 )
 
@@ -98,15 +99,13 @@ def test_the_receipt_and_link_come_first_and_a_refused_board_read_rides_beside_t
 
 
 def test_a_lost_response_is_recovered_through_the_same_key():
-    api, recorder, settings = _api(
+    server, journal, recorder = _journaled(
         httpx.ReadTimeout("no response"),
         httpx.Response(
             201, json=RECEIPT, headers={RECEIPT_ID_HEADER: str(uuid4()), REPLAYED_HEADER: "true"}
         ),
         httpx.Response(200, json=BOARD),
     )
-    journal = CommandJournal()
-    server = build_server(api, settings, journal)
     arguments = {"template_key": "run-comparison:v1", "bindings": BINDINGS, "draft_key": "draft-0001"}
 
     lost = _refusal(anyio.run(_call, server, "create_draft_evidence", arguments))
@@ -142,15 +141,13 @@ def test_a_lost_response_is_recovered_through_the_same_key():
     ids=["command_busy", "502", "503", "504"],
 )
 def test_an_unsettled_draft_stays_pending_until_get_operation_replays_it(unsettled):
-    api, recorder, settings = _api(
+    server, journal, recorder = _journaled(
         unsettled,
         httpx.Response(
             201, json=RECEIPT, headers={RECEIPT_ID_HEADER: str(uuid4()), REPLAYED_HEADER: "true"}
         ),
         httpx.Response(200, json=BOARD),
     )
-    journal = CommandJournal()
-    server = build_server(api, settings, journal)
     arguments = {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"}
 
     pending = _refusal(anyio.run(_call, server, "create_draft_evidence", arguments))
@@ -176,15 +173,13 @@ def test_an_unsettled_draft_stays_pending_until_get_operation_replays_it(unsettl
 
 
 def test_a_definitive_refusal_releases_the_key_and_is_never_replayed():
-    api, recorder, settings = _api(
+    server, journal, recorder = _journaled(
         httpx.Response(409, json={"detail": {"code": "idempotency_key_mismatch"}}),
         httpx.Response(
             422,
             json={"detail": {"code": "template_binding_incomplete", "slots": ["metric_id"]}},
         ),
     )
-    journal = CommandJournal()
-    server = build_server(api, settings, journal)
 
     mismatch = _refusal(
         anyio.run(
@@ -239,3 +234,28 @@ def test_a_draft_key_names_one_body_until_the_api_refuses_it():
     journal.refuse("draft-0001", {"code": "template_binding_incomplete"})
     reissued = journal.open("draft-0001", "run-comparison:v1", {"title": "B"})
     assert (reissued.status, reissued.bindings, reissued.attempts) == ("submitted", {"title": "B"}, 1)
+
+
+def test_a_401_after_submission_keeps_the_draft_unknown_and_its_key_held():
+    server, journal, recorder = _journaled(
+        httpx.Response(401, json={"detail": {"code": "invalid_token"}}),
+    )
+    arguments = {"template_key": COMPARISON, "bindings": BINDINGS, "draft_key": "draft-0001"}
+
+    withheld = _refusal(anyio.run(_call, server, "create_draft_evidence", arguments))
+    pending = _refusal(anyio.run(_call, server, "get_operation", {"operation_id": "draft-0001"}))
+    replaced = _refusal(
+        anyio.run(
+            _call,
+            server,
+            "create_draft_evidence",
+            {**arguments, "bindings": {**BINDINGS, "title": "Another"}},
+        )
+    )
+
+    assert (withheld["code"], withheld["operation_id"]) == ("invalid_token", "draft-0001")
+    assert "same bindings" in withheld["repair"]
+    assert (pending["code"], pending["operation_id"]) == ("credential_unusable", "draft-0001")
+    assert journal.get("draft-0001").status == "submitted"
+    assert replaced["code"] == "draft_key_reused"
+    assert len(recorder.requests) == 1
