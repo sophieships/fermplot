@@ -25,6 +25,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
+from app.services.attempt_state import occupies_slot
 from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
@@ -44,45 +45,14 @@ class AdmissionRefused(Exception):
         self.detail = {"code": code, **detail}
 
 
-def preview_occupies_slot():
-    """Match a preview holding an execution slot because a real process may still exist.
-
-    Occupancy needs something physical to prove: a claimed preview that recorded a child
-    process or a scientific backend. A request no consumer ever claimed started nothing,
-    so it must not pin its admission — otherwise two undispatched previews would lock a
-    principal out of every preparation, durable recompute included, for good.
-    """
-    return and_(
-        ScientificPreviewAttempt.released_at.is_(None),
-        ScientificPreviewAttempt.claimed_at.is_not(None),
-        or_(
-            ScientificPreviewAttempt.child_pid.is_not(None),
-            ScientificPreviewAttempt.backend_pid.is_not(None),
-        ),
-    )
-
-
 def _held_preview(admission_id):
     return (
         select(ScientificPreviewAttempt.id)
-        .where(ScientificPreviewAttempt.admission_id == admission_id, preview_occupies_slot())
+        .where(
+            ScientificPreviewAttempt.admission_id == admission_id,
+            occupies_slot(ScientificPreviewAttempt),
+        )
         .exists()
-    )
-
-
-def artifact_attempt_occupies_slot():
-    """Match a materialization attempt holding a slot because a real process may still exist.
-
-    Same rule as a preview: occupancy needs something physical. An attempt that started a
-    contained child or registered a scientific backend keeps its admission past the
-    admission's own expiry, and one that started neither pins nothing.
-    """
-    return and_(
-        ArtifactMaterializationAttempt.released_at.is_(None),
-        or_(
-            ArtifactMaterializationAttempt.child_pid.is_not(None),
-            ArtifactMaterializationAttempt.backend_pid.is_not(None),
-        ),
     )
 
 
@@ -99,7 +69,7 @@ def _held_attempt(admission_id):
         select(ArtifactMaterializationAttempt.id)
         .where(
             ArtifactMaterializationAttempt.admission_id == admission_id,
-            artifact_attempt_occupies_slot(),
+            occupies_slot(ArtifactMaterializationAttempt),
         )
         .exists()
     )
@@ -133,7 +103,7 @@ def occupied_slot_count(db: Session, workspace_id: UUID) -> int:
     return db.execute(
         select(func.count(ResponseJobAttempt.id)).where(
             ResponseJobAttempt.workspace_id == workspace_id,
-            ResponseJobAttempt.released_at.is_(None),
+            occupies_slot(ResponseJobAttempt),
         )
     ).scalar_one()
 
@@ -255,7 +225,7 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     stale = ScientificPreparationAdmission.expires_at < (now or utc_now()) - _MINUTE
     db.execute(
         delete(ScientificPreviewAttempt).where(
-            ~preview_occupies_slot(),
+            ~occupies_slot(ScientificPreviewAttempt),
             ScientificPreviewAttempt.admission_id.in_(
                 select(ScientificPreparationAdmission.id).where(stale)
             ),

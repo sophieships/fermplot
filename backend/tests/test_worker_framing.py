@@ -172,7 +172,9 @@ def test_a_child_that_exits_without_a_report_is_recorded_by_the_original_deadlin
     monkeypatch.setattr(FramedReader, "read", lambda *_a, **_k: (None, None))
     monkeypatch.setattr(response_supervisor, "Session", lambda *_: nullcontext(SimpleNamespace(commit=lambda: None)))
     consumer = replace(
-        supervisor._consumer, finalize=lambda _db, _claimed, **kw: recorded.append(kw["code"]) or "failed"
+        supervisor._consumer,
+        finalize=lambda _db, _claimed, **kw: recorded.append(kw["code"]) or "failed",
+        lapse=lambda *_: None,
     )
     monkeypatch.setattr(supervisor, "_consumer", consumer)
     report, refusal = supervisor._monitor(

@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
@@ -33,6 +33,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.attempt_state import database_now, lapse
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
@@ -256,8 +257,7 @@ def release_preview_payload(
         return None, "preview_internal_error"
     if preview.exit_confirmed_at is None or preview.backend_pid is not None:
         return None, "preview_containment_unproven"
-    moment = db.execute(select(func.clock_timestamp())).scalar_one()
-    if preview.deadline_at <= moment:
+    if lapse(preview, database_now(db)) is not None:
         return None, "preview_deadline_exceeded"
     require_capability_enabled("responses")
     assert_live_workspace_authority(db, actor, "scientist")

@@ -19,12 +19,12 @@ from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
     ScientificPreviewAttempt,
 )
+from app.services.attempt_state import awaiting_release, database_now, lapse, within_bounds
 from app.services.scientific_admission import expire_preparations
 from app.workers.attempt_updates import bound_control_session
 from app.workers.artifact_control import (
@@ -60,11 +60,18 @@ class ResponseWatchdog:
     """Terminate and release refused or orphaned attempts with verified process identity."""
 
     def __init__(
-        self, engine: Engine, *, host: HostIdentity, now: Callable[[], datetime] = utc_now
+        self, engine: Engine, *, host: HostIdentity, now: Callable[[], datetime] | None = None
     ) -> None:
         self._engine = engine
         self._host = host
         self._now = now
+
+    def _clock(self, db: Session) -> datetime:
+        return self._now() if self._now is not None else database_now(db)
+
+    def _moment(self) -> datetime:
+        with Session(self._engine) as db:
+            return self._clock(db)
 
     def run_once(self) -> int:
         """Recover local refused, expired or unreleased work and end overdue backends."""
@@ -85,36 +92,39 @@ class ResponseWatchdog:
         try:
             with Session(self._engine) as db:
                 bound_control_session(db)
-                removed = expire_preparations(db, now=self._now())
+                removed = expire_preparations(db, now=self._clock(db))
                 db.commit()
             if removed:
                 logger.info("Expired %s preparation admissions", removed)
         except DBAPIError:
             logger.exception("Preparation expiry failed; retrying on the next pass")
 
-    def _recover_attempts(self) -> int:
-        now = self._now()
+    def _recoverable(self, model, order_by) -> list:
+        """Read the local unreleased attempts of ``model`` that are refused, lapsed or finished."""
         with Session(self._engine) as db:
+            now = self._clock(db)
+            selected = [
+                model.finished_at.is_not(None),
+                model.cancel_requested_at.is_not(None),
+                ~within_bounds(model, now),
+            ]
+            if model is not ScientificPreviewAttempt:
+                selected.append(and_(model.sql_deadline_at <= now, model.backend_pid.is_not(None)))
             attempts = db.execute(
-                select(ResponseJobAttempt)
+                select(model)
                 .where(
-                    ResponseJobAttempt.released_at.is_(None),
-                    ResponseJobAttempt.host_boot_id == self._host.boot_id,
-                    ResponseJobAttempt.pid_namespace_inode == self._host.pid_namespace_inode,
-                    or_(
-                        ResponseJobAttempt.finished_at.is_not(None),
-                        ResponseJobAttempt.cancel_requested_at.is_not(None),
-                        ResponseJobAttempt.lease_expires_at <= now,
-                        ResponseJobAttempt.wall_deadline_at <= now,
-                        and_(
-                            ResponseJobAttempt.sql_deadline_at <= now,
-                            ResponseJobAttempt.backend_pid.is_not(None),
-                        ),
-                    ),
+                    awaiting_release(model),
+                    model.host_boot_id == self._host.boot_id,
+                    model.pid_namespace_inode == self._host.pid_namespace_inode,
+                    or_(*selected),
                 )
-                .order_by(ResponseJobAttempt.claimed_at)
+                .order_by(order_by)
             ).scalars().all()
             db.expunge_all()
+        return attempts
+
+    def _recover_attempts(self) -> int:
+        attempts = self._recoverable(ResponseJobAttempt, ResponseJobAttempt.claimed_at)
         recovered = 0
         for attempt in attempts:
             if self._recover(attempt):
@@ -123,53 +133,18 @@ class ResponseWatchdog:
 
     def _recover_previews(self) -> int:
         """End and release contained previews their own supervisor can no longer finish."""
-        now = self._now()
-        with Session(self._engine) as db:
-            previews = db.execute(
-                select(ScientificPreviewAttempt)
-                .where(
-                    ScientificPreviewAttempt.released_at.is_(None),
-                    ScientificPreviewAttempt.claimed_at.is_not(None),
-                    ScientificPreviewAttempt.host_boot_id == self._host.boot_id,
-                    ScientificPreviewAttempt.pid_namespace_inode
-                    == self._host.pid_namespace_inode,
-                    or_(
-                        ScientificPreviewAttempt.finished_at.is_not(None),
-                        ScientificPreviewAttempt.cancel_requested_at.is_not(None),
-                        ScientificPreviewAttempt.deadline_at <= now,
-                    ),
-                )
-                .order_by(ScientificPreviewAttempt.created_at)
-            ).scalars().all()
-            db.expunge_all()
+        previews = self._recoverable(ScientificPreviewAttempt, ScientificPreviewAttempt.created_at)
         return sum(1 for preview in previews if self._recover_preview(preview))
 
     def _recover_artifact_attempts(self) -> int:
         """End and release materialization attempts their own supervisor can no longer finish."""
-        now = self._now()
-        model = ArtifactMaterializationAttempt
-        with Session(self._engine) as db:
-            attempts = db.execute(
-                select(model)
-                .where(
-                    model.released_at.is_(None),
-                    model.host_boot_id == self._host.boot_id,
-                    model.pid_namespace_inode == self._host.pid_namespace_inode,
-                    or_(
-                        model.finished_at.is_not(None),
-                        model.cancel_requested_at.is_not(None),
-                        model.lease_expires_at <= now,
-                        model.wall_deadline_at <= now,
-                        and_(model.sql_deadline_at <= now, model.backend_pid.is_not(None)),
-                    ),
-                )
-                .order_by(model.claimed_at)
-            ).scalars().all()
-            db.expunge_all()
+        attempts = self._recoverable(
+            ArtifactMaterializationAttempt, ArtifactMaterializationAttempt.claimed_at
+        )
         return sum(1 for attempt in attempts if self._recover_artifact(attempt))
 
     def _recover_artifact(self, attempt: ArtifactMaterializationAttempt) -> bool:
-        now = self._now()
+        now = self._moment()
         reason = self._reason(attempt, now)
         if reason is None:
             # Only the preparation deadline selected it: end the registered backend and
@@ -326,14 +301,10 @@ class ResponseWatchdog:
             return attempt.terminal_reason
         if attempt.cancel_requested_at is not None:
             return "cancelled"
-        if attempt.wall_deadline_at <= now:
-            return "deadline_exceeded"
-        if attempt.lease_expires_at <= now:
-            return "lease_expired"
-        return None
+        return lapse(attempt, now)
 
     def _recover(self, attempt: ResponseJobAttempt) -> bool:
-        now = self._now()
+        now = self._moment()
         reason = self._reason(attempt, now)
         if reason is None:
             # Only the SQL deadline selected it: end the registered backend, keep the attempt.

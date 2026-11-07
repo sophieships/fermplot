@@ -17,7 +17,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -30,6 +30,7 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
 from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
+from app.services.attempt_state import DEADLINE_EXCEEDED, LEASE_EXPIRED, database_now, lapse
 from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
@@ -73,6 +74,7 @@ class Consumer:
 
     ``heartbeat`` returns a refusal code, ``PUBLISHED`` once the attempt has finished
     published and needs no further renewal, or None while the attempt may continue.
+    ``lapse`` names the bound the database records as having run out first, if any.
     """
 
     child_module: str
@@ -81,6 +83,7 @@ class Consumer:
     descriptor: Callable[[Any], dict]
     record_child_identity: Callable[..., bool]
     heartbeat: Callable[[Engine, Any, int], str | None]
+    lapse: Callable[[Engine, Any], str | None]
     stop_backend: Callable[[Engine, Any, bool], bool]
     report_valid: Callable[[dict], bool]
     finalize: Callable[..., str | None]
@@ -301,6 +304,17 @@ class ResponseSupervisor:
 
         return poll
 
+    def _at_deadline(self, claimed: Any) -> str:
+        """Name a lapse the local deadline caught; the database says if the lease ran out first."""
+        try:
+            lapsed = self._consumer.lapse(self._engine, claimed)
+        except DBAPIError:
+            logger.exception(
+                "Lapse unread for attempt %s; recorded at its deadline", claimed.attempt_id
+            )
+            return DEADLINE_EXCEEDED
+        return LEASE_EXPIRED if lapsed == LEASE_EXPIRED else DEADLINE_EXCEEDED
+
     def _stop_backend(self, claimed: Any, *, terminate: bool) -> bool:
         try:
             return self._consumer.stop_backend(self._engine, claimed, terminate)
@@ -319,7 +333,9 @@ class ResponseSupervisor:
         backend_confirmed: bool,
     ) -> None:
         detail = None
-        if refusal is not None:
+        if refusal == DEADLINE_EXCEEDED:
+            code = self._at_deadline(claimed)
+        elif refusal is not None:
             code = refusal
         elif report is None:
             code = "internal_error"
@@ -355,15 +371,30 @@ def _attempt(engine: Engine, claimed: ClaimedAttempt) -> ResponseJobAttempt:
         return attempt
 
 
+def _attempt_at_database_time(
+    engine: Engine, claimed: ClaimedAttempt
+) -> tuple[ResponseJobAttempt, datetime]:
+    with Session(engine) as db:
+        bound_control_session(db)
+        attempt = db.execute(
+            sql_select(ResponseJobAttempt).where(ResponseJobAttempt.id == claimed.attempt_id)
+        ).scalar_one()
+        moment = database_now(db)
+        db.expunge(attempt)
+    return attempt, moment
+
+
+def _lapse(engine: Engine, claimed: ClaimedAttempt) -> str | None:
+    return lapse(*_attempt_at_database_time(engine, claimed))
+
+
 def _refusal_reason(engine: Engine, claimed: ClaimedAttempt) -> str | None:
-    attempt = _attempt(engine, claimed)
+    attempt, moment = _attempt_at_database_time(engine, claimed)
     if attempt.finished_at is not None and attempt.terminal_reason == PUBLISHED:
         return None
     if attempt.cancel_requested_at is not None:
         return "cancelled"
-    if attempt.wall_deadline_at <= datetime.now(timezone.utc):
-        return "deadline_exceeded"
-    return "lease_expired"
+    return lapse(attempt, moment) or LEASE_EXPIRED
 
 
 def _heartbeat(engine: Engine, claimed: ClaimedAttempt, _lease_seconds: int) -> str | None:
@@ -411,6 +442,7 @@ def response_consumer(storage_root: Path, max_retained_bytes: int) -> Consumer:
         },
         record_child_identity=record_child_identity,
         heartbeat=_heartbeat,
+        lapse=_lapse,
         stop_backend=_stop_backend,
         report_valid=_report_valid,
         finalize=_finalize,
