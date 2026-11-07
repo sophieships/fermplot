@@ -2,7 +2,8 @@
 
 Decision: 2026-09-05. This contract covers planned experiment creation, metadata
 and design authoring, execution binding, detail/list reads and authored activity.
-Lifecycle, reference and response features are subsequent increments.
+Lifecycle transitions, reference runs and responses have their own commands;
+responses are specified in `scientific-response-jobs.md`.
 
 New authoring requires a scientist in the selected workspace. Create accepts an
 explicit known experiment type and starts planned, with both revisions at one.
@@ -10,8 +11,8 @@ Existing experiments retain their IDs, metadata, objectives, home runs and origi
 timestamps. Known lifecycle values survive; every other stored status, including a
 literal `legacy`, becomes compatibility state `legacy` with its original value in
 `legacy_status`. Existing revisions start at zero and type is unknown. Legacy
-classification and completed/archived reopening/restoration require later dedicated
-commands; metadata PATCH refuses those states.
+classification, reopening and restoration are lifecycle transitions
+(`POST /experiments/{id}/transitions`); metadata PATCH refuses those states.
 
 Metadata edits change record_revision once when a supplied value actually changes.
 They never change context_revision or Run.data_revision. A no-op retains a receipt
