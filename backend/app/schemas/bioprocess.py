@@ -5,6 +5,7 @@ from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, Field
 
+from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.runs import FiniteFloat
@@ -47,7 +48,7 @@ class FileUploadResponse(BaseModel):
     run_id: str
     data_revision: DataRevision
     filename: str
-    status: str
+    status: UploadedFileStatus
     rows_processed: int
     columns_detected: list[str]
     time_ranges: dict[str, list[FiniteFloat]]
@@ -66,7 +67,7 @@ class FileUploadAcceptedResponse(BaseModel):
     data_source_id: str
     run_id: str
     filename: str
-    status: str
+    status: IngestionJobStatus
     job_id: str
     is_duplicate: bool = False
     interpretation: SourceInterpretationResponse

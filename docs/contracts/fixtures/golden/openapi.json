@@ -8803,8 +8803,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/IngestionJobStatus"
           }
         },
         "required": [
@@ -8896,8 +8895,7 @@
             "type": "array"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/UploadedFileStatus"
           },
           "time_ranges": {
             "additionalProperties": {
@@ -9073,8 +9071,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/IngestionJobStatus"
           }
         },
         "required": [
@@ -9241,8 +9238,7 @@
             "title": "Started At"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/IngestionJobStatus"
           },
           "step_details": {
             "additionalProperties": true,
@@ -9385,8 +9381,7 @@
             "title": "Samples Created"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/IngestionJobStatus"
           }
         },
         "required": [
@@ -9440,6 +9435,19 @@
         "title": "IngestionJobListResponse",
         "type": "object"
       },
+      "IngestionJobStatus": {
+        "description": "Lifecycle statuses of one ingestion generation.",
+        "enum": [
+          "pending",
+          "running",
+          "completed",
+          "failed",
+          "superseded",
+          "dead_letter"
+        ],
+        "title": "IngestionJobStatus",
+        "type": "string"
+      },
       "IngestionJobSummary": {
         "description": "Brief ingestion job info for list views.",
         "properties": {
@@ -9480,8 +9488,7 @@
             "type": "string"
           },
           "status": {
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/IngestionJobStatus"
           }
         },
         "required": [
@@ -26648,6 +26655,16 @@
         ],
         "title": "UploadLimits",
         "type": "object"
+      },
+      "UploadedFileStatus": {
+        "description": "Processing statuses of an uploaded file, which follow its ingestion job.",
+        "enum": [
+          "processing",
+          "completed",
+          "failed"
+        ],
+        "title": "UploadedFileStatus",
+        "type": "string"
       },
       "UserCreateRequest": {
         "additionalProperties": false,
