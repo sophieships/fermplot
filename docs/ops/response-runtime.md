@@ -120,26 +120,38 @@ report from an operator checkout ([Stuck states](retained-storage.md#stuck-state
 are its `contained_attempt` rows. Each listed attempt still holds its workspace slot, and an artifact or preview
 attempt its preparation admission. Do not edit the rows by hand.
 
-For each other PID namespace on the live boot, the report's `release_commands` names the
-host command that releases it. Run it on the Docker host, from an operator checkout with
-`DATABASE_URL` set, as root:
+For each other PID namespace on the live boot, and for each other boot, the report's
+`release_commands` names the host command that releases its attempts. Run it on the
+Docker host, from an operator checkout with `DATABASE_URL` set, as root:
 
 ```sh
 sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" \
-  make release-pid-namespace PID_NAMESPACE_INODE=N
+  make release-stranded-attempts RELEASE_ARGS='--pid-namespace-inode N'
+sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" \
+  make release-stranded-attempts RELEASE_ARGS='--host-boot-id UUID'
 ```
 
-`python -m app.workers.pid_namespace_release` refuses unless it runs as root in the host's
-own PID namespace, since only there does `/proc` show every process. It then reads every
-process's `/proc/<pid>/ns/pid` and `/proc/<pid>/mountinfo`, and refuses, naming the inode
-and each reference, while a process lives in the namespace, an `nsfs` mount bind-mounts
-`pid:[N]`, or a process cannot be read. With no reference left it finalises each
-unreleased response, preview and artifact attempt recorded under that inode on the
-current boot as `supervisor_lost`, through the watchdog's finalisers, after terminating
-any registered backend. It prints one line per released attempt. An attempt whose backend
-it could not confirm absent stays occupied and is printed as
-`retained_backend_unconfirmed`, and the command exits 1; run it again. A second run with
-nothing left releases nothing. Attempts from another boot are not touched.
+`python -m app.workers.stranded_release` takes exactly one of the two options. It refuses
+unless it runs as root in the host's own PID namespace, since only there does `/proc` show
+every process and the journal list this host's boots.
+
+- `--pid-namespace-inode N` reads every process's `/proc/<pid>/ns/pid` and
+  `/proc/<pid>/mountinfo`, and refuses, naming the inode and each reference, while a
+  process lives in the namespace, an `nsfs` mount bind-mounts `pid:[N]`, or a process
+  cannot be read. With no reference left it releases the attempts recorded under that
+  inode on the current boot.
+- `--host-boot-id UUID` reads `journalctl --list-boots` (JSON where this systemd supports
+  it, plain text otherwise) and refuses, naming the boot id and the reason, when the id is
+  the current boot, the journal cannot be read, the journal keeps no earlier boots
+  (volatile journal storage), or the journal does not list the id. An id the journal does
+  not know may be another host's, so it is never released. Otherwise it releases every
+  attempt recorded under that boot.
+
+Released attempts are unreleased response, preview and artifact attempts, finalised as
+`supervisor_lost` through the watchdog's finalisers after any registered backend is
+terminated. The command prints one line per released attempt. An attempt whose backend it
+could not confirm absent stays occupied and is printed as `retained_backend_unconfirmed`,
+and the command exits 1; run it again. A second run with nothing left releases nothing.
 
 ## Verifying containment
 
