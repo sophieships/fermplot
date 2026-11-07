@@ -1,7 +1,7 @@
 'use client';
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
+import { boundedStatusRetry } from '@/features/upload/ingestion-polling';
 import { reportsAPI, reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
 import { OpenReportExportStateSchema } from '@/lib/validation/report-exports.schema';
@@ -37,8 +37,6 @@ function isTransient(error: unknown): boolean {
   return isAPIError(error) && (error.status >= 500 || error.status === 429);
 }
 
-const MAX_FAILED_STATUS_READS = 10;
-
 const OPEN_EXPORT_STATES = OpenReportExportStateSchema.options;
 
 export function useOpenReportExport(publicationId: string) {
@@ -73,7 +71,6 @@ export function useReportExport(id: string | null) {
     },
     staleTime: 0,
     gcTime: 0,
-    retry: (failures, error) => failures < MAX_FAILED_STATUS_READS - 1 && isTransient(error),
-    retryDelay: (failures) => pollingFailureDelay(failures + 1),
+    ...boundedStatusRetry(isTransient),
   });
 }

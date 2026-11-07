@@ -1,8 +1,10 @@
-import { screen, waitFor, within } from '@testing-library/react';
-import { expect, it, vi } from 'vitest';
+import { act, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { curationAPI } from '@/lib/api/endpoints/curation';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
+import { APIError } from '@/lib/api/errors';
 import { CurationPanel } from '../curation-panel';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
@@ -22,7 +24,10 @@ vi.mock('@/lib/api/endpoints/ingestions', () => ({
 const RUN_ID = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const JOB_ID = '12121212-1212-1212-1212-121212121212';
 
-it('resumes the reversal the server holds open after a remount', async () => {
+beforeEach(() => vi.clearAllMocks());
+afterEach(() => vi.useRealTimers());
+
+function mountWithOpenReversal() {
   vi.mocked(curationAPI.listRunActions).mockResolvedValue({
     run_id: RUN_ID,
     total: 1,
@@ -44,10 +49,15 @@ it('resumes the reversal the server holds open after a remount', async () => {
     run_id: RUN_ID,
     jobs: [{ id: JOB_ID, data_source_id: 'ds-1', status: 'running', created_at: '' }],
   });
-  let finish: (job: unknown) => void = () => {};
-  vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)) as never);
   const onRunDataChanged = vi.fn();
   renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={onRunDataChanged} />);
+  return onRunDataChanged;
+}
+
+it('resumes the reversal the server holds open after a remount', async () => {
+  let finish: (job: unknown) => void = () => {};
+  vi.mocked(ingestionsAPI.get).mockReturnValue(new Promise((done) => (finish = done)) as never);
+  const onRunDataChanged = mountWithOpenReversal();
 
   expect(await screen.findByRole('status')).toHaveTextContent('Reversal in progress.');
   const reverse = screen.getByRole('button', { name: 'Reverse Remap metric' });
@@ -103,4 +113,34 @@ it('marks an applied action that its last reprocess orphaned and lets it be reve
   expect(within(orphanedRow).getByText('Completed')).toBeInTheDocument();
   expect(within(orphanedRow).getByText('Orphaned')).toBeInTheDocument();
   expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
+});
+
+it('stops reading reversal status after ten failed reads, keeps reversing locked, and retries on request', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.mocked(ingestionsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable'));
+  mountWithOpenReversal();
+  const reverse = await screen.findByRole('button', { name: 'Reverse Remap metric' });
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600_000);
+  });
+
+  expect(ingestionsAPI.get).toHaveBeenCalledTimes(10);
+  expect(screen.getByRole('alert')).toHaveTextContent('Reversal status could not be read.');
+  expect(reverse).toBeDisabled();
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(600_000);
+  });
+  expect(ingestionsAPI.get).toHaveBeenCalledTimes(10);
+
+  vi.mocked(ingestionsAPI.get).mockResolvedValue({
+    id: JOB_ID,
+    status: 'completed',
+    result: { data_revision: '9' },
+  } as never);
+  await userEvent
+    .setup({ advanceTimers: vi.advanceTimersByTime })
+    .click(screen.getByRole('button', { name: 'Retry status' }));
+  expect(await screen.findByText('Curation action reversed.')).toBeInTheDocument();
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+  expect(reverse).toBeEnabled();
 });
