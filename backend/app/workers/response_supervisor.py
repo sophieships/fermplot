@@ -27,11 +27,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import utc_now
+from app.core.clock import database_now, utc_now
 from app.core.response_job_status import ResponseFailureCode
 from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
-from app.services.attempt_state import DEADLINE_EXCEEDED, LEASE_EXPIRED, database_now, lapse
+from app.services.attempt_state import DEADLINE_EXCEEDED, LEASE_EXPIRED, lapse
 from app.workers.attempt_updates import bound_control_session
 from app.workers.child_process import FramedReader, ensure_child_exit
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks

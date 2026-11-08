@@ -8,12 +8,12 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
+from app.core.clock import transaction_now
 from app.core.digests import sha256_hex, short_fingerprint
 from app.core.authorization import workspace_not_found
 from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
-    database_now,
     delegated_credential_is_live,
     delegated_credential_live,
     issue_secret,
@@ -175,7 +175,7 @@ def create_credential(
         text("SELECT pg_advisory_xact_lock(:key)"),
         {"key": advisory_lock_key(workspace_id, actor.id, ISSUANCE_LOCK)},
     )
-    now = database_now(db)
+    now = transaction_now(db)
     active = (
         db.query(DelegatedCredential)
         .filter(
@@ -240,7 +240,7 @@ def _revoke_locked(
     reason: CredentialRevocationReason,
 ) -> None:
     before = audit_snapshot(summarize(db, credential))
-    credential.revoked_at = database_now(db)
+    credential.revoked_at = transaction_now(db)
     credential.revoked_reason = reason
     db.flush()
     log_event(

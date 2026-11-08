@@ -9,7 +9,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import utc_now
+from app.core.clock import database_now, utc_now
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
@@ -33,7 +33,7 @@ from app.schemas.response_preview import (
     ResponsePreviewRequest,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
-from app.services.attempt_state import database_now, lapse
+from app.services.attempt_state import lapse
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields

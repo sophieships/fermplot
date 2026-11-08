@@ -26,7 +26,8 @@ from app.models.domain import (
     ResponseJobAttempt,
     ScientificPreviewAttempt,
 )
-from app.services.attempt_state import awaiting_release, database_now, lapse, within_bounds
+from app.core.clock import database_now
+from app.services.attempt_state import awaiting_release, lapse, within_bounds
 from app.services.scientific_admission import expire_preparations
 from app.workers.attempt_updates import bound_control_session
 from app.workers.artifact_control import (
