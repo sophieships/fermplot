@@ -7,10 +7,11 @@ from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
-from sqlalchemy import ColumnElement, and_, func, text
+from sqlalchemy import ColumnElement, and_, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
+from app.core.clock import database_clock
 from app.core.digests import sha256_hex
 from app.core.env import env_int
 from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
@@ -100,13 +101,12 @@ def delegated_credential_live() -> ColumnElement[bool]:
 
     A credential is live until it is revoked or its expiry passes. Losing the authority it
     borrows revokes it, so an unrevoked row is also one whose holder and workspace still
-    stand behind it. ``statement_timestamp()`` rather than ``now()``: a command checks its
-    credential again just before it commits, and a delegation that lapsed while the command
-    ran must fail that check, which the transaction's start instant never would.
+    stand behind it. A command checks its credential again just before it commits, and a
+    delegation that lapsed while the command ran fails that check.
     """
     return and_(
         DelegatedCredential.revoked_at.is_(None),
-        DelegatedCredential.expires_at > func.statement_timestamp(),
+        DelegatedCredential.expires_at > database_clock(),
     )
 
 
