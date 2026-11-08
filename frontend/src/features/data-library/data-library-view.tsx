@@ -90,7 +90,7 @@ function DataLibraryContent(): React.ReactElement {
   const page = pageFromQuery(searchParams);
   const offset = (page - 1) * INGESTION_PAGE_SIZE;
 
-  const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({ offset });
+  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({ offset });
   const jobs = data?.jobs ?? [];
   const total = data?.total ?? 0;
 
@@ -191,7 +191,7 @@ function DataLibraryContent(): React.ReactElement {
         </CardHeader>
         <CardContent className="space-y-3">
           {isError && (
-            <StatusUnavailable error={error} retry={() => void refetch()} fetching={isFetching} />
+            <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
           )}
           {sources}
         </CardContent>

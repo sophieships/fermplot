@@ -1,8 +1,9 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useMemo } from 'react';
+import { useCallback, useEffect, useMemo } from 'react';
 import {
+  MAX_FAILED_STATUS_READS,
   pollingFailureDelay,
   TERMINAL_JOB_STATUSES,
 } from '@/features/upload/ingestion-polling';
@@ -48,8 +49,10 @@ export function useIngestionJobs({
         return data;
       } catch (error) {
         if (!signal.aborted) {
-          cadence.paused = isAccessRefusal(error);
-          cadence.delay = pollingFailureDelay(++cadence.failures);
+          cadence.failures += 1;
+          cadence.paused =
+            isAccessRefusal(error) || cadence.failures >= MAX_FAILED_STATUS_READS;
+          cadence.delay = pollingFailureDelay(cadence.failures);
         }
         throw error;
       }
@@ -89,5 +92,11 @@ export function useIngestionJobs({
     };
   }, [cadence, refetch]);
 
-  return query;
+  const retry = useCallback(() => {
+    cadence.failures = 0;
+    cadence.paused = false;
+    void refetch();
+  }, [cadence, refetch]);
+
+  return { ...query, retry };
 }

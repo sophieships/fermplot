@@ -1,8 +1,9 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { APIError } from '@/lib/api/errors';
 import type { IngestionJobListItem } from '@/lib/validation/ingestion.schema';
 import DataLibraryView from '../data-library-view';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -67,6 +68,11 @@ describe('DataLibraryView', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     navigation.pathname = '/data-library';
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
   });
 
   it('names the page and reaches the metric library, instead of promising a feature', async () => {
@@ -136,6 +142,38 @@ describe('DataLibraryView', () => {
 
     expect(await screen.findByText('Status unavailable')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Retry status' })).toBeInTheDocument();
+  });
+
+  it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
+    vi.useFakeTimers();
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    listIngestions
+      .mockResolvedValueOnce(listing([job({ status: 'running' })]))
+      .mockRejectedValue(new APIError(503, 'Unavailable'));
+    renderView();
+    await act(async () => vi.advanceTimersByTimeAsync(600000));
+    expect(listIngestions).toHaveBeenCalledTimes(11);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(3600000);
+    });
+    expect(listIngestions).toHaveBeenCalledTimes(11);
+
+    let finishRead: (value: ReturnType<typeof listing>) => void = () => undefined;
+    listIngestions.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(listIngestions).toHaveBeenCalledTimes(12);
+    expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
+    await act(async () => {
+      finishRead(listing([job()]));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByText('1,204 rows')).toBeInTheDocument();
+    expect(screen.queryByText('Status unavailable')).not.toBeInTheDocument();
   });
 
   describe('paging the listing', () => {
