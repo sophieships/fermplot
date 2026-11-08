@@ -5,6 +5,7 @@ import json
 import os
 import subprocess
 import sys
+from dataclasses import replace
 from datetime import datetime, timedelta
 from pathlib import Path
 from types import SimpleNamespace
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.core import clock
 from app.models.domain import ResponseJobAttempt
+from app.services import response_preview
 from app.workers import preview_supervisor, response_supervisor
 from tests.preview_fixtures import _admit
 from tests.preview_fixtures import previewable as previewable
@@ -24,7 +26,6 @@ pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 AHEAD = timedelta(hours=1)
 WALL_SECONDS = 180
-PREVIEW_SECONDS = 10
 
 _CHILD = """
 import datetime as _dt
@@ -141,6 +142,8 @@ def test_a_response_attempt_runs_for_the_database_remaining_time(
 def test_a_preview_runs_for_the_database_remaining_time(
     previewable, monkeypatch, tmp_path, child_skew
 ):
+    budget = replace(response_preview._POLICY, wall_deadline_seconds=WALL_SECONDS)
+    monkeypatch.setattr(response_preview, "_POLICY", budget)
     _admit(previewable)
     monkeypatch.setattr(preview_supervisor, "process_start_ticks", lambda _pid: 1)
     supervisor = preview_supervisor.PreviewSupervisor(
@@ -158,5 +161,5 @@ def test_a_preview_runs_for_the_database_remaining_time(
         report='PreviewChildFailure(code="preview_cancelled")',
         report_import="from app.schemas.response_preview import PreviewChildFailure",
     )
-    assert PREVIEW_SECONDS - 5 < times["deadline"] <= PREVIEW_SECONDS
-    assert PREVIEW_SECONDS - 5 < times["timer"] <= PREVIEW_SECONDS
+    assert WALL_SECONDS - 30 < times["deadline"] <= WALL_SECONDS
+    assert WALL_SECONDS - 30 < times["timer"] <= WALL_SECONDS
