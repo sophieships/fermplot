@@ -4,9 +4,17 @@
 **Decision:** `docs/adr/0010-declared-state-machines.md`
 
 This inventory places every machine in
-`docs/evidence/2026-11-06-implicit-state-machines.md`: declared, enforced by a
-hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are
-named by number in `backend/alembic/versions/`.
+`docs/evidence/2026-11-06-implicit-state-machines.md`, and the eight a census at
+`02898cbd7` (2026-11-07) found beyond it: declared, enforced by a hand-written guard, or
+left implicit. Paths are relative to `backend/app/`; migrations are named by number in
+`backend/alembic/versions/`.
+
+The evidence's 47 are 5 declared, 19 enforced by a hand-written guard and 23 left
+implicit (12 backend, and 11 frontend in "Frontend state rules"); the census's eight are
+2 enforced by a hand-written guard and 6 left implicit, 55 in all. The analysis run row is
+not a machine, and states computed on read (artifact data, definition and render state,
+report source and pin state, board citation state, prepared refresh status, screening
+plate cells, readiness status) have no stored moves and are not placed.
 
 ## Declared
 
@@ -35,6 +43,8 @@ A machine with neither is under "Left implicit".
 |---|---|---|
 | Contained attempt (response) | `fermplot_guard_response_job_attempt` (0023) | changed identity or child, a lease or heartbeat moved back, cancellation or exit proof rewritten, a finished attempt changed, any edit after release |
 | Preview attempt | `fermplot_guard_scientific_preview_attempt` (0026, 0027) | changed identity, a finished preview changed, any edit after release |
+| Preview payload delivery | `fermplot_guard_scientific_preview_attempt` (0027) | a payload written back onto a finished preview, any edit of a released preview but clearing its payload and size; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
+| Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
 | Materialization request and attempt | `fermplot_guard_artifact_request` (0029), `fermplot_guard_artifact_attempt` (0029, 0063) | a delete, changed identity, an edited terminal request, a control revision that does not advance, cancellation rewritten, a fixed child changed, a lease moved back |
 | Report export request and attempt | `fermplot_guard_report_export_request`, `fermplot_guard_report_export_attempt` (0034) | a delete, changed identity or child, an edited terminal request, a control revision that does not advance, exit proof rewritten, a finished attempt changed, any edit after release; export files are immutable |
 | Storage reservation | `guard_scientific_reservation`, `check_retained_reservations` (0022) | a delete, changed identity, remaining bytes that grow, any change once it leaves `active`, accounting that differs from the volume's |
@@ -60,6 +70,12 @@ A machine with neither is under "Left implicit".
 | Workspace | vocabulary CHECK | no API changes its state | none |
 | Membership, user account, initiating authority | application code | the auth spec owns them; a member can still be added to an archived workspace | #1372 |
 | Metric mapping | pairing CHECK (0056) | its state is the pairing of `unit_resolution` and `unit_id` | none |
+| Metric mapping kept by reprocess | application code: `KEPT_MAPPING` (`services/ingestion_pipeline.py`); `resolution_method` has no CHECK | one predicate, confirmed or `manual`, read only by reprocess; edits and snapshot restores set the method (`docs/contracts/metric-identity.md`, "Metric and unit edits are always manual (2026-11-07)") | none |
+| Metric review and active flags | application code: `POST /metrics/{code}/review` and `DELETE /metrics/{code}` (`api/endpoints/metrics.py`) | each flag moves one way, in one platform command that records a metric revision; the read path does not consult them (`docs/contracts/metric-identity.md`, "Read-path uniqueness amendment (2026-09-02)") | none |
+| Scientific unit review | application code: `apply_readiness_batch` (`services/scientific_readiness.py`) writes `metadata.scientific_unit_review` | a pinned decision, not a lifecycle: it counts only while its pins match the row (`docs/contracts/scientific-unit-evidence.md`), and its one writer is an operator apply under the run lock and revision | none |
+| Report export worker registration | identity CHECK (0034) | a heartbeat registry: admission reads freshness from `heartbeat_at` (`compatible_worker_present`, `services/report_exports.py`), a stale row admits nothing, and `make stuck-states` lists a queued export no fresh worker serves | none |
+| Session token rotation | the session row lock in `rotate_session` (`services/sessions.py`); nothing in the database | a timestamp machine (rule 1): `current_token_id`, `previous_token_id` and `last_rotated_at` within `ROTATION_GRACE`, written only by `rotate_session` | none |
+| Service principal | application code: `_resolve_service_principal` (`core/auth.py`) and `_lock_live_credential` (`core/authorization.py`) refuse an inactive one | nothing in the app inserts a row or writes `is_active`, so deactivation has no owner | #1932 |
 | Retired definitions | application code | writers retire and restore inside one batch to swap names under partial indexes (`services/experiment_design.py`) | none |
 | MCP drafts | nothing; the adapter keeps them in memory (`mcp/journal.py`) | not stored; the server's receipt is the durable record | none |
 | Frontend state rules | a test pins each to the snapshot | ADR-0010, "Frontend vocabularies and job polling" | none |
