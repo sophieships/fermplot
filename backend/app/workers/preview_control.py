@@ -14,10 +14,10 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
+from app.core.clock import database_now, utc_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
-from app.services.attempt_state import database_now, lapse, live
+from app.services.attempt_state import lapse, live
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_admission import finish_admission
 from app.workers.attempt_updates import (

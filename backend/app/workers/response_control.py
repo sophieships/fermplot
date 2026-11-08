@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import utc_now
+from app.core.clock import database_now, utc_now
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.response_job_status import (
@@ -37,7 +37,7 @@ from app.models.domain import (
     TargetType,
 )
 from app.schemas.auth import Principal
-from app.services.attempt_state import database_now, lapse, live
+from app.services.attempt_state import lapse, live
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.experiment_responses import latest_spec_version
