@@ -6,9 +6,8 @@ from time import sleep
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import ResponseJob, User
+from app.models.domain import ResponseJob, SessionRevocationReason, User
 from app.services.sessions import (
-    REASON_LOGOUT,
     revoke_session,
     rotate_session,
     session_from_refresh_cookie,
@@ -62,7 +61,7 @@ def test_a_job_whose_session_signed_out_before_publication_is_refused(history_fi
     _admit(fixture)
     with Session(fixture.engine) as db:
         assert revoke_session(
-            db, fixture.actor.session_id, user_id=fixture.actor.id, reason=REASON_LOGOUT
+            db, fixture.actor.session_id, user_id=fixture.actor.id, reason=SessionRevocationReason.LOGOUT
         )
         db.commit()
 

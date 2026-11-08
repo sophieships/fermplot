@@ -11,9 +11,8 @@ from sqlalchemy import text
 from app.core.auth import ROTATION_GRACE, session_is_live
 from app.core.tokens import TokenType, decode_token, refresh_ttl, session_ttl
 from app.db.database import SessionLocal
+from app.models.domain import SessionRevocationReason
 from app.services.sessions import (
-    REASON_DEACTIVATED,
-    REASON_LOGOUT,
     purge_dead_sessions,
     revoke_all_sessions_for_user,
     revoke_session,
@@ -51,12 +50,12 @@ def _set_on_database_clock(db, family_id, column: str, ago: timedelta) -> None:
 
 def test_a_deactivation_after_a_sign_out_keeps_the_sign_out_reason(requires_postgres):
     user_id = account()
-    signed_out = commit_session(user_id, revoked_reason=REASON_LOGOUT)
+    signed_out = commit_session(user_id, revoked_reason=SessionRevocationReason.LOGOUT)
     live = commit_session(user_id)
 
-    assert _revoke_all(user_id, REASON_DEACTIVATED) == 1
+    assert _revoke_all(user_id, SessionRevocationReason.DEACTIVATED) == 1
 
-    assert session_reasons(user_id) == {signed_out: REASON_LOGOUT, live: REASON_DEACTIVATED}
+    assert session_reasons(user_id) == {signed_out: SessionRevocationReason.LOGOUT, live: SessionRevocationReason.DEACTIVATED}
 
 
 def test_a_deactivation_racing_a_sign_out_keeps_the_sign_out_reason(requires_postgres):
@@ -64,13 +63,13 @@ def test_a_deactivation_racing_a_sign_out_keeps_the_sign_out_reason(requires_pos
     family_id = commit_session(user_id)
 
     with SessionLocal() as signing_out, ThreadPoolExecutor(max_workers=1) as pool:
-        assert revoke_session(signing_out, family_id, user_id=user_id, reason=REASON_LOGOUT)
-        deactivating = pool.submit(_revoke_all, user_id, REASON_DEACTIVATED)
+        assert revoke_session(signing_out, family_id, user_id=user_id, reason=SessionRevocationReason.LOGOUT)
+        deactivating = pool.submit(_revoke_all, user_id, SessionRevocationReason.DEACTIVATED)
         wait_for_blocked_session(signing_out)
         signing_out.commit()
         assert deactivating.result(timeout=15) == 0
 
-    assert session_reasons(user_id) == {family_id: REASON_LOGOUT}
+    assert session_reasons(user_id) == {family_id: SessionRevocationReason.LOGOUT}
 
 
 @pytest.mark.parametrize(

@@ -392,3 +392,12 @@ The instant is the statement's, not the transaction's `now()`, so the final chec
 a delegation that expired while its command ran: the command answers
 `401 credential_revoked` and commits nothing. Issuance and revocation still stamp the
 transaction's `now()`.
+
+## Closed revocation reasons (2026-11-07)
+
+`delegated_credentials.revoked_reason` is one of `CredentialRevocationReason`
+(`app/models/delegation.py`), and a CHECK refuses any other value: `revoked_by_holder`,
+`revoked_by_workspace_admin`, `revoked_by_platform_admin`, `membership_revoked`,
+`user_deactivated`, `workspace_archived` and `workspace_quarantined`. No writer records
+`workspace_quarantined`; revision `revoke_suspended_20261106_01` did, and the rows it
+wrote stay valid.

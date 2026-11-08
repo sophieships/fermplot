@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 from app.api.endpoints import auth, auth_recovery
 from app.core.auth import ROTATION_GRACE
 from app.core.passwords import verify_password
-from app.models.domain import User, UserSession
+from app.models.domain import SessionRevocationReason, User, UserSession
 from app.schemas.auth_credentials import LoginRequest
 from app.schemas.access_requests import AcceptInviteRequest
 from app.schemas.password_reset import PasswordResetRequest
@@ -74,7 +74,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
         with Session(auth_engine) as db:
             replacement_pid.put(db.connection().connection.driver_connection.info.backend_pid)
             users.update_user(db, user_id, password=NEW_PASSWORD)
-            sessions.revoke_all_sessions_for_user(db, user_id, reason=sessions.REASON_PASSWORD_CHANGED)
+            sessions.revoke_all_sessions_for_user(db, user_id, reason=SessionRevocationReason.PASSWORD_CHANGED)
             db.commit()
 
     with ThreadPoolExecutor(max_workers=2) as pool:
@@ -95,7 +95,7 @@ def test_login_password_replacement_fence(auth_engine, monkeypatch, replacement_
         assert verify_password(NEW_PASSWORD, db.get(User, user_id).password_hash)
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == (0 if replacement_first else 1)
-        assert all(family.revoked_reason == sessions.REASON_PASSWORD_CHANGED for family in families)
+        assert all(family.revoked_reason == SessionRevocationReason.PASSWORD_CHANGED for family in families)
 
 
 def _wait_for_database_lock(engine, pid):
@@ -149,7 +149,7 @@ def test_recovery_link_has_one_winner(auth_engine, kind, http_request):
         assert verify_password(f"{NEW_PASSWORD}-{winners[0]}", db.get(User, user_id).password_hash)
         families = db.query(UserSession).filter(UserSession.user_id == user_id).all()
         assert len(families) == 2
-        assert db.get(UserSession, old_family_id).revoked_reason == sessions.REASON_PASSWORD_CHANGED
+        assert db.get(UserSession, old_family_id).revoked_reason == SessionRevocationReason.PASSWORD_CHANGED
         assert sum(family.revoked_at is None for family in families) == 1
 
 
@@ -201,7 +201,7 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
             sessions.rotate_session(db, successors[0])
         db.commit()
     with Session(auth_engine) as db:
-        assert db.get(UserSession, family_id).revoked_reason == sessions.REASON_REUSE
+        assert db.get(UserSession, family_id).revoked_reason == SessionRevocationReason.REUSE_DETECTED
 
 
 def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_engine):
@@ -230,7 +230,7 @@ def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_e
                     users.update_user(contender, user.id, is_active=False)
                 except users.LastPlatformAdminError:
                     return None
-                sessions.revoke_all_sessions_for_user(contender, user_id, reason=sessions.REASON_DEACTIVATED)
+                sessions.revoke_all_sessions_for_user(contender, user_id, reason=SessionRevocationReason.DEACTIVATED)
                 contender.commit()
                 return user_id
 
@@ -248,4 +248,4 @@ def test_concurrent_admin_deactivation_preserves_a_password_capable_admin(auth_e
             user = db.get(User, user_id)
             assert user.is_active is (user_id not in deactivated)
             family = db.query(UserSession).filter(UserSession.user_id == user_id).one()
-            assert (family.revoked_reason == sessions.REASON_DEACTIVATED) is (user_id in deactivated)
+            assert (family.revoked_reason == SessionRevocationReason.DEACTIVATED) is (user_id in deactivated)

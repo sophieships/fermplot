@@ -22,10 +22,16 @@ from app.core.demo_access import (
     demo_workspace_slug,
 )
 from app.core.emails import normalize_email
-from app.models.domain import Role, User, Workspace
+from app.models.domain import (
+    CredentialRevocationReason,
+    Role,
+    SessionRevocationReason,
+    User,
+    Workspace,
+)
 from app.services.audit_context import AuditContext
-from app.services.delegated_credentials import USER_DEACTIVATED, revoke_ended_credentials
-from app.services.sessions import REASON_DEACTIVATED, revoke_all_sessions_for_user
+from app.services.delegated_credentials import revoke_ended_credentials
+from app.services.sessions import revoke_all_sessions_for_user
 from app.services.users import assign_recorded_membership, lock_user
 
 DEMO_DISPLAY_NAME = "Demo visitor"
@@ -121,11 +127,11 @@ def deactivate_demo_user(db: Session, *, email: str) -> int:
     if user is None:
         raise DemoUserError(f"No account holds {normalized}.")
     user.is_active = False
-    revoked = revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+    revoked = revoke_all_sessions_for_user(db, user.id, reason=SessionRevocationReason.DEACTIVATED)
     revoke_ended_credentials(
         db,
         audit=AuditContext(actor_name=DEACTIVATION_ACTOR, source="system"),
-        reason=USER_DEACTIVATED,
+        reason=CredentialRevocationReason.USER_DEACTIVATED,
         user_id=user.id,
     )
     db.commit()

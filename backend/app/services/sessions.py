@@ -32,19 +32,12 @@ from app.core.tokens import (
     decode_token,
     issue_refresh_token,
 )
-from app.models.domain import User, UserSession
+from app.models.domain import SessionRevocationReason, User, UserSession
 
 logger = logging.getLogger(__name__)
 
 MAX_USER_AGENT_LENGTH = 255
 MAX_IP_LENGTH = 45
-
-REASON_LOGOUT = "logout"
-REASON_REUSE = "reuse_detected"
-REASON_PASSWORD_CHANGED = "password_changed"
-REASON_DEACTIVATED = "deactivated"
-REASON_LIFETIME_EXCEEDED = "lifetime_exceeded"
-REASON_DEMO_UNSAFE = "demo_unsafe"
 
 
 class SessionError(Exception):
@@ -176,7 +169,7 @@ def rotate_session(
         raise SessionExpiredError(f"Session {session.id} outlived its refresh window")
     if over_cap:
         session.revoked_at = database_clock()
-        session.revoked_reason = REASON_LIFETIME_EXCEEDED
+        session.revoked_reason = SessionRevocationReason.LIFETIME_EXCEEDED
         db.flush()
         raise SessionLifetimeExceededError(
             f"Session {session.id} is older than its {max_age} cap; revoked"
@@ -193,7 +186,7 @@ def rotate_session(
         return _sign_current(session)
     if session.current_token_id != claims.token_id:
         session.revoked_at = database_clock()
-        session.revoked_reason = REASON_REUSE
+        session.revoked_reason = SessionRevocationReason.REUSE_DETECTED
         db.flush()
         logger.warning(
             "Refresh token reuse detected for user %s: session %s revoked",
@@ -208,7 +201,9 @@ def rotate_session(
     return token
 
 
-def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str) -> bool:
+def revoke_session(
+    db: Session, session_id: UUID, *, user_id: UUID, reason: SessionRevocationReason
+) -> bool:
     """Revoke one live family belonging to ``user_id``; return whether anything was revoked."""
     session = _load_session(db, session_id)
     if session is None or session.user_id != user_id or session.revoked_at is not None:
@@ -219,7 +214,9 @@ def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str)
     return True
 
 
-def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> int:
+def revoke_all_sessions_for_user(
+    db: Session, user_id: UUID, *, reason: SessionRevocationReason
+) -> int:
     """Revoke every live family an account holds and return how many were revoked.
 
     A family revoked already keeps its first reason, even when that revocation commits

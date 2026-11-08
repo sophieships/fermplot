@@ -46,12 +46,10 @@ from app.core.passwords import (
 from app.core.rate_limit import AUTH_LIMIT, LOGIN_LIMIT, _get_client_ip, limiter
 from app.core.tokens import InvalidToken, TokenType, decode_token
 from app.db.database import get_db
-from app.models.domain import User
+from app.models.domain import SessionRevocationReason, User
 from app.schemas.auth import DemoAvailability, Principal
 from app.schemas.auth_credentials import LoginRequest
 from app.services.sessions import (
-    REASON_DEMO_UNSAFE,
-    REASON_LOGOUT,
     SessionError,
     SessionLifetimeExceededError,
     SessionReuseError,
@@ -183,7 +181,7 @@ def logout(request: Request, db: Session = Depends(get_db)) -> Response:
             revoked = run_credential_command(
                 db,
                 lambda: revoke_session(
-                    db, session_id, user_id=claims.subject, reason=REASON_LOGOUT
+                    db, session_id, user_id=claims.subject, reason=SessionRevocationReason.LOGOUT
                 ),
             )
         except (AuthServiceBusy, HTTPException) as exc:
@@ -244,7 +242,9 @@ def refresh_session(
         if is_demo_address(user.email):
             problem = demo_account_problem(db, user)
             if problem is not None:
-                revoke_all_sessions_for_user(db, user.id, reason=REASON_DEMO_UNSAFE)
+                revoke_all_sessions_for_user(
+                    db, user.id, reason=SessionRevocationReason.DEMO_UNSAFE
+                )
                 raise CommittedRefusal(problem)
             max_age = demo_session_lifetime()
         try:

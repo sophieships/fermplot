@@ -17,7 +17,7 @@ from app.core.authorization import require_platform_admin
 from app.core.demo_access import is_demo_address
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import User
+from app.models.domain import CredentialRevocationReason, SessionRevocationReason, User
 from app.kernel.wire import NO_STORE
 from app.schemas.access_requests import InviteIssued
 from app.schemas.delegated_credentials import DelegatedCredentialSummary
@@ -32,16 +32,11 @@ from app.services.identity_audit import (
     user_snapshot,
 )
 from app.services.delegated_credentials import (
-    MEMBERSHIP_REVOKED,
-    REVOKED_BY_PLATFORM_ADMIN,
-    USER_DEACTIVATED,
     revoke_credential,
     revoke_ended_credentials,
     summarize,
 )
 from app.services.sessions import (
-    REASON_DEACTIVATED,
-    REASON_PASSWORD_CHANGED,
     revoke_all_sessions_for_user,
 )
 from app.schemas.users import (
@@ -231,11 +226,15 @@ def update_user_account(
         # A new password must not leave an old session renewable, and a deactivated account's
         # refresh tokens have nothing left to renew.
         if payload.password is not None:
-            revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+            revoke_all_sessions_for_user(
+                db, user.id, reason=SessionRevocationReason.PASSWORD_CHANGED
+            )
         elif payload.is_active is False:
-            revoke_all_sessions_for_user(db, user.id, reason=REASON_DEACTIVATED)
+            revoke_all_sessions_for_user(db, user.id, reason=SessionRevocationReason.DEACTIVATED)
         if payload.is_active is False:
-            revoke_ended_credentials(db, audit=ctx, reason=USER_DEACTIVATED, user_id=user.id)
+            revoke_ended_credentials(
+                db, audit=ctx, reason=CredentialRevocationReason.USER_DEACTIVATED, user_id=user.id
+            )
         return _read(db, user)
 
     updated = _run_identity_command(db, principal, stage)
@@ -343,7 +342,11 @@ def revoke_user_membership(
     def stage(deadline: float) -> UserRead:
         user = lock_existing_user(db, user_id)
         revoke_ended_credentials(
-            db, audit=ctx, reason=MEMBERSHIP_REVOKED, user_id=user.id, workspace_id=workspace_id
+            db,
+            audit=ctx,
+            reason=CredentialRevocationReason.MEMBERSHIP_REVOKED,
+            user_id=user.id,
+            workspace_id=workspace_id,
         )
         if revoke_membership(db, user, workspace_id=workspace_id):
             record_membership_changed(
@@ -393,7 +396,7 @@ def revoke_user_api_token(
             db,
             audit=ctx,
             credential_id=token_id,
-            reason=REVOKED_BY_PLATFORM_ADMIN,
+            reason=CredentialRevocationReason.REVOKED_BY_PLATFORM_ADMIN,
             holder_id=user_id,
         )
         return summarize(db, credential)

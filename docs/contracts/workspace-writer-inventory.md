@@ -1286,3 +1286,11 @@ at 0 or more, and the trigger `users_guard_link_generations` refuses an update t
 lowers either with SQLSTATE `23514`. Revision `link_forward_20261107_01` started each
 account's reset generation at its link generation, so every reset link live before it
 stayed live.
+
+## Closed session revocation reasons (2026-11-07)
+
+`user_sessions.revoked_reason` is one of `SessionRevocationReason`
+(`app/models/core.py`), and a CHECK refuses any other value: `logout`, `reuse_detected`,
+`password_changed`, `deactivated`, `lifetime_exceeded`, `demo_unsafe` and `unrecorded`.
+No writer records `unrecorded`; revision `session_revocation_20261107_01` set it on a
+revoked family that had no reason.
