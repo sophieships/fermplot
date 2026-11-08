@@ -11,6 +11,7 @@ import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import { AuthProvider, useCurrentUser } from '@/providers/auth-provider';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
+import { principalFixture } from '@/__tests__/fixtures/principal';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { me: vi.fn(), logout: vi.fn(), login: vi.fn(), demoAvailability: vi.fn() },
@@ -23,19 +24,12 @@ const other: WorkspaceAccess = { id: '00000000-0000-0000-0000-000000000101', slu
 const third: WorkspaceAccess = { id: '00000000-0000-0000-0000-000000000102', slug: 'third', name: 'Third Lab', role: 'viewer' };
 
 function principal(workspaces: WorkspaceAccess[], active: WorkspaceAccess | null): Principal {
-  return {
-    id: '00000000-0000-0000-0000-000000000202',
-    display_name: 'Ada',
-    principal_type: 'user',
+  return principalFixture({
     roles: ['admin'],
-    email: 'ada@example.com',
-    platform_roles: [],
     workspaces,
     active_workspace: active,
-    demo: false,
-    example_workspace_id: null,
     context_required: workspaces.length > 1 && active === null,
-  };
+  });
 }
 
 const lostWorkspaceRequests = vi.fn();
