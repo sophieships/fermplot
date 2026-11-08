@@ -20,6 +20,7 @@ from app.core.emails import normalize_email
 from app.core.passwords import PasswordPolicyError, hash_password
 from app.models.domain import Role, User, UserRole, Workspace
 from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_platform_role_granted, record_user_created
 from app.services.users import assign_recorded_membership
 
 ADMIN_ROLE_NAME = "admin"
@@ -148,6 +149,17 @@ def bootstrap_admin(
     if platform_grant is None:
         db.add(UserRole(user_id=user.id, role_id=role.id))
         changes.append("platform admin role")
+        if created_user:
+            record_user_created(
+                db,
+                AUDIT,
+                user,
+                platform_roles=[ADMIN_ROLE_NAME],
+                via="bootstrap_admin",
+                strict=True,
+            )
+        else:
+            record_platform_role_granted(db, AUDIT, user, role=ADMIN_ROLE_NAME, strict=True)
 
     if assign_recorded_membership(
         db, AUDIT, user, workspace_id=workspace.id, role_name=ADMIN_ROLE_NAME

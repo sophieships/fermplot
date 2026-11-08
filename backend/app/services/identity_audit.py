@@ -137,6 +137,26 @@ def record_membership_changed(
     )
 
 
+def record_platform_role_granted(
+    db: Session,
+    ctx: AuditContext,
+    user: User,
+    *,
+    role: str,
+    strict: bool | None = None,
+) -> None:
+    """Record a platform role granted to an account that already existed."""
+    log_event(
+        db,
+        ctx=ctx,
+        action=AuditAction.UPDATE,
+        target_type=TargetType.USER,
+        target_id=str(user.id),
+        after={"event": "platform_role_granted", "role": role},
+        strict=strict,
+    )
+
+
 def record_access_request_decided(
     db: Session,
     ctx: AuditContext,

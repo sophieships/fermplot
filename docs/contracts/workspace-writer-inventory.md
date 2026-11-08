@@ -1254,12 +1254,18 @@ that rolls back keeps no row.
 
 A corpus replacement records each account's move as `membership_revoked` in the retired
 workspace, then `membership_assigned` with the same role in its replacement. A
-service-principal membership it moves is not recorded: the audit target is the account,
-and no API command writes service-principal memberships.
+service-principal membership it moves is excluded and not recorded, because `TargetType`
+has no service-principal member to name it by.
 
 These commands run with no principal, so they do not use `run_platform_command` or
 `execute_platform_command`, which re-check a live platform-admin credential. The
 development seed (`app/db/seeds/runner.py`), which refuses outside `ENV=development`,
-writes its persona memberships without audit. This replaces the 2026-09-02 correction's
-statement that `app/db/bootstrap_admin.py` writes no audit row, for its membership only;
-its account and platform role grant are still unrecorded.
+writes its persona memberships without audit.
+
+`app/db/bootstrap_admin.py` also records the account it creates with the row
+`POST /api/users` writes (`record_user_created`, `via` `bootstrap_admin`, with its
+`admin` platform role), and an `admin` grant to an account that already existed, under
+`--force-add`, as a `user` update with `event` `platform_role_granted`. No API command
+grants a platform role to an existing account, so that event is new. A re-run that grants
+nothing records nothing. This replaces the 2026-09-02 correction's statement that
+`app/db/bootstrap_admin.py` writes no audit row.
