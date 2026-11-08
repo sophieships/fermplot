@@ -2,6 +2,10 @@ import { z } from 'zod';
 import { CountSchema, UuidSchema } from './common.schema';
 
 const AccessRequestStatusSchema = z.enum(['pending', 'approved', 'declined']);
+export const AccessRequestStatusFilterSchema = z.enum([
+  ...AccessRequestStatusSchema.options,
+  'all',
+]);
 
 const AccessRequestSchema = z.object({
   id: UuidSchema,
@@ -59,6 +63,7 @@ export const DeclineAccessRequestResponseSchema = z.object({
 });
 
 export type AccessRequestStatus = z.infer<typeof AccessRequestStatusSchema>;
+export type AccessRequestStatusFilter = z.infer<typeof AccessRequestStatusFilterSchema>;
 export type AccessRequest = z.infer<typeof AccessRequestSchema>;
 export type AccessRequestListResponse = z.infer<typeof AccessRequestListResponseSchema>;
 export type ApproveAccessRequestBody = z.infer<typeof ApproveAccessRequestBodySchema>;

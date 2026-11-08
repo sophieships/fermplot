@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
-import { AccessRequestListResponseSchema } from '../access-request.schema';
+import {
+  AccessRequestListResponseSchema,
+  AccessRequestStatusFilterSchema,
+} from '../access-request.schema';
 import { AnalysisRunReadSchema } from '../analysis.schema';
 import {
   ArtifactFreshnessSchema,
   ArtifactReadSchema,
+  ArtifactReceiptSchema,
   ArtifactRequestReadSchema,
   OpenArtifactRequestStateSchema,
   TerminalArtifactRequestStateSchema,
@@ -38,6 +42,7 @@ import {
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
+import { MappingConfirmationStateSchema } from '../metric-mappings.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   PreparedCellSchema,
@@ -184,6 +189,26 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('PreparedRefresh', 'status'),
   ],
   [
+    'access request status filter',
+    AccessRequestStatusFilterSchema,
+    { path: '/api/access-requests', method: 'get', parameter: 'status' },
+  ],
+  [
+    'metric mapping confirmation filter',
+    MappingConfirmationStateSchema,
+    { path: '/api/runs/{run_id}/metric-mappings', method: 'get', parameter: 'confirmation_state' },
+  ],
+  [
+    'prepared cell freshness',
+    fieldSchema(PreparedCellSchema, 'freshness'),
+    field('PreparedCell', 'freshness'),
+  ],
+  [
+    'prepared cell freshness reasons',
+    fieldSchema(PreparedCellSchema, 'freshness_reasons'),
+    field('PreparedCell', 'freshness_reasons'),
+  ],
+  [
     'curation action status',
     fieldSchema(CurationActionSchema, 'status'),
     field('CurationActionResponse', 'status'),
@@ -193,7 +218,27 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     fieldSchema(CurationMutationResponseSchema, 'status'),
     field('CurationMutationResponse', 'status'),
   ],
+  [
+    'curation action replay outcome',
+    fieldSchema(CurationActionSchema, 'replay_outcome'),
+    field('CurationActionResponse', 'replay_outcome'),
+  ],
+  [
+    'curation mutation replay outcome',
+    fieldSchema(CurationMutationResponseSchema, 'replay_outcome'),
+    field('CurationMutationResponse', 'replay_outcome'),
+  ],
   ['artifact state', fieldSchema(ArtifactReadSchema, 'state'), field('ArtifactRead', 'state')],
+  [
+    'artifact save result kind',
+    fieldSchema(ArtifactReceiptSchema, 'result', 'kind'),
+    field('ArtifactResultRead', 'kind'),
+  ],
+  [
+    'artifact freshness filter',
+    fieldSchema(ArtifactFreshnessSchema, 'data_state'),
+    { path: '/api/artifacts', method: 'get', parameter: 'freshness' },
+  ],
   [
     'artifact request state',
     fieldSchema(ArtifactRequestReadSchema, 'state'),
