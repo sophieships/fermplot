@@ -39,16 +39,17 @@ def clock_after(seconds: float):
 APPLICATION_CLOCK_SKEW = timedelta(hours=1)
 
 
-class _SkewedDatetime(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) + APPLICATION_CLOCK_SKEW
-
-
-def skewed_application_clock(patch: pytest.MonkeyPatch, *modules) -> None:
-    """Run the application host's clock an hour ahead in ``clock`` and each named module."""
+def skewed_application_clock(
+    patch: pytest.MonkeyPatch, *modules, skew: timedelta = APPLICATION_CLOCK_SKEW
+) -> None:
+    """Run the application host's clock ``skew`` off in ``clock`` and each named module."""
     from app.core import clock
     from app.services import response_jobs
+
+    class _SkewedDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + skew
 
     patch.setattr(clock, "datetime", _SkewedDatetime)
     for module in (response_jobs, *modules):
