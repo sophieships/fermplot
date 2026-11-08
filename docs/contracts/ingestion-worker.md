@@ -864,3 +864,18 @@ from true to false. In any other status, such as `archived`, the flag stays and 
 worker logs a warning; a later attempt restores the run once it is back in `draft` or
 `completed`. The audit row of each move records `ingestion_incomplete` before and after
 beside the status. A `PATCH` of the run's status leaves the flag as it is.
+
+## Worker publication through the declared move amendment (2026-11-07)
+
+Decided for issue #1843. The worker's fenced write of an attempt's outcome is a
+compare-and-set through `transition`: it moves the job out of `running` only along a
+pair `INGESTION_JOB` gives the writer that decided the outcome, the pipeline for
+`completed` and `superseded` and the worker for a recorded failure's `pending` or
+`dead_letter`. Any other outcome raises `MoveRefused` before the `UPDATE` is sent, and
+the job keeps its lease until the reaper returns it. The guard trigger stays as the
+database's own check.
+
+This amends "Declared job and upload moves": a policy's attempt ceiling can lower the
+ingestion family's ceiling but never raise it, because the claim stops at the family's
+ceiling. `IngestionJob.attempts_exhausted` is the one predicate: the claim, the reaper,
+a recorded failure and `make stuck-states` all use it.
