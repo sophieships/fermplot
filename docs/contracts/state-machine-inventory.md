@@ -41,12 +41,12 @@ A machine with neither is under "Left implicit".
 | Artifact and board archive | `fermplot_guard_artifact` (0029), `fermplot_guard_board` (0030), `fermplot_guard_archived_board_child` (0069) | a delete, an edit of an archived artifact or board, an item or citation written under an archived board |
 | Board item origin | `fermplot_guard_board_item` (0030) | any change but detaching an item from its template |
 | Delegated credential | `delegated_credential_immutable` (0031), revocation reason CHECK (0066) | any update but revocation, any update after it; liveness is `delegated_credential_live` |
-| User session | revocation pair and reason CHECKs (0054, 0066) | a revocation without its time and reason; liveness is `session_live` |
+| User session | revocation pair and reason CHECKs (0054, 0066), `fermplot_guard_user_session_revocation` (0070) | a revocation without its time and reason, a revoked session's time or reason changed or cleared; liveness is `session_live` |
 | Command receipt | `fermplot_refuse_update`, `fermplot_retain_experiment_history` (0016) | any update; a delete while its experiment exists |
 | Unit binding, condition assignment | `fermplot_keep_lineage_identity` (0016) | any change but setting `unbound_at` or `superseded_at` once |
 | Reference run | `fermplot_guard_reference_run_history` (0020) | any change but setting `removed_at` once, so a removed reference is never edited or restored |
-| Curation action | reverser CHECK and one-applied-reversal index (0053), `fermplot_guard_curation_reverser_pair` (0061) | a reverser on an action that is not `reversed`, a `reversed` action with no reverser at commit, a second applied reversal |
-| Access request | vocabulary and approval-key CHECKs, one pending request per email (0055) | a second pending request; the decision is a compare-and-set |
+| Curation action | reverser CHECK and one-applied-reversal index (0053), `fermplot_guard_curation_reverser_pair` (0061), `fermplot_guard_curation_action_status` (0070) | a reverser on an action that is not `reversed`, a `reversed` action with no reverser at commit, a second applied reversal, any status move but `applied` to `reversed`, a recorded reverser changed or cleared |
+| Access request | vocabulary and approval-key CHECKs, one pending request per email (0055), `fermplot_guard_access_request_decision` (0070) | a second pending request, any status move out of `approved` or `declined`; the decision is a compare-and-set |
 | Analysis run | vocabulary CHECK (0059) | any status but `completed`: every writer records a finished run, so it is not a machine |
 | Invite and reset links | nothing stored; each link carries `typ`, `exp` and a password fingerprint (`core/tokens.py`) | use after the password changes or the link expires |
 

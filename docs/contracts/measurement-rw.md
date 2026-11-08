@@ -323,3 +323,15 @@ changing any row. A reversed orphan is never replayed again, so it stays retired
 later reprocess brings its targets back. An action that is not an orphan keeps the
 all-or-nothing rule: if any of its targets does not resolve, the reversal is refused as
 not found.
+
+## Terminal action status amendment (2026-11-08)
+
+Decided 2026-11-08 for #1912. A curation action's only status move is `applied` to
+`reversed`; `reversed` and `failed` are terminal. `fermplot_guard_curation_action_status`
+(revision `terminal_guards_20261108_01`) refuses every other move, and any change to a
+recorded `reversed_by_action_id`, with SQLSTATE `23514`. A remap reversal still marks its
+action `reversed` before it records the reverser. Its failure path rolls the savepoint
+back before it restores `applied`, so the database never sees `reversed` to `applied`.
+Deleting a reversal alone is refused at once, since its `SET NULL` clears a recorded
+reverser; deleting a workspace's actions in one statement, as the demo reset does, still
+commits.
