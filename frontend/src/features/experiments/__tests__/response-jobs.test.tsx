@@ -8,7 +8,16 @@ import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
-import { cell, experiment, ids, job, jobReceipt, run, study } from './study-results-fixtures';
+import {
+  cell,
+  experiment,
+  ids,
+  job,
+  jobReceipt,
+  recomputeReceipt,
+  run,
+  study,
+} from './study-results-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/study-results', () => ({
@@ -243,5 +252,59 @@ describe('a remount after a refresh whose result was lost', () => {
 
     expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
     expect(experimentResponsesAPI.recompute).not.toHaveBeenCalled();
+  });
+});
+
+describe('a command after an unconfirmed recompute', () => {
+  const recompute = vi.mocked(experimentResponsesAPI.recompute);
+  const recomputeKeys = () => recompute.mock.calls.map((call) => call[2]);
+
+  async function recomputeUnconfirmed() {
+    const user = userEvent.setup();
+    vi.mocked(studyResultsAPI.matrix).mockResolvedValue(
+      study({ rows: [run(), run({ id: ids.secondRun, name: 'Run B' })] })
+    );
+    recompute.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await screen.findByRole('row', { name: /Run B/ });
+    await user.click(screen.getByRole('checkbox', { name: 'Select run Run A' }));
+    await user.click(screen.getByRole('button', { name: 'Recompute 1 run' }));
+    await screen.findByText(/could not be confirmed/);
+    return user;
+  }
+
+  it('retries the same selection under its key and a changed one under a new key', async () => {
+    const user = await recomputeUnconfirmed();
+    recompute.mockRejectedValueOnce(new APIError(503, 'Unavailable'));
+    await user.click(screen.getByRole('button', { name: 'Retry the saved request' }));
+    await waitFor(() => expect(recompute).toHaveBeenCalledTimes(2));
+    await screen.findByRole('button', { name: 'Retry the saved request' });
+
+    recompute.mockResolvedValue(recomputeReceipt());
+    await user.click(screen.getByRole('checkbox', { name: 'Select run Run B' }));
+    await user.click(screen.getByRole('button', { name: 'Recompute 2 runs' }));
+    await screen.findByText(/Queued batch/);
+
+    const [first, retry, changed] = recomputeKeys();
+    expect(retry).toBe(first);
+    expect(changed).not.toBe(first);
+    expect(screen.getByText(/job list shows whether it was queued/)).toBeInTheDocument();
+  });
+
+  it('cancels under its own key and reads the job list for the earlier request', async () => {
+    const user = await recomputeUnconfirmed();
+    vi.mocked(experimentResponsesAPI.cancelJob).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'command_busy' } })
+    );
+    await user.click(screen.getByRole('tab', { name: 'Jobs' }));
+    await screen.findByRole('region', { name: 'Job list' });
+    const jobReads = jobs.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Cancel job for Run A' }));
+
+    expect(await screen.findByText(/job list shows whether it was queued/)).toBeInTheDocument();
+    expect(vi.mocked(experimentResponsesAPI.cancelJob).mock.calls[0][1]).not.toBe(
+      recomputeKeys()[0]
+    );
+    await waitFor(() => expect(jobs.mock.calls.length).toBeGreaterThan(jobReads));
   });
 });

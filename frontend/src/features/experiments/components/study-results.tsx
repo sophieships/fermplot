@@ -15,7 +15,7 @@ import { useDesignCatalog, useDesignFactors } from '../hooks/use-design-pages';
 import { useResponseDefinitions } from '../hooks/use-response-definitions';
 import { useResponseRefresh } from '../hooks/use-response-refresh';
 import { ResponseHistory, type ResponseHistoryTarget } from './response-history';
-import { useResponseJobCommand } from '../hooks/use-response-jobs';
+import { type JobCommand, useResponseJobCommand } from '../hooks/use-response-jobs';
 import {
   emptyMatrixSelection,
   updateMatrixSelection,
@@ -127,18 +127,19 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
   function sortBy(sort: MatrixSort) {
     update({ sort });
   }
+  const recomputeCommand: JobCommand = {
+    kind: 'recompute',
+    body: {
+      run_ids: [...selectedRunIds],
+      spec_version_ids: responses
+        .filter((response) => chosenRecompute.includes(response.id))
+        .map((response) => response.spec_version_id),
+    },
+    etag: experimentEtag(experiment),
+  };
   async function recompute() {
     if (!study) return;
-    await command.run({
-      kind: 'recompute',
-      body: {
-        run_ids: [...selectedRunIds],
-        spec_version_ids: responses
-          .filter((response) => chosenRecompute.includes(response.id))
-          .map((response) => response.spec_version_id),
-      },
-      etag: experimentEtag(experiment),
-    });
+    await command.run(recomputeCommand);
   }
 
   return (
@@ -341,7 +342,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
                   >
                     {command.busy
                       ? 'Requesting…'
-                      : command.pendingRetry
+                      : command.isPending(recomputeCommand)
                         ? 'Retry the saved request'
                         : `Recompute ${countLabel(selectedRunIds.length, 'run')}`}
                   </Button>
