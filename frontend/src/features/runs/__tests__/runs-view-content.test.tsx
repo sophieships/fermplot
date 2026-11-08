@@ -398,7 +398,8 @@ describe('RunsViewContent bulk archive', () => {
       await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
     }
     await user.click(screen.getByTestId('archive-runs-button'));
-    await user.type(await screen.findByLabelText('Reason'), 'Superseded');
+    await user.click(await screen.findByLabelText('Reason'));
+    await user.paste('Superseded');
     return user;
   }
 
@@ -580,7 +581,8 @@ describe('RunsViewContent bulk archive', () => {
 
     expect(await screen.findByRole('button', { name: 'Archive run' })).toBeDisabled();
 
-    await user.type(screen.getByLabelText('Reason'), 'Superseded');
+    await user.click(screen.getByLabelText('Reason'));
+    await user.paste('Superseded');
     expect(screen.getByRole('button', { name: 'Archive run' })).toBeEnabled();
   });
 });

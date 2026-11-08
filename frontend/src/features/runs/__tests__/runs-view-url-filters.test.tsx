@@ -619,10 +619,8 @@ describe('RunsView filter chips and the URL', () => {
 
     await userEvent.click(await screen.findByRole('button', { name: 'Filter' }));
     await userEvent.click(await screen.findByRole('option', { name: /^Experiment/ }));
-    await userEvent.type(
-      await screen.findByRole('combobox', { name: 'Choose an experiment' }),
-      EXPERIMENT_ID
-    );
+    await userEvent.click(await screen.findByRole('combobox', { name: 'Choose an experiment' }));
+    await userEvent.paste(EXPERIMENT_ID);
 
     expect(await screen.findByRole('option', { name: /Glucose feed screen/ })).toBeInTheDocument();
   });

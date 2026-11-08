@@ -331,7 +331,8 @@ it('follows external URL changes while a search write is pending', async () => {
   serveExperiments(Array.from({ length: 120 }, (_, index) => experiment(index + 1)));
   const { rerender } = renderWithProviders(<ExperimentsView />);
   await screen.findByRole('link', { name: 'Experiment 1' });
-  await user.type(screen.getByRole('searchbox'), 'abandoned');
+  await user.click(screen.getByRole('searchbox'));
+  await user.paste('abandoned');
   navigation.search = 'search=Experiment&page=2';
   rerender(<ExperimentsView />);
   await screen.findByRole('link', { name: 'Experiment 51' });

@@ -178,7 +178,8 @@ describe('CurationPanel', () => {
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
     await selectEarlyOd(user);
-    await user.type(screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByLabelText('Reason'));
+    await user.paste('Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
@@ -200,7 +201,8 @@ describe('CurationPanel', () => {
       expect(screen.getByText('No curation actions recorded for this run.')).toBeInTheDocument()
     );
     await selectEarlyOd(user);
-    await user.type(screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByLabelText('Reason'));
+    await user.paste('Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(await screen.findByText(/The result could not be confirmed\./)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Apply' }));
@@ -224,7 +226,8 @@ describe('CurationPanel', () => {
     );
     await choose(user, 'Action', actionLabel);
     await choose(user, 'Metric', 'OD 600 (AU)');
-    await user.type(screen.getByLabelText('Reason'), 'Review point');
+    await user.click(screen.getByLabelText('Reason'));
+    await user.paste('Review point');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(apiMethod).toHaveBeenCalledWith(
@@ -282,7 +285,8 @@ describe('CurationPanel', () => {
 
     await choose(user, 'Measurement', '5.0 h · 2 AU · good');
     await user.type(within(dialog).getByLabelText('Numeric value'), '42.5');
-    await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    await user.click(within(dialog).getByLabelText('Reason'));
+    await user.paste('Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).toHaveBeenCalledWith(
@@ -303,7 +307,8 @@ describe('CurationPanel', () => {
     const dialog = screen.getByRole('dialog', { name: 'Confirm value edit' });
 
     await choose(user, 'Measurement', '1.0 h · 0.5 AU · good');
-    await user.type(within(dialog).getByLabelText('Reason'), 'Calibration correction');
+    await user.click(within(dialog).getByLabelText('Reason'));
+    await user.paste('Calibration correction');
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).not.toHaveBeenCalled();
