@@ -14,6 +14,7 @@ import threading
 from pathlib import Path
 from uuid import UUID, uuid4
 
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
@@ -26,6 +27,7 @@ from app.workers.export_supervisor import DATA_LIMIT_BYTES, ExportSupervisor
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
 from app.workers.response_control import control_engine
 from app.workers.response_runtime import install_stop_signals
+from app.workers.thread_death import exit_on_thread_death
 
 logger = logging.getLogger(__name__)
 DEFAULT_RENDER_ROOT = "/opt/fermplot-export"
@@ -116,11 +118,17 @@ def main() -> int:
 
     def heartbeat() -> None:
         while not stopping.wait(supervisor.heartbeat_seconds):
-            with Session(engine) as db:
-                if not heartbeat_worker(db, instance):
-                    logger.error("Worker registration disappeared; stopping")
-                    stopping.set()
+            try:
+                with Session(engine) as db:
+                    registered = heartbeat_worker(db, instance)
+            except SQLAlchemyError as exc:
+                logger.warning("Export worker heartbeat failed (%s); retrying", exc)
+                continue
+            if not registered:
+                logger.error("Worker registration disappeared; stopping")
+                stopping.set()
 
+    exit_on_thread_death()
     beating = threading.Thread(target=heartbeat, name="export-heartbeat", daemon=True)
     beating.start()
     try:

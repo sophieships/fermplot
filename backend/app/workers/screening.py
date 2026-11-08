@@ -28,7 +28,7 @@ from app.models.domain import (
 )
 from app.services.attempt_lease import bound_lease_session
 from app.services.screening_publish import ScreeningPublicationError, publish_batch
-from app.workers.ingestion import WORKER_FATAL_EXIT_CODE
+from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
 
