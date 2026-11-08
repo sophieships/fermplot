@@ -307,7 +307,7 @@ export function PublicationDialog({
   const command = useReportCommand();
   const capabilities = useSessionCapabilities();
   const { scopeKey } = useCurrentUser();
-  if (capabilities.isLoading || capabilities.error || !capabilities.enabled('reports')) return null;
+  if (capabilities.isLoading || !capabilities.enabled('reports')) return null;
   return (
     <Dialog
       open={open}

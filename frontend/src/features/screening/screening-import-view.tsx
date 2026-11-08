@@ -62,7 +62,7 @@ export default function ScreeningImportView({ experimentId }: { experimentId: st
     (importer.preview?.state !== 'previewed' ? importer.preview?.batch_id : null);
   const mayPreview = capabilities.can('screening.imports.preview');
   const mayCommit = capabilities.can('screening.imports.commit');
-  const mayRead = capabilities.can('screening.imports.read');
+  const mayRead = capabilities.retains('screening.imports.read');
 
   async function chooseFile(next: File | null) {
     const generation = ++selectionGeneration.current;

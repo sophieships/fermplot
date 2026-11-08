@@ -69,7 +69,7 @@ export function useSessionCapabilities() {
     return permits(retainedData, operation);
   }
   function capabilityEnabled(capability: CapabilityName): boolean {
-    return data?.capabilities[capability].enabled ?? false;
+    return retainedData?.capabilities[capability].enabled ?? false;
   }
   return {
     can,

@@ -1,12 +1,14 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
+import { act, render, renderHook, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import type { ReactNode } from 'react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sessionCapabilities } from '@/__tests__/session-capabilities-fixture';
 import { APIError } from '@/lib/api/errors';
 import { capabilitiesAPI } from '@/lib/api/endpoints/capabilities';
 import type { SessionCapabilities } from '@/lib/validation/capabilities.schema';
+import { CapabilityGate } from '@/components/capability-gate';
 import { useSessionCapabilities } from '../use-session-capabilities';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
@@ -164,4 +166,47 @@ it('uses the Reports capability for publication grants and withdraws them on dis
   vi.mocked(capabilitiesAPI.get).mockRejectedValue(new Error('Discovery failed'));
   await act(async () => { await result.current.refresh(); });
   await waitFor(() => expect(result.current.can('reports.publish')).toBe(false));
+});
+
+function artifacts(enabled: boolean) {
+  return sessionCapabilities({
+    workspaceId: auth.workspaceId,
+    capabilities: { artifacts: { enabled, operations: ['artifacts.read', 'boards.update'] } },
+  });
+}
+
+async function typeDraftThenRefocus(refetch: () => void) {
+  vi.mocked(capabilitiesAPI.get).mockReset().mockResolvedValueOnce(artifacts(true));
+  render(
+    <QueryClientProvider client={createTestQueryClient()}>
+      <CapabilityGate capability="artifacts">
+        <textarea aria-label="Board note" />
+      </CapabilityGate>
+    </QueryClientProvider>
+  );
+  await userEvent.type(await screen.findByLabelText('Board note'), 'unsaved draft');
+  refetch();
+  act(() => focusManager.setFocused(false));
+  await act(async () => focusManager.setFocused(true));
+  await vi.waitFor(() => expect(capabilitiesAPI.get).toHaveBeenCalledTimes(2));
+}
+
+afterEach(() => focusManager.setFocused(undefined));
+
+it('keeps the page and its draft when the focus refetch fails', async () => {
+  await typeDraftThenRefocus(() =>
+    vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(503, 'Unavailable'))
+  );
+  await act(async () => {});
+  expect(screen.getByLabelText('Board note')).toHaveValue('unsaved draft');
+  expect(screen.queryByTestId('capability-unavailable')).toBeNull();
+});
+
+it.each([
+  ['withdraws the capability', () => vi.mocked(capabilitiesAPI.get).mockResolvedValueOnce(artifacts(false))],
+  ['refuses the session', () => vi.mocked(capabilitiesAPI.get).mockRejectedValueOnce(new APIError(403, 'Forbidden'))],
+])('hides the page when the refetch %s', async (_answer, refetch) => {
+  await typeDraftThenRefocus(refetch);
+  expect(await screen.findByTestId('capability-unavailable')).toBeInTheDocument();
+  expect(screen.queryByLabelText('Board note')).toBeNull();
 });
