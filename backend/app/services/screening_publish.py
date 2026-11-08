@@ -15,7 +15,7 @@ from fastapi import HTTPException
 from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
-from app.core.clock import clock_time, utc_now
+from app.core.clock import clock_time, database_now
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.authorization import (
     assert_deferred_credential_current,
@@ -389,7 +389,7 @@ def publish_batch(
             "catalogue_changed", "The scientific catalogue changed during publication"
         )
     fence_catalog_epoch(db, catalogue_epoch)
-    now = utc_now()
+    now = database_now(db)
     manifest = {
         "schema_version": RESULT_SCHEMA_VERSION,
         "batch_id": str(batch.id),

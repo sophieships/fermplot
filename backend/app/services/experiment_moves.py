@@ -6,7 +6,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, or_, tuple_
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
+from app.core.clock import database_now
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
@@ -181,7 +181,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     before = {key: {"bindings": {}} for key in parents}
     after = {key: {} for key in parents}
     change_ids = {key: uuid4() for key in parents}
-    now = utc_now()
+    now = database_now(db)
     for run, previous, destination, reference in changes:
         source_id = _json_value(run.experiment_id)
         destination_id = str(destination.experiment_id)

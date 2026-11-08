@@ -71,6 +71,7 @@ def test_a_screening_result_digest_is_unchanged(monkeypatch):
             SimpleNamespace(run_id=IDENTITY, data_revision=4)
         ],
         "fence_catalog_epoch": lambda db, epoch: None,
+        "database_now": lambda db: None,
         "stage_required_audit": lambda db, **event: None,
         "_live_authority": lambda db, batch: None,
         "_release_attempt": lambda db, attempt, now: None,
