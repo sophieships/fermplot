@@ -218,10 +218,12 @@ class ScreeningImportWorker:
             ).scalar_one_or_none()
             if attempt is None:
                 continue
-            attempt.released_at = database_now(self._db)
+            now = database_now(self._db)
+            attempt.released_at = now
             attempt.outcome = LEASE_EXPIRED_OUTCOME
             if decide(self._policy, attempt.attempt_number) is not None:
                 batch.state = ScreeningImportState.QUEUED.value
+                batch.available_at = now
                 batch.control_revision += 1
             else:
                 self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": self._policy.max_attempts})
