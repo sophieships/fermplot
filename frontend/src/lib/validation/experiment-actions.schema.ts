@@ -6,6 +6,7 @@ import {
   ArchivedFromStatusSchema,
   ExperimentReceiptSchema,
   ExperimentTypeSchema,
+  LegacyTargetStatusSchema,
   RevisionSchema,
 } from './experiments.schema';
 import {
@@ -39,7 +40,7 @@ export const ExperimentTransitionSchema = z.discriminatedUnion('action', [
     .object({
       action: z.literal('classify_legacy'),
       reason: ReasonSchema,
-      target_status: z.enum(['planned', 'active', 'completed', 'archived']),
+      target_status: LegacyTargetStatusSchema,
       archived_from_status: ArchivedFromStatusSchema.optional(),
     })
     .strict(),
