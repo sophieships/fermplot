@@ -7,9 +7,12 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
-from app.models.domain import AuditLog, DataSource, IngestionJob
+from app.models.domain import AuditLog, CurationAction, DataSource, IngestionJob
 from app.services import ingestion_pipeline
+from app.services.curation import remap_handler
+from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import enqueue_ingestion_job
 from tests.test_ingestion_worker_lease import (
@@ -17,6 +20,8 @@ from tests.test_ingestion_worker_lease import (
     _seed_source,
     _write_timeseries,
 )
+from tests.test_queued_remap import REMAP, _accepted, _fault, _run_worker, remap_env as remap_env
+from tests.unit_resolution_support import keyed
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -140,3 +145,21 @@ def test_a_superseded_job_completes_on_the_database_clock(ingestion):
         assert job.status == "superseded"
         assert before <= job.completed_at <= after
         _assert_audited(db, job)
+
+
+def test_a_failed_remap_records_its_job_completion_on_the_database_clock(remap_env, monkeypatch):
+    monkeypatch.setattr(remap_handler, "datetime", _SkewedDatetime, raising=False)
+    job_id = _accepted(
+        remap_env.client.post(remap_env.remap_path, json=REMAP, headers=keyed(remap_env.headers))
+    )
+    with SessionLocal() as db:
+        before = _now(db)
+    with monkeypatch.context() as fault:
+        _fault(fault, "runtime", job_id)
+        with pytest.raises(RemapMetricError):
+            _run_worker()
+    with SessionLocal() as db:
+        after = _now(db)
+        failed = db.query(CurationAction).filter(CurationAction.status == "failed").one()
+        completed = failed.after_state["reprocess_job"]["completed_at"]
+        assert before <= datetime.fromisoformat(completed) <= after

@@ -132,3 +132,9 @@ recovery, attachment and finalization stamp `finished_at`, `exit_confirmed_at` a
 remaining wall time as `wall_deadline_at` minus the database clock once, after the
 manifest load, and keeps it as a monotonic deadline for the guardian, the render child's
 monitor and the framed reader; the host's wall clock never times an export.
+
+## A failed request's finish after its own lock (2026-11-08)
+
+Decided for #1916. This amends "Clock of leases, deadlines and heartbeats". Lease
+recovery reads the database clock again after each request lock and stamps a failed
+request's `finished_at` from that reading, so it never predates the request's own lock.
