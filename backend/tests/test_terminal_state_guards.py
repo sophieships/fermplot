@@ -136,6 +136,8 @@ def test_an_account_link_generation_never_moves_back(stored, column):
         ("failed", "applied"),
         ("failed", "reversed"),
         ("applied", "failed"),
+        ("applied", "superseded"),
+        ("failed", "superseded"),
     ],
 )
 def test_a_curation_action_leaves_applied_only_for_reversed(stored, source, target):
@@ -191,15 +193,27 @@ def test_the_writers_reversals_and_the_demo_reset_still_commit(stored):
         ("approved", "declined"),
         ("declined", "pending"),
         ("declined", "approved"),
+        ("approved", "withdrawn"),
+        ("pending", "withdrawn"),
     ],
 )
-def test_a_decided_access_request_is_never_undecided(stored, source, target):
+def test_an_access_request_leaves_pending_only_for_a_decision(stored, source, target):
     request = stored.requests[source]
     assert refusal(
         stored.engine,
         "UPDATE access_requests SET status = :target WHERE id = :id",
         {"id": request, "target": target},
-    ) == ("23514", f"access request {request} is already {source}")
+    ) == ("23514", f"access request {request} cannot move from {source} to {target}")
+
+
+def test_a_pending_request_is_declined(stored):
+    _committed(
+        stored.engine,
+        (
+            "UPDATE access_requests SET status = 'declined', decided_at = now() WHERE id = :id",
+            {"id": stored.requests["pending"]},
+        ),
+    )
 
 
 def test_a_pending_request_is_decided_and_its_approval_completed(stored):

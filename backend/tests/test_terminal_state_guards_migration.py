@@ -28,6 +28,14 @@ def _rows(engine):
         ]
 
 
+def upgrade_keeps_rows(guarded_database, engine):
+    """Upgrade to head and check every guarded row reads as it did before."""
+    written = _rows(engine)
+    upgraded = _alembic(guarded_database, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+    assert _rows(engine) == written
+
+
 def test_downgrade_reopens_terminal_rows_and_the_upgrade_keeps_what_was_written(
     guarded_database, stored
 ):
@@ -42,11 +50,7 @@ def test_downgrade_reopens_terminal_rows_and_the_upgrade_keeps_what_was_written(
             text(_STATUS.format("access_requests")),
             {"id": stored.requests["declined"], "status": "pending"},
         )
-    written = _rows(stored.engine)
-
-    upgraded = _alembic(guarded_database, "upgrade", "head")
-    assert upgraded.returncode == 0, upgraded.stderr
-    assert _rows(stored.engine) == written
+    upgrade_keeps_rows(guarded_database, stored.engine)
     assert refusal(stored.engine, _REASON, {"id": stored.revoked, "reason": "logout"}) == (
         "23514",
         f"user session {stored.revoked} is revoked",
@@ -62,6 +66,6 @@ def test_downgrade_reopens_terminal_rows_and_the_upgrade_keeps_what_was_written(
         stored.engine,
         _STATUS.format("access_requests"),
         {"id": approved, "status": "pending"},
-    ) == ("23514", f"access request {approved} is already approved")
+    ) == ("23514", f"access request {approved} cannot move from approved to pending")
     checked = _alembic(guarded_database, "check")
     assert checked.returncode == 0, checked.stdout + checked.stderr
