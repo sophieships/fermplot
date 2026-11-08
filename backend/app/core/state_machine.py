@@ -125,13 +125,35 @@ def transition(
     return Transition(before={column.key: source}, after=dict(row._mapping))
 
 
+@dataclass(frozen=True)
+class GuardedColumn:
+    """A column whose ORM writes one machine judges."""
+
+    machine: StateMachine
+    column: InstrumentedAttribute
+
+
+_GUARDED: dict[str, GuardedColumn] = {}
+
+
+def guarded_columns() -> tuple[GuardedColumn, ...]:
+    """Return every column ``guard_state_column`` has guarded, in registration order."""
+    return tuple(_GUARDED.values())
+
+
 def guard_state_column(column: InstrumentedAttribute, machine: StateMachine) -> None:
     """Refuse, before flush, an ORM write of ``column`` that makes an undeclared move.
 
     The move is judged from the value the row was loaded with, so several writes before
     one flush are judged as the one move the database will see. An expired column is
     loaded first. An insert is not a move and is not judged.
+
+    Raises:
+        ValueError: A machine of the same name already guards a column.
     """
+    if machine.name in _GUARDED:
+        raise ValueError(f"{machine.name} already guards a column")
+    _GUARDED[machine.name] = GuardedColumn(machine, column)
 
     def check(target: object, value: object, _old: object, _initiator: object) -> None:
         history = inspect(target).attrs[column.key].history
