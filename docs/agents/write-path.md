@@ -33,6 +33,11 @@ Platform writes (metrics, units, roles, settings) take `run_platform_command` in
 `api/command_routes.py` instead; the rest of the chain is the same shape without a
 workspace.
 
+The runners are the only committers. `make lint-session-commits`
+(`scripts/check_session_commits.py`) fails a commit anywhere else in `backend/app`
+unless `backend/session-commit-allowlist.txt` lists it, once per call; the list only
+shrinks.
+
 ## What each layer guarantees
 
 - **Key.** `useCommandReplay` keeps one key per command signature. A response that is

@@ -76,6 +76,8 @@ help:
 	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
 	@echo "  make metrics-ratchet       Fail if an architecture metric regressed against scripts/metrics-baseline.json"
 	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
+	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
+	@echo "                             backend/session-commit-allowlist.txt"
 	@echo "  make hooks                 Enable .githooks (the pre-commit file-size cap) for this clone"
 	@echo "  make check-hooks           Warn if .githooks is not enabled"
 	@echo "Release targets:"

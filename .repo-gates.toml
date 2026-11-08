@@ -233,6 +233,12 @@ file = "backend/.importlinter"
 pattern = '^\s+\S+\s*->\s*\S+'
 removals_tighten = true
 
+[metrics.ignore_list.session_commit_allowlist]
+kind = "pattern"
+file = "backend/session-commit-allowlist.txt"
+pattern = '^backend/app/\S+\.py::\S+$'
+removals_tighten = true
+
 [metrics.ignore_list.depcruise_ignores]
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"

@@ -1,4 +1,4 @@
-.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports
+.PHONY: hooks check-hooks gates metrics-ratchet metrics-baseline golden-openapi golden-exports lint-imports lint-session-commits
 
 REPO_GATES_SHA := $(shell sed -n 's/^version *= *"\([0-9a-f]\{40\}\)".*/\1/p' .repo-gates.toml)
 REPO_GATES := uvx --from git+https://github.com/sophieships/repo-gates@$(REPO_GATES_SHA) repo-gates
@@ -40,3 +40,6 @@ golden-exports:
 lint-imports:
 	cd backend && uv run --no-sync lint-imports --no-logo
 	cd frontend && bun run depcruise --config .dependency-cruiser.cjs src
+
+lint-session-commits:
+	python3 scripts/check_session_commits.py

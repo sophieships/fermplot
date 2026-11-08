@@ -23,6 +23,7 @@ EXPORT_INPUTS = (
 # The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
     "Makefile",
+    "make/gates.mk",
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",
@@ -33,6 +34,7 @@ GATE_DEFINITION = (
 # Root scripts whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
+    "scripts/check_session_commits.py",
     "scripts/pack_ambr_station.py",
     "scripts/ops/pg-backup-to-s3.sh",
     "infra/alpha/bootstrap-host.sh",

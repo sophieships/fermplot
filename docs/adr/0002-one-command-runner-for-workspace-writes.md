@@ -44,8 +44,9 @@ Rules that come with it:
   scoped command runs ungated.
 - Only the two runners (`run_scoped_command`, `run_platform_command`) and the transaction
   fences of the background workers commit. A `db.commit()` anywhere else in `app/` is a
-  defect. An import contract cannot see a method call, so the gate is a grep over `app/` in
-  `scripts/`, not an import-linter contract. The gate is not yet built (#1486).
+  defect. An import contract cannot see a method call, so the gate is a script over `app/` in
+  `scripts/`, not an import-linter contract: `make lint-session-commits`, whose allow-list
+  holds the commits that remain.
 - The per-command budget (statement timeout 15 s, lock wait 5 s) is a parameter of the
   runner. An operation that needs more declares it and says why in its contract.
 - `POST /api/analysis-runs` is retired when the analysis-run feature is cut, not migrated
