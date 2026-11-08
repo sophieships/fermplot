@@ -134,11 +134,12 @@ def test_a_lost_response_is_recovered_through_the_same_key():
         httpx.Response(
             409, json={"detail": {"code": "command_busy"}}, headers={"Retry-After": "1"}
         ),
+        httpx.Response(500, text="Internal Server Error"),
         httpx.Response(502, text="bad gateway"),
         httpx.Response(503, json={"detail": "maintenance"}),
         httpx.Response(504, text="upstream timed out"),
     ],
-    ids=["command_busy", "502", "503", "504"],
+    ids=["command_busy", "500", "502", "503", "504"],
 )
 def test_an_unsettled_draft_stays_pending_until_get_operation_replays_it(unsettled):
     server, journal, recorder = _journaled(
