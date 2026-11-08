@@ -879,3 +879,23 @@ This amends "Declared job and upload moves": a policy's attempt ceiling can lowe
 ingestion family's ceiling but never raise it, because the claim stops at the family's
 ceiling. `IngestionJob.attempts_exhausted` is the one predicate: the claim, the reaper,
 a recorded failure and `make stuck-states` all use it.
+
+## Ingestion list origin and starter filters amendment (2026-11-07)
+
+`GET /api/ingestions` takes two more query filters, and the upload page uses both to
+recover uploads still in flight after a reload.
+
+- `origin` is `upload` or `curation`; any other value is a `422`. A job is `curation` when
+  its worker kind is `remap_metric` or `reverse_remap`, or when it records a curation
+  action. Everything else is `upload`, including a `reprocess` job, which a forced
+  re-upload, `POST /ingestions/{data_source_id}/reprocess` and a readiness batch queue,
+  and a job the synchronous pipeline ran with no worker payload.
+- `started_by_me=true` keeps the jobs that a committed command receipt of the caller's
+  principal names, as an `ingestion_job` or `duplicate_ingestion_job` result in the same
+  workspace. It matches on principal ID, never on the display name in `actor`. Uploads,
+  retries, reprocesses and curation commands write those receipts; a job the synchronous
+  pipeline ran has none and is never the caller's.
+- On load the upload page reads
+  `?origin=upload&started_by_me=true&status=pending&status=running&limit=200` once and
+  follows each job with the same per-job poll as an upload made on that page. This
+  replaces the earlier statement that per-job polling does not resume after a refresh.

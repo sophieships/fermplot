@@ -9472,6 +9472,15 @@
         "title": "IngestionJobListResponse",
         "type": "object"
       },
+      "IngestionJobOrigin": {
+        "description": "Whether a job ingests an upload or applies a curation action to stored data.",
+        "enum": [
+          "upload",
+          "curation"
+        ],
+        "title": "IngestionJobOrigin",
+        "type": "string"
+      },
       "IngestionJobStatus": {
         "description": "Lifecycle statuses of one ingestion generation.",
         "enum": [
@@ -38779,6 +38788,32 @@
                 }
               ],
               "title": "Status"
+            }
+          },
+          {
+            "in": "query",
+            "name": "origin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "$ref": "#/components/schemas/IngestionJobOrigin"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Origin"
+            }
+          },
+          {
+            "in": "query",
+            "name": "started_by_me",
+            "required": false,
+            "schema": {
+              "default": false,
+              "title": "Started By Me",
+              "type": "boolean"
             }
           },
           {

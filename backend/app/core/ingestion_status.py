@@ -17,6 +17,13 @@ class IngestionJobStatus(StrEnum):
     DEAD_LETTER = "dead_letter"
 
 
+class IngestionJobOrigin(StrEnum):
+    """Whether a job ingests an upload or applies a curation action to stored data."""
+
+    UPLOAD = "upload"
+    CURATION = "curation"
+
+
 class IngestionActor(StrEnum):
     """Who may move an ingestion job or its upload (``docs/contracts/ingestion-worker.md``)."""
 

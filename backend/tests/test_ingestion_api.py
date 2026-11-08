@@ -193,7 +193,15 @@ def _list_ingestions(db, principal, **kwargs):
         request=SimpleNamespace(),
         principal=principal,
         db=db,
-        **{"limit": 20, "offset": 0, "since": None, "status": None, **kwargs},
+        **{
+            "limit": 20,
+            "offset": 0,
+            "since": None,
+            "status": None,
+            "origin": None,
+            "started_by_me": False,
+            **kwargs,
+        },
     )
 
 
