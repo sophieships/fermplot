@@ -20,6 +20,7 @@ describe('useActiveRunIngestion', () => {
   afterEach(() => vi.useRealTimers());
 
   it('drops the open job once a poll is refused', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     mocks.listForRun
       .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'running' }] })
       .mockRejectedValue(new APIError(404, 'Not Found'));
@@ -28,7 +29,8 @@ describe('useActiveRunIngestion', () => {
     });
 
     await waitFor(() => expect(result.current.job?.status).toBe('running'));
-    await waitFor(() => expect(mocks.listForRun).toHaveBeenCalledTimes(2), { timeout: 4000 });
+    await act(async () => vi.advanceTimersByTimeAsync(2000));
+    expect(mocks.listForRun).toHaveBeenCalledTimes(2);
     await waitFor(() => expect(result.current.job).toBeNull());
     expect(result.current.unreadable).toBe(false);
   });

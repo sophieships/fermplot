@@ -936,17 +936,21 @@ describe('DataTab empty states', () => {
       runData({ unified_time: [], variables: [] }) as never
     );
     const onDataRevisionObserved = vi.fn();
-    renderTab({ onDataRevisionObserved });
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      renderTab({ onDataRevisionObserved });
 
-    const processing = await screen.findByTestId('run-data-processing-state');
-    expect(processing).toHaveTextContent('Processing upload');
-    expect(processing).toHaveTextContent('Running');
-    expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
+      const processing = await screen.findByTestId('run-data-processing-state');
+      expect(processing).toHaveTextContent('Processing upload');
+      expect(processing).toHaveTextContent('Running');
+      expect(screen.queryByTestId('run-data-empty-state')).not.toBeInTheDocument();
 
-    expect(
-      await screen.findByTestId('run-data-empty-state', undefined, { timeout: 4000 })
-    ).toBeInTheDocument();
-    expect(onDataRevisionObserved).toHaveBeenCalledWith();
+      await act(async () => vi.advanceTimersByTimeAsync(2000));
+      expect(await screen.findByTestId('run-data-empty-state')).toBeInTheDocument();
+      expect(onDataRevisionObserved).toHaveBeenCalledWith();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('explains mapped columns that carried no plottable point', async () => {
