@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment ci-export-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -26,6 +26,7 @@ help:
 	@echo "  make ci-frontend-static    Just the build-arg guard, lint and typecheck"
 	@echo "  make ci-frontend-test      Just Vitest (CI_VITEST_WORKERS=4)"
 	@echo "  make ci-frontend-build     Just the production build"
+	@echo "  make ci-conflict-markers   Refuse committed merge-conflict markers"
 	@echo "  make ci-docs               Build Sphinx docs"
 	@echo "  make ci-integration        Run Postgres-backed backend checks (needs the compose db on 5532;"
 	@echo "                             TEST_DATABASE_URL / TEST_MIGRATION_DATABASE_URL default to a checkout-owned database)"
@@ -89,7 +90,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-frontend ci-docs ci-integration ci-response-containment ci-export-containment ci-security
+ci-serial: ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-response-containment ci-export-containment ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -203,8 +204,10 @@ ci-frontend-build:
 	$(FRONTEND_INSTALL)
 	cd frontend && node node_modules/next/dist/bin/next build
 
+ci-conflict-markers:
+	scripts/check-conflict-markers.sh
+
 ci-docs:
-	@if git grep -n -E '^(<<<<<<< |>>>>>>> )' -- . ':!*.lock' ':!Makefile'; then echo 'ci-docs: committed merge-conflict markers'; exit 1; fi
 	$(BACKEND_SYNC)
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. python generate_diagram.py
 	cd backend/docs/sphinx && UV_NO_SYNC=1 uv run --project ../.. make html
