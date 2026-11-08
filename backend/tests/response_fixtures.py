@@ -33,6 +33,11 @@ def clock_after(seconds: float):
     return lambda: utc_now() + timedelta(seconds=seconds)
 
 
+_ATTEMPT_INSTANTS = (
+    "claimed_at", "sql_deadline_at", "wall_deadline_at", "lease_expires_at", "heartbeat_at"
+)
+
+
 @pytest.fixture
 def backdate_attempt(guarded_database):
     """Return a function that moves one attempt's claim, lease and deadlines ``age`` back.
@@ -44,16 +49,15 @@ def backdate_attempt(guarded_database):
 
     def backdate(model, attempt_id: UUID, age: timedelta) -> None:
         table = model.__tablename__
+        moved = ", ".join(
+            f"{column} = {column} - :age"
+            for column in _ATTEMPT_INSTANTS
+            if column in model.__table__.c
+        )
         with owner.begin() as connection:
             connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
             connection.execute(
-                text(
-                    f"UPDATE {table} SET claimed_at = claimed_at - :age,"
-                    " sql_deadline_at = sql_deadline_at - :age,"
-                    " wall_deadline_at = wall_deadline_at - :age,"
-                    " lease_expires_at = lease_expires_at - :age,"
-                    " heartbeat_at = heartbeat_at - :age WHERE id = :id"
-                ),
+                text(f"UPDATE {table} SET {moved} WHERE id = :id"),
                 {"age": age, "id": attempt_id},
             )
             connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
