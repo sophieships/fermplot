@@ -12,7 +12,6 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { EChart } from '@/components/charts/echart';
 import { useEffect, useRef, useState } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -24,6 +23,7 @@ import { RUN_CHART_HEIGHT_CLASS } from './run-chart-height';
 import { drawnAxes } from './run-time-series-layout';
 import { buildRunTimeSeriesOption } from './run-time-series-option';
 import { hasRunTimeSeriesPoints, type RunAssayOverlay } from './run-time-series-options';
+import { EChart } from './echart';
 
 echarts.use([
   ToolboxComponent,

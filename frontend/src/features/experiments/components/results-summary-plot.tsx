@@ -4,7 +4,6 @@ import { ScatterChart } from 'echarts/charts';
 import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import { EChart } from '@/components/charts/echart';
 import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type {
@@ -22,6 +21,7 @@ import {
   summaryPlotOption,
 } from '../lib/summary-plot-option';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { EChart } from '@/components/charts/echart';
 
 echarts.use([ScatterChart, GridComponent, MarkLineComponent, TooltipComponent, CanvasRenderer]);
 

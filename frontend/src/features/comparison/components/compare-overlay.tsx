@@ -11,7 +11,6 @@ import {
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
-import { EChart } from '@/components/charts/echart';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { type CohortPanel, cohortHoverRows } from '@/features/comparison/lib/compare-cohort';
@@ -39,6 +38,7 @@ import {
 import { useChartTheme } from '@/lib/chart-theme';
 import { formatUnitSymbol } from '@/lib/units';
 import { countLabel, pluralize } from '@/lib/count-label';
+import { EChart } from '@/components/charts/echart';
 
 echarts.use([
   TooltipComponent,
