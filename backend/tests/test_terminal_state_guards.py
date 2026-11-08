@@ -1,4 +1,4 @@
-"""A revoked session, a terminal curation action and a decided access request stay so in SQL."""
+"""Revocations, terminal curation actions, decided access requests and link generations hold in SQL."""
 
 from types import SimpleNamespace
 from uuid import uuid4
@@ -113,6 +113,19 @@ def test_a_revoked_session_keeps_its_revocation(stored, change):
             {"id": stored.revoked},
         ),
     )
+
+
+@pytest.mark.parametrize("column", ["link_generation", "reset_generation"])
+def test_an_account_link_generation_never_moves_back(stored, column):
+    _committed(
+        stored.engine,
+        (f"UPDATE users SET {column} = {column} + 2 WHERE id = :id", {"id": stored.user}),
+    )
+    assert refusal(
+        stored.engine,
+        f"UPDATE users SET {column} = {column} - 1 WHERE id = :id",
+        {"id": stored.user},
+    ) == ("23514", f"user {stored.user} link generations cannot move back")
 
 
 @pytest.mark.parametrize(

@@ -12,7 +12,7 @@ from app.workers.stranded_release import NamespaceInUse, release_pid_namespace
 from app.workers.process_identity import HostIdentity
 from tests.response_fixtures import FakeProc, _queued_jobs, claim_under, responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 DEAD = 4026532456
 BOOT = uuid4()
