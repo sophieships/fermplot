@@ -862,3 +862,15 @@ from the same clock, and the attempt it names takes the job's value. Finalising 
 reads the database clock after the job and attempt row locks and stamps the attempt's
 `finished_at`, `exit_confirmed_at` and `released_at` from it; publication reads it after
 the publication fence and stamps the attempt's `finished_at` and the pointer's
+
+## Materialization and preview stamps on the database clock (2026-11-08)
+
+Decided for #1907 under ADR-0010. This extends "Job and attempt finish times on the
+database clock" to materialization requests and previews. Finalising a materialization
+attempt reads the database clock after the request and attempt row locks and stamps the
+attempt's `finished_at`, `exit_confirmed_at` and `released_at` and the request's
+`finished_at` from it; publication stamps the request's `finished_at` from the database
+clock after its fences. A materialization cancel reads the database clock after locking
+the request and its unreleased attempt and stamps `cancel_requested_at` (and a queued
+request's `finished_at`) from it. A preview's `claimed_at`, its finish stamps and its
+`cancel_requested_at` come from the database clock, read after the preview row lock.
