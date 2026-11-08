@@ -122,7 +122,6 @@ RESTART_REPAIR = (
     "create_draft_evidence with this draft_key and the same bindings; the API replays its "
     "receipt if the draft committed."
 )
-UNSETTLED_STATUSES = frozenset({401, 502, 503, 504})
 
 
 def _error(payload: dict[str, Any]) -> ToolError:
@@ -158,12 +157,12 @@ def _outcome_unsettled(exc: ApiRefusal) -> bool:
     """Return whether the refusal leaves it unknown if the command committed.
 
     ``command_busy`` means the same command was still executing when the API's lock wait
-    ended, a gateway answering for an unreachable API knows nothing about the command,
-    and a 401 may be the API withholding the receipt of a command that committed while
-    its credential was revoked; the only safe next step is to repeat the identical
-    command under its key.
+    ended, a 5xx may follow a commit whose acknowledgement was lost or come from a
+    gateway that knows nothing about the command, and a 401 may be the API withholding
+    the receipt of a command that committed while its credential was revoked; the only
+    safe next step is to repeat the identical command under its key.
     """
-    return exc.status_code in UNSETTLED_STATUSES or exc.code == "command_busy"
+    return exc.status_code == 401 or exc.status_code >= 500 or exc.code == "command_busy"
 
 
 @contextmanager
