@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 
-import app.core
+import app
 import app.models
 from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
@@ -39,7 +39,7 @@ def _modules(package):
 def test_every_declared_machine_guards_a_column_this_test_collected():
     declared = {
         value.name
-        for module in _modules(app.core)
+        for module in _modules(app)
         for value in vars(module).values()
         if isinstance(value, StateMachine)
     }
