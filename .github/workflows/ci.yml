@@ -204,7 +204,9 @@ jobs:
 
       - name: Docstring style (ruff)
         if: needs.detect-changes.outputs.docstyle == 'true'
-        run: uv run --locked --no-dev --group test --group lint ruff check app/ tests/ scripts/ alembic/
+        run: |
+          uv run --locked --no-dev --group test --group lint ruff check app/ tests/ scripts/ alembic/
+          uv run --locked --no-dev --group test --group lint ruff check --config ruff-clock.toml app/
 
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.

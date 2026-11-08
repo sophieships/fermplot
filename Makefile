@@ -172,6 +172,7 @@ test-unit:
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run ruff check app/ tests/ scripts/ alembic/
+	cd backend && UV_NO_SYNC=1 uv run ruff check --config ruff-clock.toml app/
 
 ci-backend-docs-validate:
 	$(BACKEND_SYNC)
