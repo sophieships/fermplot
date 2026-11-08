@@ -149,7 +149,7 @@ def test_fixture_consumers_reach_lazy_imports_without_selecting_unrelated_tests(
     }
     for name, body in bodies.items():
         (package / f"test_{name}.py").write_text(body)
-    monkeypatch.setattr(test_changed, "BACKEND", package.parent)
+    monkeypatch.setattr(sys.modules["backend_import_graph"], "BACKEND", package.parent)
     monkeypatch.setattr(test_changed, "REPO_ROOT", tmp_path)
     graph = test_changed.backend_graph()
 
@@ -200,6 +200,7 @@ def _cli(*flags, paths):
         ".github/workflows/ci.yml",
         "scripts/ci_changed.py",
         "scripts/test_changed.py",
+        "scripts/backend_import_graph.py",
         "scripts/test_sets.py",
         "scripts/ci_gate.py",
     ],

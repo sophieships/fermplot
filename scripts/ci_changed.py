@@ -26,6 +26,7 @@ GATE_DEFINITION = (
     ".github/workflows/",
     "scripts/ci_changed.py",
     "scripts/test_changed.py",
+    "scripts/backend_import_graph.py",
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
 )

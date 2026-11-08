@@ -1,0 +1,47 @@
+"""The bounded gate runs the frontend tests that read a changed golden fixture."""
+
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
+import test_changed  # noqa: E402
+
+GOLDEN = "docs/contracts/fixtures/golden/"
+
+
+def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, monkeypatch):
+    sources = {
+        "frontend/src/lib/__tests__/snapshot.ts": "readFileSync('../fixtures/golden/openapi.json')\n",
+        "frontend/src/lib/__tests__/vocab.test.ts": "import { load } from './snapshot';\n",
+        "frontend/src/lib/__tests__/html.test.ts": "expect(x).toMatchFileSnapshot('fixtures/golden/page.html');\n",
+        "frontend/src/lib/__tests__/units.test.ts": "import { units } from '../units';\n",
+        "frontend/src/lib/units.ts": "export const units = 1;\n",
+    }
+    for path, text in sources.items():
+        (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / path).write_text(text)
+    monkeypatch.setattr(test_changed, "FRONTEND", tmp_path / "frontend")
+    monkeypatch.setattr(test_changed, "REPO_ROOT", tmp_path)
+    graph = test_changed.frontend_graph()
+
+    lanes, _, frontend_tests, notes = test_changed.gate_plan([GOLDEN + "openapi.json"], {}, graph)
+    assert frontend_tests == ["frontend/src/lib/__tests__/vocab.test.ts"]
+    assert "test-frontend" in lanes
+    assert notes == []
+
+    _, _, frontend_tests, _ = test_changed.gate_plan([GOLDEN + "page.html", "frontend/src/lib/units.ts"], {}, graph)
+    assert frontend_tests == ["frontend/src/lib/__tests__/html.test.ts", "frontend/src/lib/__tests__/units.test.ts"]
+
+    lanes, _, frontend_tests, _ = test_changed.gate_plan([GOLDEN + "series-data.json"], {}, graph)
+    assert frontend_tests == []
+    assert "test-frontend" not in lanes
+
+
+def test_a_regenerated_openapi_snapshot_runs_the_state_vocabulary_test(monkeypatch):
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append((command, kwargs)) or 0)
+
+    assert test_changed.gate([GOLDEN + "openapi.json"], False) == 0
+    command, options = calls[0]
+    assert "test-frontend" in command
+    assert "src/lib/validation/__tests__/state-vocabularies.test.ts" in options["env"]["FRONTEND_TEST_PATHS"].split()
