@@ -121,7 +121,7 @@ export default function FileUpload({
     isTerminalFailure,
     isBoundOutcome,
     isProcessing,
-    pollNow,
+    statusRead,
   } = ingestion;
   const destinationState = useDestinationUploadSection({
     scopeKey,
@@ -486,7 +486,7 @@ export default function FileUpload({
 
       {isProcessing && pollError !== null && (
         <div className="mt-4">
-          <StatusUnavailable error={pollError} retry={pollNow} />
+          <StatusUnavailable {...statusRead} />
         </div>
       )}
 

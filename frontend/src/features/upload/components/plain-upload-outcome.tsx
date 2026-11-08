@@ -42,7 +42,7 @@ export function PlainUploadTracker({
     <>
       {ingestion.isProcessing && pollError !== null && (
         <div className="mt-4">
-          <StatusUnavailable error={pollError} retry={ingestion.pollNow} />
+          <StatusUnavailable {...ingestion.statusRead} />
         </div>
       )}
       {ingestion.isProcessing && acceptedUpload && (

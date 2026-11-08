@@ -19,7 +19,7 @@ export function pollingFailureDelay(failures: number): number {
   return Math.round(ceiling * (0.8 + Math.random() * 0.2));
 }
 
-const MAX_FAILED_STATUS_READS = 10;
+export const MAX_FAILED_STATUS_READS = 10;
 
 /** Query retry options that give up on a status read after ten failures in a row. */
 export function boundedStatusRetry(retryable: (error: unknown) => boolean) {
