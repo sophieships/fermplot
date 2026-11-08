@@ -825,3 +825,11 @@ keeps the whole budget however large the imports grow. `RESPONSE_ADDRESS_SPACE_B
 budgets; their defaults are unchanged. Where the process has no `/proc` the budget alone is
 the cap.
 ||||||| 2a802aae6
+
+## Only a claim changes the attempt count (2026-11-07)
+
+Decided for #1869. This amends "Declared job moves and closed failure codes". The claim,
+`queued` to `running`, raises a job's attempt count by exactly one, and the job guard
+trigger refuses any other update that changes it, so a requeue, cancellation or failure
+keeps the count the claim set.
+||||||| d2e6428f2

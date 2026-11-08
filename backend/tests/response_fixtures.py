@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utc_now
 from app.core.rate_limit import limiter
 from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseFailureCode
+from app.db.database import engine as app_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import MeasurementType, Run, Unit, UnitAlias
@@ -21,6 +22,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import response_runtime
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt
+from tests.migration_fixtures import _alembic
 
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
@@ -345,3 +347,19 @@ def response_job_probe(responses):
             {"id": analysis_run_id},
         ).scalar_one()
     return ResponseJobProbe(job.id, job.workspace_id, analysis_run_id, analysis_result_id)
+
+
+def stored_response_jobs() -> list:
+    """Return every stored response job as JSON, in id order."""
+    with app_engine.connect() as connection:
+        return connection.execute(
+            text("SELECT to_jsonb(j) FROM response_jobs j ORDER BY id")
+        ).scalars().all()
+
+
+def downgrade_keeping_response_jobs(target, revision: str) -> None:
+    """Downgrade ``target`` to ``revision`` and assert every stored response job is unchanged."""
+    stored = stored_response_jobs()
+    downgraded = _alembic(target, "downgrade", revision)
+    assert downgraded.returncode == 0, downgraded.stderr
+    assert stored_response_jobs() == stored

@@ -5,6 +5,7 @@ from sqlalchemy import text
 
 from app.db.database import engine
 from tests.migration_fixtures import _alembic, _refused
+from tests.response_fixtures import downgrade_keeping_response_jobs
 from tests.response_fixtures import response_job_probe as response_job_probe
 from tests.response_fixtures import responses as responses
 
@@ -18,13 +19,6 @@ _FAIL = (
 )
 
 
-def _jobs():
-    with engine.connect() as connection:
-        return connection.execute(
-            text("SELECT to_jsonb(j) FROM response_jobs j ORDER BY id")
-        ).scalars().all()
-
-
 def test_downgrade_reopens_queued_to_failed_and_an_undeclared_code_blocks_the_upgrade(
     guarded_database, response_job_probe
 ):
@@ -32,12 +26,9 @@ def test_downgrade_reopens_queued_to_failed_and_an_undeclared_code_blocks_the_up
         queued = response_job_probe.insert(connection, "queued")
         running = response_job_probe.insert(connection, "running")
         response_job_probe.insert(connection, "failed")
-    stored = _jobs()
     assert _refused(engine, _FAIL, {"id": queued, "code": "internal_error"})[0] == "23514"
 
-    downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
-    assert downgraded.returncode == 0, downgraded.stderr
-    assert _jobs() == stored
+    downgrade_keeping_response_jobs(guarded_database, PREVIOUS_REVISION)
     with engine.begin() as connection:
         connection.execute(text(_FAIL), {"id": queued, "code": "internal_error"})
         connection.execute(text(_FAIL), {"id": running, "code": "cap_not_applied"})
