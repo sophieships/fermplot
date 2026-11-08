@@ -336,6 +336,26 @@ def test_a_change_the_selection_cannot_classify_still_runs_workspace_isolation_a
     assert set(WORKSPACE_ISOLATION_AND_LINEAGE_TESTS) <= set(calls[0]["env"]["TEST_PATHS"].split())
 
 
+@pytest.mark.parametrize(
+    ("path", "workers"),
+    [("backend/app/core/units.py", "5"), ("frontend/src/lib/breadcrumbs.ts", "3")],
+    ids=["no-frontend-lane", "frontend-lane"],
+)
+def test_integration_takes_the_frontend_workers_only_when_no_frontend_lane_runs(
+    monkeypatch, path, workers
+):
+    monkeypatch.setenv("CI_INTEGRATION_WORKERS", "3")
+    monkeypatch.setenv("CI_VITEST_WORKERS", "2")
+    calls = []
+    monkeypatch.setattr(test_changed, "run", lambda command, **kwargs: calls.append(kwargs) or 0)
+    monkeypatch.setattr(sys, "stdin", io.StringIO(path + "\n"))
+    monkeypatch.setattr(sys, "stderr", io.StringIO())
+
+    assert test_changed.main(["--paths-from-stdin", "--gate"]) == 0
+
+    assert calls[0]["env"]["CI_INTEGRATION_WORKERS"] == workers
+
+
 def _wide_frontend_graph(width):
     return {
         "frontend/src/lib/units.ts": set(),
