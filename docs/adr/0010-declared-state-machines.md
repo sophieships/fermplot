@@ -174,8 +174,9 @@ it leaves implicit.
   reaper and operator retry (`workers/ingestion.py`, `_stage_retry` in
   `api/endpoints/ingestion.py`) lock the row first, with `FOR UPDATE SKIP LOCKED` for a
   claim or a sweep, and assign the column through the ORM. Upload moves
-  (`services/ingestion_artifacts.py`) run in the transaction of the job that owns the
-  upload. The lock is the fence a compare-and-set would add; the ORM hook and the guard
+  (`services/ingestion_artifacts.py`, `workers/ingestion.py`,
+  `workers/ingestion_result.py`, `db/corpus/loader.py`) run in the transaction of the job
+  that owns the upload. The lock is the fence a compare-and-set would add; the ORM hook and the guard
   trigger still check each pair.
 - **Timestamp machines declare predicates only.** Contained attempts
   (`services/attempt_state.py`), sessions (`session_live`, `core/auth.py`) and delegated
@@ -263,3 +264,13 @@ This records two more departures from rule 5 and which clock each rule reads.
   screening preview-expiry stamps come from the database clock too. The application clock
   is left on stamps nothing compares (archive and decision times, corpus timings) and on
   the expiry inside a signed invite or reset link, which has no row to stamp.
+
+## The scalar reservation sweep runs in the ingestion worker (2026-11-08)
+
+Decided under rule 6, which says a sweep runs in the process that owns the state. A
+response child creates and abandons its own scalar storage reservation, but the sweep
+that settles one its child left behind, `reconcile_scalar_reservations`, runs in the
+ingestion worker's reservation sweep (`services/reservation_sweep.py`) beside the upload
+reconciler. A stopped ingestion worker therefore leaves aged scalar reservations, and
+`make stuck-states` lists each as a `storage_reservation` row past its deadline
+(`docs/ops/stuck-states.md`), so an absent sweeper still shows in the report.
