@@ -1,7 +1,7 @@
 import {
   type AccessRequestListResponse,
   AccessRequestListResponseSchema,
-  type AccessRequestStatus,
+  type AccessRequestStatusFilter,
   type ApproveAccessRequestBody,
   ApproveAccessRequestBodySchema,
   type ApproveAccessRequestResponse,
@@ -24,7 +24,7 @@ function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown
 const noWorkspace = { workspaceId: null } as const;
 
 export const accessRequestsAPI = {
-  list: (status: AccessRequestStatus | 'all' = 'pending') =>
+  list: (status: AccessRequestStatusFilter = 'pending') =>
     apiClient.get<AccessRequestListResponse>('/access-requests', {
       ...noWorkspace,
       params: { status },

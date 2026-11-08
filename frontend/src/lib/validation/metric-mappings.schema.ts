@@ -10,6 +10,8 @@ const MappingResolutionMethodSchema = z.enum([
   'unresolved',
 ]);
 
+export const MappingConfirmationStateSchema = z.enum(['all', 'confirmed', 'unconfirmed']);
+
 const MappingUnitResolutionSchema = z.enum([
   'absent',
   'absent_default',
@@ -95,7 +97,7 @@ export const MetricMappingListResponseSchema = z.object({
   has_more: z.boolean(),
 });
 
-export type MappingConfirmationState = 'all' | 'confirmed' | 'unconfirmed';
+export type MappingConfirmationState = z.infer<typeof MappingConfirmationStateSchema>;
 export type MappingResolutionMethod = z.infer<typeof MappingResolutionMethodSchema>;
 export type MetricMapping = z.infer<typeof MetricMappingSchema>;
 export type MetricMappingListResponse = z.infer<typeof MetricMappingListResponseSchema>;
