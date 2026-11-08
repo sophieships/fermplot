@@ -220,17 +220,22 @@ def _consume(fixture, storage_root, *, exit_confirmed=True):
 def _consume_on_first_poll(
     monkeypatch, fixture, storage_root, *, before=None, then=None, **consume
 ) -> None:
-    """Be the consumer on the route's first poll, between the ``before`` and ``then`` hooks."""
+    """Be the consumer on the route's first poll, between the ``before`` and ``then`` hooks.
+
+    That poll reports no outcome, so the consumer's run is not charged to the read budget
+    of the poll that reads it.
+    """
     consumed = []
 
     def poll(db, preview_id, token):
-        if not consumed:
-            if before is not None:
-                before()
-            consumed.append(_consume(fixture, storage_root, **consume))
-            if then is not None:
-                then()
-        return service.preview_terminal_reason(db, preview_id, token)
+        if consumed:
+            return service.preview_terminal_reason(db, preview_id, token)
+        if before is not None:
+            before()
+        consumed.append(_consume(fixture, storage_root, **consume))
+        if then is not None:
+            then()
+        return None
 
     monkeypatch.setattr("app.api.endpoints.response_preview.preview_terminal_reason", poll)
 
