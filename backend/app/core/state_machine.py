@@ -96,11 +96,13 @@ def transition(
     target: str,
     actor: str,
     fences: Iterable[ColumnElement[bool]] = (),
+    values: Mapping[str, Any] = MappingProxyType({}),
 ) -> Transition | None:
     """Make one declared move as a compare-and-set, or return None when no row matched.
 
-    The ``UPDATE`` matches only a row still in ``source`` that passes every fence. It
-    takes no lock of its own, so the caller's lock order stands.
+    The ``UPDATE`` matches only a row still in ``source`` that passes every fence, and
+    also writes ``values``; the move's own columns win over them. It takes no lock of
+    its own, so the caller's lock order stands.
 
     Raises:
         MoveRefused: The move is not declared, or ``actor`` may not make it.
@@ -113,7 +115,7 @@ def transition(
     statement = (
         update(entity)
         .where(where, column == source, *fences)
-        .values({column.key: target, **companions})
+        .values({**values, column.key: target, **companions})
         .returning(column, *(getattr(entity, name) for name in companions))
         .execution_options(synchronize_session="fetch")
     )

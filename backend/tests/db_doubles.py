@@ -344,6 +344,9 @@ class FakeLeaseResult:
     def __init__(self, rowcount):
         self.rowcount = rowcount
 
+    def one_or_none(self):
+        return SimpleNamespace(_mapping={}) if self.rowcount else None
+
 
 class FakeLeaseDB:
     """An in-memory session whose `execute` answers the lease fence.
