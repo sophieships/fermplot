@@ -7,14 +7,14 @@ update, so a grant and an archive are serialized. Deactivating a membership in a
 workspace stays allowed, and stored rows are not checked.
 
 Revision ID: archived_ws_member_20261108_01
-Revises: terminal_guards_20261108_01
+Revises: guard_allowlists_20261108_01
 Create Date: 2026-11-08
 """
 
 from alembic import op
 
 revision = "archived_ws_member_20261108_01"
-down_revision = "terminal_guards_20261108_01"
+down_revision = "guard_allowlists_20261108_01"
 branch_labels = None
 depends_on = None
 

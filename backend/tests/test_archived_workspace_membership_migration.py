@@ -11,7 +11,7 @@ from tests.test_membership_workspace_status import REACTIVATE, refusal, set_stat
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "terminal_guards_20261108_01"
+PREVIOUS_REVISION = "guard_allowlists_20261108_01"
 
 
 def test_upgrade_keeps_an_active_membership_written_without_the_guard(
