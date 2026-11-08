@@ -4,7 +4,11 @@ import Link from 'next/link';
 import type React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { FileUploadResponse } from '@/lib/validation/file-upload.schema';
-import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
+import {
+  type QueuedUpload,
+  type UploadCompletion,
+  useUploadIngestion,
+} from '../hooks/use-upload-ingestion';
 import { StatusUnavailable } from './status-unavailable';
 import {
   UploadIngestionFailureAlert,
@@ -66,7 +70,7 @@ function formatTimeRange(range: number[]): string {
   return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
 }
 
-export function UploadCompleteAlert({ response }: { response: FileUploadResponse }): React.ReactElement {
+export function UploadCompleteAlert({ response }: { response: UploadCompletion }): React.ReactElement {
   return (
       <Alert variant="success" className="mt-4 p-4">
         <AlertTitle className="mb-2">

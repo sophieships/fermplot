@@ -4,7 +4,10 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { experimentEtag } from '@/lib/api/entity-tag';
 import type { Experiment } from '@/lib/validation/experiments.schema';
-import type { PreparedStudy } from '@/lib/validation/prepared-study.schema';
+import {
+  OpenPreparedRefreshStatusSchema,
+  type PreparedStudy,
+} from '@/lib/validation/prepared-study.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { useResponseJobCommand } from './use-response-jobs';
 
@@ -51,7 +54,7 @@ export function useResponseRefresh(
         (cell) => cell.refresh?.status === 'failed' || cell.refresh?.status === 'cancelled'
       ),
       active: currentCells.some(
-        (cell) => cell.refresh?.status === 'queued' || cell.refresh?.status === 'running'
+        (cell) => OpenPreparedRefreshStatusSchema.safeParse(cell.refresh?.status).success
       ),
     };
   }, [study, pageSelectionKey]);

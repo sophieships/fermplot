@@ -57,7 +57,7 @@ describe('useCurationJob', () => {
     await advance(10_000);
 
     expect(mocks.get).not.toHaveBeenCalled();
-    expect(view.result.current).toBe(false);
+    expect(view.result.current.active).toBe(false);
   });
 
   it('polls every 2 s until the job ends, then settles once and stops', async () => {
@@ -65,7 +65,7 @@ describe('useCurationJob', () => {
     mocks.get.mockResolvedValue(job('completed'));
     const { view, onSettled } = setup(JOB_ID);
     await advance();
-    expect(view.result.current).toBe(true);
+    expect(view.result.current.active).toBe(true);
 
     await advance(1999);
     expect(mocks.get).toHaveBeenCalledTimes(1);
@@ -77,7 +77,7 @@ describe('useCurationJob', () => {
     expect(mocks.get).toHaveBeenCalledWith(JOB_ID, expect.any(Object));
     expect(onSettled).toHaveBeenCalledTimes(1);
     expect(onSettled).toHaveBeenCalledWith({ job: job('completed') });
-    expect(view.result.current).toBe(false);
+    expect(view.result.current.active).toBe(false);
   });
 
   it('keeps polling through a transient failure', async () => {
@@ -101,6 +101,6 @@ describe('useCurationJob', () => {
 
     expect(mocks.get).toHaveBeenCalledTimes(1);
     expect(onSettled).toHaveBeenCalledWith({ error: refusal });
-    expect(view.result.current).toBe(false);
+    expect(view.result.current.active).toBe(false);
   });
 });

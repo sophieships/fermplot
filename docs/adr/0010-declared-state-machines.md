@@ -141,3 +141,15 @@ take the enum; the artifact, artifact request and board `state` parameters keep 
 regex `pattern`. A frontend list
 that reads a status from its URL keeps an undeclared value as an applied filter that
 matches no row, shown in the filter chip that clears it, and never sends it to the API.
+
+## Open and terminal states, bounded status reads (2026-11-07)
+
+- **Each machine's open and terminal states are defined once.** They sit beside the
+  machine's vocabulary in `frontend/src/lib/validation/`, and every poller, button lock and
+  open-job list reads them from there. The vocabulary test checks that the two sets are
+  disjoint and together parse exactly the values the snapshot allows, so a new backend
+  state fails the test until it is classified as open or terminal.
+- **The report export, curation reversal and run upload pollers give up after ten failed
+  reads in a row** (`boundedStatusRetry` in `frontend/src/features/upload/ingestion-polling.ts`).
+  Each keeps the last state it read, says the status could not be read, and offers a retry
+  that is disabled while it reads. A command whose job was last seen open stays locked.

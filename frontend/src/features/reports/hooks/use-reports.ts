@@ -1,9 +1,10 @@
 'use client';
 
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { pollingFailureDelay } from '@/features/upload/ingestion-polling';
+import { boundedStatusRetry } from '@/features/upload/ingestion-polling';
 import { reportsAPI, reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { isAPIError, isNetworkError, isTimeoutError } from '@/lib/api/errors';
+import { OpenReportExportStateSchema } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { reportKeys } from '../lib/query-keys';
 
@@ -36,9 +37,7 @@ function isTransient(error: unknown): boolean {
   return isAPIError(error) && (error.status >= 500 || error.status === 429);
 }
 
-const MAX_FAILED_STATUS_READS = 10;
-
-const OPEN_EXPORT_STATES = ['queued', 'running'] as const;
+const OPEN_EXPORT_STATES = OpenReportExportStateSchema.options;
 
 export function useOpenReportExport(publicationId: string) {
   const { scopeKey, isSwitching } = useCurrentUser();
@@ -68,12 +67,10 @@ export function useReportExport(id: string | null) {
     queryFn: ({ signal }) => reportExportsAPI.get(id!, { signal }),
     refetchInterval: (query) => {
       if (query.state.error) return false;
-      const state = query.state.data?.state;
-      return state === 'queued' || state === 'running' ? 2000 : false;
+      return OpenReportExportStateSchema.safeParse(query.state.data?.state).success ? 2000 : false;
     },
     staleTime: 0,
     gcTime: 0,
-    retry: (failures, error) => failures < MAX_FAILED_STATUS_READS - 1 && isTransient(error),
-    retryDelay: (failures) => pollingFailureDelay(failures + 1),
+    ...boundedStatusRetry(isTransient),
   });
 }

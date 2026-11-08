@@ -30,7 +30,7 @@ import { ArtifactHistory } from './components/artifact-history';
 import { ArtifactJobs } from './components/artifact-jobs';
 import { ArtifactVersionDialog } from './components/artifact-version-dialog';
 import { freshnessBadges, KIND_LABELS, NOT_PREPARED_LABEL } from './lib/artifact-display';
-import { OPEN_REQUEST_STATES, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
+import { isOpenRequest, useArtifact, useArtifactRequests } from './hooks/use-artifacts';
 import { useArtifactCommand } from './hooks/use-artifact-command';
 import { useReviewedRevision } from './hooks/use-reviewed-revision';
 
@@ -118,9 +118,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
   const etag = revision.etag;
   const materialization = detail?.head_materialization ?? null;
   const hasJobs = (requests.data?.items.length ?? 0) > 0;
-  const jobsOpen = (requests.data?.items ?? []).some((item) =>
-    OPEN_REQUEST_STATES.includes(item.state)
-  );
+  const jobsOpen = (requests.data?.items ?? []).some(isOpenRequest);
   const jobsWereOpen = useRef(false);
 
   // A finished job advances the head version, materialization and title together.

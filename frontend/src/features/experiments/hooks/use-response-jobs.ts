@@ -12,10 +12,10 @@ import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
 import { retryUnlessRefused } from '@/lib/query-client';
 import {
   JOB_PAGE_SIZE,
+  OpenResponseJobStateSchema,
   type RecomputeRequest,
   type ResponseJob,
   type ResponseJobState,
-  TERMINAL_JOB_STATES,
 } from '@/lib/validation/experiment-responses.schema';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { logError } from '@/lib/error-utils';
@@ -23,7 +23,7 @@ import { JOB_STATE_LABELS } from '@/lib/results-display';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function isJobActive(job: { state: ResponseJobState }): boolean {
-  return !TERMINAL_JOB_STATES.includes(job.state);
+  return OpenResponseJobStateSchema.safeParse(job.state).success;
 }
 
 export function useResponseJobs(

@@ -5,7 +5,10 @@ import { Button } from '@/components/ui/button';
 import { useSessionCapabilities } from '@/hooks/use-session-capabilities';
 import { reportExportsAPI } from '@/lib/api/endpoints/reports';
 import { PUBLICATION_RENDER_OPTIONS } from '@/lib/validation/reports.schema';
-import type { ReportExportCreate } from '@/lib/validation/report-exports.schema';
+import {
+  OpenReportExportStateSchema,
+  type ReportExportCreate,
+} from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
 import { useReportCommand } from '../hooks/use-report-command';
@@ -31,7 +34,7 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
   const waiting =
     exportId !== null &&
     (query.data
-      ? query.data.state === 'queued' || query.data.state === 'running'
+      ? OpenReportExportStateSchema.safeParse(query.data.state).success
       : !query.error);
   const permitted =
     humanTechnician &&

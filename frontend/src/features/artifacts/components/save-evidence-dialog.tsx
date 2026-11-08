@@ -14,7 +14,7 @@ import {
 import { AddToBoard } from '@/features/boards/components/add-to-board';
 import { cn } from '@/lib/utils';
 import type { SavedArtifact } from '../hooks/use-artifact-save';
-import { OPEN_REQUEST_STATES, useArtifactRequests } from '../hooks/use-artifacts';
+import { isOpenRequest, useArtifactRequests } from '../hooks/use-artifacts';
 import type { EvidenceHandoff } from '../lib/save-evidence';
 import { ArtifactEditor } from './artifact-authoring';
 import { SaveViewForm } from './save-view-form';
@@ -26,7 +26,7 @@ function preparationLine(
   if (saved.requestId === null) return 'Saved and prepared.';
   if (requests.isError) return 'Saved. The preparation could not be checked.';
   const request = requests.data?.items.find((item) => item.id === saved.requestId);
-  if (!request || OPEN_REQUEST_STATES.includes(request.state)) {
+  if (!request || isOpenRequest(request)) {
     return 'Saved. Preparation is still running.';
   }
   return request.state === 'succeeded'

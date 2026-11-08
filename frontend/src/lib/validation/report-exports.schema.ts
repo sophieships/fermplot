@@ -12,6 +12,11 @@ export const ReportExportCreateSchema = z
   .strict();
 
 const ReportExportStateSchema = z.enum(['queued', 'running', 'succeeded', 'failed']);
+export const OpenReportExportStateSchema = ReportExportStateSchema.extract(['queued', 'running']);
+export const TerminalReportExportStateSchema = ReportExportStateSchema.extract([
+  'succeeded',
+  'failed',
+]);
 
 export const ReportExportReadSchema = z
   .object({

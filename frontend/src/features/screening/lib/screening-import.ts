@@ -7,11 +7,12 @@ import {
 } from '@/lib/api/errors';
 import { problemCode, SHARED_REFUSALS } from '@/lib/api/problem';
 import { formatCount } from '@/lib/format-number';
-import type {
-  ScreeningBatch,
-  ScreeningMapping,
-  ScreeningMode,
-  ScreeningPreview,
+import {
+  type ScreeningBatch,
+  type ScreeningMapping,
+  type ScreeningMode,
+  type ScreeningPreview,
+  TerminalScreeningBatchStateSchema,
 } from '@/lib/validation/screening.schema';
 
 export const SCREENING_MODE_LABEL: Record<ScreeningMode, string> = {
@@ -158,10 +159,8 @@ export function classifyScreeningFailure(error: unknown): ScreeningFailure {
   };
 }
 
-const TERMINAL_BATCH_STATES: readonly ScreeningBatch['state'][] = ['published', 'failed'];
-
 export function isTerminal(batch: ScreeningBatch): boolean {
-  return TERMINAL_BATCH_STATES.includes(batch.state);
+  return TerminalScreeningBatchStateSchema.safeParse(batch.state).success;
 }
 
 export function previewFailureMessage(failure: ScreeningFailure): string {

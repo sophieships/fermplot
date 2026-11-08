@@ -527,6 +527,19 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
               Reversal in progress.
             </p>
           )}
+          {reverseJob.unreadable && (
+            <div role="alert" className="space-y-2 text-sm">
+              <p>Reversal status could not be read.</p>
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={reverseJob.rechecking}
+                onClick={reverseJob.recheck}
+              >
+                {reverseJob.rechecking ? 'Checking status…' : 'Retry status'}
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
 

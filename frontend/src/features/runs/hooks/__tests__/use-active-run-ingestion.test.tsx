@@ -1,5 +1,5 @@
-import { renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act, renderHook, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
 import { useActiveRunIngestion } from '../use-active-run-ingestion';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -17,6 +17,7 @@ describe('useActiveRunIngestion', () => {
   beforeEach(() => {
     mocks.listForRun.mockReset();
   });
+  afterEach(() => vi.useRealTimers());
 
   it('drops the open job once a poll is refused', async () => {
     mocks.listForRun
@@ -26,8 +27,34 @@ describe('useActiveRunIngestion', () => {
       wrapper: testQueryWrapper(),
     });
 
-    await waitFor(() => expect(result.current?.status).toBe('running'));
+    await waitFor(() => expect(result.current.job?.status).toBe('running'));
     await waitFor(() => expect(mocks.listForRun).toHaveBeenCalledTimes(2), { timeout: 4000 });
-    await waitFor(() => expect(result.current).toBeNull());
+    await waitFor(() => expect(result.current.job).toBeNull());
+    expect(result.current.unreadable).toBe(false);
+  });
+
+  it('stops after ten failed reads, keeps the open job, and reads again on request', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const onSettled = vi.fn();
+    mocks.listForRun
+      .mockResolvedValueOnce({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'running' }] })
+      .mockRejectedValue(new APIError(503, 'Service Unavailable'));
+    const { result } = renderHook(() => useActiveRunIngestion(RUN_ID, onSettled), {
+      wrapper: testQueryWrapper(),
+    });
+    const advance = () => act(async () => void (await vi.advanceTimersByTimeAsync(600_000)));
+    await advance();
+
+    expect(mocks.listForRun).toHaveBeenCalledTimes(11);
+    expect(result.current.unreadable).toBe(true);
+    expect(result.current.job?.status).toBe('running');
+    await advance();
+    expect(mocks.listForRun).toHaveBeenCalledTimes(11);
+
+    mocks.listForRun.mockResolvedValue({ run_id: RUN_ID, jobs: [{ id: 'job-1', status: 'completed' }] });
+    act(() => result.current.recheck());
+    await waitFor(() => expect(result.current.job).toBeNull());
+    expect(result.current.unreadable).toBe(false);
+    expect(onSettled).toHaveBeenCalledTimes(1);
   });
 });

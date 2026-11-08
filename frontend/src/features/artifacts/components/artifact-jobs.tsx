@@ -15,7 +15,7 @@ import {
 import { humanizeCode } from '@/lib/status';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
 import { requestStateMeta } from '../lib/artifact-display';
-import { OPEN_REQUEST_STATES, type useArtifactRequests } from '../hooks/use-artifacts';
+import { isOpenRequest, type useArtifactRequests } from '../hooks/use-artifacts';
 
 /**
  * Durable materialization requests. A reload during a background preparation rediscovers
@@ -94,7 +94,7 @@ export function ArtifactJobs({
                       : 'no output yet'}
                 </TableCell>
                 <TableCell>
-                  {OPEN_REQUEST_STATES.includes(request.state) ? (
+                  {isOpenRequest(request) ? (
                     <Button
                       variant="outline"
                       size="sm"

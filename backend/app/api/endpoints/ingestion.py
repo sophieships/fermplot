@@ -5,6 +5,7 @@ from datetime import datetime
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
+from sqlalchemy import exists, func, or_
 from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import (
@@ -21,11 +22,19 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import apply_receipt_headers, require_idempotency_key
-from app.core.ingestion_status import INGESTION_FAILED, IngestionJobStatus
+from app.core.ingestion_status import INGESTION_FAILED, IngestionJobOrigin, IngestionJobStatus
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
+from app.models.domain import (
+    AuditAction,
+    CommandReceipt,
+    DataSource,
+    IngestionJob,
+    Run,
+    TargetType,
+    UploadedFile,
+)
 from app.kernel.roles import role_at_least
 from app.schemas.auth import Principal
 from app.schemas.ingestion import (
@@ -197,6 +206,28 @@ def _job_counts(job: IngestionJob) -> dict[str, int | None]:
     return counts
 
 
+CURATION_JOB_KINDS = ("remap_metric", "reverse_remap")
+JOB_RECEIPT_KINDS = ("ingestion_job", "duplicate_ingestion_job")
+
+
+def _curation_job():
+    worker = IngestionJob.step_details["worker"]
+    # The worker records the action only once it runs, so a queued curation job is known by kind.
+    return or_(
+        func.coalesce(worker["kind"].astext, "").in_(CURATION_JOB_KINDS),
+        worker["curation_action_id"].astext.is_not(None),
+    )
+
+
+def _started_by(principal: Principal):
+    return exists().where(
+        CommandReceipt.workspace_id == DataSource.workspace_id,
+        CommandReceipt.principal_id == principal.id,
+        CommandReceipt.result_kind.in_(JOB_RECEIPT_KINDS),
+        CommandReceipt.result_id == IngestionJob.id,
+    )
+
+
 @router.get(
     "/ingestions",
     response_model=IngestionJobListResponse,
@@ -209,6 +240,8 @@ def list_ingestions(
     offset: Offset = 0,
     since: datetime | None = Query(None),
     status: list[IngestionJobStatus] | None = Query(None),
+    origin: IngestionJobOrigin | None = Query(None),
+    started_by_me: bool = Query(False),
     principal: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
@@ -232,6 +265,11 @@ def list_ingestions(
         query = query.filter(IngestionJob.created_at >= since)
     if status:
         query = query.filter(IngestionJob.status.in_(status))
+    if origin is not None:
+        curation = _curation_job()
+        query = query.filter(curation if origin == IngestionJobOrigin.CURATION else ~curation)
+    if started_by_me:
+        query = query.filter(_started_by(principal))
 
     total = query.count()
     rows = (
