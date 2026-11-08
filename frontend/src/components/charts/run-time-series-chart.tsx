@@ -12,7 +12,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
+import { EChart } from '@/components/charts/echart';
 import { useEffect, useRef, useState } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type { AxisId, PlotLayout } from '@/lib/validation/plot-layout.schema';
@@ -130,7 +130,7 @@ export function RunTimeSeriesChart({
         // On a wrapper: `echarts-for-react` spreads its own `{ height: 300 }` inline style
         // (`lib/core.js`), which beats a class on the chart element.
         <div className={RUN_CHART_HEIGHT_CLASS}>
-          <ReactEChartsCore
+          <EChart
             echarts={echarts}
             option={option}
             notMerge={true}

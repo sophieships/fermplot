@@ -4,7 +4,7 @@ import { ScatterChart } from 'echarts/charts';
 import { GridComponent, MarkLineComponent, TooltipComponent } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
+import { EChart } from '@/components/charts/echart';
 import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import type {
@@ -102,7 +102,7 @@ export function ResultsSummaryPlot({
               role="img"
               aria-label={`${panel.points.length} run points, ${panel.means.length} level means. ${panel.missing ? 'Missing factor values in a separate strip.' : panel.numeric ? 'Numeric factor axis.' : 'Categorical factor columns.'} Exact values are available in Plot data below.`}
             >
-              <ReactEChartsCore
+              <EChart
                 echarts={echarts}
                 option={summaryPlotOption(panel, model, response, options, theme)}
                 notMerge

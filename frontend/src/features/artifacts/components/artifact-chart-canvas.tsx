@@ -10,7 +10,7 @@ import {
 } from 'echarts/components';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
+import { EChart } from '@/components/charts/echart';
 import { useMemo } from 'react';
 import { useChartTheme } from '@/lib/chart-theme';
 import { artifactChartOption } from '@/lib/render/artifact-chart-option';
@@ -40,7 +40,7 @@ export default function ArtifactChartCanvas({
     [chart, render, theme]
   );
   return (
-    <ReactEChartsCore
+    <EChart
       echarts={echarts}
       option={option}
       notMerge
