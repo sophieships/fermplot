@@ -39,7 +39,7 @@ from app.core.rate_limit import (
     limiter,
 )
 from app.db.database import get_db
-from app.models.domain import TargetType, User
+from app.models.domain import SessionRevocationReason, TargetType, User
 from app.schemas.access_requests import (
     AcceptInviteRequest,
     AccessRequestReceived,
@@ -68,7 +68,6 @@ from app.services.password_reset import (
     redeem_password_reset,
 )
 from app.services.sessions import (
-    REASON_PASSWORD_CHANGED,
     revoke_all_sessions_for_user,
     start_session,
 )
@@ -159,7 +158,7 @@ def _replace_password(
     # A new password ends every session opened under the old one, including one a leaked
     # earlier link started.
     retire_links(db, user)
-    revoke_all_sessions_for_user(db, user.id, reason=REASON_PASSWORD_CHANGED)
+    revoke_all_sessions_for_user(db, user.id, reason=SessionRevocationReason.PASSWORD_CHANGED)
     session, refresh_token = start_session(db, user, request=request)
     replaced = signed_in(db, user, session.id, refresh_token)
     record(db, AuditContext.from_request(request, user), user)

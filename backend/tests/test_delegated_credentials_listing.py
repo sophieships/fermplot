@@ -43,7 +43,7 @@ def test_the_credential_listing_is_bounded_and_keeps_every_live_credential(
                 issued_at=issued,
                 expires_at=issued + timedelta(days=1),
                 revoked_at=issued + timedelta(hours=1) if history_status == "revoked" else None,
-                revoked_reason="rotated" if history_status == "revoked" else None,
+                revoked_reason="revoked_by_holder" if history_status == "revoked" else None,
             )
             for index in range(120)
         )

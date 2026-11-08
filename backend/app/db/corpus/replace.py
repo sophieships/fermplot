@@ -21,6 +21,7 @@ from app.models.domain import (
     Board,
     CorpusLoad,
     CorpusLoadItem,
+    CredentialRevocationReason,
     Experiment,
     Role,
     Run,
@@ -30,7 +31,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.audit_context import AuditContext
-from app.services.delegated_credentials import WORKSPACE_ARCHIVED, revoke_ended_credentials
+from app.services.delegated_credentials import revoke_ended_credentials
 from app.services.identity_audit import record_membership_changed
 from app.services.retained_storage_operations import grant_default_workspace_budget
 
@@ -208,7 +209,12 @@ def retire_for_replacement(
         return retirement
 
     audit = AuditContext(actor_name=actor, source="system")
-    revoke_ended_credentials(db, audit=audit, reason=WORKSPACE_ARCHIVED, workspace_id=locked.id)
+    revoke_ended_credentials(
+        db,
+        audit=audit,
+        reason=CredentialRevocationReason.WORKSPACE_ARCHIVED,
+        workspace_id=locked.id,
+    )
     locked.slug = retirement.retired_slug
     locked.name = retirement.retired_name
     locked.status = ARCHIVED_STATUS

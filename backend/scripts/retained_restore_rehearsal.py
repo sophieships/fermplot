@@ -57,6 +57,7 @@ from app.models.domain import (
     Run,
     ScientificInputManifest,
     ScientificStorageReservation,
+    SessionRevocationReason,
     Unit,
     UnitAlias,
     UploadedFile,
@@ -798,7 +799,7 @@ def restore_phase(window: int) -> None:
             member.is_active = True
             family = db.get(UserSession, actor.session_id)
             family.revoked_at = datetime.now(timezone.utc)
-            family.revoked_reason = "logout"
+            family.revoked_reason = SessionRevocationReason.LOGOUT
             db.commit()
         with pytest.raises(HTTPException) as revoked_session:
             replay_retained_scalar(

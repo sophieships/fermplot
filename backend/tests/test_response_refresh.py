@@ -9,9 +9,15 @@ import pytest
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import ResponseJob, ResponseJobBatch, Run, UserSession
+from app.models.domain import (
+    ResponseJob,
+    ResponseJobBatch,
+    Run,
+    SessionRevocationReason,
+    UserSession,
+)
 from app.services import response_jobs, scientific_admission
-from app.services.sessions import REASON_LOGOUT, revoke_session
+from app.services.sessions import revoke_session
 from app.workers.response_child import _resolve_attempt, run_attempt
 from app.workers.response_control import finalize_attempt
 from tests.response_fixtures import (
@@ -141,7 +147,7 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
     assert admitted.status_code == 202, admitted.text
     with Session(engine) as db:
         claimed = _claim(db)
-        assert revoke_session(db, old_session, user_id=actor.id, reason=REASON_LOGOUT)
+        assert revoke_session(db, old_session, user_id=actor.id, reason=SessionRevocationReason.LOGOUT)
         db.commit()
 
     outcome = run_attempt(

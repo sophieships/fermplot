@@ -39,6 +39,18 @@ DELEGATED_FIXED_RUN_MIN = 1
 DELEGATED_FIXED_RUN_MAX = 12
 
 
+class CredentialRevocationReason(StrEnum):
+    """Why a delegated credential was revoked; ``workspace_quarantined`` came from a migration."""
+
+    REVOKED_BY_HOLDER = "revoked_by_holder"
+    REVOKED_BY_WORKSPACE_ADMIN = "revoked_by_workspace_admin"
+    REVOKED_BY_PLATFORM_ADMIN = "revoked_by_platform_admin"
+    MEMBERSHIP_REVOKED = "membership_revoked"
+    USER_DEACTIVATED = "user_deactivated"
+    WORKSPACE_ARCHIVED = "workspace_archived"
+    WORKSPACE_QUARANTINED = "workspace_quarantined"
+
+
 class DelegatedCredential(Base):
     """One hash-only delegated credential; the secret exists only in the create response.
 
@@ -59,7 +71,7 @@ class DelegatedCredential(Base):
         issued_at: When the secret was minted.
         expires_at: Hard expiry; checked live on every request.
         revoked_at: When the credential was revoked; NULL while live.
-        revoked_reason: Why it was revoked; NULL while live.
+        revoked_reason: One of ``CredentialRevocationReason``; NULL while live.
     """
 
     __tablename__ = "delegated_credentials"
@@ -88,6 +100,10 @@ class DelegatedCredential(Base):
         CheckConstraint(
             "(revoked_at IS NULL) = (revoked_reason IS NULL)",
             name="chk_delegated_credentials_revocation_coherent",
+        ),
+        CheckConstraint(
+            vocabulary_check("revoked_reason", CredentialRevocationReason),
+            name="chk_delegated_credentials_revoked_reason",
         ),
         Index(
             "idx_delegated_credentials_user_workspace_live",

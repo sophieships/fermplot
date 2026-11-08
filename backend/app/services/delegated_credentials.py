@@ -21,6 +21,7 @@ from app.core.delegated_credentials import (
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
+    CredentialRevocationReason,
     DelegatedCredential,
     DelegatedCredentialRun,
     DelegatedCredentialScope,
@@ -37,12 +38,6 @@ from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.command_receipts import advisory_lock_key
 
-REVOKED_BY_HOLDER = "revoked_by_holder"
-REVOKED_BY_WORKSPACE_ADMIN = "revoked_by_workspace_admin"
-REVOKED_BY_PLATFORM_ADMIN = "revoked_by_platform_admin"
-MEMBERSHIP_REVOKED = "membership_revoked"
-USER_DEACTIVATED = "user_deactivated"
-WORKSPACE_ARCHIVED = "workspace_archived"
 ISSUANCE_LOCK = "delegated_credential.issue"
 
 
@@ -238,7 +233,11 @@ def create_credential(
 
 
 def _revoke_locked(
-    db: Session, credential: DelegatedCredential, *, audit: AuditContext, reason: str
+    db: Session,
+    credential: DelegatedCredential,
+    *,
+    audit: AuditContext,
+    reason: CredentialRevocationReason,
 ) -> None:
     before = audit_snapshot(summarize(db, credential))
     credential.revoked_at = database_now(db)
@@ -262,7 +261,7 @@ def revoke_credential(
     *,
     audit: AuditContext,
     credential_id: UUID,
-    reason: str,
+    reason: CredentialRevocationReason,
     workspace_id: UUID | None = None,
     holder_id: UUID | None = None,
 ) -> DelegatedCredential:
@@ -291,7 +290,7 @@ def revoke_ended_credentials(
     db: Session,
     *,
     audit: AuditContext,
-    reason: str,
+    reason: CredentialRevocationReason,
     user_id: UUID | None = None,
     workspace_id: UUID | None = None,
 ) -> int:

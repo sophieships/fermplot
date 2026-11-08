@@ -836,6 +836,18 @@ class AccessRequest(Base):
     invite_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
 
 
+class SessionRevocationReason(StrEnum):
+    """Why a session family was revoked; ``unrecorded`` was written only by a migration."""
+
+    LOGOUT = "logout"
+    REUSE_DETECTED = "reuse_detected"
+    PASSWORD_CHANGED = "password_changed"
+    DEACTIVATED = "deactivated"
+    LIFETIME_EXCEEDED = "lifetime_exceeded"
+    DEMO_UNSAFE = "demo_unsafe"
+    UNRECORDED = "unrecorded"
+
+
 class UserSession(Base):
     """One browser session's refresh-token family; a retired ``jti`` presented again revokes it.
 
@@ -849,9 +861,8 @@ class UserSession(Base):
         created_at: When the session started.
         last_rotated_at: When the refresh token was last rotated.
         revoked_at: When the family was revoked; NULL while live.
-        revoked_reason: ``logout``, ``reuse_detected``, ``password_changed``,
-            ``deactivated``, ``lifetime_exceeded``, ``demo_unsafe`` or, set by a migration,
-            ``unrecorded``; NULL exactly while ``revoked_at`` is.
+        revoked_reason: One of ``SessionRevocationReason``; NULL exactly while
+            ``revoked_at`` is.
         user_agent: The browser that started the session.
         ip_address: The address that started the session, as the proxy reported it.
     """
@@ -861,6 +872,10 @@ class UserSession(Base):
         CheckConstraint(
             "(revoked_at IS NULL) = (revoked_reason IS NULL)",
             name="chk_user_sessions_revocation_coherent",
+        ),
+        CheckConstraint(
+            vocabulary_check("revoked_reason", SessionRevocationReason),
+            name="chk_user_sessions_revoked_reason",
         ),
         Index("idx_user_sessions_user_live", "user_id", "revoked_at"),
     )

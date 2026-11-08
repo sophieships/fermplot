@@ -22,7 +22,7 @@ from app.core.commands import (
 from app.kernel.wire import NO_STORE
 from app.core.rate_limit import AUTH_LIMIT, DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import DelegatedCredential
+from app.models.domain import CredentialRevocationReason, DelegatedCredential
 from app.schemas.auth import Principal
 from app.schemas.capabilities import CapabilityName
 from app.schemas.delegated_credentials import (
@@ -38,8 +38,6 @@ from app.services.command_receipts import (
     command_budget,
 )
 from app.services.delegated_credentials import (
-    REVOKED_BY_HOLDER,
-    REVOKED_BY_WORKSPACE_ADMIN,
     create_credential,
     list_credentials,
     revoke_credential,
@@ -264,7 +262,7 @@ def post_api_token_revocation(
         minimum_role=HOLDER_ROLE,
         capability="agent_access",
         holder_id=actor.id,
-        reason=REVOKED_BY_HOLDER,
+        reason=CredentialRevocationReason.REVOKED_BY_HOLDER,
     )
 
 
@@ -298,5 +296,5 @@ def post_workspace_api_token_revocation(
         minimum_role=ADMIN_ROLE,
         capability=None,
         holder_id=None,
-        reason=REVOKED_BY_WORKSPACE_ADMIN,
+        reason=CredentialRevocationReason.REVOKED_BY_WORKSPACE_ADMIN,
     )
