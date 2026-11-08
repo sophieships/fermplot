@@ -30,8 +30,8 @@ from app.models.domain import (
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.workers import ingestion as ingestion_module
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
+from tests.response_fixtures import skewed_application_clock
 from tests.upload_fixtures import backdate_ingestion_job
 
 
@@ -387,12 +387,6 @@ def test_a_requeued_lease_leaves_the_upload_alone(guarded_database):
         engine.dispose()
 
 
-class _LaggingClock(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) - timedelta(hours=1)
-
-
 @pytest.mark.integration
 def test_a_lease_past_its_database_deadline_is_reaped_while_the_application_clock_lags(
     guarded_database, monkeypatch
@@ -400,7 +394,7 @@ def test_a_lease_past_its_database_deadline_is_reaped_while_the_application_cloc
     engine = create_engine(guarded_database.database_url)
     try:
         _, job_id, _ = _seed_leased_job(engine, attempt=1, max_attempts=3)
-        monkeypatch.setattr(ingestion_module, "datetime", _LaggingClock)
+        skewed_application_clock(monkeypatch, skew=-timedelta(hours=1))
 
         with Session(engine) as db:
             assert IngestionWorker(db).reap_expired_leases() == 1

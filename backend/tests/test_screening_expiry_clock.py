@@ -1,6 +1,6 @@
 """A screening preview's expiry is judged on the database clock."""
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 import pytest
@@ -8,19 +8,12 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.models.domain import ScreeningImportBatch
-from app.services import screening_imports
 from app.services.screening_imports import PREVIEW_TTL
-from tests.response_fixtures import database_clock
+from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.screening_fixtures import _commit, single_well_preview
 from tests.screening_fixtures import screening as screening
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
-
-
-class _LaggingDatetime(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) - timedelta(hours=2)
 
 
 def test_a_preview_expired_on_the_database_clock_is_refused_by_a_lagging_host(
@@ -37,7 +30,7 @@ def test_a_preview_expired_on_the_database_clock_is_refused_by_a_lagging_host(
             {"id": UUID(body["batch_id"])},
         )
         db.commit()
-    monkeypatch.setattr(screening_imports, "datetime", _LaggingDatetime)
+    skewed_application_clock(monkeypatch, skew=-timedelta(hours=2))
 
     refused = _commit(client, body)
 
@@ -47,7 +40,7 @@ def test_a_preview_expired_on_the_database_clock_is_refused_by_a_lagging_host(
 
 def test_a_preview_expires_a_ttl_after_the_database_clock(screening, monkeypatch):
     client, engine, _ = screening
-    monkeypatch.setattr(screening_imports, "datetime", _LaggingDatetime)
+    skewed_application_clock(monkeypatch, skew=-timedelta(hours=2))
     before = database_clock(engine)
     body = single_well_preview(screening)
     after = database_clock(engine)
