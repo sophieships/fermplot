@@ -13,6 +13,7 @@ from sqlalchemy import create_engine, select, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.state_machine import MoveRefused
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import (
     DataSource,
@@ -651,6 +652,43 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
         assert fenced.lease_owner == held.lease_owner
         assert fenced.lease_token == held.lease_token
         assert fenced.completed_at is None
+    finally:
+        engine.dispose()
+
+
+class _PipelineThatRequeues(IngestionPipeline):
+    """Makes the worker's own move, which the declaration gives the worker alone."""
+
+    def run(self, *, job: IngestionJob, **_kwargs) -> IngestionJob:
+        job.status = "pending"
+        return job
+
+
+def test_an_undeclared_move_from_the_worker_is_refused_before_the_database(
+    guarded_database,
+    tmp_path: Path,
+) -> None:
+    csv_path = tmp_path / "undeclared.csv"
+    _write_timeseries(csv_path)
+    _, _, job_id = _enqueue_timeseries_job(
+        guarded_database.database_url,
+        csv_path,
+        "undeclared",
+    )
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            worker = IngestionWorker(
+                db,
+                pipeline_cls=_PipelineThatRequeues,
+                worker_id="undeclared-worker",
+                lease_seconds=_UNRENEWED_LEASE_SECONDS,
+            )
+            with pytest.raises(MoveRefused):
+                worker.run_once()
+            db.rollback()
+        held = _job_row(engine, job_id)
+        assert (held.status, held.lease_owner) == ("running", "undeclared-worker")
     finally:
         engine.dispose()
 

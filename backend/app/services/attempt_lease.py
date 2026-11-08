@@ -2,15 +2,17 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Callable
 from uuid import UUID
 
-from sqlalchemy import text, update
-from sqlalchemy.engine import CursorResult
+from sqlalchemy import ColumnElement, text, update
 from sqlalchemy.orm import Session
 
+from app.core.ingestion_status import INGESTION_JOB, IngestionJobStatus
+from app.core.state_machine import transition
 from app.models.domain import IngestionJob
 
 # Seconds, not the worker engine's half hour: a fenced write that waits longer than
@@ -39,32 +41,50 @@ def bound_lease_session(db: Session) -> None:
     db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
 
 
-def fenced_job_update(
+def _lease_fences(lease: AttemptLease, unexpired_at: datetime | None) -> list[ColumnElement[bool]]:
+    fences = [
+        IngestionJob.lease_owner == lease.owner,
+        IngestionJob.lease_token == lease.token,
+    ]
+    if unexpired_at is not None:
+        fences.append(IngestionJob.lease_expires_at > unexpired_at)
+    return fences
+
+
+def fenced_job_move(
     db: Session,
     lease: AttemptLease,
-    values: dict[str, object],
     *,
+    target: str,
+    actor: str,
+    values: Mapping[str, object],
     unexpired_at: datetime | None = None,
-) -> CursorResult:
-    """Update the leased job row only while this attempt still owns it.
+) -> bool:
+    """Move the leased job out of ``running`` with ``values``, only while this attempt owns it.
 
     ``unexpired_at`` also requires the lease to be live at that time. Publication
     passes it; recording a failure does not, because an expired lease no other
     worker has reclaimed is still this attempt's to close out.
 
     Returns:
-        The statement result, whose ``rowcount`` is 1 when the fence matched and
-        0 when it did not.
+        Whether the fence matched.
+
+    Raises:
+        MoveRefused: ``INGESTION_JOB`` gives ``actor`` no move from ``running`` to
+            ``target``.
     """
-    predicates = [
-        IngestionJob.id == lease.job_id,
-        IngestionJob.status == "running",
-        IngestionJob.lease_owner == lease.owner,
-        IngestionJob.lease_token == lease.token,
-    ]
-    if unexpired_at is not None:
-        predicates.append(IngestionJob.lease_expires_at > unexpired_at)
-    return db.execute(update(IngestionJob).where(*predicates).values(**values))
+    moved = transition(
+        db,
+        INGESTION_JOB,
+        IngestionJob.status,
+        where=IngestionJob.id == lease.job_id,
+        source=IngestionJobStatus.RUNNING,
+        target=target,
+        actor=actor,
+        fences=_lease_fences(lease, unexpired_at),
+        values=values,
+    )
+    return moved is not None
 
 
 class AttemptProgress:
@@ -91,15 +111,19 @@ class AttemptProgress:
         db = self._session_factory()
         try:
             bound_lease_session(db)
-            updated = fenced_job_update(
-                db,
-                self._lease,
-                {
-                    "current_step": job.current_step,
-                    "step_details": job.step_details,
-                    "started_at": job.started_at,
-                    "updated_at": self._now(),
-                },
+            updated = db.execute(
+                update(IngestionJob)
+                .where(
+                    IngestionJob.id == self._lease.job_id,
+                    IngestionJob.status == IngestionJobStatus.RUNNING,
+                    *_lease_fences(self._lease, None),
+                )
+                .values(
+                    current_step=job.current_step,
+                    step_details=job.step_details,
+                    started_at=job.started_at,
+                    updated_at=self._now(),
+                )
             ).rowcount
             db.commit()
         finally:

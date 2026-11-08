@@ -27,9 +27,13 @@ from app.core.attempt_policies import (
     FAMILY_POLICIES,
     LEASE_EXPIRED_CODE,
     RetryPolicy,
-    policy_for,
 )
-from app.core.ingestion_status import INGESTION_FAILED, INGESTION_JOB, IngestionJobStatus
+from app.core.ingestion_status import (
+    INGESTION_FAILED,
+    INGESTION_JOB,
+    IngestionActor,
+    IngestionJobStatus,
+)
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -46,7 +50,7 @@ from app.services.attempt_lease import (
     AttemptProgress,
     LeaseLostError,
     bound_lease_session,
-    fenced_job_update,
+    fenced_job_move,
 )
 from app.services.audit_context import AuditContext
 from app.services.audit import log_event
@@ -85,10 +89,9 @@ LISTENER_MAX_BACKOFF_SECONDS = 60.0
 LISTENER_MAX_BACKOFF_EXPONENT = 16
 LISTENER_CONNECT_TIMEOUT_SECONDS = 10
 
-# One fenced write replaces all of these at once, so a column left out here is a
-# column a queue attempt can never change.
+# The fenced move writes all of these with the status, so a column left out here
+# is a column a queue attempt can never change.
 _ATTEMPT_COLUMNS = (
-    "status",
     "current_step",
     "step_details",
     "error_message",
@@ -630,7 +633,7 @@ class IngestionWorker:
                 IngestionJob.status == IngestionJobStatus.PENDING,
                 IngestionJob.terminal_failure.is_(False),
                 IngestionJob.available_at <= now,
-                ~IngestionJob.attempts_exhausted(FAMILY_POLICIES["ingestion"].max_attempts),
+                ~IngestionJob.attempts_exhausted(),
             )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
         )
@@ -716,7 +719,7 @@ class IngestionWorker:
         expired = query.all()
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
-            if job.attempts_exhausted(policy_for(LEASE_EXPIRED_CODE).max_attempts):
+            if job.attempts_exhausted(LEASE_EXPIRED_CODE):
                 # No attempt reported this, so nothing else writes the envelope
                 # `GET /ingestions/{job_id}` reads; without it that resource shows
                 # a null code while the upload names the expired lease (#650).
@@ -839,13 +842,15 @@ class IngestionWorker:
         job: IngestionJob,
         lease: AttemptLease,
         *,
+        actor: IngestionActor,
         require_unexpired: bool = False,
     ) -> None:
-        """Write the attempt's in-memory lifecycle state behind the lease fence.
+        """Move the job to its in-memory status behind the lease fence, as ``actor``.
 
         Raises:
             LeaseLostError: When the fence matches no row, so another worker owns
                 the job and nothing this attempt produced may be published.
+            MoveRefused: When ``actor`` may not move a running job to that status.
         """
         now = self._now()
         values = {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
@@ -855,13 +860,14 @@ class IngestionWorker:
         # row somebody else is holding. SET LOCAL is safe because this is the last
         # statement before the commit.
         db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
-        statement = fenced_job_update(
+        if not fenced_job_move(
             db,
             lease,
-            values,
+            target=job.status,
+            actor=actor,
+            values=values,
             unexpired_at=now if require_unexpired else None,
-        )
-        if statement.rowcount != 1:
+        ):
             raise LeaseLostError(
                 f"Ingestion job {lease.job_id} is no longer leased by {lease.owner} "
                 "on this attempt"
@@ -1096,7 +1102,13 @@ class IngestionWorker:
                     self._db, prepared_destination.context.actor
                 )
                 if lease is not None:
-                    self._write_attempt_state(self._db, job, lease, require_unexpired=True)
+                    self._write_attempt_state(
+                        self._db,
+                        job,
+                        lease,
+                        actor=IngestionActor.PIPELINE,
+                        require_unexpired=True,
+                    )
                 if commit_lifecycle:
                     self._commit()
                 else:
@@ -1121,7 +1133,8 @@ class IngestionWorker:
             elif prepared_destination is not None:
                 self._rollback()
             raise
-        if job.status == "failed":
+        failed = job.status == "failed"
+        if failed:
             failure = CurationValidationError(job.error_message or "Ingestion failed")
             self._record_failure(job, capture_failure_envelope(job, failure, attempt=attempt))
         published = commit_lifecycle and job.status == "completed"
@@ -1136,6 +1149,7 @@ class IngestionWorker:
                 self._db,
                 job,
                 lease,
+                actor=IngestionActor.WORKER if failed else IngestionActor.PIPELINE,
                 require_unexpired=published,
             )
         if commit_lifecycle:
@@ -1411,7 +1425,7 @@ class IngestionWorker:
         job.last_error_message = envelope.internal_message
         job.error_message = envelope.message
         job.error_detail = envelope.as_error_detail()
-        exhausted = job.attempts_exhausted(policy.max_attempts)
+        exhausted = job.attempts_exhausted(envelope.code)
         self._record_upload_failure(
             job,
             code=envelope.code,
@@ -1526,7 +1540,9 @@ class IngestionWorker:
             # upload write with everything else this attempt would have published.
             self._record_failure(job, envelope)
             try:
-                self._write_attempt_state(self._db, job, lease)
+                self._write_attempt_state(
+                    self._db, job, lease, actor=IngestionActor.WORKER
+                )
             except LeaseLostError:
                 # Without this the successor's fence is the only thing logged and
                 # the failure it replaced is never reported anywhere.

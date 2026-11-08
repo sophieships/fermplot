@@ -257,3 +257,12 @@ def watchdog_interval() -> float:
 def watchdog_pass() -> timedelta:
     """Return the longest a watchdog pass takes to reach and contain one attempt."""
     return timedelta(seconds=watchdog_interval() + TERMINATE_GRACE_SECONDS + KILL_WAIT_SECONDS)
+
+
+def ingestion_attempt_ceiling(code: str | None = None) -> int:
+    """Return the attempts an ingestion job gets, lowered by the policy of failure ``code``.
+
+    A policy cannot raise the family's ceiling, because the claim stops there.
+    """
+    family = FAMILY_POLICIES["ingestion"].max_attempts
+    return family if code is None else min(family, policy_for(code).max_attempts)
