@@ -185,11 +185,11 @@ def test_run_data_metric_selector_matrix(
     assert list(_variables(exact_upper.json())) == [seeded["upper"]]
     assert wrong_case.status_code == 200
     assert wrong_case.json()["variables"] == []
-    assert nul_only.status_code == 200, nul_only.text
-    assert nul_only.json()["variables"] == []
-    assert nul_only.json()["unified_time"] == []
-    assert nul_known.status_code == 200, nul_known.text
-    assert list(_variables(nul_known.json())) == [seeded["alpha"]]
+    for refused in (nul_only, nul_known):
+        assert refused.status_code == 422, refused.text
+        assert refused.json() == {
+            "detail": {"code": "nul_character", "location": ["query", "metrics"]}
+        }
 
 
 @pytest.mark.integration
