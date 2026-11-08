@@ -118,3 +118,17 @@ requests newest first by `(created_at, id)` in the cursor form of
 A repeatable `state` filter narrows the page; the export panel asks for `queued` and
 `running`, so a reload resumes the open request instead of offering a second one. The
 edition is authorized as for every other route here: hidden or unknown is a generic 404.
+
+## Clock of leases, deadlines and heartbeats — 2026-11-08
+
+Every export instant is read from the database clock, the clock every fence and the
+enqueue freshness check compare against. A claim reads `clock_timestamp()` once after
+the request lock and derives `claimed_at`, the 120-second wall deadline, the 30-second
+lease and the first heartbeat from it. A lease renewal reads the clock after the attempt
+lock and fences on that same instant. Worker registration and the worker heartbeat stamp
+the database clock, so a worker on a lagging host stays fresh for enqueue. Lease
+recovery, attachment and finalization stamp `finished_at`, `exit_confirmed_at` and
+`released_at` from the database clock after their locks. The supervisor measures the
+remaining wall time as `wall_deadline_at` minus the database clock once, after the
+manifest load, and keeps it as a monotonic deadline for the guardian, the render child's
+monitor and the framed reader; the host's wall clock never times an export.
