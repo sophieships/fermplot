@@ -7,8 +7,7 @@ already read. Every caller compares them with the database clock.
 
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_, select
-from sqlalchemy.orm import Session
+from sqlalchemy import ColumnElement, and_, func, or_
 
 from app.models.domain import (
     ArtifactMaterializationAttempt,
@@ -27,11 +26,6 @@ type AttemptModel = (
 type ContainedAttempt = (
     ResponseJobAttempt | ArtifactMaterializationAttempt | ScientificPreviewAttempt
 )
-
-
-def database_now(db: Session) -> datetime:
-    """Read the database wall clock at this instant, after any lock wait so far."""
-    return db.execute(select(func.clock_timestamp())).scalar_one()
 
 
 def _deadline(attempt):

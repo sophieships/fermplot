@@ -33,14 +33,19 @@ def clock_after(seconds: float):
     return lambda: utc_now() + timedelta(seconds=seconds)
 
 
+_ATTEMPT_INSTANTS = (
+    "claimed_at", "sql_deadline_at", "wall_deadline_at", "lease_expires_at", "heartbeat_at"
+)
+
+
 @pytest.fixture
 def backdate_attempt(backdate_row):
     """Return a function that moves one attempt's claim, lease and deadlines ``age`` back."""
 
     def backdate(model, attempt_id: UUID, age: timedelta) -> None:
         backdate_row(
-            model.__tablename__, attempt_id, age, "claimed_at", "sql_deadline_at",
-            "wall_deadline_at", "lease_expires_at", "heartbeat_at",
+            model.__tablename__, attempt_id, age,
+            *(column for column in _ATTEMPT_INSTANTS if column in model.__table__.c),
         )
 
     return backdate

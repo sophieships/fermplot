@@ -85,17 +85,6 @@ def authority_busy_error() -> HTTPException:
     )
 
 
-def database_now(db: Session) -> datetime:
-    """Return this transaction's database wall time.
-
-    Whether a credential has run out is the database's decision, not an application
-    host's: two hosts disagree with each other and either can lag the row it is judging.
-    ``now()`` is the transaction's start instant, so every check inside one transaction
-    reads the same moment.
-    """
-    return db.execute(text("SELECT now()")).scalar_one()
-
-
 def delegated_credential_live() -> ColumnElement[bool]:
     """Return the one predicate, on the database clock, that a delegated credential is live.
 

@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import utc_now
+from app.core.clock import database_now, utc_now
 from app.core.authorization import (
     assert_deferred_credential_current,
     assert_live_workspace_authority,
@@ -43,7 +43,7 @@ from app.schemas.artifacts import ArtifactSpec
 from app.schemas.auth import Principal
 from app.services import artifacts as artifact_service
 from app.services.artifact_kinds import PreparedArtifact
-from app.services.attempt_state import LEASE_EXPIRED, database_now, lapse, live
+from app.services.attempt_state import LEASE_EXPIRED, lapse, live
 from app.services.audit import log_event, stage_required_audit
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.scientific_admission import (
