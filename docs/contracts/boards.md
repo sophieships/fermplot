@@ -190,3 +190,18 @@ has to survive the archive. A `PUT` that keeps such an item under its key and ar
 accepted. Publication names it with `409 publication_artifact_archived` and its
 `item_key` ([report publication](report-publication.md)); the author removes the item,
 and rebinds any narrative that cites it, before publishing.
+
+## An archived board's items and citations (2026-11-08)
+
+"An archived board refuses every further edit" covers the board's children, not only its
+own row. Revision `archived_board_kids_20261108_01` refuses every insert, update and
+delete on `board_items` and `board_citations` while the parent board is `archived`, with
+`23514 board <id> is archived`. Before it, an archived board's items still took caption,
+layout and position updates and its citations took inserts and deletes; a joining or
+leaving item was caught only at commit, by the item-count check.
+
+Each child write reads the parent's state under `FOR SHARE`, which conflicts with the
+archive's own update of the board row. A child write already in flight makes the archive
+wait for it, and a child write that reaches the board after an uncommitted archive waits
+and is then refused. Archiving touches no item or citation, so the archive command is
+unaffected. The guard checks only future writes, so no stored row needed a preflight.

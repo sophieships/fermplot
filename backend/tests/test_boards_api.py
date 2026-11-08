@@ -59,6 +59,14 @@ def _put(study, board_id, body, *, etag=None):
     )
 
 
+def _archive(study, board_id):
+    archived = study.client.post(
+        f"/api/boards/{board_id}/archive",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(study, board_id)},
+    )
+    assert archived.status_code == 200, archived.text
+
+
 def _item(item_key, artifact_id, **overrides):
     return {"item_key": item_key, "artifact_id": str(artifact_id), **overrides}
 
@@ -398,11 +406,7 @@ def test_one_repeated_key_creates_one_board_and_archiving_freezes_it(series_stud
         assert db.query(BoardItem).count() == 1
 
     board_id = first.json()["result"]["id"]
-    archived = series_study.client.post(
-        f"/api/boards/{board_id}/archive",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(series_study, board_id)},
-    )
-    assert archived.status_code == 200, archived.text
+    _archive(series_study, board_id)
     detail = _board_detail(series_study, board_id)
     assert detail["board"]["state"] == "archived"
     assert [item["item_key"] for item in detail["items"]] == ["chart"]
