@@ -192,7 +192,7 @@ def claim_next_attempt(
         if job is None:
             db.rollback()
             continue
-        now = utc_now()
+        now = database_now(db)
         attempt = ResponseJobAttempt(
             id=uuid4(),
             workspace_id=workspace_id,

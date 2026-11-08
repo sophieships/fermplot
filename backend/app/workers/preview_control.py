@@ -143,7 +143,7 @@ def finalize_preview(
         preview, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
     )
     if released:
-        finish_admission(db, preview.admission_id, now=moment)
+        finish_admission(db, preview.admission_id)
     db.flush()
     return code
 

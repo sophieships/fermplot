@@ -11,7 +11,8 @@ from app.core.attempt_policies import FamilyPolicy
 from app.core.clock import utc_now
 from app.db import stuck_states
 from app.services.scientific_admission import admit_preparation
-from app.workers import export_control, response_control
+from app.models.domain import ResponseJobAttempt
+from app.workers import export_control
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt
 from app.workers.screening import ScreeningImportWorker
@@ -22,8 +23,10 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.export_control_fixtures import _claim as _claim_export
+from tests.preview_fixtures import _backdate_admissions
 from tests.report_export_fixtures import exports as exports, register_worker
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
+from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.screening_fixtures import (
     _commit,
     _culture_csv,
@@ -45,10 +48,9 @@ def _stuck(database_url, machine):
     return [row for row in report["rows"] if row["machine"] == machine]
 
 
-def _unproven_retry(engine, monkeypatch, *, age):
-    with monkeypatch.context() as patch:
-        patch.setattr(response_control, "utc_now", lambda: utc_now() - age)
-        claimed = claim_under(engine, LIVE)
+def _unproven_retry(engine, backdate_attempt, *, age):
+    claimed = claim_under(engine, LIVE)
+    backdate_attempt(ResponseJobAttempt, claimed.attempt_id, age)
     with Session(engine) as db:
         state = finalize_attempt(
             db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
@@ -61,12 +63,12 @@ def _unproven_retry(engine, monkeypatch, *, age):
 
 
 def test_a_live_namespace_attempt_whose_exit_is_unproven_past_its_lease_is_listed(
-    responses, guarded_database, monkeypatch
+    responses, guarded_database, backdate_attempt
 ):
     client, engine, _actor, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=2)
-    overdue = _unproven_retry(engine, monkeypatch, age=HOUR_AGO)
-    _unproven_retry(engine, monkeypatch, age=timedelta(0))
+    overdue = _unproven_retry(engine, backdate_attempt, age=HOUR_AGO)
+    _unproven_retry(engine, backdate_attempt, age=timedelta(0))
 
     attempts = _stuck(guarded_database.database_url, "contained_attempt")
 
@@ -206,12 +208,12 @@ def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(
     workspace_id = actor.active_workspace.id
     with Session(engine) as db:
         stale = admit_preparation(
-            db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10,
-            now=utc_now() - HOUR_AGO,
+            db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
         ).id
         admit_preparation(
             db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
         )
+        _backdate_admissions(db, HOUR_AGO, [stale])
         db.commit()
 
     admissions = _stuck(guarded_database.database_url, "preparation_admission")

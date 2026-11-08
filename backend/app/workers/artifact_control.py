@@ -140,7 +140,7 @@ def claim_next_request(
         if claimed is None:
             continue
         request, admission = claimed
-        moment = utc_now()
+        moment = admission.admitted_at
         attempt = ArtifactMaterializationAttempt(
             id=uuid4(),
             workspace_id=workspace_id,

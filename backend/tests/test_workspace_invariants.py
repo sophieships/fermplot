@@ -23,6 +23,7 @@ from app.models.domain import (
     ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
 )
 
+from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from tests.migration_fixtures import _psycopg_url
 
@@ -209,7 +210,9 @@ def test_replace_generation_with_more_prior_rows_than_bind_parameters(guarded_da
                 insert_models_in_batches(db, generation[layer])
 
         IngestionPipeline(db)._replace_canonical_generation(
-            db.get(IngestionJob, new_job), db.get(DataSource, ids["source_a"]),
+            db.get(IngestionJob, new_job),
+            db.get(DataSource, ids["source_a"]),
+            AuditContext(actor_name="replacement-test", source="system"),
         )
 
         assert set(db.scalars(select(Measurement.id).where(

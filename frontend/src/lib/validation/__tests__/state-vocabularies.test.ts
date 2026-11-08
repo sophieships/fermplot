@@ -19,7 +19,11 @@ import {
   ResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
-import { ExperimentDetailSchema, ExperimentStatusFilterSchema } from '../experiments.schema';
+import {
+  ExperimentDetailSchema,
+  ExperimentStatusFilterSchema,
+  LegacyTargetStatusSchema,
+} from '../experiments.schema';
 import { FileUploadOutcomeSchema } from '../file-upload.schema';
 import {
   IngestionAcceptedResponseSchema,
@@ -108,7 +112,17 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     ExperimentStatusFilterSchema,
     { path: '/api/experiments', method: 'get', parameter: 'status' },
   ],
+  [
+    'study legacy target status',
+    LegacyTargetStatusSchema,
+    field('ClassifyLegacyExperiment', 'target_status'),
+  ],
   ['report export state', fieldSchema(ReportExportReadSchema, 'state'), field('ReportExportRead', 'state')],
+  [
+    'report export state filter',
+    fieldSchema(ReportExportReadSchema, 'state'),
+    { path: '/api/report-publications/{publication_id}/exports', method: 'get', parameter: 'state' },
+  ],
   [
     'publication source state',
     fieldSchema(ReportPublicationDetailSchema, ...source, 'source_state'),
@@ -148,6 +162,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ],
   ['plate well state', fieldSchema(ScreeningPreviewSchema, 'plate', 'state'), field('PlateCellRead', 'state')],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
+  [
+    'response job state filter',
+    ResponseJobStateSchema,
+    { path: '/api/experiments/{experiment_id}/response-jobs', method: 'get', parameter: 'state' },
+  ],
   [
     'response job failure code',
     ResponseFailureCodeSchema,

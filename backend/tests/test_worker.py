@@ -372,8 +372,8 @@ def test_live_worker_heartbeats_through_an_independent_session():
         worker_id="worker-a",
         lease_seconds=30,
         heartbeat_session_factory=lambda: db,
-        now=lambda: now,
     )
+    db.database_clock = now
     worker.claim_next()
     initial_commits = db.commits
 
@@ -394,7 +394,8 @@ def test_expired_lease_is_requeued_with_backoff():
     job.lease_owner = "dead-worker"
     job.lease_expires_at = now - timedelta(seconds=1)
 
-    reaped = IngestionWorker(db, now=lambda: now).reap_expired_leases()
+    db.database_clock = now
+    reaped = IngestionWorker(db).reap_expired_leases()
 
     assert reaped == 1
     assert job.status == "pending"
@@ -411,7 +412,8 @@ def test_exhausted_lease_is_dead_lettered():
     job.job_attempt = job.max_attempts = 3
     job.lease_expires_at = now - timedelta(seconds=1)
 
-    IngestionWorker(db, now=lambda: now).reap_expired_leases()
+    db.database_clock = now
+    IngestionWorker(db).reap_expired_leases()
 
     assert job.status == "dead_letter"
     assert job.failure_kind == "exhausted"

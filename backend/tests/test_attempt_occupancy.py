@@ -7,7 +7,6 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import utc_now
 from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
 from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
@@ -16,13 +15,14 @@ from app.services.scientific_admission import (
     expire_preparations,
     occupied_slot_count,
 )
-from app.workers import response_control, response_watchdog
+from app.workers import response_watchdog
 from app.workers.preview_control import record_preview_child
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt, record_child_identity
 from tests.preview_fixtures import _admit, _claim_of, _claim_with_backend, _dead_pid
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _claim, _queued_jobs
+from tests.response_fixtures import HOST, _claim, _queued_jobs, clock_after
+from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -32,7 +32,7 @@ BOOT, INODE = HOST.boot_id, HOST.pid_namespace_inode
 
 
 def _admit_long_ago(fixture, count: int) -> None:
-    _admit(fixture, count, now=utc_now() - ADMITTED_AGO)
+    _admit(fixture, count, age=ADMITTED_AGO)
 
 
 def _clear_backend(db) -> None:
@@ -97,7 +97,9 @@ def test_the_watchdog_releases_every_preview_admission_counts(
     assert _principal_is_full(previewable) is occupies
     _children_gone(monkeypatch)
 
-    response_watchdog.ResponseWatchdog(previewable.engine, host=HOST).run_once()
+    response_watchdog.ResponseWatchdog(
+        previewable.engine, host=HOST, now=clock_after(ADMITTED_AGO.total_seconds())
+    ).run_once()
 
     assert _principal_is_full(previewable) is False
     with Session(previewable.engine) as db:
@@ -110,22 +112,20 @@ def test_the_watchdog_releases_every_preview_admission_counts(
     assert unreleased == []
 
 
-def _lapsed_response_attempt(responses, monkeypatch):
+def _lapsed_response_attempt(responses, backdate_attempt):
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
-    claimed_at = utc_now() - ADMITTED_AGO
-    monkeypatch.setattr(response_control, "utc_now", lambda: claimed_at)
     with Session(engine) as db:
         claimed = _claim(db)
-    monkeypatch.undo()
+    backdate_attempt(ResponseJobAttempt, claimed.attempt_id, ADMITTED_AGO)
     return engine, claimed
 
 
 @pytest.mark.parametrize("state", ["claimed", "child", "finished_unproven"])
 def test_the_watchdog_releases_every_response_attempt_admission_counts(
-    responses, monkeypatch, state
+    responses, backdate_attempt, monkeypatch, state
 ):
-    engine, claimed = _lapsed_response_attempt(responses, monkeypatch)
+    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt)
     with Session(engine) as db:
         if state != "claimed":
             assert record_child_identity(db, claimed, child_pid=_dead_pid(), child_start_ticks=1)
@@ -170,7 +170,9 @@ def test_a_foreign_watchdog_leaves_a_held_preview_held(previewable):
         db.commit()
 
     response_watchdog.ResponseWatchdog(
-        previewable.engine, host=HostIdentity(BOOT, INODE + 1, HOST.service_instance_id)
+        previewable.engine,
+        host=HostIdentity(BOOT, INODE + 1, HOST.service_instance_id),
+        now=clock_after(ADMITTED_AGO.total_seconds()),
     ).run_once()
 
     assert _principal_is_full(previewable) is True
