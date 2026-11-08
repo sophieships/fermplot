@@ -62,6 +62,7 @@ def make_user(
         password_hash=password_hash,
         is_active=is_active,
         link_generation=0,
+        reset_generation=0,
     )
 
 

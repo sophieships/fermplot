@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import short_fingerprint, signed_lock_key
 from app.core.passwords import hash_password
-from app.core.tokens import TokenClaims
+from app.core.tokens import TokenClaims, TokenType
 from app.models.domain import (
     Role,
     User,
@@ -204,26 +204,46 @@ def lock_existing_user(db: Session, user_id: UUID) -> User:
     return user
 
 
+def _raise_generations(db: Session, user: User, **generations) -> bool:
+    raised = db.execute(
+        update(User).where(User.id == user.id, User.is_active.is_(True)).values(**generations),
+        execution_options={"synchronize_session": "fetch"},
+    )
+    return raised.rowcount == 1
+
+
 def retire_links(db: Session, user: User) -> bool:
-    """Raise an active account's link generation, retiring every invite and reset issued before.
+    """Raise an active account's link and reset generations, retiring every invite and reset.
 
     Returns whether the account was active; an inactive account's links were retired when
     it was deactivated.
     """
-    retired = db.execute(
-        update(User)
-        .where(User.id == user.id, User.is_active.is_(True))
-        .values(link_generation=User.link_generation + 1),
-        execution_options={"synchronize_session": "fetch"},
+    return _raise_generations(
+        db,
+        user,
+        link_generation=User.link_generation + 1,
+        reset_generation=User.reset_generation + 1,
     )
-    return retired.rowcount == 1
+
+
+def retire_resets(db: Session, user: User) -> bool:
+    """Raise an active account's reset generation, retiring its reset links and no invite.
+
+    Returns whether the account was active.
+    """
+    return _raise_generations(db, user, reset_generation=User.reset_generation + 1)
 
 
 def link_is_current(user: User, claims: TokenClaims) -> bool:
     """Return whether an invite or reset link matches the account's credential and generation."""
+    generation = (
+        user.reset_generation
+        if claims.token_type is TokenType.PASSWORD_RESET
+        else user.link_generation
+    )
     return (
         claims.password_fingerprint == short_fingerprint((user.password_hash or "").encode())
-        and claims.link_generation == user.link_generation
+        and claims.link_generation == generation
     )
 
 

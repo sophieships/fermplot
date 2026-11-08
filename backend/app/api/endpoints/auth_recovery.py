@@ -245,7 +245,7 @@ def forgot_password(
 ) -> ForgotPasswordReceived:
     """Mail a one-hour, single-use reset link to an account, if there is one.
 
-    The new link retires every earlier invite and reset link of the account. Answers
+    The new link retires every earlier reset link of the account, never an invite. Answers
     ``202 received`` for every well-formed address, known or not, so the form cannot
     enumerate accounts.
 

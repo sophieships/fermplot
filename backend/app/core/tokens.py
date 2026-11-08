@@ -67,8 +67,9 @@ class TokenClaims:
     Attributes:
         password_fingerprint: For invite and password-reset tokens, the fingerprint of
             the account's hash when the link was issued; ``None`` otherwise.
-        link_generation: For invite and password-reset tokens, the account's link
-            generation when the link was issued; ``None`` otherwise.
+        link_generation: For invite tokens the account's link generation, and for
+            password-reset tokens its reset generation, when the link was issued;
+            ``None`` otherwise.
         session_id: For refresh tokens, the ``user_sessions`` row; ``None`` otherwise.
     """
 
@@ -238,9 +239,9 @@ def issue_password_reset_token(
 ) -> str:
     """Issue a token that lets its holder replace the account's password once.
 
-    ``password_fingerprint`` and ``link_generation`` are bound in so the token dies when
-    the password changes or the account's link generation moves on, including when this
-    token is the one used.
+    ``password_fingerprint`` and ``link_generation``, the account's reset generation, are
+    bound in so the token dies when the password changes or that generation moves on,
+    including when this token is the one used.
     """
     return _issue(
         principal_id,

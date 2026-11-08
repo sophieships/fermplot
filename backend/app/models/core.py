@@ -553,8 +553,10 @@ class User(Base):
         password_hash: Argon2 hash of the sign-in password; NULL for accounts
             that have never been given one.
         is_active: Whether the user can authenticate and act in the system.
-        link_generation: The generation every live invite and reset link carries;
-            raising it retires every earlier link.
+        link_generation: The generation every live invite link carries; raising it
+            retires every earlier invite.
+        reset_generation: The generation every live reset link carries; raising it
+            retires every earlier reset link.
         created_at: Timestamp of record creation.
         updated_at: Timestamp of last modification.
     """
@@ -567,6 +569,7 @@ class User(Base):
     password_hash = Column(String(255), nullable=True)
     is_active = Column(Boolean, nullable=False, server_default="true")
     link_generation = Column(Integer, nullable=False, default=0, server_default="0")
+    reset_generation = Column(Integer, nullable=False, default=0, server_default="0")
     created_at = Column(
         TIMESTAMP(timezone=True),
         nullable=False,
