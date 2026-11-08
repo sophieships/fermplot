@@ -35,18 +35,20 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `uploaded_file`, `owner_absent`: an upload still `processing` with no pending or
   running ingestion job.
 - `response_job`, `owner_absent`: a `queued` job in a workspace with a free slot that has
-  waited one wall deadline plus one lease (720 s) since it was queued or requeued while
-  the runtime claimed no response job at all. The runtime is down or
-  `FEATURE_RESPONSES_ENABLED` is off; a disabled capability leaves jobs queued rather
-  than failing them. Nothing sweeps a queued job; it waits until the runtime claims it or
-  a scientist cancels it.
+  waited one wall deadline plus one lease (720 s) since it was queued or requeued, while
+  the runtime claimed no response job in the last 720 s. A claim older than that does
+  not hide the job. The runtime is down or `FEATURE_RESPONSES_ENABLED` is off; a
+  disabled capability leaves jobs queued rather than failing them. Nothing sweeps a
+  queued job; it waits until the runtime claims it or a scientist cancels it.
 - `artifact_request`, `owner_absent`: a `queued` request out of attempts, or one that has
-  waited 720 s while the runtime claimed no materialization. Nothing sweeps it.
+  waited 720 s while the runtime claimed no materialization in the last 720 s. Nothing
+  sweeps it.
 - `report_export`: `owner_absent` for a `queued` request out of attempts, with no export
   worker of its profile that heartbeat in the last 30 s, or that waited 150 s (wall
-  deadline plus lease) while no export was claimed. `past_deadline` for a `running`
-  request whose attempt's lease ended more than one lease (30 s) ago; each worker poll
-  requeues or fails such a request, so a listed one means no worker is polling.
+  deadline plus lease) while no export was claimed in the last 150 s. `past_deadline`
+  for a `running` request whose attempt's lease ended more than one lease (30 s) ago;
+  each worker poll requeues or fails such a request, so a listed one means no worker is
+  polling.
 - `screening_batch`: `past_deadline` for a `queued` batch whose `available_at`, or a
   `running` batch whose attempt's lease, ended more than one lease (300 s) ago; the
   screening worker claims and reaps only while `FEATURE_SCREENING_ENABLED` is on.

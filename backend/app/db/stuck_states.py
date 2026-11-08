@@ -259,7 +259,7 @@ def _queued(
         WHERE ({absent})
            OR (r.queued_since < now() - %(grace)s AND {claimable}
                AND NOT EXISTS (
-                   SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > r.queued_since
+                   SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > now() - %(grace)s
                ))
         ORDER BY r.queued_since, r.id
         """,
