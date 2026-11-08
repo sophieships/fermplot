@@ -9,7 +9,6 @@ A completion that arrives after a newer head exists installs nothing.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -17,6 +16,7 @@ from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace, workspace_not_found
+from app.core.clock import database_now
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
@@ -256,13 +256,6 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         raise HTTPException(
             409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE
         )
-    now = datetime.now(timezone.utc)
-    if row.cancel_requested_at is None:
-        row.cancel_requested_at = now
-    if row.state == "queued":
-        row.state = "cancelled"
-        row.finished_at = now
-    row.control_revision += 1
     # The unreleased attempt carries the cancellation too, so the watchdog selects it at
     # once instead of waiting for its lease to run out.
     attempt = db.execute(
@@ -273,6 +266,13 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         )
         .with_for_update()
     ).scalar_one_or_none()
+    now = database_now(db)
+    if row.cancel_requested_at is None:
+        row.cancel_requested_at = now
+    if row.state == "queued":
+        row.state = "cancelled"
+        row.finished_at = now
+    row.control_revision += 1
     if attempt is not None and attempt.cancel_requested_at is None:
         attempt.cancel_requested_at = now
     db.flush()

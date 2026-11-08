@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import database_now, utc_now
+from app.core.clock import database_now
 from app.core.authorization import (
     assert_deferred_credential_current,
     assert_live_workspace_authority,
@@ -95,8 +95,8 @@ class ArtifactClaim:
     kind: str
     admission_id: UUID
     intent: dict = field(repr=False)
-    sql_deadline_at: datetime = field(default_factory=utc_now)
-    wall_deadline_at: datetime = field(default_factory=utc_now)
+    sql_deadline_at: datetime
+    wall_deadline_at: datetime
 
     @property
     def spec(self) -> ArtifactSpec:
@@ -482,7 +482,7 @@ def publish_materialization(
         artifact.record_revision += 1
         request.state = "succeeded"
         request.materialization_id = materialization.id
-        request.finished_at = utc_now()
+        request.finished_at = database_now(db)
         request.control_revision += 1
         log_event(
             db,
@@ -554,7 +554,6 @@ def finalize_attempt(
     attempt cannot reach the transition at all. Returns the request state the row now
     carries, or None when a stale owner matched nothing.
     """
-    moment = utc_now()
     bound_control_session(db)
     request = db.execute(
         select(ArtifactMaterializationRequest)
@@ -570,6 +569,7 @@ def finalize_attempt(
     )
     if attempt is None:
         return None
+    moment = database_now(db)
     code, released = close_attempt(
         attempt, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
     )
