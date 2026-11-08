@@ -11,9 +11,8 @@ from sqlalchemy.orm import Session
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID, WORKSPACE_ADMIN_USER_ID
 from app.models.core import Acquisition
 from app.models.domain import Run
-from app.services.run_discovery import DISCOVERY_STRING_FIELDS
-from app.workers.response_supervisor import _has_null_text
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -31,12 +30,15 @@ PINS = sorted([
     *RESPONSE_PINS, *INVALID_BODY_PINS,
     {'id': 'runs-75', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['scale_l_min', 1], ['scale_l_max', 0]], 'body': None, 'status': 422, 'response': {'detail': 'scale_l_min must be less than or equal to scale_l_max'}, 'missing': False, 'issue': 1667, 'failure_class': 'body-schema'},
     {'id': 'runs-76', 'method': 'POST', 'path': '/api/runs/{run_id}/events', 'query': [], 'body': {'event_type': '000000000000000000000000000000000000000000000000000'}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1676, 'failure_class': 'server-error'},
-    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'status': 500, 'response': 'Internal Server Error', 'missing': False, 'issue': 1698, 'failure_class': 'server-error'},
+    {'id': 'runs-77', 'method': 'PUT', 'path': '/api/runs/{run_id}/phases/{phase_id}', 'query': [], 'body': {'metadata': {'\x00': None}}, 'location': ['body', 'metadata', '\x00'], 'missing': False},
 ], key=lambda pin: int(pin["id"].split("-")[1]))
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
-VALIDATION_PINS = {"runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70"}
+VALIDATION_PINS = {
+    "runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70",
+    *(pin["id"] for pin in PINS if "location" in pin),
+}
 
 
 @pytest.mark.conformance_sweep
@@ -118,26 +120,9 @@ def _matches_pin(pin, case, response, missing_run_id, existing_run_id, acquisiti
         if not selected or not any(str(value) not in acquisition_ids for value in selected):
             return False
     if pin["status"] == 500:
-        if pin["method"] == "DELETE":
-            trigger = "\x00" in (case.query or {}).get("reason", "")
-        elif pin["query"] and pin["query"][0][0] in DISCOVERY_STRING_FIELDS:
-            trigger = any(_has_null_text((case.query or {}).get(field)) for field in DISCOVERY_STRING_FIELDS)
-        elif pin["id"] in ("runs-67", "runs-69", "runs-70", "runs-71"):
-            trigger = _has_null_text((case.query or {}).get(pin["query"][0][0]))
-        elif pin["id"] == "runs-74":
-            trigger = (_has_null_text((case.query or {}).get("search"))
-                       and response.headers.get("content-type", "").startswith("text/plain"))
-        elif pin["id"] in ("runs-43", "runs-49", "runs-77"):
-            metadata = case.body.get("metadata") if isinstance(case.body, dict) else None
-            trigger = isinstance(metadata, dict) and _has_null_text(metadata)
-        elif pin["id"] in ("runs-53", "runs-76"):
-            field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
-            value = case.body.get(field) if isinstance(case.body, dict) else None
-            trigger = isinstance(value, str) and len(value) > maximum
-        else:
-            field = next(key for key, value in pin["body"].items() if isinstance(value, str) and "\x00" in value)
-            trigger = isinstance(case.body, dict) and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-        return trigger and response.text == pin["response"]
+        field, maximum = ("time_source", 20) if pin["id"] == "runs-53" else ("event_type", 50)
+        value = case.body.get(field) if isinstance(case.body, dict) else None
+        return isinstance(value, str) and len(value) > maximum and response.text == pin["response"]
 
     if pin["id"] == "runs-75":
         query = case.query or {}
@@ -225,6 +210,8 @@ def test_pin_runs(pin, series_study, authed_client, principal_factory):
             body = base64.b64decode(body["data"])
         kwargs.update(body=body, media_type="application/json")
     case = schema[pin["path"]][pin["method"].lower()].Case(**kwargs)
-    response = check_case(case, client, invalid_body=pin["failure_class"] == "accepts-invalid")
+    response = check_case(case, client, invalid_body=pin.get("failure_class") == "accepts-invalid")
     if pin["id"] in VALIDATION_PINS:
         assert response.status_code == 422
+    if "location" in pin:
+        assert_nul_refused(response, *pin["location"])

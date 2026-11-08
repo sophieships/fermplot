@@ -8,6 +8,7 @@ from hypothesis import given
 from app.services import scientific_admission
 
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -21,13 +22,11 @@ from tests.contract_conformance._misc_cases import (
     AUDIT_OPERATIONS,
     QUERY_OPERATIONS,
     TEMPLATE_OPERATIONS,
-    _audit_target_nul,
     _body_parser,
     _missing_key,
     _missing_query_resource,
     _principal,
     _query_validation,
-    _setting_nul,
     _template_slots,
     json_case,
     template_case,
@@ -52,8 +51,7 @@ def preparation_budget(monkeypatch):
 
 
 KNOWN = (("undeclared-status", _missing_key), ("body-schema", _template_slots),
-         ("server-error", _setting_nul), ("undeclared-status", _setting_nul), ("server-error", _audit_target_nul),
-         ("undeclared-status", _audit_target_nul), ("undeclared-status", _body_parser), ("body-schema", _query_validation))
+         ("undeclared-status", _body_parser), ("body-schema", _query_validation))
 
 
 @pytest.fixture
@@ -133,14 +131,12 @@ def test_pin_missing_query_experiment(operation, series_study, authed_client):
     check_case(case, authed_client(series_study))
 
 
-@pytest.mark.parametrize("defect_class", ["server-error", "undeclared-status"])
-@pytest.mark.xfail(strict=True, reason="#1593: setting JSONB value NUL returns500")
-def test_pin_setting_nul(defect_class, series_study, authed_client, known_other_classes):
+def test_pin_setting_nul(series_study, authed_client):
     operation = schema["/api/settings/{key}"]["put"]
     actor = _principal(series_study, operation)
     case = operation.Case(path_parameters={"key": "default_timezone"}, body={"value": {"\0": None}},
                           media_type="application/json", headers=authorized_headers(actor))
-    check_case(case, authed_client(series_study, actor), known=known_other_classes)
+    assert_nul_refused(check_case(case, authed_client(series_study, actor)), "body", "value", "\0")
 
 
 @pytest.mark.parametrize("operation", TEMPLATE_OPERATIONS)
@@ -151,11 +147,10 @@ def test_pin_incomplete_template(operation, series_study, authed_client):
 
 
 @pytest.mark.parametrize("operation", AUDIT_OPERATIONS)
-@pytest.mark.xfail(strict=True, reason="#1682 server-error: audit target_id NUL returns500")
 def test_pin_audit_target_nul(operation, series_study, authed_client):
     actor = _principal(series_study, operation)
     case = operation.Case(query={"target_id": "\0"}, headers=authorized_headers(actor))
-    check_case(case, authed_client(series_study, actor), known=(("undeclared-status", _audit_target_nul),))
+    assert_nul_refused(check_case(case, authed_client(series_study, actor)), "query", "target_id")
 
 
 @pytest.mark.parametrize("operation", QUERY_OPERATIONS)

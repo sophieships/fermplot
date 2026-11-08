@@ -13,7 +13,7 @@ from app.models.domain import Run, User
 from app.services.access_requests import submit_access_request
 from app.services.users import assign_membership
 from tests.contract_conformance._harness import (
-    authorized_headers, body_is_invalid, cases, check_case, operations, registered, settings,
+    assert_nul_refused, authorized_headers, body_is_invalid, cases, check_case, operations, registered, settings,
 )
 from tests.factories.platform_admins import create_platform_admin
 
@@ -87,19 +87,7 @@ def _known_token_validation(case, response):
         "detail": {"code": "invalid_credential_request"}}
 
 
-def _known_user_nul(case, response):
-    if (response.status_code != 500 or response.text != "Internal Server Error"
-            or response.headers.get("content-type", "").split(";", 1)[0] != "text/plain"
-            or not isinstance(case.body, dict)):
-        return False
-    key = f"{case.method.upper()} {case.operation.path}"
-    field = {"POST /api/users": "email", "PATCH /api/users/{user_id}": "display_name",
-             "POST /api/api-tokens": "name"}.get(key)
-    return field is not None and isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-
-
-KNOWN = (("server-error", _known_user_nul), ("undeclared-status", _known_user_nul),
-         ("undeclared-status", _known_parse),
+KNOWN = (("undeclared-status", _known_parse),
          ("body-schema", _known_token_validation))
 
 
@@ -246,22 +234,23 @@ def test_pin_token_missing_run(access_world):
                               media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL email; #1688")
 def test_pin_create_user_nul_email(access_world):
-    """Pin a schema-valid email containing NUL reaching the database lookup."""
+    """A schema-valid email containing NUL is refused before the account lookup."""
     operation = next(op for op in OPERATIONS if op.path == "/api/users" and op.method.upper() == "POST")
-    check_case(operation.Case(headers=access_world.headers, body={
+    response = check_case(operation.Case(headers=access_world.headers, body={
         "display_name": "0", "email": "0@\x00", "password": "PublicContractPassword-123!"},
         media_type="application/json"), access_world.client)
+    assert_nul_refused(response, "body", "email")
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL display name; #1689")
 def test_pin_update_user_nul_display_name(access_world):
-    """Pin a schema-valid display name containing NUL reaching the database write."""
+    """A schema-valid display name containing NUL is refused before the account write."""
     operation = next(op for op in OPERATIONS if op.path == "/api/users/{user_id}" and op.method.upper() == "PATCH")
-    check_case(operation.Case(headers=access_world.headers,
-                              path_parameters={"user_id": str(access_world.target_user())},
-                              body={"display_name": "\x00"}, media_type="application/json"), access_world.client)
+    response = check_case(operation.Case(headers=access_world.headers,
+                                         path_parameters={"user_id": str(access_world.target_user())},
+                                         body={"display_name": "\x00"}, media_type="application/json"),
+                          access_world.client)
+    assert_nul_refused(response, "body", "display_name")
 
 
 @pytest.mark.xfail(strict=True, reason="#1697 contract-conformance undeclared-status: duplicate email")
@@ -276,10 +265,11 @@ def test_pin_duplicate_email(access_world):
         media_type="application/json"), access_world.client)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL credential name; #1718")
 def test_pin_token_nul_name(access_world):
-    """Pin a schema-valid credential name containing NUL reaching the database write."""
+    """A schema-valid credential name containing NUL is refused before the credential write."""
     operation = next(op for op in OPERATIONS if op.path == "/api/api-tokens" and op.method.upper() == "POST")
-    check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
-                              body={"name": "\x00", "resource_mode": "workspace", "role_ceiling": "viewer",
-                                    "scopes": ["data:read"]}, media_type="application/json"), access_world.client)
+    response = check_case(operation.Case(headers={**access_world.headers, "Idempotency-Key": str(uuid4())},
+                                         body={"name": "\x00", "resource_mode": "workspace", "role_ceiling": "viewer",
+                                               "scopes": ["data:read"]}, media_type="application/json"),
+                          access_world.client)
+    assert_nul_refused(response, "body", "name")

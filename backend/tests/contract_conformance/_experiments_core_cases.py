@@ -150,26 +150,6 @@ def _transition_conflict(case, response):
 
 
 
-def _storage_nul(case, response):
-    return (
-        ((operation_key(case.operation) in {"POST /api/experiments", "POST /api/experiments/{experiment_id}/duplicate"}
-          and isinstance(case.body, dict)
-          and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                  for field in (("name", "description", "objective", "program") if case.operation.path == "/api/experiments" else ("name",))))
-         or (case.operation.path == "/api/experiments/{experiment_id}/runs/{run_id}/unassign"
-             and isinstance(case.body, dict) and isinstance(case.body.get("reason"), str)
-             and "\x00" in case.body["reason"])
-         or (operation_key(case.operation) == "PATCH /api/experiments/{experiment_id}"
-             and isinstance(case.body, dict)
-             and any(isinstance(case.body.get(field), str) and "\x00" in case.body[field]
-                     for field in ("name", "description", "objective", "program")))
-         or (case.operation.path in {"/api/experiments", "/api/experiments/facets", "/api/experiments/owners"}
-             and "\x00" in (case.query or {}).get("search", "")))
-        and response.status_code == 500 and response.text == "Internal Server Error"
-    )
-
-
-
 def _export_validation(case, response):
     return (
         case.operation.path == "/api/experiments/{experiment_id}/export"
@@ -184,7 +164,6 @@ KNOWN = (
     ("body-schema", _batch_validation),
     ("body-schema", _summary_validation), ("body-schema", _export_validation), ("undeclared-status", _duplicate_created),
     ("undeclared-status", _transition_conflict),
-    ("server-error", _storage_nul), ("undeclared-status", _storage_nul),
 )
 
 
@@ -251,16 +230,7 @@ COMMAND_STATUS_PINS = [
 ]
 
 
-STORAGE_NUL_PINS = [
-    pytest.param('create',
-                 id='create', marks=pytest.mark.xfail(strict=True, reason='#1579')),
-    pytest.param('facets',
-                 id='facets', marks=pytest.mark.xfail(strict=True, reason='#1585')),
-    pytest.param('owners',
-                 id='owners', marks=pytest.mark.xfail(strict=True, reason='#1588')),
-    pytest.param('unassign',
-                 id='unassign', marks=pytest.mark.xfail(strict=True, reason='#1582')),
-]
+STORAGE_NUL_PINS = ["create", "facets", "owners", "unassign"]
 
 
 MALFORMED_COMMANDS_PINS = [
@@ -281,26 +251,26 @@ MISSING_REFERENCE_ID = "00000000-0000-4000-8000-ffffffffffff"
 FINAL_BRANCH_REQUESTS = {
     'unassign-list-body': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', [], {}),
     'unassign-missing-reason-extra-key': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'': None}, {}),
-    'patch-program-nul': ('PATCH /api/experiments/{experiment_id}', {'program': '\x00'}, {}),
+    'patch-program-nul': ('PATCH /api/experiments/{experiment_id}', {'program': '\x00'}, {}, 'body', 'program'),
     'unassign-null-body': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'null', {}),
-    'create-program-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'program': '\x00'}, {}),
-    'patch-objective-nul': ('PATCH /api/experiments/{experiment_id}', {'objective': '\x00'}, {}),
+    'create-program-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'program': '\x00'}, {}, 'body', 'program'),
+    'patch-objective-nul': ('PATCH /api/experiments/{experiment_id}', {'objective': '\x00'}, {}, 'body', 'objective'),
     'unassign-reason-missing': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {}, {}),
     'summary-recorded-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None,
         {'condition_kind': 'recorded', 'factor_id': MISSING_REFERENCE_ID}),
-    'search-nul': ('GET /api/experiments', None, {'search': '\x00'}),
+    'search-nul': ('GET /api/experiments', None, {'search': '\x00'}, 'query', 'search'),
     'predecessor-missing': ('POST /api/experiments', {'name': 'Conformance', 'experiment_type': 'other', 'predecessor_id': MISSING_REFERENCE_ID}, {}),
-    'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}),
+    'description-nul': ('PATCH /api/experiments/{experiment_id}', {'description': '\x00'}, {}, 'body', 'description'),
     'duplicate-unit-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': 'Conformance', 'unit_ids': [MISSING_REFERENCE_ID]}, {}),
     'export-unit-missing': ('GET /api/experiments/{experiment_id}/export', None, {'unit_ids': [MISSING_REFERENCE_ID]}),
     'unassign-whitespace': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': '\x85'}, {}),
     'summary-response-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'response_ids': [MISSING_REFERENCE_ID]}),
-    'create-description-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'description': '\x00'}, {}),
-    'patch-name-nul': ('PATCH /api/experiments/{experiment_id}', {'name': '\x00'}, {}),
+    'create-description-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'description': '\x00'}, {}, 'body', 'description'),
+    'patch-name-nul': ('PATCH /api/experiments/{experiment_id}', {'name': '\x00'}, {}, 'body', 'name'),
     'duplicate-override-missing': ('POST /api/experiments/{experiment_id}/duplicate', {'name': '0', 'sample_role_overrides': {MISSING_REFERENCE_ID: 'blank'}}, {}),
     'unassign-invalid-json': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', b'\x00', {}),
     'summary-factor-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'condition_kind': 'planned', 'factor_id': MISSING_REFERENCE_ID}),
-    'create-objective-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'objective': '\x00'}, {}),
+    'create-objective-nul': ('POST /api/experiments', {'name': '0', 'experiment_type': 'other', 'objective': '\x00'}, {}, 'body', 'objective'),
     'patch-predecessor-missing': ('PATCH /api/experiments/{experiment_id}', {'predecessor_id': MISSING_REFERENCE_ID}, {}),
     'unassign-reason-long': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': 'a' * 2001}, {}),
     'summary-run-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'run_ids': [MISSING_REFERENCE_ID]}),

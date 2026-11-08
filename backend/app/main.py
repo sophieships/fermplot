@@ -58,6 +58,7 @@ from app.api.endpoints import (
     upload,
     users,
 )
+from app.api.nul_characters import refuse_nul_characters
 from app.api.refusals import refusal_handler, refusal_response
 from app.core.access_log import install_access_log_redaction
 from app.core.auth_config import get_auth_mode
@@ -110,8 +111,32 @@ app = FastAPI(
     lifespan=lifespan,
     # scope="function": the guard's exit re-reads the credential and may refuse, and only
     # a function-scoped generator exits before FastAPI sends the response it would refuse.
-    dependencies=[Depends(enforce_delegated_policy, scope="function")],
+    dependencies=[
+        Depends(enforce_delegated_policy, scope="function"), Depends(refuse_nul_characters),
+    ],
 )
+
+
+def _openapi() -> dict:
+    """Declare the nul_character refusal any route can answer beside FastAPI's validation detail."""
+    if app.openapi_schema is None:
+        schemas = FastAPI.openapi(app)["components"]["schemas"]
+        validation = schemas["HTTPValidationError"]["properties"]
+        validation["detail"] = {"anyOf": [validation["detail"], {
+            "type": "object",
+            "required": ["code", "location"],
+            "properties": {
+                "code": {"type": "string", "const": "nul_character"},
+                "location": {"type": "array", "items": {
+                    "anyOf": [{"type": "string"}, {"type": "integer"}],
+                }},
+            },
+            "additionalProperties": False,
+        }]}
+    return app.openapi_schema
+
+
+app.openapi = _openapi
 
 
 def _custom_rate_limit_handler(request: Request, exc: RateLimitExceeded) -> JSONResponse:

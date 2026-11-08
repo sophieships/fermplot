@@ -10,6 +10,7 @@ from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.contract_conformance._harness import (
     DOCUMENT,
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -118,34 +119,11 @@ def _invalid_utf8(case, response):
             and response.json() == {"detail": "There was an error parsing the body"})
 
 
-def _has_nul(value):
-    if isinstance(value, str):
-        return "\x00" in value
-    if isinstance(value, dict):
-        return any(_has_nul(key) or _has_nul(item) for key, item in value.items())
-    if isinstance(value, list):
-        return any(_has_nul(item) for item in value)
-    return False
-
-
-def _analysis_json_nul(case, response):
-    return (operation_key(case.operation) in {
-        "POST /api/analysis-runs", "POST /api/runs/{run_id}/derived-metrics/recompute",
-    } and isinstance(case.body, dict) and _has_nul(case.body.get("parameters"))
-        and response.status_code == 500 and response.text == "Internal Server Error")
-
-
 def _sample_time_source_length(case, response):
     return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
             and isinstance(case.body, dict)
             and isinstance(case.body.get("time_source"), str)
             and len(case.body["time_source"]) > 20
-            and response.status_code == 500 and response.text == "Internal Server Error")
-
-
-def _sample_name_nul(case, response):
-    return (operation_key(case.operation) == "POST /api/runs/{run_id}/samples"
-            and isinstance(case.body, dict) and _has_nul(case.body.get("sample_name"))
             and response.status_code == 500 and response.text == "Internal Server Error")
 
 
@@ -161,10 +139,8 @@ def _sample_numeric_timestamp(case, response):
 KNOWN = (
     ("accepts-invalid", _sample_numeric_timestamp),
     ("undeclared-status", _invalid_utf8),
-    ("server-error", _sample_name_nul), ("undeclared-status", _sample_name_nul),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
-    ("server-error", _analysis_json_nul), ("undeclared-status", _analysis_json_nul),
     ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
     ("undeclared-status", _duplicate_sample),
 )
@@ -237,6 +213,8 @@ PIN_CASES += [
     ("sample-invalid-json", "POST /api/runs/{run_id}/samples", {}, b"\x00" * 13),
     ("sample-name-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
+    ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
+     {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}}),
     ("analysis-invalid-utf8", "POST /api/analysis-runs", {}, b"\x80"),
     ("recompute-invalid-utf8", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, b"\x80"),
     ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
@@ -260,10 +238,15 @@ PIN_CASES += [
 PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"file_id": str(uuid4())}))
 
 
+NUL_LOCATIONS = {
+    "sample-name-nul": ("body", "sample_name"),
+    "sample-metadata-key-nul": ("body", "metadata", "\x00"),
+    "analysis-parameter-nul": ("body", "parameters", "\x00"),
+    "recompute-parameter-nul": ("body", "parameters", "\x00"),
+}
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
-    "sample-name-nul": "contract-conformance server-error: #1636",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
     "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
     'sample-list-dates': "contract-conformance body-schema: #1628",
@@ -287,8 +270,6 @@ PIN_REASONS = {
     'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
     'missing-analysis-input': "contract-conformance undeclared-status: #1618",
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
-    'analysis-parameter-nul': "contract-conformance server-error: #1635",
-    'recompute-parameter-nul': "contract-conformance server-error: #1635",
 }
 
 
@@ -314,6 +295,8 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
         kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
     case = operation.Case(**kwargs)
     response = check_case(case, client, invalid_body=pin == "sample-numeric-timestamp")
-    if pin.endswith("offset-overflow"):
+    if pin in NUL_LOCATIONS:
+        assert_nul_refused(response, *NUL_LOCATIONS[pin])
+    elif pin.endswith("offset-overflow"):
         assert response.status_code == 422
         assert response.json()["detail"][0]["loc"] == ["query", "offset"]

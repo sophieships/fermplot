@@ -13,6 +13,7 @@ from tests.contract_conformance._experiments_core_cases import (
     MALFORMED_JSON_PINS, OFFSET_PINS, NOT_FOUND_PINS, BATCH_VALIDATION_PINS, COMMAND_STATUS_PINS, STORAGE_NUL_PINS, MALFORMED_COMMANDS_PINS,
 )
 from tests.contract_conformance._harness import (
+    assert_nul_refused,
     authorized_headers,
     cases,
     check_case,
@@ -239,9 +240,8 @@ def test_pin_experiments_core_command_status(suffix, body, series_study, authed_
     check_case(case, client)
 
 
-@pytest.mark.xfail(strict=True, reason='#1580')
 def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
-    """Pin a schema-valid name PostgreSQL cannot store."""
+    """A NUL in a duplicate's name is refused before the copy is stored."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     operation = next(op for op in OPERATIONS if op.path.endswith("/duplicate"))
@@ -251,16 +251,17 @@ def test_pin_experiments_core_duplicate_nul(series_study, authed_client):
         headers={**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4()),
                  "If-Match": client.get(f"/api/experiments/{series_study.experiment_id}").headers["ETag"]},
     )
-    check_case(case, client)
+    assert_nul_refused(check_case(case, client), "body", "name")
 
 
 @pytest.mark.parametrize('target', STORAGE_NUL_PINS)
 def test_pin_experiments_core_storage_nul(target, series_study, authed_client, tmp_path):
-    """Pin NUL text in authored names, discovery searches and unassignment reasons."""
+    """NUL text in authored names, discovery searches and unassignment reasons is refused."""
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
     path = "/api/experiments"
     kwargs = {"body": {"name": "\x00", "experiment_type": "other"}, "media_type": "application/json"}
+    location = ("body", "name")
     method = "post"
     identifiers = {}
     headers = {**authorized_headers(series_study.actor), "Idempotency-Key": str(uuid4())}
@@ -268,15 +269,17 @@ def test_pin_experiments_core_storage_nul(target, series_study, authed_client, t
         path += f"/{target}"
         method = "get"
         kwargs = {"query": {"search": "\x00"}}
+        location = ("query", "search")
     if target == "unassign":
         study = build_study(client, series_study.engine, series_study.actor, series_study.catalogue, tmp_path)
         path += "/{experiment_id}/runs/{run_id}/unassign"
         identifiers = {"experiment_id": str(study.experiment_id), "run_id": str(study.run_ids[0])}
         headers["If-Match"] = client.get(f"/api/experiments/{study.experiment_id}").headers["ETag"]
         kwargs = {"body": {"reason": "\x00"}, "media_type": "application/json"}
+        location = ("body", "reason")
     operation = next(op for op in OPERATIONS if op.path == path and op.method == method)
     case = operation.Case(path_parameters=identifiers, headers=headers, **kwargs)
-    check_case(case, client)
+    assert_nul_refused(check_case(case, client), *location)
 
 
 @pytest.mark.xfail(strict=True, reason='#1584')
@@ -320,24 +323,24 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 @pytest.mark.parametrize("candidate", [
     pytest.param("unassign-list-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
     pytest.param("unassign-missing-reason-extra-key", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("patch-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    "patch-program-nul",
     pytest.param("unassign-null-body", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
-    pytest.param("create-program-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1579")),
-    pytest.param("patch-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error; #1684")),
+    "create-program-nul",
+    "patch-objective-nul",
     pytest.param("unassign-reason-missing", marks=pytest.mark.xfail(strict=True, reason="body-schema; #1571")),
     pytest.param("summary-recorded-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status; #1573")),
-    pytest.param("search-nul", marks=pytest.mark.xfail(strict=True, reason="#1683")),
+    "search-nul",
     pytest.param("predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("description-nul", marks=pytest.mark.xfail(strict=True, reason="#1684")),
+    "description-nul",
     pytest.param("duplicate-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
     pytest.param("export-unit-missing", marks=pytest.mark.xfail(strict=True, reason="#1592")),
     pytest.param("unassign-whitespace", marks=pytest.mark.xfail(strict=True, reason="#1571")),
     pytest.param("summary-response-missing", marks=pytest.mark.xfail(strict=True, reason="#1573")),
-    pytest.param("create-description-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL description; #1579")),
-    pytest.param("patch-name-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL name; #1684")),
+    "create-description-nul",
+    "patch-name-nul",
     pytest.param("duplicate-override-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing override unit; #1573")),
     pytest.param("unassign-invalid-json", marks=pytest.mark.xfail(strict=True, reason="body-schema: malformed unassign JSON; #1571")),
-    pytest.param("create-objective-nul", marks=pytest.mark.xfail(strict=True, reason="server-error: NUL objective; #1579")),
+    "create-objective-nul",
     pytest.param("patch-predecessor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing predecessor; #1573")),
     pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; #1571")),
     pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),
@@ -345,7 +348,7 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""
-    key, body, query = FINAL_BRANCH_REQUESTS[candidate]
+    key, body, query, *nul_location = FINAL_BRANCH_REQUESTS[candidate]
     operation = next(op for op in OPERATIONS if operation_key(op) == key)
     client = authed_client(series_study)
     client.headers.update(authorized_headers(series_study.actor))
@@ -357,4 +360,6 @@ def test_pin_experiments_core_final_branches(candidate, series_study, authed_cli
                          "run_id": str(series_study.run_ids[0])},
         query=query, headers=headers, **kwargs,
     )
-    check_case(case, client)
+    response = check_case(case, client)
+    if nul_location:
+        assert_nul_refused(response, *nul_location)

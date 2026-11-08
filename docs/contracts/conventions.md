@@ -73,6 +73,26 @@ refusal type. A refusal with no code answers its text as a plain-string `detail`
 Parser input errors with a stable code and context subclass `CodedError` from the same
 module.
 
+## Amendment — 2026-11-08: NUL characters are refused at the request boundary
+
+PostgreSQL cannot store NUL (U+0000) in text or JSON, so no request carrying one reaches
+a route. A NUL in the path, a query parameter name or value, a form field name or value,
+an uploaded file's filename, or any JSON string or object key is refused as
+`422 {"detail": {"code": "nul_character", "location": [...]}}` with
+`Cache-Control: private, no-store`. The check is one application-wide dependency,
+`refuse_nul_characters` in `backend/app/api/nul_characters.py`; a route never checks
+NUL itself.
+
+`location` names the first NUL found:
+
+- `["path"]` for the path;
+- `["query", name]` for a query parameter, whether the NUL is in its name or its value;
+- `["body", name]` for a form field, or for the file field whose filename holds the NUL;
+- `["body", ...]` followed by the keys and integer list indices down to the JSON string
+  that holds the NUL, ending at the key itself when the NUL is in an object key.
+
+Uploaded file contents are not checked; ingestion parses them.
+
 ## Vocabulary (2026-09-11)
 
 **Study** and **experiment** name the same thing: one `experiments` row
