@@ -401,3 +401,11 @@ transaction's `now()`.
 `user_deactivated`, `workspace_archived` and `workspace_quarantined`. No writer records
 `workspace_quarantined`; revision `revoke_suspended_20261106_01` did, and the rows it
 wrote stay valid.
+
+## Last-use mark on the database clock (2026-11-08)
+
+Decided for #1907 under ADR-0010. Whether a credential's last-use mark is due, and the
+mark itself, are both decided in SQL on the database clock (`statement_timestamp()`): a
+mark is due when none exists or the stored one is older than the write interval measured
+from the database, and the upsert writes the database time under the same condition. The
+application host's clock decides neither.

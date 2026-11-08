@@ -575,7 +575,7 @@ def create_preview(
             context_revision=experiment.context_revision,
         )
 
-    now = datetime.now(timezone.utc)
+    now = database_now(db)
     if batch is None:
         batch = ScreeningImportBatch(
             id=uuid4(),

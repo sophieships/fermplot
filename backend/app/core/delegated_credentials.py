@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import secrets
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 from fastapi import HTTPException, status
@@ -211,25 +211,28 @@ def resolve_delegated_grant(db: Session, secret: str) -> tuple[DelegatedGrant, U
 
 def last_use_due(db: Session, credential_id: UUID) -> bool:
     """Return whether this credential's last-use mark is older than the write interval."""
-    last_used_at = (
-        db.query(DelegatedCredentialUsage.last_used_at)
-        .filter(DelegatedCredentialUsage.credential_id == credential_id)
-        .scalar()
+    fresh = (
+        db.query(DelegatedCredentialUsage.credential_id)
+        .filter(
+            DelegatedCredentialUsage.credential_id == credential_id,
+            DelegatedCredentialUsage.last_used_at >= database_clock() - last_use_interval(),
+        )
+        .first()
     )
-    return last_used_at is None or last_used_at < datetime.now(UTC) - last_use_interval()
+    return fresh is None
 
 
 def record_last_use(engine, credential_id: UUID) -> None:
     """Write the bounded last-use mark on its own connection, outside the request's lock."""
-    now = datetime.now(UTC)
     with engine.begin() as connection:
         connection.execute(
             insert(DelegatedCredentialUsage)
-            .values(credential_id=credential_id, last_used_at=now)
+            .values(credential_id=credential_id, last_used_at=database_clock())
             .on_conflict_do_update(
                 index_elements=[DelegatedCredentialUsage.credential_id],
-                set_={"last_used_at": now},
-                where=DelegatedCredentialUsage.last_used_at < now - last_use_interval(),
+                set_={"last_used_at": database_clock()},
+                where=DelegatedCredentialUsage.last_used_at
+                < database_clock() - last_use_interval(),
             )
         )
 

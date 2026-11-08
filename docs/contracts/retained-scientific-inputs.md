@@ -208,3 +208,11 @@ operator reconciler removes them under the exclusive volume lock after re-checki
 no blob or manifest source names them, and then returns the remaining reserve. A file no
 row references is not retained evidence, so this removal is not scientific orphan
 garbage collection, which stays disabled.
+
+## Reservation finish on the database clock (2026-11-08)
+
+Decided for #1907 under ADR-0010. A reservation's `created_at` is the database's `now()`,
+and the scalar reconciler measures its age against the database clock, so a reservation's
+`finished_at` is written from the database clock too (`clock_timestamp()` in the update
+that publishes or abandons it, under the row locks it already holds). No application host
+clock enters a reservation's timestamps.

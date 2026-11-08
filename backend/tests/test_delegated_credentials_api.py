@@ -18,7 +18,6 @@ from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex, short_fingerprint
-from app.core import delegated_credentials as core_credentials
 from app.core.auth import require_auth
 from app.core.authorization import assert_live_workspace_authority
 from app.core.delegated_credentials import LOCK_TIMEOUT_MS
@@ -67,6 +66,7 @@ from tests.delegated_fixtures import (
     delegated as delegated,
     seed_credential,
 )
+from tests.response_fixtures import skewed_application_clock
 
 
 pytestmark = pytest.mark.integration
@@ -943,18 +943,10 @@ def test_a_request_gives_up_when_a_revocation_holds_the_credential_too_long(dele
     assert "secret_hash" not in caplog.text
 
 
-class _SkewedHostClock(datetime):
-    """A host clock two hours ahead of the database that decides expiry."""
-
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) + timedelta(hours=2)
-
-
 def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeypatch):
     client, engine = delegated
     secret, _ = seed_credential(engine, "now() + interval '1 hour'")
-    monkeypatch.setattr(core_credentials, "datetime", _SkewedHostClock)
+    skewed_application_clock(monkeypatch)
 
     read = client.get("/api/runs", headers=_bearer(secret))
     listed = client.get("/api/api-tokens", headers=HUMAN)

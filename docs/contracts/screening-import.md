@@ -190,3 +190,9 @@ Decided for #1894. This amends "Commit". After it locks the batch, the commit co
 the preview's `expires_at` with the database clock (`clock_timestamp()`), not with its
 host's clock. A preview whose expiry has passed on the database is refused with
 `screening_preview_expired`, however far the application host's clock lags.
+
+## Preview expiry set on the database clock (2026-11-08)
+
+Decided for #1907. This completes "Preview expiry on the database clock". A preview sets
+the batch's `expires_at` to the database clock, read after the study and batch locks,
+plus the preview lifetime, so the expiry is set and judged on one clock.

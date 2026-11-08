@@ -9,7 +9,7 @@ import stat
 from collections.abc import Callable, Iterator
 from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from time import monotonic, sleep
 from typing import TYPE_CHECKING, Literal
@@ -403,7 +403,7 @@ def _release_reserve(
         budget.reserved_bytes -= reservation.remaining_bytes
     reservation.remaining_bytes = 0
     reservation.state = state
-    reservation.finished_at = datetime.now(timezone.utc)
+    reservation.finished_at = func.clock_timestamp()
 
 
 def finish_retained_upload(
