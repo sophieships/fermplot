@@ -11,7 +11,7 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def database_clock() -> ColumnElement[datetime]:
+def statement_time() -> ColumnElement[datetime]:
     """Return the database instant at the statement that reads it.
 
     ``statement_timestamp()`` rather than ``now()``: a check made late in a transaction

@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.commands import versioned_etag
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.response_job_status import (
     RESPONSE_JOB,
     RESPONSE_JOB_TERMINAL,
@@ -383,7 +383,7 @@ def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandRes
             actor=ResponseJobActor.COMMAND,
         )
     else:
-        job.cancel_requested_at = database_clock()
+        job.cancel_requested_at = statement_time()
         job.control_revision += 1
     db.flush()
     requested_at = job.cancel_requested_at

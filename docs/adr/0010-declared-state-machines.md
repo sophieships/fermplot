@@ -245,7 +245,7 @@ This records two more departures from rule 5 and which clock each rule reads.
   for `reconcile_scalar_reservations`, which abandons it only after the attempt's release
   is older than its cutoff. A child that dies before its `finally` runs leaves the
   reservation to that sweep, which is the order rule 5 gives.
-- **Clocks.** `core/clock.py` names one function per use. `database_clock()` is
+- **Clocks.** `core/clock.py` names one function per use. `statement_time()` is
   `statement_timestamp()` in SQL: lease and deadline predicates and the columns a
   declared move sets (`RESPONSE_JOB`'s finish and cancel stamps). `database_now(db)`
   reads `clock_timestamp()` after the writer's locks, or the writer's SQL calls it, for a
