@@ -2,14 +2,20 @@
 
 from __future__ import annotations
 
+import ast
+import json
 from pathlib import Path
 
+from backend_import_graph import closure, module_name
 from ci_changed import SCIENTIFIC_INPUTS
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 BACKEND = REPO_ROOT / "backend"
 CORE_MARK = "pytest.mark.core"
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
+GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
+CONFORMANCE = BACKEND / "tests" / "contract_conformance"
+CONFORMANCE_SELECTION_CAP = 4
 
 
 def script_tests(paths: list[str]) -> list[str]:
@@ -38,3 +44,82 @@ def scientific_regression_tests(paths: list[str]) -> list[str]:
     if any(path.startswith(SCIENTIFIC_INPUTS) for path in paths):
         return [SCIENTIFIC_REGRESSION]
     return []
+
+
+def _router_tags() -> dict[str, set[str]]:
+    """Map each endpoint module ``app.main`` mounts to the OpenAPI tags it mounts under."""
+    tree = ast.parse((BACKEND / "app" / "main.py").read_text())
+    imported = {
+        alias.asname or alias.name: f"{node.module}.{alias.name}"
+        for node in tree.body if isinstance(node, ast.ImportFrom) and node.module
+        for alias in node.names
+    }
+    tags: dict[str, set[str]] = {}
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and getattr(node.func, "attr", "") == "include_router"):
+            continue
+        router = node.args[0]
+        owner = router.value if isinstance(router, ast.Attribute) else router
+        module = imported.get(getattr(owner, "id", ""))
+        for keyword in node.keywords:
+            if module and keyword.arg == "tags" and isinstance(keyword.value, ast.List):
+                tags.setdefault(module, set()).update(
+                    element.value for element in keyword.value.elts
+                    if isinstance(element, ast.Constant)
+                )
+    return tags
+
+
+def _conformance_tags() -> dict[str, set[str]]:
+    """Map each conformance module to the tags it sweeps and the tags of the routes it pins."""
+    operation_tags: dict[str, set[str]] = {}
+    for path, methods in json.loads(GOLDEN_OPENAPI.read_text())["paths"].items():
+        for method, operation in methods.items():
+            if not isinstance(operation, dict):
+                continue
+            for key in (path, f"{method.upper()} {path}"):
+                operation_tags.setdefault(key, set()).update(operation.get("tags", ()))
+    known = set().union(*operation_tags.values())
+    tags: dict[str, set[str]] = {}
+    for test in sorted(CONFORMANCE.glob("test_*.py")):
+        tree = ast.parse(test.read_text())
+        swept = {
+            node.value
+            for statement in tree.body if isinstance(statement, ast.Assign)
+            if any(
+                isinstance(call, ast.Call) and getattr(call.func, "id", "") == "operations"
+                for call in ast.walk(statement.value)
+            )
+            for node in ast.walk(statement.value)
+            if isinstance(node, ast.Constant) and node.value in known
+        }
+        pinned = {
+            tag
+            for node in ast.walk(tree)
+            if isinstance(node, ast.Constant) and isinstance(node.value, str)
+            for tag in operation_tags.get(node.value, ())
+        }
+        tags[str(test.relative_to(REPO_ROOT))] = swept | pinned
+    return tags
+
+
+def conformance_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], str | None]:
+    """Return the conformance modules covering the routes a diff reaches, or a note if too many."""
+    changed = {
+        name for path in paths if path.startswith("backend/app/")
+        for name in [module_name(REPO_ROOT / path)] if name is not None
+    }
+    if not changed:
+        return [], None
+    routers = _router_tags()
+    tags = {
+        tag for module, mounted in routers.items()
+        if changed & closure(graph, module) for tag in mounted
+    }
+    selected = sorted(test for test, covered in _conformance_tags().items() if covered & tags)
+    if len(selected) > CONFORMANCE_SELECTION_CAP:
+        return [], (
+            f"{len(selected)} conformance modules cover the changed routes, over the cap of "
+            f"{CONFORMANCE_SELECTION_CAP}"
+        )
+    return selected, None
