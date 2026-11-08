@@ -12,27 +12,10 @@ from sqlalchemy.orm import Session
 from app.models.domain import ResponseJobAttempt
 from app.workers import response_supervisor
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS
-from app.workers.response_supervisor import ResponseSupervisor, response_consumer
-from tests.response_containment_fixtures import _attempt, _until, scripted_child
-from tests.response_fixtures import HOST, _queued_jobs, responses as responses
+from tests.response_containment_fixtures import _attempt, _until, queued as queued
+from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def child(monkeypatch):
-    with scripted_child(monkeypatch, response_supervisor) as scripted:
-        yield scripted
-
-
-@pytest.fixture
-def queued(responses, child, tmp_path):
-    client, engine, _, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
-    supervisor = ResponseSupervisor(
-        engine, host=HOST, consumer=response_consumer(tmp_path, 1024), heartbeat_seconds=0.2
-    )
-    return client, engine, experiment_id, supervisor, child
 
 
 def _blocks_anyone(observer: Session, holder: int) -> bool:

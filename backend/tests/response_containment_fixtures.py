@@ -16,8 +16,14 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob, ResponseJobAttempt
 from app.workers.process_identity import HostIdentity
-from app.workers.response_supervisor import CHILD_WORK_ADDRESS_SPACE_BYTES
-from tests.response_fixtures import _queued_jobs
+from app.workers import response_supervisor
+from app.workers.response_supervisor import (
+    CHILD_WORK_ADDRESS_SPACE_BYTES,
+    ResponseSupervisor,
+    response_consumer,
+)
+from tests.containment_fixtures import _wait
+from tests.response_fixtures import HOST, _queued_jobs
 
 SUPERVISOR_SCRIPT = """
 import os, sys, threading
@@ -52,8 +58,15 @@ supervisor = ResponseSupervisor(
     sql_deadline_seconds=int(os.environ["RESPONSE_SQL_DEADLINE_SECONDS"]),
     wall_deadline_seconds=int(os.environ["RESPONSE_WALL_DEADLINE_SECONDS"]),
 )
-print("ready", flush=True)
-supervisor.run_once()
+if os.environ.get("CONTAINMENT_UNTIL_STOPPED"):
+    from app.workers.response_runtime import install_stop_signals
+    stopping = threading.Event()
+    install_stop_signals(stopping)
+    print("ready", flush=True)
+    supervisor.run_until_stopped(stopping, poll_seconds=0.2)
+else:
+    print("ready", flush=True)
+    supervisor.run_once()
 print("done", flush=True)
 """
 
@@ -93,6 +106,10 @@ def _attempt(engine, experiment_id):
             .order_by(ResponseJobAttempt.attempt_number.desc())
             .limit(1)
         ).scalar_one_or_none()
+
+
+def _registered_backend(engine, experiment_id):
+    return _wait(lambda: (row := _attempt(engine, experiment_id)) and row.backend_pid and row)
 
 
 def _job(engine, experiment_id):
@@ -142,6 +159,17 @@ def scripted_child(monkeypatch, supervisor_module: ModuleType, pid: int = 123, t
     finally:
         for descriptor in (output_read, output_write, exit_read, exit_write):
             os.close(descriptor)
+
+
+@pytest.fixture
+def queued(responses, monkeypatch, tmp_path):
+    client, engine, _, catalogue = responses
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    with scripted_child(monkeypatch, response_supervisor) as child:
+        supervisor = ResponseSupervisor(
+            engine, host=HOST, consumer=response_consumer(tmp_path, 1024), heartbeat_seconds=0.2
+        )
+        yield client, engine, experiment_id, supervisor, child
 
 
 def _until(condition, supervised: Future) -> None:

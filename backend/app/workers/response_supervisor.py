@@ -119,6 +119,7 @@ class ResponseSupervisor:
         self._work_address_space_bytes = (
             work_address_space_bytes or consumer.work_address_space_bytes
         )
+        self._stopping = threading.Event()
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
@@ -141,7 +142,8 @@ class ResponseSupervisor:
         return True
 
     def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float) -> None:
-        """Run attempts until ``stopping`` is set, sleeping between empty polls."""
+        """Run attempts until ``stopping`` is set, which also ends a running attempt."""
+        self._stopping = stopping
         while not stopping.is_set():
             if not self.run_once():
                 stopping.wait(poll_seconds)
@@ -286,6 +288,8 @@ class ResponseSupervisor:
         def poll() -> str | None:
             nonlocal sql_deadline, next_heartbeat, backend_cancelled, backend_settled
             nonlocal published
+            if self._stopping.is_set():
+                return "worker_stopped"
             moment = monotonic()
             if moment >= deadline:
                 return "deadline_exceeded"
