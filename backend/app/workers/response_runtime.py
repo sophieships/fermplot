@@ -17,6 +17,7 @@ import subprocess
 import sys
 import threading
 from pathlib import Path
+from time import monotonic
 from uuid import UUID, uuid4
 
 from app.core.attempt_policies import FAMILY_POLICIES, watchdog_interval
@@ -40,6 +41,7 @@ PREVIEW_MODULE = "app.workers.preview_supervisor"
 ARTIFACT_MODULE = "app.workers.artifact_supervisor"
 SERVICE_INSTANCE_VARIABLE = "RESPONSE_SERVICE_INSTANCE_ID"
 RESTART_DELAY_SECONDS = 2.0
+CONSUMER_STOP_SECONDS = 30.0
 
 
 def install_stop_signals(stopping: threading.Event) -> None:
@@ -208,12 +210,17 @@ class _ConsumerKeeper:
             logger.error("%s exited with %s; restarting", self.module, code)
             self._stopping.wait(RESTART_DELAY_SECONDS)
 
-    def stop(self) -> None:
-        """Terminate the running consumer and join the keeper thread."""
+    def terminate(self) -> None:
+        """Ask the running consumer to stop; it ends any attempt it is running first."""
         process = self._process
         if process is not None and process.poll() is None:
             process.terminate()
-            process.wait(timeout=30)
+
+    def join(self, deadline: float) -> None:
+        """Wait until ``deadline`` for the consumer to exit, then join the keeper thread."""
+        process = self._process
+        if process is not None:
+            process.wait(timeout=max(deadline - monotonic(), 0))
         self._thread.join(timeout=5)
 
 
@@ -236,7 +243,10 @@ def main() -> int:
         run_until_stopped(watchdog, stopping, interval)
     finally:
         for keeper in keepers:
-            keeper.stop()
+            keeper.terminate()
+        deadline = monotonic() + CONSUMER_STOP_SECONDS
+        for keeper in keepers:
+            keeper.join(deadline)
         engine.dispose()
     return 0
 

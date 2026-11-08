@@ -33,7 +33,14 @@ from app.workers.response_control import claim_next_attempt, finalize_attempt
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.response_fixtures import clock_after, responses as responses
 from tests.containment_fixtures import _alive, _wait, linux_only as linux_only
-from tests.response_containment_fixtures import _attempt, _job, _kill, _supervisor, contained as contained
+from tests.response_containment_fixtures import (
+    _attempt,
+    _job,
+    _kill,
+    _registered_backend,
+    _supervisor,
+    contained as contained,
+)
 
 pytestmark = [pytest.mark.integration, pytest.mark.containment]
 
@@ -179,7 +186,7 @@ def test_long_sql_backend_is_cancelled_then_terminated_by_identity(contained):
     client, engine, actor, experiment_id, host = contained
     supervisor = _supervisor("long_sql")
     assert supervisor.stdout.readline().strip() == "ready"
-    attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.backend_pid and row)
+    attempt = _registered_backend(engine, experiment_id)
     pid, ticks = attempt.child_pid, attempt.child_start_ticks
     _kill(supervisor)
     with Session(engine) as db:
@@ -199,7 +206,7 @@ def test_surviving_supervisor_proves_sql_backend_absence_before_cancel_release(c
     supervisor = _supervisor("long_sql", CONTAINMENT_PROVE_RELEASE="1")
     try:
         assert supervisor.stdout.readline().strip() == "ready"
-        attempt = _wait(lambda: (row := _attempt(engine, experiment_id)) and row.backend_pid and row)
+        attempt = _registered_backend(engine, experiment_id)
         def sleeping():
             with Session(engine) as db:
                 return db.execute(text("SELECT count(*) FROM pg_stat_activity WHERE pid=:pid AND wait_event='PgSleep'"),

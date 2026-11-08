@@ -910,3 +910,22 @@ as `cancelled` in the same command, and finalising an unpublished attempt of a r
 whose cancellation was requested ends the row as `cancelled`, never `queued`, even when
 the attempt's failure would retry. The revision adds each CHECK over the stored rows, so
 a stored row that breaks it stops the upgrade.
+
+## A runtime stop ends the running attempt (2026-11-08)
+
+Decided for #1941 under ADR-0010. This amends contained execution and "The watchdog
+leaves a live supervisor's attempt". The response and materialization supervisors check
+their stop request at every control poll during an attempt, not only between attempts.
+SIGTERM or SIGINT to a consumer sets that request, and the supervisor then ends the attempt
+the way a lapse or a cancellation ends it: it cancels the registered backend, terminates
+the child through its pidfd (SIGTERM, then SIGKILL after 5 s), waits for the child's exit,
+terminates the backend by identity and finalises the attempt as `worker_stopped`. Release
+still follows proven exit and backend absence, so a child that does not exit leaves the
+attempt unreleased for the watchdog. A released `worker_stopped` attempt requeues its job
+within the same three attempts; a job with a cancellation request still becomes
+`cancelled`, and an attempt that had already published keeps `published`.
+
+The runtime signals all three consumers at once and waits up to 30 s in total for them
+to exit. The compose `stop_grace_period` of the response runtime, 40 s, outlasts that
+wait, so a redeploy finalises a running attempt as `worker_stopped` instead of leaving it
+for the watchdog to record as `supervisor_lost`.

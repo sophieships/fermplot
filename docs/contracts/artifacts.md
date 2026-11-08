@@ -445,3 +445,11 @@ attempt keeps its lease, heartbeat and child identity and accepts no new backend
 registration (clearing one is still allowed). Every move the worker makes on a request
 (to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row naming
 the actor that made it, the state before and after, and the attempt's outcome code.
+
+## A runtime stop ends the running attempt (2026-11-08)
+
+This amends "A stop signal is not a cancellation". A materialization consumer that
+receives a stop signal during an attempt terminates its child, waits for its exit and
+backend absence, and records `worker_stopped`, which retries within the request's three
+attempts (`docs/contracts/scientific-response-jobs.md`, "A runtime stop ends the running
+attempt").

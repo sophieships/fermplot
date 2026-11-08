@@ -126,10 +126,10 @@ recompute command after the cause is fixed. A job with a cancellation request en
 | `sql_deadline_exceeded` | | The SQL deadline ran out while a scientific backend was registered. |
 | `storage_refused` | | Retained storage refused the reservation; `failure_detail` names the refusal and its figures. |
 | `supervisor_lost` | yes | The claiming supervisor died, or host evidence proved its processes gone. |
-| `worker_stopped` | yes | The child was signalled to stop without a cancellation. |
+| `worker_stopped` | yes | The child or its consumer was signalled to stop without a cancellation. |
 
 An artifact materialization request retries `supervisor_lost`, `lease_expired`,
-`worker_stopped` (the child was signalled to stop without a cancellation) and
+`worker_stopped` (the child or its consumer was signalled to stop without a cancellation) and
 `busy_contention`, within the same three attempts. A request with a cancellation ends
 `cancelled` whatever code its attempt reports.
 
