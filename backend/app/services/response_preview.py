@@ -272,7 +272,7 @@ def release_preview_payload(
         released = ResponsePreview.model_validate_json(json.dumps(payload))
     except ValidationError as exc:
         raise preview_refusal("preview_internal_error") from exc
-    assert_command_credential_current(actor)
+    assert_command_credential_current(db, actor)
     return released, None
 
 

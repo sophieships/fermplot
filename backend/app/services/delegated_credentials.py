@@ -2,10 +2,10 @@
 
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, func, text
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex, short_fingerprint
@@ -14,6 +14,8 @@ from app.core.delegated_credentials import (
     CREDENTIAL_LIST_LIMIT,
     MAXIMUM_ACTIVE_PER_USER_WORKSPACE,
     database_now,
+    delegated_credential_is_live,
+    delegated_credential_live,
     issue_secret,
 )
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
@@ -51,12 +53,10 @@ class DelegatedCredentialLimitReached(Refusal):
         super().__init__(RefusalKind.CONFLICT, "delegated_credential_limit_reached")
 
 
-def _status(credential: DelegatedCredential, now: datetime) -> str:
-    if credential.revoked_at is not None:
-        return "revoked"
-    if credential.expires_at <= now:
-        return "expired"
-    return "active"
+def _status(db: Session, credential: DelegatedCredential) -> str:
+    if delegated_credential_is_live(db, credential.id):
+        return "active"
+    return "revoked" if credential.revoked_at is not None else "expired"
 
 
 def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredentialSummary:
@@ -91,7 +91,7 @@ def summarize(db: Session, credential: DelegatedCredential) -> DelegatedCredenti
         scopes=scopes,
         run_ids=run_ids,
         includes_future_study_runs=credential.resource_mode == "workspace",
-        status=_status(credential, database_now(db)),
+        status=_status(db, credential),
         issued_at=credential.issued_at,
         expires_at=credential.expires_at,
         revoked_at=credential.revoked_at,
@@ -130,10 +130,7 @@ def list_credentials(
             DelegatedCredential.workspace_id == workspace_id,
         )
         .order_by(
-            and_(
-                DelegatedCredential.revoked_at.is_(None),
-                DelegatedCredential.expires_at > func.now(),
-            ).desc(),
+            delegated_credential_live().desc(),
             DelegatedCredential.issued_at.desc(),
             DelegatedCredential.id.desc(),
         )
@@ -189,8 +186,7 @@ def create_credential(
         .filter(
             DelegatedCredential.user_id == actor.id,
             DelegatedCredential.workspace_id == workspace_id,
-            DelegatedCredential.revoked_at.is_(None),
-            DelegatedCredential.expires_at > now,
+            delegated_credential_live(),
         )
         .count()
     )

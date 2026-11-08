@@ -47,7 +47,6 @@ from app.models.domain import (
     DelegatedCredentialUsage,
     Run,
 )
-from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from app.services import delegated_credentials as credential_service
 from app.services.initiating_authority import restore_initiating_authority
 
@@ -65,7 +64,9 @@ from tests.delegated_fixtures import (
     _bearer,
     _mint,
     _sign_in,
+    borrowed_principal,
     delegated as delegated,
+    seed_credential,
 )
 
 
@@ -929,32 +930,7 @@ def test_the_commit_check_reads_the_ceiling_not_only_the_live_membership(delegat
     """A scientist's technician-ceiling credential cannot publish a scientist command."""
     client, engine = delegated
     _, payload = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="technician")
-    grant = DelegatedGrant(
-        credential_id=UUID(payload["credential"]["id"]),
-        fingerprint=payload["credential"]["fingerprint"],
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
-        role_ceiling="technician",
-        resource_mode="workspace",
-        scopes=frozenset(DRAFT_SCOPES),
-        run_ids=frozenset(),
-        expires_at=datetime.fromisoformat(payload["credential"]["expires_at"]),
-    )
-    borrowed = Principal(
-        id=DEVELOPER_USER_ID,
-        display_name="Developer via agent",
-        principal_type="user",
-        roles=[],
-        registered=True,
-        credential_type="delegated",
-        credential_expires_at=grant.expires_at,
-        delegated=grant,
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID,
-            slug="development-sandbox",
-            name="Development Sandbox",
-            role="scientist",
-        ),
-    )
+    borrowed = borrowed_principal(payload["credential"], DRAFT_SCOPES)
 
     with Session(engine) as db:
         assert_live_workspace_authority(db, borrowed, "technician")
@@ -1015,35 +991,8 @@ class _SkewedHostClock(datetime):
 
 def test_expiry_follows_database_wall_time_not_the_host_clock(delegated, monkeypatch):
     client, engine = delegated
-    secret = "fp_" + "d" * 43
-    credential_id = uuid4()
-    with Session(engine) as db:
-        db.execute(
-            text(
-                "INSERT INTO delegated_credentials ("
-                " id, workspace_id, user_id, name, secret_hash, fingerprint,"
-                " role_ceiling, resource_mode, issued_at, expires_at)"
-                " VALUES (:id, :workspace, :user, 'clock probe', :digest, :fingerprint,"
-                " 'viewer', 'workspace', now(), now() + interval '1 hour')"
-            ),
-            {
-                "id": credential_id,
-                "workspace": DEVELOPMENT_SANDBOX_ID,
-                "user": DEVELOPER_USER_ID,
-                "digest": sha256_hex(secret.encode()),
-                "fingerprint": short_fingerprint(sha256_hex(secret.encode()).encode()),
-            },
-        )
-        db.execute(
-            text(
-                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
-                " VALUES (:id, 'data:read')"
-            ),
-            {"id": credential_id},
-        )
-        db.commit()
+    secret, _ = seed_credential(engine, "now() + interval '1 hour'")
     monkeypatch.setattr(core_credentials, "datetime", _SkewedHostClock)
-    monkeypatch.setattr(credential_service, "datetime", _SkewedHostClock)
 
     read = client.get("/api/runs", headers=_bearer(secret))
     listed = client.get("/api/api-tokens", headers=HUMAN)

@@ -10,7 +10,10 @@ from fastapi import Depends, Header, HTTPException, status
 from sqlalchemy.orm import Query, Session
 
 from app.core.auth import require_auth, resolve_workspace_context, session_is_live
-from app.core.delegated_credentials import database_now, restrict_delegated_resources
+from app.core.delegated_credentials import (
+    delegated_credential_is_live,
+    restrict_delegated_resources,
+)
 from app.db.database import get_db
 from app.kernel.roles import WORKSPACE_ROLES, role_at_least
 from app.kernel.wire import WORKSPACE_ID_HEADER
@@ -122,7 +125,7 @@ def parse_id_or_not_found(object_id: str | UUID) -> UUID:
 def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID | None) -> None:
     """Share-lock the live identity, then its session or delegated credential row."""
     from app.core.auth_config import AuthMode, get_auth_mode
-    from app.models.domain import DelegatedCredential, ServicePrincipal, User
+    from app.models.domain import ServicePrincipal, User
 
     identity_model = User if principal.principal_type == "user" else ServicePrincipal
     identity = (
@@ -144,25 +147,7 @@ def _lock_live_credential(db: Session, principal: Principal, workspace_id: UUID 
         ):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif principal.credential_type == "delegated":
-        grant = principal.delegated
-        if principal.principal_type != "user" or grant is None:
-            raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
-        credential = (
-            db.query(DelegatedCredential)
-            .filter(DelegatedCredential.id == grant.credential_id)
-            .populate_existing()
-            .with_for_update(read=True)
-            .first()
-        )
-        if (
-            credential is None
-            or credential.user_id != principal.id
-            or credential.workspace_id != workspace_id
-            or credential.revoked_at is not None
-            # Database wall time, and the locked row's own expiry: an application host
-            # that lags the database would otherwise publish under a lapsed delegation.
-            or credential.expires_at <= database_now(db)
-        ):
+        if not _delegation_live(db, principal, workspace_id, share_lock=True):
             raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
     elif get_auth_mode() != AuthMode.DISABLED or not principal.registered:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
@@ -245,20 +230,30 @@ def _assert_session_live(db: Session, principal: Principal) -> None:
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
 
-def assert_command_credential_current(principal: Principal) -> None:
-    """Reject a delegation that expired before the command it admitted commits.
+def _delegation_live(
+    db: Session, principal: Principal, workspace_id: UUID | None, *, share_lock: bool = False
+) -> bool:
+    grant = principal.delegated
+    return (
+        principal.principal_type == "user"
+        and grant is not None
+        and workspace_id is not None
+        and delegated_credential_is_live(
+            db, grant.credential_id, holder=(principal.id, workspace_id), share_lock=share_lock
+        )
+    )
+
+
+def assert_command_credential_current(db: Session, principal: Principal) -> None:
+    """Reject a delegation that stopped being live before the command it admitted commits.
 
     A session is decided once, at admission, under a share lock held until commit, so the
     command's own writes may end it and still commit. A delegation carries its own expiry,
-    compared against the application host's clock here; the live delegated path in
-    ``assert_live_workspace_authority`` reads the credential row against database wall
-    time instead.
+    so it is judged again here, against the credential row on the database clock.
     """
-    from datetime import datetime, timezone
-
-    if principal.credential_type == "delegated" and (
-        principal.credential_expires_at is None
-        or principal.credential_expires_at <= datetime.now(timezone.utc)
+    workspace = principal.active_workspace
+    if principal.credential_type == "delegated" and not _delegation_live(
+        db, principal, workspace.id if workspace else None
     ):
         raise HTTPException(status_code=401, detail={"code": "credential_revoked"})
 
@@ -272,4 +267,4 @@ def assert_deferred_credential_current(db: Session, principal: Principal) -> Non
     """
     if principal.credential_type == "session":
         _assert_session_live(db, principal)
-    assert_command_credential_current(principal)
+    assert_command_credential_current(db, principal)

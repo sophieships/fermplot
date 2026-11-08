@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from uuid import UUID, uuid4
 
 import pytest
@@ -9,8 +10,10 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
+from app.core.delegated_credentials import issue_secret
+from app.core.digests import sha256_hex, short_fingerprint
 from app.db.seeds.runner import seed_development
-from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
+from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     AuditLog,
@@ -23,6 +26,7 @@ from app.models.domain import (
     User,
     WorkspaceMembership,
 )
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 from tests.password_fixtures import suite_password_hash
 
 SANDBOX = str(DEVELOPMENT_SANDBOX_ID)
@@ -142,6 +146,73 @@ def _mint(client, workspace: str = SANDBOX, **overrides) -> tuple[str, dict]:
 
 def _bearer(secret: str, workspace: str = SANDBOX) -> dict:
     return {"Authorization": f"Bearer {secret}", "X-Workspace-ID": workspace}
+
+
+def seed_credential(engine, expires: str) -> tuple[str, dict]:
+    """Insert a viewer ``data:read`` credential expiring at the SQL expression ``expires``."""
+    secret = issue_secret()
+    digest = sha256_hex(secret.encode())
+    credential = {
+        "id": str(uuid4()),
+        "fingerprint": short_fingerprint(digest.encode()),
+        "role_ceiling": "viewer",
+    }
+    with Session(engine) as db:
+        credential["expires_at"] = db.execute(
+            text(
+                "INSERT INTO delegated_credentials ("
+                " id, workspace_id, user_id, name, secret_hash, fingerprint,"
+                " role_ceiling, resource_mode, issued_at, expires_at)"
+                " VALUES (:id, :workspace, :user, 'clock probe', :digest, :fingerprint,"
+                f" 'viewer', 'workspace', now(), {expires}) RETURNING expires_at"
+            ),
+            {
+                "id": credential["id"],
+                "workspace": DEVELOPMENT_SANDBOX_ID,
+                "user": DEVELOPER_USER_ID,
+                "digest": digest,
+                "fingerprint": credential["fingerprint"],
+            },
+        ).scalar_one().isoformat()
+        db.execute(
+            text(
+                "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+                " VALUES (:id, 'data:read')"
+            ),
+            {"id": credential["id"]},
+        )
+        db.commit()
+    return secret, credential
+
+
+def borrowed_principal(credential: dict, scopes: list[str]) -> Principal:
+    """Return the developer as the edge resolves them under the minted ``credential``."""
+    grant = DelegatedGrant(
+        credential_id=UUID(credential["id"]),
+        fingerprint=credential["fingerprint"],
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        role_ceiling=credential["role_ceiling"],
+        resource_mode="workspace",
+        scopes=frozenset(scopes),
+        run_ids=frozenset(),
+        expires_at=datetime.fromisoformat(credential["expires_at"]),
+    )
+    return Principal(
+        id=DEVELOPER_USER_ID,
+        display_name="Developer via agent",
+        principal_type="user",
+        roles=[],
+        registered=True,
+        credential_type="delegated",
+        credential_expires_at=grant.expires_at,
+        delegated=grant,
+        active_workspace=WorkspaceAccess(
+            id=DEVELOPMENT_SANDBOX_ID,
+            slug="development-sandbox",
+            name="Development Sandbox",
+            role="scientist",
+        ),
+    )
 
 
 def _signed_in(email: str) -> TestClient:
