@@ -10,7 +10,7 @@ from tests.test_set_based_inputs_migration import _refusal as refusal
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "queued_cancel_20261108_01"
+PREVIOUS_REVISION = "archived_ws_member_20261108_01"
 _ROWS = (
     "SELECT b.state, a.released_at IS NOT NULL FROM screening_import_batches AS b"
     " JOIN screening_import_attempts AS a ON a.batch_id = b.id WHERE b.id = :id"

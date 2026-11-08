@@ -8,14 +8,14 @@ The revision only adds triggers, so every stored row stays valid; a row that alr
 breaks the rule can still leave ``running``.
 
 Revision ID: screening_running_20261108_01
-Revises: queued_cancel_20261108_01
+Revises: archived_ws_member_20261108_01
 Create Date: 2026-11-08
 """
 
 from alembic import op
 
 revision = "screening_running_20261108_01"
-down_revision = "queued_cancel_20261108_01"
+down_revision = "archived_ws_member_20261108_01"
 branch_labels = None
 depends_on = None
 
