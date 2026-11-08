@@ -216,3 +216,16 @@ and the scalar reconciler measures its age against the database clock, so a rese
 `finished_at` is written from the database clock too (`clock_timestamp()` in the update
 that publishes or abandons it, under the row locks it already holds). No application host
 clock enters a reservation's timestamps.
+
+## Scalar leftovers without a file clock (2026-11-08)
+
+Decided for #1914. A chunk file's mtime is the writing host's clock and an attempt's
+release is the database clock, so the scalar reconciler never compares the two. Every
+writer of a workspace's chunk tree installs and commits its blob row under the shared
+volume lock, so under the exclusive lock no install is in flight and every file there
+that no blob row names is the leftover of some interrupted install, whichever attempt
+made it. An abandon removes all of them, after the same re-check that no blob or
+manifest source names them, before it returns its reserve. Removing another attempt's
+leftover leaves the accounting whole: that attempt's reservation keeps its charge until
+its own abandon. A removal that fails keeps the charge (`needs_operator`), and a later
+abandon in the same workspace retries the same files.
