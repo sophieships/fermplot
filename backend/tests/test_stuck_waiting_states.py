@@ -22,6 +22,7 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.export_control_fixtures import _claim as _claim_export
+from tests.preview_fixtures import _backdate_admissions
 from tests.report_export_fixtures import exports as exports, register_worker
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 from tests.screening_fixtures import (
@@ -206,12 +207,12 @@ def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(
     workspace_id = actor.active_workspace.id
     with Session(engine) as db:
         stale = admit_preparation(
-            db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10,
-            now=utc_now() - HOUR_AGO,
+            db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
         ).id
         admit_preparation(
             db, workspace_id=workspace_id, principal_id=uuid4(), ttl_seconds=10
         )
+        _backdate_admissions(db, HOUR_AGO, [stale])
         db.commit()
 
     admissions = _stuck(guarded_database.database_url, "preparation_admission")

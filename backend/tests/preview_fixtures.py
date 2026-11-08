@@ -11,6 +11,7 @@ import sys
 import threading
 from contextlib import contextmanager
 from dataclasses import replace
+from datetime import timedelta
 from time import monotonic, sleep
 from types import SimpleNamespace
 from uuid import uuid4
@@ -40,6 +41,17 @@ def _age_admissions(db) -> None:
             " admitted_at = now() - interval '10 min',"
             " expires_at = now() - interval '5 min'"
         )
+    )
+
+
+def _backdate_admissions(db, age: timedelta, admission_ids) -> None:
+    """Move these admissions ``age`` behind where the database clock put them."""
+    db.execute(
+        text(
+            "UPDATE scientific_preparation_admissions SET admitted_at = admitted_at - :age,"
+            " expires_at = expires_at - :age WHERE id = ANY(:ids)"
+        ),
+        {"age": age, "ids": list(admission_ids)},
     )
 
 
@@ -128,7 +140,7 @@ def _rows(engine, model):
         return db.scalar(select(func.count()).select_from(model))
 
 
-def _admit(fixture, count=1, *, now=None) -> None:
+def _admit(fixture, count=1, *, age: timedelta | None = None) -> None:
     """Admit previews through the real service without the route's bounded wait.
 
     The route cancels its own request when no consumer claims it, and a cancellation is
@@ -136,14 +148,17 @@ def _admit(fixture, count=1, *, now=None) -> None:
     """
 
     with Session(fixture.engine) as db:
-        for _ in range(count):
+        admissions = [
             admit_preview(
                 db,
                 fixture.actor,
                 fixture.experiment_id,
                 ResponsePreviewRequest(run_id=fixture.run_id, spec=_spec(fixture.catalogue)),
-                now=now,
-            )
+            ).admission_id
+            for _ in range(count)
+        ]
+        if age is not None:
+            _backdate_admissions(db, age, admissions)
         db.commit()
 
 
