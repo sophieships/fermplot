@@ -1,5 +1,6 @@
 """Report exports stamp and measure leases, deadlines and heartbeats on the database clock."""
 
+import threading
 from contextlib import contextmanager
 from datetime import timedelta
 from time import monotonic
@@ -20,11 +21,13 @@ from app.workers.export_control import (
     heartbeat_worker,
     register_worker,
 )
+from tests.database_synchronization import wait_for_blocked_session
 from tests.export_control_fixtures import (
     BUILD,
     HOST,
     PROFILE,
     _claim,
+    _lapse_lease,
     await_database_clock,
     skew_host_clock,
 )
@@ -85,6 +88,34 @@ def test_a_lapsed_lease_is_not_kept_by_an_application_clock_ahead(exports, monke
         attempt = db.get_one(ReportExportAttempt, claim.attempt_id)
         assert claimed < attempt.finished_at <= _database_clock(db)
         assert db.get_one(ReportExportRequest, claim.request_id).state == "queued"
+
+
+def _expire_lost(engine) -> None:
+    with Session(engine) as db:
+        assert expire_lost_attempts(db) == 1
+
+
+def test_a_failed_request_finishes_no_earlier_than_its_own_lock(exports):
+    _queue(exports)
+    with Session(exports.engine) as db:
+        for _ in range(2):
+            _lapse_lease(db, _claim(db).attempt_id)
+            assert expire_lost_attempts(db) == 1
+        claim = _claim(db)
+        _lapse_lease(db, claim.attempt_id)
+    with Session(exports.engine) as holder:
+        holder.get_one(ReportExportRequest, claim.request_id, with_for_update=True)
+        expiry = threading.Thread(target=_expire_lost, args=(exports.engine,))
+        expiry.start()
+        wait_for_blocked_session(holder)
+        released = _database_clock(holder)
+        holder.commit()
+    expiry.join(30)
+    with Session(exports.engine) as db:
+        request = db.get_one(ReportExportRequest, claim.request_id)
+        attempt = db.get_one(ReportExportAttempt, claim.attempt_id)
+        assert request.state == "failed"
+        assert attempt.finished_at < released <= request.finished_at
 
 
 def test_a_worker_on_a_lagging_clock_stays_fresh_for_enqueue(exports, monkeypatch):

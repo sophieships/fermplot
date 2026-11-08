@@ -131,4 +131,6 @@ recovery, attachment and finalization stamp `finished_at`, `exit_confirmed_at` a
 `released_at` from the database clock after their locks. The supervisor measures the
 remaining wall time as `wall_deadline_at` minus the database clock once, after the
 manifest load, and keeps it as a monotonic deadline for the guardian, the render child's
-monitor and the framed reader; the host's wall clock never times an export.
+monitor and the framed reader; the host's wall clock never times an export. Lease
+recovery reads the database clock again after each request lock and stamps a failed
+request's `finished_at` from that reading, so it never predates the request's own lock.

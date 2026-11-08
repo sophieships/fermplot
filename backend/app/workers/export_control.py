@@ -159,7 +159,7 @@ def expire_lost_attempts(db: Session) -> int:
             else:
                 request.state = "failed"
                 request.failure_code = "lease_expired"
-                request.finished_at = moment
+                request.finished_at = database_now(db)
             request.control_revision += 1
     db.commit()
     return len(lost)
