@@ -57,12 +57,8 @@ def _held_preview(admission_id):
     )
 
 
-def _attempt_references(admission_id):
-    return (
-        select(ArtifactMaterializationAttempt.id)
-        .where(ArtifactMaterializationAttempt.admission_id == admission_id)
-        .exists()
-    )
+def _references(model, admission_id):
+    return select(model.id).where(model.admission_id == admission_id).exists()
 
 
 def _held_attempt(admission_id):
@@ -220,7 +216,9 @@ def expire_preparations(db: Session) -> int:
     until that identity is proven released, so cleanup can never erase an unconfirmed
     process. A preview no consumer claimed started nothing and is deleted with its
     admission. A materialization attempt is durable control state that is never deleted and
-    references its admission, so an admission any attempt consumed is retained with it.
+    references its admission, so an admission any attempt consumed is retained with it. An
+    admission keeps its row while any preview row still names it, so a release committed
+    between the two deletes leaves both rows for the next sweep.
     """
     stale = ScientificPreparationAdmission.expires_at < database_clock() - EXPIRY_SWEEP_AGE
     db.execute(
@@ -234,8 +232,8 @@ def expire_preparations(db: Session) -> int:
     result = db.execute(
         delete(ScientificPreparationAdmission).where(
             stale,
-            ~_held_preview(ScientificPreparationAdmission.id),
-            ~_attempt_references(ScientificPreparationAdmission.id),
+            ~_references(ScientificPreviewAttempt, ScientificPreparationAdmission.id),
+            ~_references(ArtifactMaterializationAttempt, ScientificPreparationAdmission.id),
         )
     )
     return result.rowcount

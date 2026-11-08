@@ -807,3 +807,10 @@ request row lock, the principal's advisory lock and the workspace control row lo
 attempt's `claimed_at` and `heartbeat_at` are that instant, and its `sql_deadline_at`,
 `wall_deadline_at` and `lease_expires_at` are measured from it. Heartbeats already renew
 the lease from `clock_timestamp()`.
+
+## The admission sweep keeps an admission a preview row names (2026-11-07)
+
+Decided for #1888. The expiry sweep deletes the expired previews that hold no slot, then
+the expired admissions that no preview row and no materialization attempt names. A
+preview released between the two statements keeps its row and its admission until the
+next sweep, instead of failing the admission delete on its foreign key.
