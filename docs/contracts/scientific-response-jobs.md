@@ -724,3 +724,25 @@ retries the proof on every pass and requeues the job once release commits. Once 
 attempt's lease or deadline ended more than one watchdog pass ago,
 `python -m app.db.stuck_states` lists it as a `contained_attempt` row with `stuck`
 `past_deadline`.
+
+## Session time on the database clock (2026-11-07)
+
+Decided for #1837. This amends "Deferred work lives with its session" and "A session
+family has an absolute lifetime". Every session time is stamped and decided on the
+database clock at the statement that reads it, `statement_timestamp()`, never the
+application host's clock and never the transaction's start time: `created_at`,
+`last_rotated_at` and `revoked_at` are written from it, and the refresh window, the
+session lifetime, the rotation grace and the demo session cap are measured against it.
+A liveness check made late in a transaction, such as deferred work's recheck before it
+publishes, or command admission after the command's advisory lock wait, refuses a family
+that lapsed after the transaction began.
+
+A command still decides session liveness once, at admission, under the share lock held
+until commit. A family that reaches the end of its refresh window or lifetime after
+admission does not undo the command, as the command's own revocation of its session does
+not.
+
+Revoking every family an account holds changes only families still live. A family
+revoked earlier keeps its first `revoked_at` and `revoked_reason`, including one whose
+revocation commits while the bulk revocation waits for its row: a sign-out followed by a
+deactivation stays `logout`.

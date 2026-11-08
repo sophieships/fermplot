@@ -12,12 +12,12 @@ import logging
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, not_, or_, select
+from sqlalchemy import ColumnElement, and_, delete, false, not_, or_, select, update
 from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.auth import ROTATION_GRACE, session_live
-from app.core.clock import utc_now
+from app.core.clock import database_clock
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     demo_session_lifetime,
@@ -71,6 +71,14 @@ class SessionReuseError(SessionError):
     """The token was rotated away already; presenting it revoked the family just now."""
 
 
+def _rotated_within_grace() -> ColumnElement[bool]:
+    return UserSession.last_rotated_at >= database_clock() - ROTATION_GRACE
+
+
+def _started_before(age: timedelta) -> ColumnElement[bool]:
+    return UserSession.created_at < database_clock() - age
+
+
 def _truncate(value: str | None, limit: int) -> str | None:
     if value is None:
         return None
@@ -82,8 +90,8 @@ def start_session(db: Session, user: User, *, request: Request | None) -> tuple[
     session = UserSession(
         id=uuid4(),
         user_id=user.id,
-        created_at=utc_now(),
-        last_rotated_at=utc_now(),
+        created_at=database_clock(),
+        last_rotated_at=database_clock(),
         user_agent=_truncate(
             request.headers.get("user-agent") if request is not None else None,
             MAX_USER_AGENT_LENGTH,
@@ -144,13 +152,18 @@ def rotate_session(
             grace; the family is revoked before this is raised.
     """
     row = (
-        db.query(UserSession, session_live())
+        db.query(
+            UserSession,
+            session_live(),
+            _rotated_within_grace(),
+            _started_before(max_age) if max_age is not None else false(),
+        )
         .filter(UserSession.id == claims.session_id)
         .populate_existing()
         .with_for_update()
         .first()
     )
-    session, live = row if row is not None else (None, False)
+    session, live, in_grace, over_cap = row if row is not None else (None, False, False, False)
     if session is None or session.user_id != claims.subject:
         raise SessionUnknownError(f"Refresh token names unknown session {claims.session_id}")
     if claims.expired:
@@ -161,8 +174,8 @@ def rotate_session(
         )
     if not live:
         raise SessionExpiredError(f"Session {session.id} outlived its refresh window")
-    if max_age is not None and utc_now() - session.created_at > max_age:
-        session.revoked_at = utc_now()
+    if over_cap:
+        session.revoked_at = database_clock()
         session.revoked_reason = REASON_LIFETIME_EXCEEDED
         db.flush()
         raise SessionLifetimeExceededError(
@@ -171,7 +184,7 @@ def rotate_session(
     if (
         claims.token_id != session.current_token_id
         and claims.token_id == session.previous_token_id
-        and utc_now() - session.last_rotated_at <= ROTATION_GRACE
+        and in_grace
     ):
         logger.info(
             "Refresh within the rotation grace for session %s; answering with the current token",
@@ -179,7 +192,7 @@ def rotate_session(
         )
         return _sign_current(session)
     if session.current_token_id != claims.token_id:
-        session.revoked_at = utc_now()
+        session.revoked_at = database_clock()
         session.revoked_reason = REASON_REUSE
         db.flush()
         logger.warning(
@@ -190,7 +203,7 @@ def rotate_session(
         raise SessionReuseError(f"Session {session.id} saw a rotated-away token; revoked")
 
     token = _mint_for(session)
-    session.last_rotated_at = utc_now()
+    session.last_rotated_at = database_clock()
     db.flush()
     return token
 
@@ -200,25 +213,24 @@ def revoke_session(db: Session, session_id: UUID, *, user_id: UUID, reason: str)
     session = _load_session(db, session_id)
     if session is None or session.user_id != user_id or session.revoked_at is not None:
         return False
-    session.revoked_at = utc_now()
+    session.revoked_at = database_clock()
     session.revoked_reason = reason
     db.flush()
     return True
 
 
 def revoke_all_sessions_for_user(db: Session, user_id: UUID, *, reason: str) -> int:
-    """Revoke every live family an account holds and return how many were revoked."""
-    revoked = 0
-    now = utc_now()
-    for session in db.query(UserSession).filter(UserSession.user_id == user_id).all():
-        if session.revoked_at is not None:
-            continue
-        session.revoked_at = now
-        session.revoked_reason = reason
-        revoked += 1
-    if revoked:
-        db.flush()
-    return revoked
+    """Revoke every live family an account holds and return how many were revoked.
+
+    A family revoked already keeps its first reason, even when that revocation commits
+    while this one waits for the row.
+    """
+    return db.execute(
+        update(UserSession)
+        .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
+        .values(revoked_at=database_clock(), revoked_reason=reason)
+        .execution_options(synchronize_session="fetch")
+    ).rowcount
 
 
 def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
@@ -253,7 +265,6 @@ def purge_dead_sessions(db: Session) -> int:
     A family is dead once it is no longer live or, for the demo account, once it is
     older than the demo cap plus one access token's life.
     """
-    now = utc_now()
     dead = not_(session_live())
     try:
         demo_email = demo_user_email()
@@ -265,7 +276,7 @@ def purge_dead_sessions(db: Session) -> int:
             dead,
             and_(
                 UserSession.user_id.in_(select(User.id).where(User.email == demo_email)),
-                UserSession.created_at < now - demo_session_lifetime() - access_ttl(),
+                _started_before(demo_session_lifetime() + access_ttl()),
             ),
         )
     return db.execute(delete(UserSession).where(dead)).rowcount

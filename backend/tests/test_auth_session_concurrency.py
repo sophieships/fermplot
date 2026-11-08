@@ -9,10 +9,11 @@ from uuid import uuid4
 
 import pytest
 from fastapi import HTTPException, Response
-from sqlalchemy import create_engine, text
+from sqlalchemy import create_engine, func, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import auth, auth_recovery
+from app.core.auth import ROTATION_GRACE
 from app.core.passwords import verify_password
 from app.models.domain import User, UserSession
 from app.schemas.auth_credentials import LoginRequest
@@ -194,7 +195,7 @@ def test_refresh_rotation_serializes_stale_session_reads(auth_engine):
             db.commit()
         assert following[0] == following[1]
         assert family.revoked_at is None
-        family.last_rotated_at = sessions.utc_now() - sessions.ROTATION_GRACE - timedelta(seconds=1)
+        family.last_rotated_at = func.now() - ROTATION_GRACE - timedelta(seconds=1)
         db.commit()
         with pytest.raises(sessions.SessionReuseError):
             sessions.rotate_session(db, successors[0])
