@@ -7,14 +7,19 @@ import type { QueuedUpload } from './use-upload-ingestion';
 
 const OPEN_UPLOAD_LIMIT = 200;
 
-/** The workspace's ingestion jobs that were still open when this page mounted. */
+/** The caller's uploads that were still being ingested when this page mounted. */
 export function useOpenUploads(scopeKey: string) {
   return useQuery({
     queryKey: ['upload', scopeKey, 'open-ingestions'],
     queryFn: async ({ signal }): Promise<QueuedUpload[]> =>
       (
         await ingestionsAPI.list(
-          { status: OpenIngestionJobStatusSchema.options, limit: OPEN_UPLOAD_LIMIT },
+          {
+            origin: 'upload',
+            started_by_me: true,
+            status: OpenIngestionJobStatusSchema.options,
+            limit: OPEN_UPLOAD_LIMIT,
+          },
           { signal }
         )
       ).jobs.map((job) => ({

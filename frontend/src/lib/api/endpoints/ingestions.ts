@@ -1,5 +1,6 @@
 import {
   type IngestionJobKind,
+  type IngestionJobOrigin,
   type IngestionAcceptedResponse,
   IngestionAcceptedResponseSchema,
   type IngestionJobDetail,
@@ -16,6 +17,8 @@ import type { RequestConfig } from '../types';
 interface IngestionsListParams {
   since?: string;
   status?: readonly IngestionJobStatus[];
+  origin?: IngestionJobOrigin;
+  started_by_me?: boolean;
   limit?: number;
   offset?: number;
 }

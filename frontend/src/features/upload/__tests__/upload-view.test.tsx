@@ -125,7 +125,7 @@ it('finds an upload still in flight after a reload and follows it to its result'
 
   expect(await screen.findByText(/data\.csv is safely stored/)).toBeInTheDocument();
   expect(ingestionsAPI.list).toHaveBeenCalledWith(
-    { status: ['pending', 'running'], limit: 200 },
+    { origin: 'upload', started_by_me: true, status: ['pending', 'running'], limit: 200 },
     expect.any(Object)
   );
   expect(await screen.findByText('Ingestion complete', {}, { timeout: 3000 })).toBeInTheDocument();

@@ -12,6 +12,8 @@ export const IngestionJobKindSchema = z.enum([
   'assay',
 ]);
 
+export const IngestionJobOriginSchema = z.enum(['upload', 'curation']);
+
 const IngestionResultSchema = z.object({
   file_id: z.string().nullable().optional(),
   run_id: z.string().min(1),
@@ -105,6 +107,7 @@ export const IngestionJobListResponseSchema = z.object({
 export type IngestionJobListItem = z.infer<typeof IngestionJobListItemSchema>;
 export type IngestionJobListResponse = z.infer<typeof IngestionJobListResponseSchema>;
 export type IngestionJobKind = z.infer<typeof IngestionJobKindSchema>;
+export type IngestionJobOrigin = z.infer<typeof IngestionJobOriginSchema>;
 export type RunIngestionHistoryResponse = z.infer<typeof RunIngestionHistoryResponseSchema>;
 export type IngestionJobDetail = z.infer<typeof IngestionJobDetailSchema>;
 export type IngestionAcceptedResponse = z.infer<typeof IngestionAcceptedResponseSchema>;

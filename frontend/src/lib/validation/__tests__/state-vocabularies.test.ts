@@ -24,6 +24,7 @@ import {
   IngestionAcceptedResponseSchema,
   IngestionJobDetailSchema,
   IngestionJobKindSchema,
+  IngestionJobOriginSchema,
   IngestionJobListResponseSchema,
   RunIngestionHistoryResponseSchema,
 } from '../ingestion.schema';
@@ -187,6 +188,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'ingestion job kind',
     IngestionJobKindSchema,
     { path: '/api/runs/{run_id}/ingestions', method: 'get', parameter: 'kind' },
+  ],
+  [
+    'ingestion list origin filter',
+    IngestionJobOriginSchema,
+    { path: '/api/ingestions', method: 'get', parameter: 'origin' },
   ],
   [
     'ingestion list status filter',
