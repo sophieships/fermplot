@@ -305,3 +305,14 @@ anchor trimmed and lower-cased: the rule a `unique_event_type:v1` spec event win
 (`docs/contracts/scientific-specifications.md`, amendment of 2026-10-22). A run whose
 anchor-type event was stored as `" Inoculation "` was previously `missing_anchor` and is
 now anchored at that event. The earliest timed match per run remains the anchor.
+
+## Amendment — 2026-11-08: the cohort summary's "at t" column
+
+The compare page's cohort summary table reduces each returned series in the browser. Its
+"at t" column takes the reading with a value nearest `t` hours on the series' own
+`time_hours`: hours from the anchor event under an event-anchored alignment, and hours
+from the persisted run origin under `alignment=absolute`. It never measures `t` on the
+`ts_utc` clock axis, and it never interpolates. Two or more readings equally near `t`
+are a tie, decided the way `event_value:v1` decides a nearest tie
+(`docs/contracts/scientific-specifications.md`): the cell shows no value and reads
+"N tied", as the final-value column does for a final-time tie.

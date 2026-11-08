@@ -28,7 +28,7 @@ import {
   type CompareColumn,
   columnHeaderText,
   columnKey,
-  finalTieCount,
+  columnTieCount,
 } from '@/features/comparison/lib/compare-summary';
 import { decimalsForColumn } from '@/features/runs/lib/metric-columns';
 import { formatDuration } from '@/features/runs/lib/run-utils';
@@ -145,7 +145,7 @@ export function CohortSummaryTable({
               note: excluded ? (formatUnitSymbol(excluded.unit) ?? 'no unit') : 'no series',
             };
           } else {
-            const ties = column.aggregation === 'last' ? finalTieCount(series.samples) : 1;
+            const ties = columnTieCount(series.samples, column);
             cells[columnKey(column)] = {
               value: aggregateSamples(series.samples, column),
               note: ties > 1 ? `${ties} tied` : null,

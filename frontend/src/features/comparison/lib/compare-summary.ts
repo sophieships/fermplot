@@ -23,7 +23,7 @@ export interface CompareColumn {
 
 export interface CompareSample {
   hours: number;
-  /** The reading's own `time_hours`; clock-mode `hours` loses sub-millisecond time, so `last` uses this. */
+  /** The reading's own `time_hours`: clock-mode `hours` count from the epoch, so `last` and `at t` use this. */
   timeHours: number;
   value: number | null;
   quality: Quality;
@@ -45,9 +45,31 @@ function finalReading(samples: readonly CompareSample[]): { value: number | null
   return { value: count === 1 && final ? final.value : null, count };
 }
 
-/** How many usable readings share the final usable time; more than one means `last` has no value. */
-export function finalTieCount(samples: readonly CompareSample[]): number {
-  return finalReading(samples).count;
+/** The `event_value:v1` nearest reading: readings with a value, at the least distance from `at` hours. */
+function nearestReading(
+  samples: readonly CompareSample[],
+  at: number
+): { value: number | null; count: number } {
+  let nearest: CompareSample | null = null;
+  let bestDistance = Number.POSITIVE_INFINITY;
+  let count = 0;
+  for (const sample of samples) {
+    if (sample.value === null || !Number.isFinite(sample.value)) continue;
+    const distance = Math.abs(sample.timeHours - at);
+    if (distance < bestDistance) {
+      nearest = sample;
+      bestDistance = distance;
+      count = 1;
+    } else if (distance === bestDistance) count += 1;
+  }
+  return { value: count === 1 && nearest ? nearest.value : null, count };
+}
+
+/** How many readings tie for the column's one reading; more than one means the column has no value. */
+export function columnTieCount(samples: readonly CompareSample[], column: CompareColumn): number {
+  if (column.aggregation === 'last') return finalReading(samples).count;
+  if (column.aggregation === 'at_t') return nearestReading(samples, column.atHours ?? 0).count;
+  return 1;
 }
 
 /** The aggregation's value, or null. Nulls are skipped, not counted; `at t` takes the nearest sample and never interpolates. */
@@ -73,20 +95,8 @@ export function aggregateSamples(
     }
     case 'mean':
       return values.reduce((total, value) => total + value, 0) / values.length;
-    case 'at_t': {
-      const at = column.atHours ?? 0;
-      let best: CompareSample | null = null;
-      let bestDistance = Number.POSITIVE_INFINITY;
-      for (const sample of samples) {
-        if (sample.value === null || !Number.isFinite(sample.value)) continue;
-        const distance = Math.abs(sample.hours - at);
-        if (distance < bestDistance) {
-          best = sample;
-          bestDistance = distance;
-        }
-      }
-      return best?.value ?? null;
-    }
+    case 'at_t':
+      return nearestReading(samples, column.atHours ?? 0).value;
   }
 }
 
