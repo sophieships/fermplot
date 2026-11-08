@@ -17,6 +17,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import Connection, Engine, func, null, or_, select, text
 from sqlalchemy.orm import Session, SessionTransaction
 
+from app.core.clock import clock_time
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes, canonical_digest
 from app.core.authorization import (
     active_workspace,
@@ -985,7 +986,7 @@ def publish_retained_scalar(
     publication.budget.reserved_bytes -= remaining
     publication.reservation.remaining_bytes = 0
     publication.reservation.state = "published"
-    publication.reservation.finished_at = func.clock_timestamp()
+    publication.reservation.finished_at = clock_time()
     db.flush()
     log_event(
         db,

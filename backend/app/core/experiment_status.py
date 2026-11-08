@@ -7,6 +7,7 @@ from types import MappingProxyType
 
 from sqlalchemy import func
 
+from app.core.clock import transaction_time
 from app.core.state_machine import Move, StateMachine
 
 
@@ -32,11 +33,11 @@ _ADMIN = frozenset({ExperimentStatusActor.ADMIN})
 _ARCHIVABLE = (ExperimentStatus.PLANNED, ExperimentStatus.ACTIVE, ExperimentStatus.COMPLETED)
 
 _START = MappingProxyType({
-    "started_at": lambda entity: func.coalesce(entity.started_at, func.now()),
+    "started_at": lambda entity: func.coalesce(entity.started_at, transaction_time()),
 })
-_COMPLETE = MappingProxyType({"completed_at": lambda _entity: func.now()})
+_COMPLETE = MappingProxyType({"completed_at": lambda _entity: transaction_time()})
 _ARCHIVE = MappingProxyType({
-    "archived_at": lambda _entity: func.now(),
+    "archived_at": lambda _entity: transaction_time(),
     "archived_from_status": lambda entity: entity.status,
 })
 _RESTORE = MappingProxyType({"archived_from_status": lambda _entity: None})

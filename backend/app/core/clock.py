@@ -20,9 +20,23 @@ def database_clock() -> ColumnElement[datetime]:
     return func.statement_timestamp()
 
 
+def clock_time() -> ColumnElement[datetime]:
+    """Return the database wall clock at the moment the statement evaluates it.
+
+    ``clock_timestamp()``: a stamp an ``UPDATE`` writes after waiting for its row lock
+    must not predate that wait.
+    """
+    return func.clock_timestamp()
+
+
 def database_now(db: Session) -> datetime:
     """Read the database wall clock at this instant, after any lock wait so far."""
-    return db.scalar(select(func.clock_timestamp()))
+    return db.scalar(select(clock_time()))
+
+
+def transaction_time() -> ColumnElement[datetime]:
+    """Return this transaction's database start instant as SQL, ``now()``."""
+    return func.now()
 
 
 def transaction_now(db: Session) -> datetime:

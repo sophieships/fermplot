@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from pydantic import TypeAdapter
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import database_now
+from app.core.clock import clock_time, database_now
 from app.core.authorization import (
     assert_deferred_credential_current,
     assert_live_workspace_authority,
@@ -266,8 +266,8 @@ def heartbeat_attempt(
         claim.attempt_id,
         claim.token,
         {
-            "heartbeat_at": func.clock_timestamp(),
-            "lease_expires_at": func.clock_timestamp() + timedelta(seconds=lease_seconds),
+            "heartbeat_at": clock_time(),
+            "lease_expires_at": clock_time() + timedelta(seconds=lease_seconds),
         },
         live(ArtifactMaterializationAttempt),
     )

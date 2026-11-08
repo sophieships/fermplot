@@ -15,9 +15,10 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, func, or_, select
+from sqlalchemy import Connection, Engine, or_, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import clock_time, transaction_time
 from app.core.digests import sha256_hex
 from app.core.authorization import active_workspace, assert_live_workspace_authority
 from app.core.capabilities import configured_capabilities, require_capability_enabled
@@ -403,7 +404,7 @@ def _release_reserve(
         budget.reserved_bytes -= reservation.remaining_bytes
     reservation.remaining_bytes = 0
     reservation.state = state
-    reservation.finished_at = func.clock_timestamp()
+    reservation.finished_at = clock_time()
 
 
 def finish_retained_upload(
@@ -711,7 +712,7 @@ def reconcile_upload_reservations(
             .where(
                 ScientificStorageReservation.purpose == "upload",
                 ScientificStorageReservation.state == "active",
-                ScientificStorageReservation.created_at < func.now() - older_than,
+                ScientificStorageReservation.created_at < transaction_time() - older_than,
             )
             .order_by(ScientificStorageReservation.created_at)
             .limit(UPLOAD_RECONCILE_BATCH)

@@ -4,11 +4,11 @@ import json
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import database_now
+from app.core.clock import clock_time, database_now
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
@@ -205,7 +205,7 @@ def cancel_preview(db: Session, preview_id: UUID, token: UUID):
             ScientificPreviewAttempt.cancel_requested_at.is_(None),
             ScientificPreviewAttempt.released_at.is_(None),
         )
-        .values(cancel_requested_at=func.clock_timestamp())
+        .values(cancel_requested_at=clock_time())
         .returning(ScientificPreviewAttempt.admission_id, ScientificPreviewAttempt.claimed_at)
         .execution_options(synchronize_session=False)
     ).one_or_none()

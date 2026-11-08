@@ -12,9 +12,10 @@ from datetime import datetime, timezone
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import clock_time
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.authorization import (
     assert_deferred_credential_current,
@@ -345,7 +346,7 @@ def _release_attempt(db: Session, attempt: ScreeningImportAttempt, now: datetime
             ScreeningImportAttempt.id == attempt.id,
             ScreeningImportAttempt.token == attempt.token,
             ScreeningImportAttempt.released_at.is_(None),
-            ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
+            ScreeningImportAttempt.lease_expires_at > clock_time(),
         )
         .values(released_at=now, outcome="published")
     )

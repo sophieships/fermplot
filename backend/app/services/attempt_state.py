@@ -7,8 +7,9 @@ already read. Every caller compares them with the database clock.
 
 from datetime import datetime
 
-from sqlalchemy import ColumnElement, and_, func, or_
+from sqlalchemy import ColumnElement, and_, or_
 
+from app.core.clock import clock_time
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
@@ -66,7 +67,7 @@ def live(model: AttemptModel) -> ColumnElement[bool]:
     return and_(
         model.finished_at.is_(None),
         model.cancel_requested_at.is_(None),
-        within_bounds(model, func.clock_timestamp()),
+        within_bounds(model, clock_time()),
     )
 
 

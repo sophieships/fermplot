@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -25,7 +25,7 @@ from app.core.authorization import (
     assert_deferred_credential_current,
     assert_live_workspace_authority,
 )
-from app.core.clock import database_now
+from app.core.clock import clock_time, database_now
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import (
     REPORT_EXPORT_FILE_MAX_BYTES,
@@ -111,7 +111,7 @@ def heartbeat_worker(db: Session, service_instance_id: UUID) -> bool:
     matched = db.execute(
         update(ReportExportWorker)
         .where(ReportExportWorker.service_instance_id == service_instance_id)
-        .values(heartbeat_at=func.clock_timestamp())
+        .values(heartbeat_at=clock_time())
         .execution_options(synchronize_session=False)
     ).rowcount
     db.commit()
@@ -140,7 +140,7 @@ def expire_lost_attempts(db: Session) -> int:
         select(ReportExportAttempt)
         .where(
             ReportExportAttempt.finished_at.is_(None),
-            ReportExportAttempt.lease_expires_at < func.clock_timestamp(),
+            ReportExportAttempt.lease_expires_at < clock_time(),
         )
         .with_for_update(skip_locked=True)
     ).scalars().all()
@@ -297,7 +297,7 @@ def attempt_refused(db: Session, claim: ExportClaim) -> str | None:
             ReportExportRequest.finished_at,
             ReportExportAttempt.wall_deadline_at,
             ReportExportAttempt.lease_expires_at,
-            func.clock_timestamp(),
+            clock_time(),
         )
         .join(ReportExportAttempt, ReportExportAttempt.request_id == ReportExportRequest.id)
         .where(
@@ -367,7 +367,7 @@ def load_manifest(db: Session, claim: ExportClaim) -> PublicationManifest:
                 raise AttemptRefused("publication_unavailable")
             if manifest_digest(manifest) != claim.manifest_hash:
                 raise AttemptRefused("publication_changed")
-            if db.scalar(select(func.clock_timestamp())) >= claim.wall_deadline_at:
+            if database_now(db) >= claim.wall_deadline_at:
                 raise AttemptRefused("deadline_exceeded")
             return manifest
     except (DBAPIError, TransactionBudgetExceeded) as exc:
@@ -416,7 +416,7 @@ def attach_output(
                     ReportExportAttempt.request_id == claim.request_id,
                     ReportExportAttempt.token == claim.token,
                     ReportExportAttempt.finished_at.is_(None),
-                    ReportExportAttempt.lease_expires_at > func.clock_timestamp(),
+                    ReportExportAttempt.lease_expires_at > clock_time(),
                 )
                 .with_for_update()
             ).scalar_one_or_none()
@@ -477,9 +477,9 @@ def attach_output(
                 strict=True,
             )
             db.flush()
-            if db.scalar(select(func.clock_timestamp() >= attempt.lease_expires_at)):
+            if db.scalar(select(clock_time() >= attempt.lease_expires_at)):
                 raise AttemptRefused("lease_expired")
-            if db.scalar(select(func.clock_timestamp() >= attempt.wall_deadline_at)):
+            if db.scalar(select(clock_time() >= attempt.wall_deadline_at)):
                 raise AttemptRefused("deadline_exceeded")
             stored = file.id
             try:
