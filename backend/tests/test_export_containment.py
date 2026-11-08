@@ -340,7 +340,7 @@ def test_a_deadline_before_child_registration_fails_without_go(exports, monkeypa
     original_gate = ExportSupervisor._gate_and_monitor
     child_pids, writes = [], []
 
-    def expired_gate(supervisor, process, handle, claim):
+    def expired_gate(supervisor, process, handle, claim, deadline):
         child_pids.append(handle.pid)
         original_write = process.stdin.write
 
@@ -353,7 +353,7 @@ def test_a_deadline_before_child_registration_fails_without_go(exports, monkeypa
             remaining = db.scalar(select(claim.wall_deadline_at - func.clock_timestamp()))
             sleep(max(remaining.total_seconds(), 0) + 0.05)
             assert db.scalar(select(func.clock_timestamp() >= claim.wall_deadline_at))
-        return original_gate(supervisor, process, handle, claim)
+        return original_gate(supervisor, process, handle, claim, deadline)
 
     monkeypatch.setattr(ExportSupervisor, "_gate_and_monitor", expired_gate)
     assert _supervisor(exports, SCRIPTED, wall_deadline_seconds=2).run_once() is True

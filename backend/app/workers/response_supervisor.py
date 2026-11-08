@@ -27,7 +27,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import database_now, utc_now
+from app.core.clock import database_now
 from app.core.response_job_status import ResponseFailureCode
 from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
@@ -106,7 +106,6 @@ class ResponseSupervisor:
         sql_deadline_seconds: int = FAMILY_POLICIES["response"].sql_deadline_seconds,
         wall_deadline_seconds: int = FAMILY_POLICIES["response"].wall_deadline_seconds,
         work_address_space_bytes: int | None = None,
-        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -120,7 +119,6 @@ class ResponseSupervisor:
         self._work_address_space_bytes = (
             work_address_space_bytes or consumer.work_address_space_bytes
         )
-        self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
@@ -190,14 +188,19 @@ class ResponseSupervisor:
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claimed: Any
     ) -> tuple[dict | None, str | None]:
+        with Session(self._engine) as db:
+            moment = database_now(db)
+        started = monotonic()
+        deadline = started + max((claimed.wall_deadline_at - moment).total_seconds(), 0)
+        sql_deadline = started + (claimed.sql_deadline_at - moment).total_seconds()
+        # CLOCK_MONOTONIC is one clock for every process on the host, so the child counts
+        # down to this same deadline and no host wall clock enters either side.
         descriptor = {
             **self._consumer.descriptor(claimed),
             "work_address_space_bytes": self._work_address_space_bytes,
+            "wall_deadline_monotonic": deadline,
         }
-        deadline = monotonic() + max(
-            (claimed.wall_deadline_at - self._now()).total_seconds(), 0
-        )
-        poll = self._control_poll(claimed, deadline)
+        poll = self._control_poll(claimed, deadline, sql_deadline)
         reader = FramedReader(process.stdout.fileno())
         process.stdin.write(json.dumps(descriptor).encode() + b"\n")
         process.stdin.flush()
@@ -273,8 +276,9 @@ class ResponseSupervisor:
             return None, "internal_error"
         return report, None
 
-    def _control_poll(self, claimed: Any, deadline: float) -> Callable[[], str | None]:
-        sql_deadline = monotonic() + (claimed.sql_deadline_at - self._now()).total_seconds()
+    def _control_poll(
+        self, claimed: Any, deadline: float, sql_deadline: float
+    ) -> Callable[[], str | None]:
         next_heartbeat = monotonic()
         published = False
         backend_cancelled = backend_settled = False

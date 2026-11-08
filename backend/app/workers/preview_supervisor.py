@@ -13,8 +13,6 @@ import os
 import subprocess
 import sys
 import threading
-from collections.abc import Callable
-from datetime import datetime
 from pathlib import Path
 from time import monotonic
 
@@ -23,7 +21,7 @@ from sqlalchemy import Engine
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
+from app.core.clock import database_now
 from app.schemas.response_preview import (
     PREVIEW_PAYLOAD_BYTES,
     PreviewChildIdentity,
@@ -66,9 +64,9 @@ def _framing_refusal(reason: str | None) -> str | None:
     }.get(reason, reason)
 
 
-def _unreported(claim: PreviewClaim, now: datetime) -> str:
+def _unreported(deadline: float) -> str:
     """Classify a child that exited without a report; its own wall timer ends it at the deadline."""
-    if now >= claim.deadline_at:
+    if monotonic() >= deadline:
         return "preview_deadline_exceeded"
     return "preview_internal_error"
 
@@ -86,7 +84,6 @@ class PreviewSupervisor:
         python: str = sys.executable,
         child_module: str = CHILD_MODULE,
         handshake_seconds: float = HANDSHAKE_TIMEOUT_SECONDS,
-        now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -95,7 +92,6 @@ class PreviewSupervisor:
         self._python = python
         self._child_module = child_module
         self._handshake_seconds = handshake_seconds
-        self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
             raise RuntimeError("preview supervisor process identity is unavailable")
@@ -162,24 +158,27 @@ class PreviewSupervisor:
     def _gate_and_monitor(
         self, process: subprocess.Popen, handle: ChildHandle, claim: PreviewClaim
     ) -> tuple[PreviewChildSuccess | None, str | None]:
+        with Session(self._engine) as db:
+            moment = database_now(db)
+        deadline = monotonic() + (claim.deadline_at - moment).total_seconds()
         descriptor = PreviewDescriptor(
             claim=claim,
             storage_root=str(self._storage_root),
             work_address_space_bytes=self._work_address_space_bytes,
+            deadline_monotonic=deadline,
         )
         reader = FramedReader(process.stdout.fileno(), chunk_bytes=READ_CHUNK_BYTES)
         process.stdin.write(descriptor.model_dump_json().encode() + b"\n")
         process.stdin.flush()
-        remaining = (claim.deadline_at - self._now()).total_seconds()
         line, refusal = self._read_line(
             reader,
             handle,
-            max(min(self._handshake_seconds, remaining), 0.0),
+            max(min(self._handshake_seconds, deadline - monotonic()), 0.0),
             IDENTITY_LINE_BYTES,
             claim=claim,
         )
         if line is None:
-            return None, refusal or _unreported(claim, self._now())
+            return None, refusal or _unreported(deadline)
         try:
             identity = PreviewChildIdentity.model_validate_json(line)
         except ValidationError:
@@ -194,7 +193,7 @@ class PreviewSupervisor:
             return None, "preview_cancelled"
         process.stdin.write(b"GO\n")
         process.stdin.flush()
-        return self._monitor(reader, handle, claim)
+        return self._monitor(reader, handle, claim, deadline)
 
     def _read_line(
         self,
@@ -220,18 +219,17 @@ class PreviewSupervisor:
         return line, _framing_refusal(refusal)
 
     def _monitor(
-        self, reader: FramedReader, handle: ChildHandle, claim: PreviewClaim
+        self, reader: FramedReader, handle: ChildHandle, claim: PreviewClaim, deadline: float
     ) -> tuple[PreviewChildSuccess | None, str | None]:
-        remaining = (claim.deadline_at - self._now()).total_seconds()
         line, refusal = self._read_line(
             reader,
             handle,
-            max(remaining, 0.0),
+            max(deadline - monotonic(), 0.0),
             PREVIEW_PAYLOAD_BYTES,
             claim=claim,
         )
         if line is None:
-            return None, refusal or _unreported(claim, self._now())
+            return None, refusal or _unreported(deadline)
         try:
             report = _REPORTS.validate_json(line)
         except ValidationError:

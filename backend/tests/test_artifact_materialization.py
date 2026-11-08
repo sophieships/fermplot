@@ -30,7 +30,6 @@ from app.models.domain import (
 from app.services import scientific_queries
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_admission import admit_preparation, finish_preparation
-from app.workers.artifact_child import run_attempt
 from app.workers.artifact_control import (
     ArtifactAttemptGuard,
     claim_next_request,
@@ -49,6 +48,7 @@ from tests.artifact_fixtures import (
     _detail,
     _table_spec,
     _timeseries_spec,
+    materialize,
 )
 from tests.artifact_fixtures import (
     artifact_study as artifact_study,
@@ -113,7 +113,7 @@ def test_an_async_create_publishes_only_through_its_claimed_attempt(series_study
     assert claim is not None and claim.request_id == request_id
     assert _request(series_study.engine, request_id).state == "running"
 
-    outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(claim, series_study.engine)
     assert outcome["outcome"] == "published", outcome
 
     finished = _request(series_study.engine, request_id)
@@ -146,7 +146,7 @@ def test_an_old_completion_cannot_replace_a_newer_head(series_study):
     assert versioned.status_code == 200, versioned.text
     newer = _detail(series_study, artifact_id)["head_materialization"]["id"]
 
-    outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(claim, series_study.engine)
     assert outcome == {"outcome": "failed", "code": "head_advanced", "transient": False}
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == newer
     assert _request(series_study.engine, request_id).materialization_id is None
@@ -185,7 +185,7 @@ def test_cancelling_a_running_request_publishes_nothing(series_study):
     )
     assert cancelled.status_code == 200, cancelled.text
 
-    outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(claim, series_study.engine)
     assert outcome == {"outcome": "failed", "code": "cancelled", "transient": False}
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head
     with Session(series_study.engine) as db:
@@ -215,7 +215,7 @@ def test_an_input_edit_between_claim_and_publication_is_refused(series_study):
 
     artifact_child.publish_materialization = edit_then_publish
     try:
-        outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+        outcome = materialize(claim, series_study.engine)
     finally:
         artifact_child.publish_materialization = original
     assert outcome == {"outcome": "failed", "code": "inputs_changed", "transient": False}
@@ -236,7 +236,7 @@ def test_a_study_hidden_before_preparation_records_not_found(artifact_study, mon
         raise workspace_not_found()
 
     monkeypatch.setattr(scientific_queries, "visible_experiment", hidden)
-    outcome = run_attempt(claim, database_url=_database_url(artifact_study.engine), stop=Event())
+    outcome = materialize(claim, artifact_study.engine)
     assert outcome == {"outcome": "failed", "code": "not_found", "transient": False}
     assert _request(artifact_study.engine, request_id).materialization_id is None
 
@@ -254,7 +254,7 @@ def test_a_revoked_membership_publishes_nothing(series_study):
         ).is_active = False
         db.commit()
 
-    outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(claim, series_study.engine)
     assert outcome == {
         "outcome": "failed",
         "code": "authorization_revoked",
@@ -282,7 +282,7 @@ def test_a_lost_connection_during_reauthorization_is_not_a_revoked_credential(se
 
     artifact_control.assert_live_workspace_authority = unreachable
     try:
-        outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+        outcome = materialize(claim, series_study.engine)
     finally:
         artifact_control.assert_live_workspace_authority = original
     assert outcome == {"outcome": "failed", "code": "internal_error", "transient": False}
@@ -396,7 +396,7 @@ def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study)
         db.commit()
     assert late is None
     assert _request(series_study.engine, request_id).state == "running"
-    outcome = run_attempt(second, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(second, series_study.engine)
     assert outcome["outcome"] == "published", outcome
 
 
@@ -420,7 +420,7 @@ def test_an_async_version_installs_its_definition_and_head_together(series_study
     assert len(history["items"]) == 2
 
     claim = _claim(series_study.engine)
-    outcome = run_attempt(claim, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(claim, series_study.engine)
     assert outcome["outcome"] == "published", outcome
     after = _detail(series_study, artifact_id)
     assert after["artifact"]["head_version_id"] != before["artifact"]["head_version_id"]
@@ -607,7 +607,7 @@ def test_a_stale_token_can_neither_heartbeat_nor_publish(series_study):
     with Session(series_study.engine) as db:
         assert heartbeat_attempt(db, claim)
         assert not heartbeat_attempt(db, stale)
-    outcome = run_attempt(stale, database_url=_database_url(series_study.engine), stop=Event())
+    outcome = materialize(stale, series_study.engine)
     assert outcome == {"outcome": "failed", "code": "lease_expired", "transient": True}
     with Session(series_study.engine) as db:
         assert db.query(ArtifactMaterialization).count() == 1
