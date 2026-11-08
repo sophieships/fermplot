@@ -90,6 +90,20 @@ def confine_render_process(*, data_limit_bytes: int) -> None:
         raise OSError(ctypes.get_errno(), "Cannot bind render child to its parent")
 
 
+def _parse_report(line: bytes) -> dict | None:
+    """Return the renderer's report, or log the refused line with its reason and return None."""
+    try:
+        report = json.loads(line)
+    except (ValueError, RecursionError) as exc:
+        reason = f"not JSON ({exc})"
+    else:
+        if isinstance(report.get("outcome"), str):
+            return report
+        reason = "no string outcome"
+    logger.warning("Renderer line refused, %s: %r", reason, line[:512])
+    return None
+
+
 class ExportSupervisor:
     """One render at a time, in a confined child whose identity is persisted before GO."""
 
@@ -363,7 +377,9 @@ class ExportSupervisor:
             )
             if line is not None:
                 if line.startswith(b"{"):
-                    report = json.loads(line)
+                    report = _parse_report(line)
+                    if report is None:
+                        return None, "render_failed"
             elif refusal in (None, "frame_incomplete"):
                 if process.poll() is not None:
                     return report, None
