@@ -31,7 +31,7 @@ from tests.factories.credentials import (
 )
 from tests.factories.users import commit_session, login_mode as login_mode, session_reasons
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 def _revoke_all(user_id, reason: str) -> int:

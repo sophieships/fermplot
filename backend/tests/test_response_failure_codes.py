@@ -13,7 +13,7 @@ from tests.response_fixtures import _claim, _queued_jobs
 from tests.response_fixtures import response_job_probe as response_job_probe
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 def _fail(job_id, code: str):
