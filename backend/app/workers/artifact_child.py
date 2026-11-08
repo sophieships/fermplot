@@ -14,7 +14,6 @@ import json
 import logging
 import math
 import os
-import resource
 import signal
 import sys
 import threading
@@ -34,6 +33,7 @@ from app.services.artifact_kinds import prepare_artifact
 from app.kernel.database_waits import is_bounded_wait_error
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.scientific_queries import QueryRefused
+from app.workers.address_space import cap_address_space
 from app.workers.artifact_control import (
     TRANSIENT_FAILURES,
     ArtifactAttemptGuard,
@@ -47,9 +47,9 @@ from app.workers.response_control import AttemptRefused, control_engine
 
 logger = logging.getLogger(__name__)
 EXIT_BEFORE_GO = 3
-# The preview consumer's 1 GiB address-space ceiling: an artifact payload is capped at
+# The preview consumer's 1 GiB work budget: an artifact payload is capped at
 # 5 MiB, so a child needing more than this is accumulating something it should not.
-CHILD_ADDRESS_SPACE_BYTES = 1024**3
+CHILD_WORK_ADDRESS_SPACE_BYTES = 1024**3
 
 
 def _failure(code: str) -> dict:
@@ -120,8 +120,7 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     remaining = (claim.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
     if remaining <= 0:
         return EXIT_BEFORE_GO
-    address_space = int(descriptor["address_space_bytes"])
-    resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
+    cap_address_space(int(descriptor["work_address_space_bytes"]))
     signal.alarm(max(1, math.ceil(remaining)))
     stop = threading.Event()
     signal.signal(signal.SIGTERM, lambda *_: stop.set())

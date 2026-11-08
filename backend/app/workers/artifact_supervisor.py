@@ -12,7 +12,7 @@ from uuid import UUID
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
-from app.workers.artifact_child import CHILD_ADDRESS_SPACE_BYTES, encode_claim
+from app.workers.artifact_child import CHILD_WORK_ADDRESS_SPACE_BYTES, encode_claim
 from app.workers.artifact_control import (
     PUBLISHED,
     ArtifactClaim,
@@ -75,7 +75,7 @@ def _finalize(db: Session, claim: ArtifactClaim, *, detail: dict | None, **outco
 
 ARTIFACT_CONSUMER = Consumer(
     child_module=CHILD_MODULE,
-    address_space_bytes=CHILD_ADDRESS_SPACE_BYTES,
+    work_address_space_bytes=CHILD_WORK_ADDRESS_SPACE_BYTES,
     claim_next=claim_next_request,
     descriptor=lambda claim: {"claim": encode_claim(claim)},
     record_child_identity=record_child_identity,

@@ -21,7 +21,7 @@ from app.core.attempt_policies import FAMILY_POLICIES
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import ResponsePreviewRequest
 from app.services.response_preview import admit_preview, cancel_preview
-from app.workers.preview_supervisor import PREVIEW_ADDRESS_SPACE_BYTES
+from app.workers.preview_supervisor import PREVIEW_WORK_ADDRESS_SPACE_BYTES
 from app.workers.process_identity import ChildHandle, HostIdentity
 from app.workers.response_control import control_engine
 from app.workers.response_watchdog import ResponseWatchdog
@@ -44,7 +44,7 @@ supervisor = PreviewSupervisor(
     engine,
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
     storage_root=Path(os.environ["UPLOAD_STORAGE_DIR"]),
-    address_space_bytes=int(os.environ["PREVIEW_ADDRESS_SPACE_BYTES"]),
+    work_address_space_bytes=int(os.environ["PREVIEW_WORK_ADDRESS_SPACE_BYTES"]),
     child_module=os.environ["PREVIEW_CHILD_MODULE"],
 )
 print("ready", flush=True)
@@ -77,7 +77,7 @@ def _supervisor(mode: str, *, child_module="tests.preview_containment_child", **
             **os.environ,
             "PREVIEW_CHILD_MODE": mode,
             "PREVIEW_CHILD_MODULE": child_module,
-            "PREVIEW_ADDRESS_SPACE_BYTES": str(PREVIEW_ADDRESS_SPACE_BYTES),
+            "PREVIEW_WORK_ADDRESS_SPACE_BYTES": str(PREVIEW_WORK_ADDRESS_SPACE_BYTES),
             **env,
         },
     )

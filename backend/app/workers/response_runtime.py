@@ -25,7 +25,7 @@ from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.preview_supervisor import (
     HANDSHAKE_TIMEOUT_SECONDS,
-    PREVIEW_ADDRESS_SPACE_BYTES,
+    PREVIEW_WORK_ADDRESS_SPACE_BYTES,
     PreviewSupervisor,
 )
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
@@ -125,8 +125,8 @@ def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
             "RESPONSE_WALL_DEADLINE_SECONDS", default=policy.wall_deadline_seconds, minimum=0,
             blank="default",
         ),
-        address_space_bytes=env_int(
-            "RESPONSE_ADDRESS_SPACE_BYTES", default=consumer.address_space_bytes, minimum=0,
+        work_address_space_bytes=env_int(
+            "RESPONSE_ADDRESS_SPACE_BYTES", default=consumer.work_address_space_bytes, minimum=0,
             blank="default",
         ),
     )
@@ -142,8 +142,8 @@ def build_preview_supervisor() -> tuple[PreviewSupervisor, float, object]:
         engine,
         host=_host(),
         storage_root=_storage_root(),
-        address_space_bytes=env_int(
-            "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", default=PREVIEW_ADDRESS_SPACE_BYTES,
+        work_address_space_bytes=env_int(
+            "RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", default=PREVIEW_WORK_ADDRESS_SPACE_BYTES,
             minimum=0, blank="default",
         ),
         handshake_seconds=env_float(
@@ -168,8 +168,8 @@ def build_artifact_supervisor() -> tuple[ResponseSupervisor, float, object]:
         heartbeat_seconds=policy.heartbeat_seconds,
         sql_deadline_seconds=policy.sql_deadline_seconds,
         wall_deadline_seconds=policy.wall_deadline_seconds,
-        address_space_bytes=env_int(
-            "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.address_space_bytes,
+        work_address_space_bytes=env_int(
+            "ARTIFACT_ADDRESS_SPACE_BYTES", default=ARTIFACT_CONSUMER.work_address_space_bytes,
             minimum=0, blank="default",
         ),
     )

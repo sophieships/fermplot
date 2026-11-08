@@ -54,9 +54,9 @@ CONTROL_POLL_SECONDS = 0.2
 TERMINATE_GRACE_SECONDS = 5.0
 KILL_WAIT_SECONDS = 10.0
 SUPERVISOR_ACTOR = "response-supervisor"
-# The child caps its address space at 512 MiB. Evidence streams through a 4 MiB chunk
-# buffer, so exceeding the ceiling indicates accumulated data rather than streaming.
-CHILD_ADDRESS_SPACE_BYTES = 512 * 1024**2
+# The child's work may map 512 MiB beyond what its imports hold. Evidence streams through
+# a 4 MiB chunk buffer, so needing more indicates accumulated data rather than streaming.
+CHILD_WORK_ADDRESS_SPACE_BYTES = 512 * 1024**2
 
 
 def _has_null_text(value: object) -> bool:
@@ -79,7 +79,7 @@ class Consumer:
     """
 
     child_module: str
-    address_space_bytes: int
+    work_address_space_bytes: int
     claim_next: Callable[..., Any]
     descriptor: Callable[[Any], dict]
     record_child_identity: Callable[..., bool]
@@ -105,7 +105,7 @@ class ResponseSupervisor:
         child_module: str | None = None,
         sql_deadline_seconds: int = FAMILY_POLICIES["response"].sql_deadline_seconds,
         wall_deadline_seconds: int = FAMILY_POLICIES["response"].wall_deadline_seconds,
-        address_space_bytes: int | None = None,
+        work_address_space_bytes: int | None = None,
         now: Callable[[], datetime] = utc_now,
     ) -> None:
         self._engine = engine
@@ -117,7 +117,7 @@ class ResponseSupervisor:
         self._child_module = child_module or consumer.child_module
         self._sql_deadline_seconds = sql_deadline_seconds
         self._wall_deadline_seconds = wall_deadline_seconds
-        self._address_space_bytes = address_space_bytes or consumer.address_space_bytes
+        self._work_address_space_bytes = work_address_space_bytes or consumer.work_address_space_bytes
         self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
@@ -190,7 +190,7 @@ class ResponseSupervisor:
     ) -> tuple[dict | None, str | None]:
         descriptor = {
             **self._consumer.descriptor(claimed),
-            "address_space_bytes": self._address_space_bytes,
+            "work_address_space_bytes": self._work_address_space_bytes,
         }
         deadline = monotonic() + max(
             (claimed.wall_deadline_at - self._now()).total_seconds(), 0
@@ -427,7 +427,7 @@ def response_consumer(storage_root: Path, max_retained_bytes: int) -> Consumer:
     """Return the response job consumer whose children retain under ``storage_root``."""
     return Consumer(
         child_module=CHILD_MODULE,
-        address_space_bytes=CHILD_ADDRESS_SPACE_BYTES,
+        work_address_space_bytes=CHILD_WORK_ADDRESS_SPACE_BYTES,
         claim_next=claim_next_attempt,
         descriptor=lambda claimed: {
             "attempt": claimed.as_dict(),
