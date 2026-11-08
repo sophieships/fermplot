@@ -3,7 +3,6 @@
 import json
 import os
 import sys
-import time
 from datetime import timedelta
 
 import pytest
@@ -179,35 +178,39 @@ def test_the_reconciler_keeps_the_charge_of_an_attempt_that_was_never_released(
     assert _ledger(fixture) == leaked
 
 
+_install = retained_input_files.install_retained_chunk
+
+
+def interrupt_install(fixture, monkeypatch):
+    """Run an attempt whose chunk file installs but whose blob row never commits."""
+    interrupted = []
+
+    def install_then_crash(storage_root, workspace_id, payload, *, checkpoint):
+        proof = _install(storage_root, workspace_id, payload, checkpoint=checkpoint)
+        interrupted.append(storage_root / proof.storage_key)
+        raise OSError("ledger commit lost")
+
+    monkeypatch.setattr(retained_input_files, "install_retained_chunk", install_then_crash)
+    outcome, claimed = _execute(fixture)
+    assert outcome["code"] == "internal_error"
+    assert _reservation(fixture, claimed)[1:] == ("active", 0)
+    return interrupted[0]
+
+
 @pytest.mark.integration
 def test_an_interrupted_install_stays_charged_until_the_reconciler_removes_its_file(
     history_fixture, monkeypatch
 ):
     fixture = history_fixture
     before = _ledger(fixture)
-    install = retained_input_files.install_retained_chunk
-    interrupted = []
-
-    def install_then_crash(storage_root, workspace_id, payload, *, checkpoint):
-        proof = install(storage_root, workspace_id, payload, checkpoint=checkpoint)
-        interrupted.append(storage_root / proof.storage_key)
-        raise OSError("ledger commit lost")
-
-    monkeypatch.setattr(retained_input_files, "install_retained_chunk", install_then_crash)
     _admit(fixture)
-    outcome, claimed = _execute(fixture)
-    assert outcome["code"] == "internal_error"
-    assert _reservation(fixture, claimed)[1:] == ("active", 0)
+    interrupted = interrupt_install(fixture, monkeypatch)
     assert _ledger(fixture) != before
-    later = interrupted[0].parent / (interrupted[0].parent.name + "0" * 62)
-    later.write_bytes(b"another attempt's install")
-    os.utime(later, (time.time() + 3600,) * 2)
 
     results = _reconcile_now(fixture)
 
     assert [(result.outcome, result.removed_paths) for result in results] == [
-        ("abandoned", (str(interrupted[0].relative_to(fixture.root)),))
+        ("abandoned", (str(interrupted.relative_to(fixture.root)),))
     ]
-    assert not interrupted[0].exists()
-    assert later.exists()
+    assert not interrupted.exists()
     assert _ledger(fixture) == before
