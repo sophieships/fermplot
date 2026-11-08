@@ -6,27 +6,17 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob, ResponseJobAttempt
-from app.workers.response_control import finalize_attempt
-from tests.response_fixtures import _claim, _queued_jobs, database_clock, skewed_application_clock
+from tests.response_fixtures import (
+    _claim,
+    _queued_jobs,
+    claimed_job,
+    database_clock,
+    finalize_proven,
+    skewed_application_clock,
+)
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
-
-
-def _finalize(engine, claimed, code):
-    with Session(engine) as db:
-        state = finalize_attempt(
-            db,
-            job_id=claimed.job_id,
-            attempt_id=claimed.attempt_id,
-            token=claimed.token,
-            code=code,
-            exit_confirmed=True,
-            backend_confirmed=True,
-            actor_name="test",
-        )
-        db.commit()
-    return state
 
 
 def _stored(engine, claimed):
@@ -46,14 +36,11 @@ def _cancel(client, job_id):
 
 
 def test_a_failed_attempt_finishes_its_job_on_the_database_clock(responses, monkeypatch):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db)
+    engine, claimed = claimed_job(responses)
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        assert _finalize(engine, claimed, "internal_error") == "failed"
+        assert finalize_proven(engine, claimed, "internal_error") == "failed"
     after = database_clock(engine)
 
     job, attempt = _stored(engine, claimed)
@@ -73,7 +60,7 @@ def test_cancelled_jobs_finish_on_the_database_clock(responses, monkeypatch):
         skewed_application_clock(patch)
         _cancel(client, queued)
         _cancel(client, claimed.job_id)
-        assert _finalize(engine, claimed, "cancelled") == "cancelled"
+        assert finalize_proven(engine, claimed, "cancelled") == "cancelled"
     after = database_clock(engine)
 
     with Session(engine) as db:

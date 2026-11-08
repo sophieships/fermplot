@@ -21,7 +21,7 @@ from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import response_runtime
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import claim_next_attempt
+from app.workers.response_control import claim_next_attempt, finalize_attempt
 from tests.migration_fixtures import _alembic
 
 
@@ -230,6 +230,31 @@ def _queued_jobs(client, engine, catalogue, *, runs):
 
 def _claim(db, **overrides):
     return claim_next_attempt(db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, **overrides)
+
+
+def claimed_job(responses, **bounds):
+    """Queue one job and claim its attempt; return the engine and the claim."""
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        return engine, _claim(db, **bounds)
+
+
+def finalize_proven(engine, claimed, code, actor_name="test"):
+    """Finalise an attempt whose child exit and backend absence are both proven."""
+    with Session(engine) as db:
+        state = finalize_attempt(
+            db,
+            job_id=claimed.job_id,
+            attempt_id=claimed.attempt_id,
+            token=claimed.token,
+            code=code,
+            exit_confirmed=True,
+            backend_confirmed=True,
+            actor_name=actor_name,
+        )
+        db.commit()
+    return state
 
 
 def claim_under(engine, host: HostIdentity):
