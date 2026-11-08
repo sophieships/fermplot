@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from app.api.endpoints.curation import list_run_curation_actions
 from app.db.database import SessionLocal
 from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
-from app.models.domain import CommandReceipt, CurationAction, Run
+from app.models.domain import AuditLog, CommandReceipt, CurationAction, Run
 from app.schemas.curation import EditValueRequest
 from app.services.curation_errors import (
     CurationConflictError,
@@ -136,7 +136,7 @@ def fake_curation(monkeypatch):
         )
 
     monkeypatch.setattr(
-        "app.api.endpoints.curation.bump_run_data_revisions",
+        "app.api.curation_responses.bump_run_data_revisions",
         fake_bump,
     )
     return revision_calls
@@ -269,11 +269,13 @@ class FakeDB:
         self.action = action
         self.action_query = FakeQuery([self.action])
 
-    def query(self, model):
+    def query(self, model, *_columns):
         if model is Run:
             return FilteringQuery([self.run])
         if model is CurationAction:
             return self.action_query
+        if model is AuditLog.target_id:
+            return FakeQuery([])
         raise AssertionError(f"Unexpected query for {model!r}")
 
 

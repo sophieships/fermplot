@@ -50,7 +50,9 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
     payload = _upload_and_ingest(client, monkeypatch, tmp_path)
     source_id = payload["data_source_id"]
     with SessionLocal() as db:
-        action_id = str(_mark_first_glucose_invalid(db, source_id).id)
+        action = _mark_first_glucose_invalid(db, source_id)
+        action_id = str(action.id)
+        marked_quality = action.after_state["measurements"][0]["quality"]
         db.commit()
 
     entry = _history_entry(client, monkeypatch, payload["run_id"], action_id)
@@ -70,4 +72,4 @@ def test_orphaned_action_stays_applied_shows_orphaned_and_replays_when_its_row_r
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        assert restored.quality == "invalid"
+        assert restored.quality == marked_quality
