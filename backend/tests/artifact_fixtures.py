@@ -377,6 +377,14 @@ def _detail(study, artifact_id):
     return read.json()
 
 
+def _archive_artifact(study, artifact_id):
+    archived = study.client.post(
+        f"/api/artifacts/{artifact_id}/archive",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": study.etag(artifact_id)},
+    )
+    assert archived.status_code == 200, archived.text
+
+
 def _database_url(engine):
     return engine.url.render_as_string(hide_password=False)
 

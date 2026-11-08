@@ -474,10 +474,11 @@ describe('board commands', () => {
     expect(screen.getByRole('button', { name: 'Add text' })).toBeDisabled();
   });
 
-  it('names the refusal a rejected arrangement reported', async () => {
-    update.mockRejectedValue(
-      new APIError(422, 'Unprocessable', { detail: { code: 'board_item_evidence_missing' } })
-    );
+  it.each([
+    [422, { code: 'board_item_evidence_missing' }, /has no saved evidence yet, so it cannot be shown on a board/],
+    [409, { code: 'artifact_archived', item_key: 'chart' }, /The artifact for chart was archived/],
+  ])('names the refusal a rejected arrangement reported (%i)', async (status, detail, message) => {
+    update.mockRejectedValue(new APIError(status, 'Refused', { detail }));
     await open();
 
     await userEvent.click(
@@ -485,9 +486,7 @@ describe('board commands', () => {
     );
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
 
-    expect(
-      await screen.findByText(/has no saved evidence yet, so it cannot be shown on a board/)
-    ).toBeInTheDocument();
+    expect(await screen.findByText(message)).toBeInTheDocument();
   });
 
   it('archives only after the user confirms, under the same revision precondition', async () => {
