@@ -514,7 +514,7 @@ def test_the_purge_deletes_only_sessions_no_token_can_use(demo):
             id=uuid4(),
             user_id=other.id,
             current_token_id=uuid4().hex,
-            created_at=now - timedelta(days=30),
+            created_at=now - timedelta(days=20),
             last_rotated_at=now - timedelta(days=13),
         )
         stale = UserSession(
@@ -524,13 +524,20 @@ def test_the_purge_deletes_only_sessions_no_token_can_use(demo):
             created_at=now - timedelta(days=30),
             last_rotated_at=now - timedelta(days=15),
         )
-        db.add_all([recent, stale])
+        outlived = UserSession(
+            id=uuid4(),
+            user_id=other.id,
+            current_token_id=uuid4().hex,
+            created_at=now - timedelta(days=31),
+            last_rotated_at=now - timedelta(minutes=1),
+        )
+        db.add_all([recent, stale, outlived])
         db.commit()
         recent_id = recent.id
 
     purged = purge_once(sessionmaker(bind=engine))
 
-    assert purged == 3
+    assert purged == 4
     assert _session_ids(engine) == live_demo | {recent_id}
     assert client.post("/api/auth/refresh").status_code == 200
 

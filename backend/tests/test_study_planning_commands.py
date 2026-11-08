@@ -44,7 +44,7 @@ from app.services.command_receipts import CommandBusyError, CommandRequest
 from app.services.experiments import create_experiment
 from scripts.synth_data.demo_reset import reset_workspace
 
-from tests.factories.users import lapse_family, revoke_family
+from tests.factories.users import lapse_family, outlive_family, revoke_family
 from tests.planning_fixtures import (
     planning as planning,
     _create,
@@ -264,6 +264,31 @@ def test_live_authority_rejects_stale_dependency_on_replay(planning, revocation,
         404 if revocation in {"workspace", "membership"} else 403 if revocation == "role" else 401
     )
     assert response.status_code == expected, response.text
+    assert _counts(engine) == (1, 1, 1, 1)
+
+
+def _signed_in_since(engine, actor, beyond: timedelta) -> None:
+    session_id = _sign_in(engine, actor, timedelta(minutes=10))
+    with Session(engine) as db:
+        outlive_family(db, session_id, beyond=beyond)
+        db.commit()
+
+
+def test_a_session_past_its_lifetime_cannot_command(planning):
+    client, engine, actor = planning
+    _signed_in_since(engine, actor, timedelta(minutes=1))
+
+    response = _create(client)
+
+    assert (response.status_code, response.json()["detail"]["code"]) == (401, "credential_revoked")
+    assert _counts(engine) == (0, 0, 0, 0)
+
+
+def test_a_session_just_inside_its_lifetime_commands(planning):
+    client, engine, actor = planning
+    _signed_in_since(engine, actor, -timedelta(minutes=1))
+
+    assert _create(client).status_code == 201
     assert _counts(engine) == (1, 1, 1, 1)
 
 

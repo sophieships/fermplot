@@ -21,10 +21,12 @@ from app.core.env import env_int
 ALGORITHM = "HS256"
 DEFAULT_ACCESS_TTL = timedelta(minutes=15)
 DEFAULT_REFRESH_TTL = timedelta(days=14)
+DEFAULT_SESSION_TTL = timedelta(days=30)
 DEFAULT_INVITE_TTL = timedelta(days=7)
 DEFAULT_PASSWORD_RESET_TTL = timedelta(hours=1)
 ACCESS_TTL_ENV = "JWT_ACCESS_TTL_SECONDS"
 REFRESH_TTL_ENV = "JWT_REFRESH_TTL_SECONDS"
+SESSION_TTL_ENV = "JWT_SESSION_TTL_SECONDS"
 INVITE_TTL_ENV = "JWT_INVITE_TTL_SECONDS"
 PASSWORD_RESET_TTL_ENV = "JWT_PASSWORD_RESET_TTL_SECONDS"
 PASSWORD_FINGERPRINT_CLAIM = "pwf"
@@ -116,6 +118,15 @@ def refresh_ttl() -> timedelta:
     """Return ``JWT_REFRESH_TTL_SECONDS`` or the 14-day default."""
     return timedelta(seconds=env_int(
         REFRESH_TTL_ENV, default=int(DEFAULT_REFRESH_TTL.total_seconds()), minimum=0,
+        blank="default", invalid="must be a whole number of seconds",
+        below_minimum="must be a positive number of seconds",
+    ))
+
+
+def session_ttl() -> timedelta:
+    """Return ``JWT_SESSION_TTL_SECONDS`` or the 30-day default."""
+    return timedelta(seconds=env_int(
+        SESSION_TTL_ENV, default=int(DEFAULT_SESSION_TTL.total_seconds()), minimum=0,
         blank="default", invalid="must be a whole number of seconds",
         below_minimum="must be a positive number of seconds",
     ))

@@ -144,17 +144,10 @@ def _known(identifiers):
             and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"})
 
-    def ingestion_status(case, response):
-        status = (case.query or {}).get("status", [])
-        return (operation_key(case.operation) == "GET /api/ingestions"
-                and any("\x00" in value for value in status)
-                and response.status_code == 500 and response.text == "Internal Server Error")
-
     return (
         ("undeclared-status", missing_resource), ("body-schema", quality_filter),
         ("body-schema", mapping_identity), ("undeclared-status", ingestion_conflict),
-        ("undeclared-status", parser_error), ("server-error", ingestion_status),
-        ("undeclared-status", ingestion_status),
+        ("undeclared-status", parser_error),
     )
 
 
@@ -274,9 +267,9 @@ def test_pin_mapping_utf8(operation, ingestion_study, authed_client):
     ), authed_client(study), invalid_body=True)
 
 
-@pytest.mark.xfail(strict=True, reason="contract-conformance server-error: NUL ingestion status reaches Postgres; #1651")
 def test_pin_ingestion_status_nul(ingestion_study, authed_client):
     study = ingestion_study
-    check_case(schema["/api/ingestions"]["get"].Case(
+    response = check_case(schema["/api/ingestions"]["get"].Case(
         query={"status": ["\x00"]}, headers=authorized_headers(study.actor),
     ), authed_client(study))
+    assert response.status_code == 422

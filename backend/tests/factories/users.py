@@ -10,11 +10,11 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
+from sqlalchemy import select, text
 
 from app.core.auth import ROTATION_GRACE
 from app.core.passwords import hash_password
-from app.core.tokens import refresh_ttl
+from app.core.tokens import refresh_ttl, session_ttl
 from app.db.bootstrap_admin import BootstrapResult, bootstrap_admin
 from app.db.database import SessionLocal
 from app.models.domain import AuditLog, Role, User, UserRole, UserSession, WorkspaceMembership
@@ -111,6 +111,20 @@ def lapse_family(db, session_id: UUID) -> None:
     family = db.get(UserSession, session_id)
     family.created_at = family.last_rotated_at = (
         datetime.now(timezone.utc) - refresh_ttl() - ROTATION_GRACE - timedelta(minutes=1)
+    )
+
+
+def outlive_family(db, session_id: UUID, *, beyond: timedelta) -> None:
+    """Start one family ``beyond`` past the session lifetime on the database clock.
+
+    The family rotated a minute ago; a negative ``beyond`` leaves it inside the lifetime.
+    """
+    db.execute(
+        text(
+            "UPDATE user_sessions SET created_at = now() - :age,"
+            " last_rotated_at = now() - interval '1 minute' WHERE id = :id"
+        ),
+        {"age": session_ttl() + beyond, "id": session_id},
     )
 
 
