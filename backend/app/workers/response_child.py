@@ -15,7 +15,6 @@ import os
 import sys
 import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 
@@ -87,21 +86,18 @@ def run_attempt(
     storage_root: Path,
     max_retained_bytes: int,
     stop: threading.Event,
+    wall_deadline_monotonic: float,
 ) -> dict:
-    """Prepare and publish one attempt; return the JSON-safe outcome for the supervisor."""
-    now = datetime.now(timezone.utc)
-    remaining = (claimed.wall_deadline_at - now).total_seconds()
-    if remaining <= 0:
+    """Prepare and publish one attempt; return the JSON-safe outcome for the supervisor.
+
+    The SQL deadline sits as far before ``wall_deadline_monotonic`` as the claim set it.
+    """
+    if monotonic() >= wall_deadline_monotonic:
         return _failure(ResponseFailureCode.DEADLINE_EXCEEDED)
     control = control_engine(database_url, f"fermplot-response-control:{claimed.attempt_id}")
     science = control_engine(database_url, f"fermplot-response:{claimed.attempt_id}")
-    started = monotonic()
     guard = ResponseAttemptGuard(
-        control,
-        claimed,
-        stop=stop,
-        wall_deadline_monotonic=started + remaining,
-        sql_deadline_monotonic=started + (claimed.sql_deadline_at - now).total_seconds(),
+        control, claimed, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
     reservation_id = None
     committed = False
@@ -252,9 +248,9 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     """Handshake with the supervisor, run the attempt after GO and report one outcome line.
 
     ``run`` receives the claimed attempt and keyword arguments ``database_url``,
-    ``storage_root``, ``max_retained_bytes`` and ``stop``; the containment suite
-    substitutes scripted work while keeping this exact handshake, address-space cap
-    and timer.
+    ``storage_root``, ``max_retained_bytes``, ``stop`` and ``wall_deadline_monotonic``;
+    the containment suite substitutes scripted work while keeping this exact handshake,
+    address-space cap and timer.
     """
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -262,7 +258,8 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     )
     descriptor = json.loads(sys.stdin.readline())
     claimed = ClaimedAttempt.from_dict(descriptor["attempt"])
-    stop = await_go(claimed.wall_deadline_at, int(descriptor["work_address_space_bytes"]))
+    deadline = float(descriptor["wall_deadline_monotonic"])
+    stop = await_go(deadline, int(descriptor["work_address_space_bytes"]))
     if stop is None:
         return EXIT_BEFORE_GO
     outcome = run(
@@ -271,6 +268,7 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
         storage_root=Path(descriptor["storage_root"]),
         max_retained_bytes=int(descriptor["max_retained_bytes"]),
         stop=stop,
+        wall_deadline_monotonic=deadline,
     )
     sys.stdout.write(json.dumps(outcome) + "\n")
     sys.stdout.flush()

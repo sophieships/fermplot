@@ -192,7 +192,8 @@ def test_the_request_names_exactly_one_run_and_one_closed_spec():
 
 def test_the_child_descriptor_carries_no_scientific_payload():
     descriptor = PreviewDescriptor(
-        claim=_claim(), storage_root="/srv/storage", work_address_space_bytes=1024**3
+        claim=_claim(), storage_root="/srv/storage", work_address_space_bytes=1024**3,
+        deadline_monotonic=0.0,
     )
     assert set(descriptor.claim.model_dump()) == {
         "preview_id",
@@ -205,7 +206,8 @@ def test_the_child_descriptor_carries_no_scientific_payload():
     }
     with pytest.raises(ValidationError):
         PreviewDescriptor(
-            claim=_claim(), storage_root="/srv", work_address_space_bytes=1024, spec=SPEC
+            claim=_claim(), storage_root="/srv", work_address_space_bytes=1024,
+            deadline_monotonic=0.0, spec=SPEC,
         )
 
 
@@ -426,18 +428,18 @@ def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
     monkeypatch.setattr(
         preview_child, "process_start_ticks", lambda _pid: 11
     )
+    monkeypatch.setattr(preview_child, "monotonic", lambda: 1000.0)
     descriptor = PreviewDescriptor(
         claim=_claim(seconds=0.25, now=FROZEN_NOW),
         storage_root="/srv",
         work_address_space_bytes=1024**3,
+        deadline_monotonic=1000.25,
     )
     monkeypatch.setattr(
         preview_child.sys, "stdin", _script(descriptor.model_dump_json() + "\n")
     )
     monkeypatch.setattr(preview_child.sys, "stdout", _sink())
-    assert preview_child.main(
-        run=lambda *_a, **_k: pytest.fail("GO was never sent"), now=lambda: FROZEN_NOW
-    ) == 3
+    assert preview_child.main(run=lambda *_a, **_k: pytest.fail("GO was never sent")) == 3
     assert armed == [0.25]
 
 
@@ -910,8 +912,10 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
 
     monkeypatch.setattr(child_process.FramedReader, "read", record)
     monkeypatch.setattr(preview_supervisor, "monotonic", lambda: 1000.0)
+    monkeypatch.setattr(preview_supervisor, "Session", lambda *_: nullcontext(object()))
+    monkeypatch.setattr(preview_supervisor, "database_now", lambda _db: FROZEN_NOW)
     supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
-    supervisor._now = lambda: FROZEN_NOW
+    supervisor._engine = object()
     supervisor._handshake_seconds = 5.0
     supervisor._storage_root = "/srv"
     supervisor._work_address_space_bytes = 1024**3
@@ -941,11 +945,11 @@ def test_a_child_that_exits_without_a_report_is_classified_by_the_original_deadl
 
     monkeypatch.setattr(child_process.FramedReader, "read", lambda *_a, **_k: (None, None))
     supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
-    supervisor._now = lambda: FROZEN_NOW
     outcome = supervisor._monitor(
         child_process.FramedReader(0),
         SimpleNamespace(fd=1),
         _claim(seconds=remaining, now=FROZEN_NOW),
+        monotonic() + remaining,
     )
     assert outcome == (None, expected)
 

@@ -28,7 +28,7 @@ _CAP_NOT_APPLIED = {
 }
 
 
-def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
+def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop, **_deadline):
     """Run the selected containment scenario and report like the production child."""
     mode = os.environ["CONTAINMENT_CHILD_MODE"]
     control = control_engine(database_url, f"fermplot-response-control:{claimed.attempt_id}")

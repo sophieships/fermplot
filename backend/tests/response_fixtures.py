@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from threading import Event
+from time import monotonic
 from unittest import mock
 from uuid import UUID, uuid4
 
@@ -19,13 +21,14 @@ from app.models.domain import MeasurementType, Run, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers import response_runtime
+from app.workers import response_child, response_runtime
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt
 from tests.migration_fixtures import _alembic
 
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
+IN_PROCESS_WALL_SECONDS = 600
 
 
 def clock_after(seconds: float):
@@ -206,6 +209,15 @@ def _queued_jobs(client, engine, catalogue, *, runs):
 
 def _claim(db, **overrides):
     return claim_next_attempt(db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, **overrides)
+
+
+def run_claimed(claimed, *, database_url, storage_root, stop=None) -> dict:
+    """Run one claimed attempt in this process, as its child would, with ten minutes left."""
+    return response_child.run_attempt(
+        claimed, database_url=database_url, storage_root=storage_root,
+        max_retained_bytes=8 * 1024**2, stop=stop or Event(),
+        wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+    )
 
 
 def claim_under(engine, host: HostIdentity):

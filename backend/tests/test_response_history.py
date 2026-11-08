@@ -2,7 +2,6 @@
 
 import json
 from datetime import datetime, timezone
-from threading import Event
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -27,7 +26,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
 from app.workers.response_control import PUBLISHED, finalize_attempt
-from tests.response_fixtures import _claim, _etag, _put_responses, _versions
+from tests.response_fixtures import _claim, _etag, _put_responses, _versions, run_claimed
 from tests.planning_fixtures import _transition
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_foundation import _prepared_fixture
@@ -159,10 +158,7 @@ def _execute(fixture, claimed=None):
         with Session(fixture.engine) as db:
             claimed = _claim(db)
     assert claimed is not None
-    outcome = response_child.run_attempt(
-        claimed, database_url=fixture.database_url, storage_root=fixture.root,
-        max_retained_bytes=8 * 1024**2, stop=Event(),
-    )
+    outcome = run_claimed(claimed, database_url=fixture.database_url, storage_root=fixture.root)
     with Session(fixture.engine) as db:
         finalize_attempt(
             db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
