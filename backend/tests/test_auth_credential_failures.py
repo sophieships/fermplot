@@ -39,6 +39,12 @@ pytestmark = [pytest.mark.integration, pytest.mark.core]
 WRITES = ["login", "refresh", "demo", "invite", "password_reset", "request_access"]
 
 
+@pytest.fixture(autouse=True)
+def _budget_beyond_host_speed(monkeypatch):
+    # A loaded runner spent the 15 s default on a few statements; no test here pins it.
+    monkeypatch.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "180000")
+
+
 def _subject(request, route: str):
     return request.getfixturevalue("demo_account") if route == "demo" else account()
 
