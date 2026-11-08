@@ -130,7 +130,7 @@ def test_the_reconciler_releases_a_leaked_scalar_reservation_and_its_row_less_ch
     reservation_id, _, charged = _reservation(fixture, claimed)
     committed = _blob_files(fixture)
     workspace = fixture.root / ".scientific-inputs" / str(fixture.actor.active_workspace.id)
-    (workspace / "ff").mkdir()
+    (workspace / "ff").mkdir(exist_ok=True)
     leftovers = (workspace / "ff" / ("f" * 64), workspace / "ff" / ".pending-interrupted")
     for path in leftovers:
         path.write_bytes(b"interrupted install")
