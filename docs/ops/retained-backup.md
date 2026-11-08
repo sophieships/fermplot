@@ -30,6 +30,11 @@ atomic rename every directory in the staging tree is fsynced, the dump is fsynce
 the source address and root, admitted counts, schema and catalogue identity, full capacity
 record, budgets and reservation sums, and the dump and inventory digests.
 
+A killed backup (SIGKILL, OOM, a lost host) publishes nothing, since only the rename
+creates `--output`, but leaves `.<output name>.staging-<uuid>` beside it holding copies of
+private retained files. The next run uses a new staging name and leaves the old one. Once
+no backup is running, delete each such directory by its literal path.
+
 The backend image has no PostgreSQL client or Docker socket. Use `make retained-linux`
 for Linux operators: the application coordinator keeps its volume exclusion and exported
 snapshot open while a fixed host launcher runs the matching PostgreSQL 16 client in a
@@ -87,6 +92,14 @@ The same TOC digest appears in the restore report; the complete source archive i
 Workspace allowances, graph rows and published
 transaction identities are unchanged. A restore whose devices match is recorded as such
 and does not prove the distinct-device branch.
+
+A restore that fails or is killed after it created its target keeps the target database
+and whatever files it copied, and the next run refuses both ("already exists", "must be a
+new or empty directory"). Before retrying, drop the target with `DROP DATABASE` on
+the test server (`make test-db-check` prints its name; `make test-db-reset` recreates it,
+which the restore also refuses), and empty or replace the destination volume. Under Docker, a killed run can leave
+`fermplot-retained-restore-<backup_id>` running; `docker rm -f` it, or a retry of the
+same bundle cannot start its client.
 
 
 ## Linux launcher and release rehearsal
