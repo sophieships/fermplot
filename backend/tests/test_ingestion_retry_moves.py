@@ -6,7 +6,14 @@ from uuid import UUID, uuid4
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, IngestionJob, Measurement, UploadedFile
+from app.models.domain import (
+    AuditLog,
+    DataSource,
+    IngestionJob,
+    Measurement,
+    TargetType,
+    UploadedFile,
+)
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     create_run,
@@ -60,6 +67,15 @@ def _job(job_id: UUID) -> IngestionJob:
         return job
 
 
+def _supersede_audits(job_id: UUID) -> list[AuditLog]:
+    with SessionLocal() as db:
+        return db.query(AuditLog).filter(
+            AuditLog.target_type == TargetType.INGESTION_JOB,
+            AuditLog.target_id == str(job_id),
+            AuditLog.after_json["status"].astext == "superseded",
+        ).all()
+
+
 def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure(
     api_key, client
 ):
@@ -81,6 +97,14 @@ def test_a_new_generation_supersedes_only_terminal_jobs_and_clears_their_failure
         job = _job(job_id)
         assert (job.status, job.terminal_failure, job.failure_kind) == ("superseded", False, None)
         assert (job.error_message, job.error_detail) == (None, None)
+    for job_id, before in (
+        (first, ("completed", None)),
+        (dead, ("dead_letter", FAILURE["error_message"])),
+    ):
+        [audit] = _supersede_audits(job_id)
+        assert (audit.before_json["status"], audit.before_json["error_message"]) == before
+        assert audit.after_json == audit.before_json | {"status": "superseded", "error_message": None}
+    assert _supersede_audits(superseded) == []
     kept = _job(superseded)
     assert (kept.status, kept.current_step, kept.updated_at) == (
         "superseded", "deduplicated", untouched
