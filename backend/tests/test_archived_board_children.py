@@ -13,7 +13,8 @@ from tests.database_synchronization import wait_for_blocked_session
 from tests.migration_fixtures import migrated_engine as migrated_engine
 from tests.test_board_migration import _INSERT_ITEM
 from tests.test_board_migration import populated as populated
-from tests.test_boards_api import _cited_board, _etag
+from tests.test_boards_api import _archive, _cited_board
+from tests.test_set_based_inputs_migration import _refusal as refusal
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
@@ -36,14 +37,6 @@ def archive(engine, board_id):
     """Archive one board the way its own command does, touching no item or citation."""
     with engine.begin() as connection:
         connection.execute(text(ARCHIVE), {"id": board_id})
-
-
-def refusal(engine, statement, parameters):
-    """Run one statement in its own transaction and return its SQLSTATE and message."""
-    with pytest.raises(IntegrityError) as error:
-        with engine.begin() as connection:
-            connection.execute(text(statement), parameters)
-    return error.value.orig.sqlstate, error.value.orig.diag.message_primary
 
 
 def test_an_archived_board_refuses_the_item_and_citation_edits_an_active_one_takes(populated):
@@ -151,11 +144,7 @@ def test_an_archive_waits_for_an_item_edit_already_in_flight(populated):
 
 def test_the_archive_command_freezes_a_cited_board_it_preserves(series_study):
     board_id, _chart_id, _narrative_id, _evidence = _cited_board(series_study)
-    archived = series_study.client.post(
-        f"/api/boards/{board_id}/archive",
-        headers={"Idempotency-Key": str(uuid4()), "If-Match": _etag(series_study, board_id)},
-    )
-    assert archived.status_code == 200, archived.text
+    _archive(series_study, board_id)
 
     with series_study.engine.connect() as connection:
         item_id = connection.execute(
