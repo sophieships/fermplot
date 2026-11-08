@@ -1294,3 +1294,14 @@ stayed live.
 `password_changed`, `deactivated`, `lifetime_exceeded`, `demo_unsafe` and `unrecorded`.
 No writer records `unrecorded`; revision `session_revocation_20261107_01` set it on a
 revoked family that had no reason.
+
+## Revocations and access decisions are final in the database (2026-11-08)
+
+Decided 2026-11-08 for #1912. Revision `terminal_guards_20261108_01` adds two guards that
+raise SQLSTATE `23514`. `fermplot_guard_user_session_revocation` refuses any change to a
+revoked family's `revoked_at` or `revoked_reason`, so a family is never un-revoked and
+keeps its first reason. `fermplot_guard_access_request_decision` refuses any status move
+out of `approved` or `declined`. Every writer already obeyed both: session writers revoke
+only a live family under its row lock, and a decision is a compare-and-set from
+`pending`. A decided request still takes its approval's later columns and the `SET NULL`
+of a deleted account.
