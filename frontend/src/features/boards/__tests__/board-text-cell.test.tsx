@@ -1,10 +1,10 @@
 import { screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { BoardTextCell } from '../components/board-text-cell';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
-import { BoardTextCell } from '../components/board-text-cell';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock(
@@ -14,9 +14,7 @@ vi.mock(
       artifactsAPI: { get: vi.fn(), create: vi.fn(), request: vi.fn() },
     }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>
 );
-vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
-}));
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 const create = vi.mocked(artifactsAPI.create);
 
