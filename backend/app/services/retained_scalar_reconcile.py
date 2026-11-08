@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
@@ -25,11 +25,11 @@ MAX_LEFTOVERS = 1024
 _PREFIX = re.compile(r"[0-9a-f]{2}")
 _DIGEST = re.compile(r"[0-9a-f]{64}")
 
-type RowLess = tuple[tuple[Path, datetime], ...] | None
+type RowLess = tuple[Path, ...] | None
 
 
 def _row_less_chunks(db: Session, storage_root: Path, workspace_id: UUID) -> RowLess:
-    """Return each file in the workspace's chunk tree that no blob row names, with its mtime.
+    """Return each file in the workspace's chunk tree that no blob row names.
 
     A chunk install creates only ``<aa>/<digest>`` files and ``<aa>/.pending-*``
     temporaries there. None means something in the tree is not plainly an install's.
@@ -58,8 +58,7 @@ def _row_less_chunks(db: Session, storage_root: Path, workspace_id: UUID) -> Row
             ):
                 return None
             if pending or str(entry.relative_to(root)) not in named:
-                written = datetime.fromtimestamp(entry.stat().st_mtime, timezone.utc)
-                found.append((entry, written))
+                found.append(entry)
     return tuple(found)
 
 
@@ -68,27 +67,25 @@ def _plan_scalar_reconciliation(
     reservation: ScientificStorageReservation,
     row_less: RowLess,
     cutoff: datetime,
-) -> tuple[Literal["abandoned", "needs_operator"], str | None, tuple[Path, ...]]:
+) -> tuple[Literal["abandoned", "needs_operator"], str | None]:
     """Decide from the attempt's durable state whether its reservation can be released.
 
     Publication settles the reservation in its own transaction, so an active one means
-    the job did not publish with it. Once the attempt is released its child has exited,
-    and a row-less chunk file written before that release may be its interrupted install.
-    A row-less file written after the release belongs to another attempt and is kept.
+    the job did not publish with it. Once the attempt is released its child has exited.
+    Chunk installs write and commit under the shared volume lock, so under the exclusive
+    lock every row-less file in the workspace's tree is an interrupted install's, and
+    the reservation is released only after all of them are removed.
     """
     attempt = db.get(ResponseJobAttempt, reservation.attempt_id)
     if attempt is None or attempt.workspace_id != reservation.workspace_id:
-        return "needs_operator", "attempt_missing", ()
+        return "needs_operator", "attempt_missing"
     if attempt.released_at is None:
-        return "needs_operator", "attempt_unreleased", ()
+        return "needs_operator", "attempt_unreleased"
     if attempt.released_at >= cutoff:
-        return "needs_operator", "attempt_recently_released", ()
-    if row_less is None:
-        return "needs_operator", "writer_files_present", ()
-    leftovers = tuple(path for path, written in row_less if written < attempt.released_at)
-    if len(leftovers) > MAX_LEFTOVERS:
-        return "needs_operator", "writer_files_present", ()
-    return "abandoned", None, leftovers
+        return "needs_operator", "attempt_recently_released"
+    if row_less is None or len(row_less) > MAX_LEFTOVERS:
+        return "needs_operator", "writer_files_present"
+    return "abandoned", None
 
 
 def reconcile_scalar_reservations(
@@ -97,10 +94,11 @@ def reconcile_scalar_reservations(
     """Abandon active scalar reservations whose attempt was released without publishing.
 
     Only reservations, and attempt releases, older than ``older_than`` are considered.
-    An abandon first removes the row-less chunk files the attempt may have left, after
-    re-checking under whole-volume exclusion that no blob or manifest source names
-    them; blobs the attempt committed keep their accounted bytes. A dry run reports the
-    same outcomes and paths without changing anything.
+    An abandon first removes every row-less chunk file in the workspace's tree that an
+    earlier abandon in this pass has not removed, after re-checking under whole-volume
+    exclusion that no blob or manifest source names them; blobs the attempt committed
+    keep their accounted bytes. A dry run reports the same outcomes and paths without
+    changing anything.
     """
     with Session(bind) as db:
         cutoff = db.scalar(select(func.now())) - older_than
@@ -125,8 +123,11 @@ def reconcile_scalar_reservations(
             planned.append(
                 (reservation, *_plan_scalar_reconciliation(db, reservation, row_less, cutoff))
             )
+    unremoved = {workspace_id: tree or () for workspace_id, tree in trees.items()}
     results = []
-    for reservation, outcome, reason, leftovers in planned:
+    for reservation, outcome, reason in planned:
+        workspace_id = reservation.workspace_id
+        leftovers = unremoved[workspace_id] if outcome == "abandoned" else ()
         if apply and outcome == "abandoned":
             try:
                 if leftovers:
@@ -136,11 +137,14 @@ def reconcile_scalar_reservations(
                             db, storage_root=storage_root, paths=leftovers
                         ),
                     )
+                unremoved[workspace_id] = ()
                 release_scientific_reserve(
-                    bind, reservation.workspace_id, reservation.id, storage_root=storage_root
+                    bind, workspace_id, reservation.id, storage_root=storage_root
                 )
             except RetainedStorageError as exc:
                 outcome, reason = "needs_operator", exc.code
+        elif outcome == "abandoned":
+            unremoved[workspace_id] = ()
         results.append(
             ReservationReconciliation.of(
                 "scalar", reservation, outcome, reason, leftovers, storage_root
