@@ -5464,6 +5464,21 @@
             ],
             "title": "Reason"
           },
+          "replay_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "replayed",
+                  "orphaned"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Outcome"
+          },
           "reversed_action_id": {
             "anyOf": [
               {
@@ -5759,6 +5774,21 @@
               }
             ],
             "title": "Reason"
+          },
+          "replay_outcome": {
+            "anyOf": [
+              {
+                "enum": [
+                  "replayed",
+                  "orphaned"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replay Outcome"
           },
           "reversed_action_id": {
             "anyOf": [

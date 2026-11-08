@@ -11,6 +11,7 @@ from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import command_receipt, run_scoped_command
+from app.api.curation_responses import action_response, mutation_response, replayed_response
 from app.api.endpoints.data import curation_rows_query
 from app.api.ingestion_queue import refuse_active_generation, run_queue_command
 from app.api.refusals import coded_validation_responses
@@ -59,9 +60,8 @@ from app.services.command_receipts import (
     CommandResult,
 )
 from app.services.correction_service import CorrectionService
+from app.services.curation_replay_outcomes import latest_replay_outcomes
 from app.services.curation.remap_handler import RemapTarget
-from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
-from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 
 router = APIRouter()
 
@@ -71,70 +71,6 @@ def _correction_service(
     actor: Principal,
 ) -> CorrectionService:
     return CorrectionService(db, workspace_id=active_workspace(actor).id)
-
-
-def _action_response(action: CurationAction) -> CurationActionResponse:
-    """Build the public response shape for one curation action."""
-    affected_ids = [
-        UUID(str(measurement_id)) for measurement_id in (action.affected_measurement_ids or [])
-    ]
-    return CurationActionResponse(
-        id=action.id,
-        action_type=action.action_type,
-        status=action.status,
-        actor=action.actor,
-        reason=action.reason,
-        note=action.note,
-        affected_count=len(affected_ids),
-        affected_measurement_ids=affected_ids,
-        target_identity=action.target_identity,
-        selection_query=action.selection_query,
-        before_state=action.before_state,
-        after_state=action.after_state,
-        audit_target_metadata=action.audit_target_metadata,
-        reversed_action_id=action.reversed_action_id,
-        reversed_by_action_id=action.reversed_by_action_id,
-        created_at=action.created_at,
-        updated_at=action.updated_at,
-    )
-
-
-def _changed_run_ids(action: CurationAction) -> list[UUID]:
-    metadata = action.audit_target_metadata or {}
-    raw_run_ids = metadata.get("changed_run_ids")
-    if raw_run_ids is None:
-        raw_run_ids = metadata.get("run_ids", [])
-    return [UUID(str(run_id)) for run_id in raw_run_ids]
-
-
-def _mutation_response(db: Session, action: CurationAction) -> CurationMutationResponse:
-    """Pair a correction with only the runs whose scientific state changed."""
-    run_ids = _changed_run_ids(action)
-    revisions = bump_run_data_revisions(
-        db,
-        workspace_id=action.workspace_id,
-        run_ids=run_ids,
-    )
-    for run in db.query(Run).filter(Run.id.in_(run_ids)):
-        refresh_run_temporal_boundaries(db, run)
-    return CurationMutationResponse(
-        **_action_response(action).model_dump(),
-        run_data_revisions=list(revisions),
-    )
-
-
-def _replayed_response(db: Session, action_id: UUID) -> CurationMutationResponse:
-    """Answer a replayed correction as it now stands, with its runs' current revisions."""
-    action = db.get(CurationAction, action_id)
-    run_ids = _changed_run_ids(action)
-    rows = db.query(Run.id, Run.data_revision).filter(Run.id.in_(run_ids)).all()
-    return CurationMutationResponse(
-        **_action_response(action).model_dump(),
-        run_data_revisions=[
-            RunDataRevision(run_id=run_id, data_revision=revision)
-            for run_id, revision in sorted(rows, key=lambda row: row[0].int)
-        ],
-    )
 
 
 def _run_curation_command(
@@ -183,7 +119,7 @@ def _curation_answer(
     """Answer a committed correction, or a replayed one as it now stands."""
     apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
     if outcome.replayed:
-        return _replayed_response(db, outcome.receipt.result_id)
+        return replayed_response(db, outcome.receipt.result_id)
     return written[0]
 
 
@@ -281,7 +217,7 @@ def mark_measurements_invalid(
     """Mark curated measurements as invalid through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_invalid", payload,
-        lambda context: _mutation_response(db, _correction_service(db, actor).mark_invalid(
+        lambda context: mutation_response(db, _correction_service(db, actor).mark_invalid(
             payload.measurement_ids,
             ctx=context.audit,
             reason=payload.reason,
@@ -307,7 +243,7 @@ def mark_measurements_suspect(
     """Mark curated measurements as suspect through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.mark_suspect", payload,
-        lambda context: _mutation_response(db, _correction_service(db, actor).mark_suspect(
+        lambda context: mutation_response(db, _correction_service(db, actor).mark_suspect(
             payload.measurement_ids,
             ctx=context.audit,
             reason=payload.reason,
@@ -333,7 +269,7 @@ def restore_measurement_quality(
     """Restore curated measurements to good quality through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.restore_quality", payload,
-        lambda context: _mutation_response(db, _correction_service(db, actor).restore_quality(
+        lambda context: mutation_response(db, _correction_service(db, actor).restore_quality(
             payload.measurement_ids,
             ctx=context.audit,
             reason=payload.reason,
@@ -359,7 +295,7 @@ def add_deviation_note(
     """Record a ledger-only deviation note through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.deviation_note", payload,
-        lambda context: _action_response(_correction_service(db, actor).add_deviation_note(
+        lambda context: action_response(_correction_service(db, actor).add_deviation_note(
             payload.measurement_ids,
             ctx=context.audit,
             note=payload.note,
@@ -388,7 +324,7 @@ def edit_measurement_value(
     """Edit one curated measurement value through CorrectionService."""
     return _run_curation_command(
         request, response, db, actor, key, "curation.edit_value", payload,
-        lambda context: _mutation_response(db, _correction_service(db, actor).edit_value(
+        lambda context: mutation_response(db, _correction_service(db, actor).edit_value(
             measurement_id,
             ctx=context.audit,
             reason=payload.reason,
@@ -479,7 +415,7 @@ def reverse_curation_action(
         result = service.reverse_action(action_id, ctx=context.audit, reason=payload.reason)
         if isinstance(result, IngestionJob):
             return _queued_job(db, context, result, "reverse_remap")
-        written.append(_mutation_response(db, result))
+        written.append(mutation_response(db, result))
         return CommandResult(200, "curation_action", result.id, None, None)
 
     outcome = run_queue_command(
@@ -539,12 +475,17 @@ def list_run_curation_actions(
         .limit(limit)
         .all()
     )
+    outcomes = latest_replay_outcomes(
+        db,
+        workspace_id=run.workspace_id,
+        action_ids=[action.id for action in actions],
+    )
     return CurationActionListResponse(
         run_id=run_id,
         total=total,
         limit=limit,
         offset=offset,
-        actions=[_action_response(action) for action in actions],
+        actions=[action_response(action, outcomes.get(action.id)) for action in actions],
     )
 
 

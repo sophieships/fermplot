@@ -102,6 +102,7 @@ const PROCESS_STATUS_META: Record<string, StatusMeta> = {
   succeeded: RUN_STATUS_META[RunStatus.COMPLETED],
   failed: { label: 'Failed', textClass: 'text-error', bgClass: 'bg-error-bg', border: 'solid' },
   reversed: { ...UNKNOWN_STATUS_META, label: 'Reversed' },
+  orphaned: { ...CAUTION, label: 'Orphaned' },
   cancelled: { ...UNKNOWN_STATUS_META, label: 'Cancelled' },
   pending: { ...CAUTION, label: 'Pending' },
   queued: { ...CAUTION, label: 'Queued' },

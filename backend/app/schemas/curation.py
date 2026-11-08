@@ -20,6 +20,7 @@ CurationActionType = Literal[
     "reverse_action",
 ]
 CurationActionStatus = Literal["applied", "reversed", "failed"]
+CurationReplayOutcome = Literal["replayed", "orphaned"]
 
 
 class MeasurementSelectionRequest(BaseModel):
@@ -110,6 +111,7 @@ class CurationActionResponse(BaseModel):
     id: UUID
     action_type: CurationActionType
     status: CurationActionStatus
+    replay_outcome: CurationReplayOutcome | None = None
     actor: str
     reason: str | None = None
     note: str | None = None

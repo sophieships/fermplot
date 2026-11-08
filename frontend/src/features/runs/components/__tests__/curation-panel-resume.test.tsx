@@ -1,4 +1,4 @@
-import { screen, waitFor } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { curationAPI } from '@/lib/api/endpoints/curation';
@@ -65,4 +65,42 @@ it('resumes the reversal the server holds open after a remount', async () => {
   expect(reverse).toBeEnabled();
   expect(screen.queryByRole('status')).not.toBeInTheDocument();
   expect(curationAPI.reverseAction).not.toHaveBeenCalled();
+});
+
+function action(id: string, actionType: string, replayOutcome: string | null) {
+  return {
+    id,
+    action_type: actionType,
+    status: 'applied',
+    replay_outcome: replayOutcome,
+    actor: 'curator',
+    affected_count: 1,
+    affected_measurement_ids: [],
+    created_at: '2026-05-10T00:00:00Z',
+  };
+}
+
+it('marks an applied action that its last reprocess orphaned and lets it be reversed', async () => {
+  vi.mocked(curationAPI.listRunActions).mockResolvedValue({
+    run_id: RUN_ID,
+    total: 2,
+    limit: 50,
+    offset: 0,
+    actions: [
+      action('dddddddd-dddd-dddd-dddd-dddddddddddd', 'mark_suspect', 'replayed'),
+      action('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'edit_value', 'orphaned'),
+    ],
+  } as never);
+  vi.mocked(curationAPI.listRunCurationMetrics).mockResolvedValue({ metrics: [] });
+  vi.mocked(ingestionsAPI.listForRun).mockResolvedValue({ run_id: RUN_ID, jobs: [] });
+  renderWithProviders(<CurationPanel runId={RUN_ID} onRunDataChanged={vi.fn()} />);
+
+  const replayedRow = (await screen.findByRole('cell', { name: 'Mark suspect' })).closest('tr')!;
+  const orphanedRow = screen.getByRole('cell', { name: 'Edit value' }).closest('tr')!;
+
+  expect(within(replayedRow).getByText('Completed')).toBeInTheDocument();
+  expect(within(replayedRow).queryByText('Orphaned')).not.toBeInTheDocument();
+  expect(within(orphanedRow).getByText('Completed')).toBeInTheDocument();
+  expect(within(orphanedRow).getByText('Orphaned')).toBeInTheDocument();
+  expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
 });

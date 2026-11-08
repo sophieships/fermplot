@@ -23,6 +23,7 @@ export const CurationActionSchema = z.object({
   id: UuidSchema,
   action_type: CurationActionTypeSchema,
   status: CurationActionStatusSchema,
+  replay_outcome: z.enum(['replayed', 'orphaned']).nullable().optional(),
   actor: z.string().min(1),
   reason: z.string().nullable().optional(),
   note: z.string().nullable().optional(),

@@ -192,6 +192,35 @@ def resolve_current_measurement_targets(
     return resolved
 
 
+def resolve_present_measurement_targets(
+    db: Session,
+    *,
+    identities: Sequence[TargetIdentity],
+    workspace_id,
+) -> list[tuple[int, Measurement]]:
+    """Resolve each stable identity on its own, keeping the index of every one still present.
+
+    Raises:
+        CurationValidationError: If a stored identity field holds a value that is not a
+            UUID or an ISO 8601 timestamp, naming the field and the value.
+    """
+    _lock_identity_data_sources(
+        db,
+        identities=identities,
+        workspace_id=workspace_id,
+    )
+    present: list[tuple[int, Measurement]] = []
+    for index, identity in enumerate(identities):
+        measurement = _resolve_current_measurement_target(
+            db,
+            identity=identity,
+            workspace_id=workspace_id,
+        )
+        if measurement is not None and all(measurement is not m for _, m in present):
+            present.append((index, measurement))
+    return present
+
+
 def _lock_identity_data_sources(
     db: Session,
     *,
