@@ -28,11 +28,12 @@ import urllib.request
 import uuid
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import datetime, timedelta
 from http.cookiejar import CookieJar
 from pathlib import Path
 from typing import Any, Protocol
 
+from app.core.clock import utc_now
 from app.core.csv_processor import TIME_HOURS_HEADER
 from app.core.demo_access import demo_workspace_slug
 from app.core.ingestion_status import INGESTION_ACTIVE
@@ -551,7 +552,7 @@ def seed_uploads(
     Returns:
         One outcome per file, in the same order.
     """
-    seed_time = seed_time or datetime.now(UTC)
+    seed_time = seed_time or utc_now()
     existing = api.existing_runs(workspace_id)
     outcomes: list[UploadOutcome] = []
     uploaded_any = False

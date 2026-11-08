@@ -7,24 +7,19 @@ import pytest
 from sqlalchemy import create_engine, func, select
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import ScientificPreparationAdmission
-from app.services import scientific_admission
 from app.services.scientific_admission import (
     admit_preparation,
     expire_preparations,
     finish_preparation,
 )
 from tests.preview_fixtures import _age_admissions
+from tests.response_fixtures import skewed_application_clock
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 LAG = timedelta(hours=1)
-
-
-def _lagging():
-    return utc_now() - LAG
 
 
 @pytest.fixture
@@ -52,7 +47,7 @@ def test_an_admission_made_while_the_application_clock_lags_keeps_its_slot(
     engine, monkeypatch
 ):
     with monkeypatch.context() as patch:
-        patch.setattr(scientific_admission, "utc_now", _lagging, raising=False)
+        skewed_application_clock(patch, skew=-LAG)
         _admit(engine)
 
     with Session(engine) as db:
@@ -69,7 +64,7 @@ def test_an_admission_past_its_database_expiry_is_swept_while_the_application_cl
     with Session(engine) as db:
         _age_admissions(db)
         db.commit()
-    monkeypatch.setattr(scientific_admission, "utc_now", _lagging, raising=False)
+    skewed_application_clock(monkeypatch, skew=-LAG)
 
     with Session(engine) as db:
         assert expire_preparations(db) == 1
@@ -82,7 +77,7 @@ def test_an_admission_released_while_the_application_clock_lags_is_finished(
     engine, monkeypatch
 ):
     token = _admit(engine)
-    monkeypatch.setattr(scientific_admission, "utc_now", _lagging, raising=False)
+    skewed_application_clock(monkeypatch, skew=-LAG)
 
     with Session(engine) as db:
         assert finish_preparation(db, token) is True

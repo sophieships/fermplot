@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+
+from app.core.clock import utc_now
 
 WORKER_APPLICATION_NAME = "fermplot-ingestion-worker"
 
@@ -103,7 +104,7 @@ def collect_worker_diagnostics(cursor, *, warning_seconds: float) -> dict[str, o
     ]
     return {
         "report_version": 1,
-        "captured_at_utc": datetime.now(UTC).isoformat(),
+        "captured_at_utc": utc_now().isoformat(),
         "warning_seconds": warning_seconds,
         "full_activity_visibility": full_activity_visibility,
         "running_jobs": jobs,

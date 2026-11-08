@@ -4,7 +4,6 @@ import argparse
 import json
 import os
 import tempfile
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 
@@ -12,6 +11,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.digests import sha256_hex
 from app.db._files import read_bounded_text, write_private_text
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
@@ -137,7 +137,7 @@ def restore_bundle(
     One deadline covers bundle verification, the client tools, file copy and the database
     work.
     """
-    started = datetime.now(timezone.utc)
+    started = utc_now()
     deadline = monotonic() + window_seconds
     check = deadline_checkpoint(deadline, RetainedRestoreError, "retained_restore_deadline")
     manifest = read_bundle_manifest(bundle, checkpoint=check)
@@ -255,7 +255,7 @@ def restore_bundle(
     return {
         "schema_version": 1,
         "started_at": started.isoformat(),
-        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": utc_now().isoformat(),
         "window_seconds": window_seconds,
         "bundle_digest": manifest["bundle_digest"],
         "backup_id": manifest["backup_id"],

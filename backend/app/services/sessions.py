@@ -17,7 +17,7 @@ from sqlalchemy.orm import Session
 from starlette.requests import Request
 
 from app.core.auth import ROTATION_GRACE, session_live
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.demo_access import (
     DemoAccountUnsafeError,
     demo_session_lifetime,
@@ -65,11 +65,11 @@ class SessionReuseError(SessionError):
 
 
 def _rotated_within_grace() -> ColumnElement[bool]:
-    return UserSession.last_rotated_at >= database_clock() - ROTATION_GRACE
+    return UserSession.last_rotated_at >= statement_time() - ROTATION_GRACE
 
 
 def _started_before(age: timedelta) -> ColumnElement[bool]:
-    return UserSession.created_at < database_clock() - age
+    return UserSession.created_at < statement_time() - age
 
 
 def _truncate(value: str | None, limit: int) -> str | None:
@@ -83,8 +83,8 @@ def start_session(db: Session, user: User, *, request: Request | None) -> tuple[
     session = UserSession(
         id=uuid4(),
         user_id=user.id,
-        created_at=database_clock(),
-        last_rotated_at=database_clock(),
+        created_at=statement_time(),
+        last_rotated_at=statement_time(),
         user_agent=_truncate(
             request.headers.get("user-agent") if request is not None else None,
             MAX_USER_AGENT_LENGTH,
@@ -168,7 +168,7 @@ def rotate_session(
     if not live:
         raise SessionExpiredError(f"Session {session.id} outlived its refresh window")
     if over_cap:
-        session.revoked_at = database_clock()
+        session.revoked_at = statement_time()
         session.revoked_reason = SessionRevocationReason.LIFETIME_EXCEEDED
         db.flush()
         raise SessionLifetimeExceededError(
@@ -185,7 +185,7 @@ def rotate_session(
         )
         return _sign_current(session)
     if session.current_token_id != claims.token_id:
-        session.revoked_at = database_clock()
+        session.revoked_at = statement_time()
         session.revoked_reason = SessionRevocationReason.REUSE_DETECTED
         db.flush()
         logger.warning(
@@ -196,7 +196,7 @@ def rotate_session(
         raise SessionReuseError(f"Session {session.id} saw a rotated-away token; revoked")
 
     token = _mint_for(session)
-    session.last_rotated_at = database_clock()
+    session.last_rotated_at = statement_time()
     db.flush()
     return token
 
@@ -208,7 +208,7 @@ def revoke_session(
     session = _load_session(db, session_id)
     if session is None or session.user_id != user_id or session.revoked_at is not None:
         return False
-    session.revoked_at = database_clock()
+    session.revoked_at = statement_time()
     session.revoked_reason = reason
     db.flush()
     return True
@@ -225,7 +225,7 @@ def revoke_all_sessions_for_user(
     return db.execute(
         update(UserSession)
         .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
-        .values(revoked_at=database_clock(), revoked_reason=reason)
+        .values(revoked_at=statement_time(), revoked_reason=reason)
         .execution_options(synchronize_session="fetch")
     ).rowcount
 

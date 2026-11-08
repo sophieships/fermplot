@@ -10,7 +10,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, text, update
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.ingestion_status import INGESTION_JOB, IngestionJobStatus
 from app.core.state_machine import transition
 from app.models.domain import IngestionJob
@@ -47,7 +47,7 @@ def _lease_fences(lease: AttemptLease, *, require_unexpired: bool) -> list[Colum
         IngestionJob.lease_token == lease.token,
     ]
     if require_unexpired:
-        fences.append(IngestionJob.lease_expires_at > database_clock())
+        fences.append(IngestionJob.lease_expires_at > statement_time())
     return fences
 
 
@@ -119,7 +119,7 @@ class AttemptProgress:
                     current_step=job.current_step,
                     step_details=job.step_details,
                     started_at=job.started_at,
-                    updated_at=database_clock(),
+                    updated_at=statement_time(),
                 )
             ).rowcount
             db.commit()

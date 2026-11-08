@@ -40,11 +40,10 @@ APPLICATION_CLOCK_SKEW = timedelta(hours=1)
 
 
 def skewed_application_clock(
-    patch: pytest.MonkeyPatch, *modules, skew: timedelta = APPLICATION_CLOCK_SKEW
+    patch: pytest.MonkeyPatch, *, skew: timedelta = APPLICATION_CLOCK_SKEW
 ) -> None:
-    """Run the application host's clock ``skew`` off in ``clock`` and each named module."""
+    """Run the application host's clock ``skew`` off; every app clock read goes through it."""
     from app.core import clock
-    from app.services import response_jobs
 
     class _SkewedDatetime(datetime):
         @classmethod
@@ -52,8 +51,6 @@ def skewed_application_clock(
             return datetime.now(tz) + skew
 
     patch.setattr(clock, "datetime", _SkewedDatetime)
-    for module in (response_jobs, *modules):
-        patch.setattr(module, "datetime", _SkewedDatetime, raising=False)
 
 
 def database_clock(engine) -> datetime:

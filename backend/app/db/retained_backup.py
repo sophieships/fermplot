@@ -5,7 +5,6 @@ import json
 import os
 import shutil
 import subprocess
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 from uuid import uuid4
@@ -14,6 +13,7 @@ from sqlalchemy import create_engine
 from sqlalchemy.engine import URL, make_url
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.retained_client import MAX_WINDOW_SECONDS, request_client
 from app.db.transaction_budget import transaction_budget
@@ -181,7 +181,7 @@ def main() -> int:
     except OperatorDatabaseError as error:
         parser.error(str(error))
     root = Path(storage_root)
-    started_at = datetime.now(timezone.utc)
+    started_at = utc_now()
     deadline = monotonic() + args.window_seconds
     backup_id = uuid4()
     output.parent.mkdir(parents=True, exist_ok=True)

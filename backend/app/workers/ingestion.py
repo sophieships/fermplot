@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
-from app.core.clock import database_clock, database_now
+from app.core.clock import statement_time, database_now
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
@@ -630,7 +630,7 @@ class IngestionWorker:
             .filter(
                 IngestionJob.status == IngestionJobStatus.PENDING,
                 IngestionJob.terminal_failure.is_(False),
-                IngestionJob.available_at <= database_clock(),
+                IngestionJob.available_at <= statement_time(),
                 ~IngestionJob.attempts_exhausted(),
             )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
@@ -709,7 +709,7 @@ class IngestionWorker:
         query = self._db.query(IngestionJob).filter(
             IngestionJob.status == "running",
             IngestionJob.lease_expires_at.is_not(None),
-            IngestionJob.lease_expires_at <= database_clock(),
+            IngestionJob.lease_expires_at <= statement_time(),
         )
         if hasattr(query, "with_for_update"):
             query = query.with_for_update(skip_locked=True)

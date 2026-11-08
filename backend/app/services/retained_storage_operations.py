@@ -12,7 +12,6 @@ from __future__ import annotations
 import os
 import platform
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Literal
@@ -21,6 +20,7 @@ from uuid import UUID
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.env import env_int
 from app.models.domain import (
     ArtifactMaterialization,
@@ -87,7 +87,7 @@ def measure_volume(storage_root: Path) -> VolumeMeasurement:
         device=device,
         filesystem_bytes=volume.f_blocks * volume.f_frsize,
         available_bytes=volume.f_bavail * volume.f_frsize,
-        measured_at=datetime.now(timezone.utc),
+        measured_at=utc_now(),
         duration_ms=int((monotonic() - started) * 1000),
     )
 
@@ -535,7 +535,7 @@ def apply_plan(
             arithmetic=arithmetic,
         )
 
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     capacity = db.get(RetainedStorageCapacity, 1)
     if capacity is None:
         capacity = RetainedStorageCapacity(
@@ -637,7 +637,7 @@ def grant_default_workspace_budget(
         measurement_digest=readiness_digest(
             {"policy": DEFAULT_ALLOWANCE_ENV, "retained_limit_bytes": limit}
         ),
-        configured_at=datetime.now(timezone.utc),
+        configured_at=utc_now(),
     )
     db.add(budget)
     db.flush()

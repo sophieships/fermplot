@@ -11,7 +11,6 @@ from app.models.domain import (
     ArtifactMaterializationRequest,
     ScientificPreviewAttempt,
 )
-from app.services import artifact_requests
 from app.services import response_preview as preview_service
 from app.workers.artifact_control import claim_next_request, finalize_attempt
 from tests.artifact_fixtures import (
@@ -99,7 +98,7 @@ def test_cancelled_materializations_stamp_the_database_clock(series_study, monke
     queued = _queued_request(series_study)
     before = database_clock(engine)
     with monkeypatch.context() as patch:
-        skewed_application_clock(patch, artifact_requests)
+        skewed_application_clock(patch)
         _cancel(series_study, queued)
         _cancel(series_study, claim.request_id)
     after = database_clock(engine)

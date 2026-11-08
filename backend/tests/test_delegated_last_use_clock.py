@@ -4,7 +4,6 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core import delegated_credentials
 from app.models.domain import DelegatedCredentialUsage
 from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
@@ -22,7 +21,7 @@ def test_the_last_use_mark_follows_the_database_clock(delegated, monkeypatch):
     client, engine = delegated
     monkeypatch.setenv("DELEGATED_LAST_USE_INTERVAL_SECONDS", "3600")
     secret, _ = _mint(client)
-    skewed_application_clock(monkeypatch, delegated_credentials)
+    skewed_application_clock(monkeypatch)
 
     before = database_clock(engine)
     assert client.get("/api/runs", headers=_bearer(secret)).status_code == 200

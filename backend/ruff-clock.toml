@@ -1,0 +1,36 @@
+# pyproject.toml ignores TID251 per file for its other bans, so the clock ban runs alone.
+target-version = "py313"
+
+[lint]
+select = ["TID251"]
+
+[lint.per-file-ignores]
+"app/core/clock.py" = ["TID251"]
+
+[lint.flake8-tidy-imports.banned-api]
+"datetime.datetime.now".msg = "Read the clock through app.core.clock"
+"datetime.datetime.utcnow".msg = "Read the clock through app.core.clock"
+"datetime.datetime.today".msg = "Read the clock through app.core.clock"
+"datetime.date.today".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.now".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.current_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.localtimestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.statement_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.clock_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.func.transaction_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.now".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.current_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.localtimestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.statement_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.clock_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.func.transaction_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.now".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.current_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.localtimestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.statement_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.clock_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.expression.func.transaction_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.functions.func".msg = "Import func from sqlalchemy"
+"sqlalchemy.sql.functions.now".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.functions.current_timestamp".msg = "Read the clock through app.core.clock"
+"sqlalchemy.sql.functions.localtimestamp".msg = "Read the clock through app.core.clock"

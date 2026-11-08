@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import database_now
+from app.core.clock import clock_time, database_now
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.response_job_status import (
@@ -264,8 +264,8 @@ def heartbeat_attempt(db: Session, claimed: ClaimedAttempt) -> bool:
         update(ResponseJobAttempt)
         .where(*_live_attempt_predicates(claimed.attempt_id, claimed.token))
         .values(
-            heartbeat_at=func.clock_timestamp(),
-            lease_expires_at=func.clock_timestamp()
+            heartbeat_at=clock_time(),
+            lease_expires_at=clock_time()
             + text(f"interval '{int(claimed.lease_seconds)} seconds'"),
         )
         .execution_options(synchronize_session=False)
@@ -279,7 +279,7 @@ def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
     result = db.execute(
         update(ResponseJobAttempt)
         .where(*_live_attempt_predicates(attempt_id, token))
-        .values(heartbeat_at=func.clock_timestamp())
+        .values(heartbeat_at=clock_time())
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1

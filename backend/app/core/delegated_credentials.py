@@ -11,7 +11,7 @@ from sqlalchemy import ColumnElement, and_, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Query, Session
 
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.digests import sha256_hex
 from app.core.env import env_int
 from app.kernel.wire import DELEGATED_SECRET_PATTERN, DELEGATED_SECRET_PREFIX, NO_STORE
@@ -95,7 +95,7 @@ def delegated_credential_live() -> ColumnElement[bool]:
     """
     return and_(
         DelegatedCredential.revoked_at.is_(None),
-        DelegatedCredential.expires_at > database_clock(),
+        DelegatedCredential.expires_at > statement_time(),
     )
 
 
@@ -215,7 +215,7 @@ def last_use_due(db: Session, credential_id: UUID) -> bool:
         db.query(DelegatedCredentialUsage.credential_id)
         .filter(
             DelegatedCredentialUsage.credential_id == credential_id,
-            DelegatedCredentialUsage.last_used_at >= database_clock() - last_use_interval(),
+            DelegatedCredentialUsage.last_used_at >= statement_time() - last_use_interval(),
         )
         .first()
     )
@@ -227,12 +227,12 @@ def record_last_use(engine, credential_id: UUID) -> None:
     with engine.begin() as connection:
         connection.execute(
             insert(DelegatedCredentialUsage)
-            .values(credential_id=credential_id, last_used_at=database_clock())
+            .values(credential_id=credential_id, last_used_at=statement_time())
             .on_conflict_do_update(
                 index_elements=[DelegatedCredentialUsage.credential_id],
-                set_={"last_used_at": database_clock()},
+                set_={"last_used_at": statement_time()},
                 where=DelegatedCredentialUsage.last_used_at
-                < database_clock() - last_use_interval(),
+                < statement_time() - last_use_interval(),
             )
         )
 

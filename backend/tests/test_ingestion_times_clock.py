@@ -10,8 +10,6 @@ from sqlalchemy.orm import Session
 from app.db.database import SessionLocal
 from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
 from app.models.domain import AuditLog, CurationAction, DataSource, IngestionJob
-from app.services import ingestion_pipeline
-from app.services.curation import remap_handler
 from app.services.curation_errors import RemapMetricError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import enqueue_ingestion_job
@@ -21,17 +19,12 @@ from tests.test_ingestion_worker_lease import (
     _write_timeseries,
 )
 from tests.test_queued_remap import REMAP, _accepted, _fault, _run_worker, remap_env as remap_env
+from tests.response_fixtures import skewed_application_clock
 from tests.unit_resolution_support import keyed
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 SKEW = timedelta(hours=1)
-
-
-class _SkewedDatetime(datetime):
-    @classmethod
-    def now(cls, tz=None):
-        return datetime.now(tz) + SKEW
 
 
 @pytest.fixture
@@ -43,7 +36,7 @@ def ingestion(guarded_database, tmp_path: Path, monkeypatch):
         guarded_database.database_url, csv_path, "clock"
     )
     engine = create_engine(guarded_database.database_url)
-    monkeypatch.setattr(ingestion_pipeline, "datetime", _SkewedDatetime)
+    skewed_application_clock(monkeypatch, skew=SKEW)
     yield engine, csv_path, run_id, source_id, job_id
     engine.dispose()
 
@@ -148,7 +141,7 @@ def test_a_superseded_job_completes_on_the_database_clock(ingestion):
 
 
 def test_a_failed_remap_records_its_job_completion_on_the_database_clock(remap_env, monkeypatch):
-    monkeypatch.setattr(remap_handler, "datetime", _SkewedDatetime, raising=False)
+    skewed_application_clock(monkeypatch, skew=SKEW)
     job_id = _accepted(
         remap_env.client.post(remap_env.remap_path, json=REMAP, headers=keyed(remap_env.headers))
     )

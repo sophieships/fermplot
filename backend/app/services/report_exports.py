@@ -12,9 +12,10 @@ from datetime import timedelta
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session, defer
 
+from app.core.clock import clock_time
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import assert_record_revision
 from app.core.listing import keyset_page
@@ -48,7 +49,7 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 
 def compatible_worker_present(db: Session, renderer_profile: str) -> bool:
     """Return whether a worker serving ``renderer_profile`` heartbeat within the window."""
-    fresh = func.clock_timestamp() - timedelta(seconds=WORKER_FRESH_SECONDS)
+    fresh = clock_time() - timedelta(seconds=WORKER_FRESH_SECONDS)
     return (
         db.scalar(
             select(ReportExportWorker.service_instance_id)

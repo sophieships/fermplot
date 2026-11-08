@@ -5,8 +5,6 @@ from time import monotonic
 import pytest
 from starlette.requests import Request
 
-from app.api.endpoints import response_preview as endpoint
-
 from tests.preview_fixtures import (
     _consume_on_first_poll,
     _post,
@@ -27,7 +25,7 @@ GIVE_UP_SECONDS = 15
 def test_a_host_clock_ahead_still_releases_a_prepared_preview(
     previewable, monkeypatch, tmp_path
 ):
-    skewed_application_clock(monkeypatch, endpoint)
+    skewed_application_clock(monkeypatch)
     _consume_on_first_poll(monkeypatch, previewable, tmp_path)
     response = _post(previewable)
     assert response.status_code == 200, response.text
@@ -37,7 +35,7 @@ def test_a_host_clock_ahead_still_releases_a_prepared_preview(
 def test_a_host_clock_behind_refuses_an_unclaimed_preview_at_the_real_deadline(
     previewable, monkeypatch, unanswered_budget
 ):
-    skewed_application_clock(monkeypatch, endpoint, skew=-APPLICATION_CLOCK_SKEW)
+    skewed_application_clock(monkeypatch, skew=-APPLICATION_CLOCK_SKEW)
     give_up = monotonic() + GIVE_UP_SECONDS
 
     async def gone_after_the_give_up(_request):

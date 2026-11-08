@@ -13,12 +13,13 @@ from __future__ import annotations
 import argparse
 import json
 import os
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import uuid4
 
 from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.db.transaction_budget import transaction_budget
 from app.models.domain import (
     ActivePilotCataloguePlan, AuditAction, PilotCatalogueRegistration, TargetType, Unit,
@@ -220,7 +221,7 @@ def main() -> int:
             with transaction_budget(db.connection(), timeout_ms=900_000,
                                     statement_timeout_ms=300_000, lock_timeout_ms=2_000):
                 report = activate_rates(db, actor=args.actor, reviewer=args.reviewer,
-                                        reviewed_at=datetime.now(timezone.utc))
+                                        reviewed_at=utc_now())
                 if args.apply:
                     db.commit()
                 else:

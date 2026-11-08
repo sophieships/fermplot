@@ -8,13 +8,14 @@ refusal here leaves the study exactly as the preview found it.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import clock_time, database_now
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.authorization import (
     assert_deferred_credential_current,
@@ -345,7 +346,7 @@ def _release_attempt(db: Session, attempt: ScreeningImportAttempt, now: datetime
             ScreeningImportAttempt.id == attempt.id,
             ScreeningImportAttempt.token == attempt.token,
             ScreeningImportAttempt.released_at.is_(None),
-            ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
+            ScreeningImportAttempt.lease_expires_at > clock_time(),
         )
         .values(released_at=now, outcome="published")
     )
@@ -388,7 +389,7 @@ def publish_batch(
             "catalogue_changed", "The scientific catalogue changed during publication"
         )
     fence_catalog_epoch(db, catalogue_epoch)
-    now = datetime.now(timezone.utc)
+    now = database_now(db)
     manifest = {
         "schema_version": RESULT_SCHEMA_VERSION,
         "batch_id": str(batch.id),

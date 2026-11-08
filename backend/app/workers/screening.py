@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session, sessionmaker
 
+from app.core.clock import clock_time, database_now, transaction_time
 from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy, decide
 from app.core.capabilities import configured_capabilities
 from app.models.domain import (
@@ -71,7 +72,7 @@ class ScreeningImportWorker:
             select(ScreeningImportBatch)
             .where(
                 ScreeningImportBatch.state == ScreeningImportState.QUEUED.value,
-                ScreeningImportBatch.available_at <= func.now(),
+                ScreeningImportBatch.available_at <= transaction_time(),
             )
             .order_by(ScreeningImportBatch.available_at)
             .limit(1)
@@ -94,7 +95,7 @@ class ScreeningImportWorker:
             self._fail(batch, EXHAUSTED_FAILURE_CODE, {"attempts": self._policy.max_attempts})
             self._db.commit()
             return PublicationOutcome(batch.id, batch.state, EXHAUSTED_FAILURE_CODE)
-        now = self._db.scalar(select(func.clock_timestamp()))
+        now = database_now(self._db)
         attempt = ScreeningImportAttempt(
             id=uuid4(),
             workspace_id=batch.workspace_id,
@@ -158,14 +159,14 @@ class ScreeningImportWorker:
                 ScreeningImportAttempt.receipt_id == batch.receipt_id,
                 ScreeningImportAttempt.token == token,
                 ScreeningImportAttempt.released_at.is_(None),
-                ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
+                ScreeningImportAttempt.lease_expires_at > clock_time(),
             ).with_for_update().execution_options(populate_existing=True)
         ).scalar_one_or_none()
         if attempt is None or batch.state != ScreeningImportState.RUNNING:
             state = batch.state
             self._db.rollback()
             return PublicationOutcome(batch_id, state, failure_code=error.code)
-        now = self._db.scalar(select(func.clock_timestamp()))
+        now = database_now(self._db)
         attempt.released_at = now
         attempt.outcome = "failed"
         attempt.failure_code = error.code
@@ -200,7 +201,7 @@ class ScreeningImportWorker:
                 select(ScreeningImportAttempt.id).where(
                     ScreeningImportAttempt.batch_id == ScreeningImportBatch.id,
                     ScreeningImportAttempt.released_at.is_(None),
-                    ScreeningImportAttempt.lease_expires_at <= func.clock_timestamp(),
+                    ScreeningImportAttempt.lease_expires_at <= clock_time(),
                 ).exists(),
             ).order_by(ScreeningImportBatch.id).with_for_update(skip_locked=True)
             .execution_options(populate_existing=True)
@@ -212,12 +213,12 @@ class ScreeningImportWorker:
                     ScreeningImportAttempt.batch_id == batch.id,
                     ScreeningImportAttempt.receipt_id == batch.receipt_id,
                     ScreeningImportAttempt.released_at.is_(None),
-                    ScreeningImportAttempt.lease_expires_at <= func.clock_timestamp(),
+                    ScreeningImportAttempt.lease_expires_at <= clock_time(),
                 ).with_for_update().execution_options(populate_existing=True)
             ).scalar_one_or_none()
             if attempt is None:
                 continue
-            attempt.released_at = self._db.scalar(select(func.clock_timestamp()))
+            attempt.released_at = database_now(self._db)
             attempt.outcome = LEASE_EXPIRED_OUTCOME
             if decide(self._policy, attempt.attempt_number) is not None:
                 batch.state = ScreeningImportState.QUEUED.value
@@ -237,10 +238,10 @@ class ScreeningImportWorker:
                     ScreeningImportAttempt.id == attempt_id,
                     ScreeningImportAttempt.token == token,
                     ScreeningImportAttempt.released_at.is_(None),
-                    ScreeningImportAttempt.lease_expires_at > func.clock_timestamp(),
+                    ScreeningImportAttempt.lease_expires_at > clock_time(),
                 ).values(
-                    heartbeat_at=func.clock_timestamp(),
-                    lease_expires_at=func.clock_timestamp()
+                    heartbeat_at=clock_time(),
+                    lease_expires_at=clock_time()
                     + timedelta(seconds=self._policy.lease_seconds),
                 )
             )

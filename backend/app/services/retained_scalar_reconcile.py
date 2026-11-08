@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Engine, func, select
+from sqlalchemy import Engine, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import transaction_now
 from app.models.domain import ResponseJobAttempt, ScientificBlob, ScientificStorageReservation
 from app.services.retained_storage import (
     ReservationReconciliation,
@@ -101,7 +102,7 @@ def reconcile_scalar_reservations(
     changing anything.
     """
     with Session(bind) as db:
-        cutoff = db.scalar(select(func.now())) - older_than
+        cutoff = transaction_now(db) - older_than
         reservations = db.scalars(
             select(ScientificStorageReservation)
             .where(

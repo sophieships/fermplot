@@ -13,7 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.digests import sha256_hex
 from app.core.demo_access import demo_workspace_slug, is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
@@ -102,8 +102,8 @@ def session_live() -> ColumnElement[bool]:
     """
     return and_(
         UserSession.revoked_at.is_(None),
-        UserSession.last_rotated_at > database_clock() - (refresh_ttl() + ROTATION_GRACE),
-        UserSession.created_at > database_clock() - session_ttl(),
+        UserSession.last_rotated_at > statement_time() - (refresh_ttl() + ROTATION_GRACE),
+        UserSession.created_at > statement_time() - session_ttl(),
     )
 
 

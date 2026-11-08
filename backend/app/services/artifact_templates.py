@@ -11,7 +11,7 @@ in one transaction, or publishes none of them.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from time import monotonic
 from typing import Any
 
@@ -19,6 +19,7 @@ from fastapi import HTTPException
 from pydantic import TypeAdapter
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.kernel.wire import NO_STORE
 from app.db.database import SCIENTIFIC_READ_TIMEOUT_MS, engine, scientific_read_session
 from app.models.domain import ARTIFACT_PAYLOAD_BYTES, Artifact
@@ -577,7 +578,7 @@ def prepare_template(
         payload_bytes=allowance.spent["payload_bytes"],
         retained_points=allowance.spent["retained_points"],
         discovered_series=allowance.spent["discovered_series"],
-        captured_at=datetime.now(timezone.utc),
+        captured_at=utc_now(),
     )
 
 

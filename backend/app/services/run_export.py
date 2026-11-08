@@ -10,7 +10,6 @@ import tempfile
 import zipfile
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Any
@@ -18,6 +17,7 @@ from typing import Any
 from sqlalchemy import DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import Session, aliased
 
+from app.core.clock import utc_now
 from app.core.authorization import scope_workspace_query
 from app.core.digests import Sha256Stream
 from app.core.measurement_identity import (
@@ -543,7 +543,7 @@ def _manifest(
             "frame": "run_relative",
             "ineligible_values": "withheld",
         },
-        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "generated_at": utc_now().isoformat(),
         "run": {"id": str(run.id), "name": run.name},
         "csv_formula_escaping": {
             "prefix": ESCAPE_PREFIX,

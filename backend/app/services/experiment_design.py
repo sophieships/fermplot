@@ -1,7 +1,6 @@
 """Atomic study design edits with stable identities and retained scientific context."""
 
 import json
-from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
@@ -9,6 +8,7 @@ from fastapi import HTTPException
 from sqlalchemy import func, null, tuple_
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import workspace_not_found
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import (
@@ -223,7 +223,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
     if conflicting is not None:
         _batch_error("/factors", "duplicate_name")
     change_id = uuid4()
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     # The partial name index is immediate; temporary retirement permits atomic name swaps.
     for row, content, _ in changes:
         if row in db:
@@ -341,7 +341,7 @@ def edit_units(db: Session, context: CommandContext, experiment_id: UUID) -> Com
     )
     if conflicting is not None:
         _batch_error("/units", "duplicate_placement")
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     # Clear affected placements before applying swaps under the immediate partial index.
     for row, content in changes:
         if row in db:
@@ -426,7 +426,7 @@ def edit_conditions(db: Session, context: CommandContext, experiment_id: UUID) -
             current[key] = row
     before, after, changes = {}, {}, []
     change_id = uuid4()
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     for index, (key, item) in enumerate(zip(keys, items, strict=True)):
         row = current.get(key)
         cell = ":".join(key)

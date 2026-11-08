@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -19,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.listing import after_cursor, encode_cursor, keyset_page
 from app.core.run_status import ARCHIVED_RUN_STATUS
@@ -967,7 +967,7 @@ def archive_artifact(
             409, detail={"code": "artifact_already_archived"}, headers=NO_STORE
         )
     artifact.state = "archived"
-    artifact.archived_at = datetime.now(timezone.utc)
+    artifact.archived_at = utc_now()
     artifact.record_revision += 1
     db.flush()
     _artifact_audit(db, context, AuditAction.UPDATE, artifact, {"state": "archived"})

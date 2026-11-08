@@ -15,6 +15,7 @@ from uuid import UUID, uuid4
 
 import jwt
 
+from app.core.clock import utc_now
 from app.core.auth_config import AuthMode
 from app.core.env import env_int
 
@@ -85,7 +86,7 @@ class TokenClaims:
     @property
     def expired(self) -> bool:
         """Return whether the token has expired since it was decoded."""
-        return self.expires_at <= datetime.now(UTC)
+        return self.expires_at <= utc_now()
 
 
 def _secret() -> str:
@@ -160,7 +161,7 @@ def _issue(
     issued_at: datetime | None = None,
 ) -> str:
     """Sign one token for a principal."""
-    issued_at = issued_at or datetime.now(UTC)
+    issued_at = issued_at or utc_now()
     payload = {
         "sub": str(principal_id),
         "typ": token_type.value,

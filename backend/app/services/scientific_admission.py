@@ -16,7 +16,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_clock, database_now
+from app.core.clock import statement_time, database_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJob,
@@ -220,7 +220,7 @@ def expire_preparations(db: Session) -> int:
     admission keeps its row while any preview row still names it, so a release committed
     between the two deletes leaves both rows for the next sweep.
     """
-    stale = ScientificPreparationAdmission.expires_at < database_clock() - EXPIRY_SWEEP_AGE
+    stale = ScientificPreparationAdmission.expires_at < statement_time() - EXPIRY_SWEEP_AGE
     db.execute(
         delete(ScientificPreviewAttempt).where(
             ~occupies_slot(ScientificPreviewAttempt),

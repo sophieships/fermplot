@@ -19,6 +19,7 @@ from pydantic import TypeAdapter
 from sqlalchemy import func, select, text
 from sqlalchemy.orm import Session
 
+from app.core.clock import transaction_now
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import assert_record_revision
 from app.core.listing import keyset_page
@@ -563,7 +564,7 @@ def publish(
             )
 
     publication_id = uuid4()
-    published_at = db.scalar(select(func.now()))
+    published_at = transaction_now(db)
     publisher_identity = initiating_authority_fields(context.actor)
     publisher = ArtifactAttribution(
         principal_id=publisher_identity["principal_id"],

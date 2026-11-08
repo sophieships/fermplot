@@ -5,7 +5,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import ScientificStorageReservation
-from app.services import retained_execution, retained_storage
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
 from tests.response_fixtures import database_clock, skewed_application_clock
@@ -35,7 +34,7 @@ def test_a_finished_reservation_carries_the_database_clock(history_fixture, monk
     _admit(fixture)
     before = database_clock(fixture.engine)
     with monkeypatch.context() as patch:
-        skewed_application_clock(patch, retained_storage, retained_execution)
+        skewed_application_clock(patch)
         _, claimed = _execute(fixture)
     after = database_clock(fixture.engine)
 

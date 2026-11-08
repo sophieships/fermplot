@@ -9,7 +9,6 @@ from uuid import UUID, uuid4
 from sqlalchemy import text
 
 from app.core import clock
-from app.workers import export_supervisor
 from app.workers.export_control import (
     ExportClaim,
     attach_output,
@@ -75,7 +74,7 @@ def _attach(db, claim, manifest, content=b"%PDF-1.7 bytes") -> UUID:
 
 
 def skew_host_clock(monkeypatch, skew: timedelta) -> None:
-    """Move this host's wall clock by `skew` for `utc_now` and the export supervisor."""
+    """Move this host's wall clock by `skew`."""
 
     class Skewed(datetime):
         @classmethod
@@ -83,4 +82,3 @@ def skew_host_clock(monkeypatch, skew: timedelta) -> None:
             return datetime.now(tz) + skew
 
     monkeypatch.setattr(clock, "datetime", Skewed)
-    monkeypatch.setattr(export_supervisor, "datetime", Skewed, raising=False)

@@ -11,7 +11,6 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -19,6 +18,7 @@ from pydantic import TypeAdapter, ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
@@ -682,7 +682,7 @@ def archive_board(db: Session, context: CommandContext, board: Board) -> Command
     if board.state == "archived":
         raise HTTPException(409, detail={"code": "board_already_archived"}, headers=NO_STORE)
     board.state = "archived"
-    board.archived_at = datetime.now(timezone.utc)
+    board.archived_at = utc_now()
     board.record_revision += 1
     db.flush()
     _board_audit(db, context, AuditAction.UPDATE, board, {"state": "archived"})

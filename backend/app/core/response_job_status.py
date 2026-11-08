@@ -5,7 +5,7 @@ from types import MappingProxyType
 
 from sqlalchemy import func
 
-from app.core.clock import database_clock
+from app.core.clock import statement_time
 from app.core.state_machine import Move, Predicate, StateMachine
 
 
@@ -75,11 +75,11 @@ _PUBLICATION = frozenset({ResponseJobActor.PUBLICATION})
 
 _ADVANCE = MappingProxyType({"control_revision": lambda entity: entity.control_revision + 1})
 _CLAIM = MappingProxyType({**_ADVANCE, "attempt_count": lambda entity: entity.attempt_count + 1})
-_FINISH = MappingProxyType({**_ADVANCE, "finished_at": lambda _entity: database_clock()})
+_FINISH = MappingProxyType({**_ADVANCE, "finished_at": lambda _entity: statement_time()})
 _CANCEL = MappingProxyType({
     **_FINISH,
     "cancel_requested_at": lambda entity: func.coalesce(
-        entity.cancel_requested_at, database_clock()
+        entity.cancel_requested_at, statement_time()
     ),
 })
 
