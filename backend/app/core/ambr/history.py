@@ -11,6 +11,7 @@ from itertools import islice
 
 from app.core.ambr.lines import bounded_lines
 from app.core.ambr.refusal import AmbrRefusal, echo
+from app.core.numeric_cells import plain_decimal
 from app.models.domain import ValueCondition
 
 HISTORY_SIGNATURE = "PEGASUS_TIMESERIES_FILE_003"
@@ -22,7 +23,6 @@ _TIMESTAMP = re.compile(
 _INTERVAL_BOUND = re.compile(
     r"^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2})(?::(\d{2})(?:\.(\d{1,7}))?)?$", re.ASCII
 )
-_FINITE_NUMBER = re.compile(r"^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$", re.ASCII)
 _NON_FINITE = {
     "NaN": ValueCondition.NAN,
     "Infinity": ValueCondition.POS_INF,
@@ -199,9 +199,7 @@ def classify_value(token: str) -> tuple[ValueCondition, float | None] | None:
     condition = _NON_FINITE.get(token)
     if condition is not None:
         return condition, None
-    if _FINITE_NUMBER.fullmatch(token) is None:
-        return None
-    number = float(token)
-    if not math.isfinite(number):
+    number = plain_decimal(token)
+    if number is None or not math.isfinite(number):
         return None
     return ValueCondition.FINITE, number

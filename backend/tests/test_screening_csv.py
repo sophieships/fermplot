@@ -141,7 +141,9 @@ def test_a_row_with_no_mapped_value_is_a_problem_and_is_not_imported():
     "cell,code",
     [
         ("inf", "value_nonfinite"),
-        ("NaN", "value_nonfinite"),
+        ("NaN", "value_missing"),
+        ("N/A", "value_missing"),
+        ("1_000", "value_not_numeric"),
         ("<0.05", "value_censored_undeclared"),
         ("> 10", "value_censored_undeclared"),
         ("ND", "value_censored_undeclared"),

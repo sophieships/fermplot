@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-import math
 from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
 from app.core.digests import sha256_hex
+from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
@@ -122,14 +122,21 @@ def _require_columns(columns: set[str]) -> None:
         )
 
 
+_REFUSED_CELL = {
+    CellReading.MISSING: "is missing",
+    CellReading.NON_FINITE: "must be a finite number",
+    CellReading.NOT_NUMERIC: "must be numeric",
+}
+
+
 def _parse_float(raw: str, *, row_number: int, field: str) -> float:
     """Parse a required finite numeric cell, raising a row-scoped error on failure."""
-    try:
-        value = float(raw)
-    except (TypeError, ValueError) as exc:
-        raise AssayCSVError(f"Row {row_number}: {field} must be numeric, got {raw!r}") from exc
-    if not math.isfinite(value):
-        raise AssayCSVError(f"Row {row_number}: {field} must be a finite number, got {raw!r}")
+    reading, value = read_cell(raw)
+    if value is None:
+        raise AssayCSVError(
+            f"Row {row_number}: {field} {_REFUSED_CELL[reading]}, got {raw!r}",
+            context={"row": row_number, "field": field, "value": raw, "reason": reading.value},
+        )
     return value
 
 
@@ -230,8 +237,6 @@ def _parse_row(
     if not unit:
         raise AssayCSVError(f"Row {row_number}: unit is required")
     value_raw = row["value"].strip()
-    if not value_raw:
-        raise AssayCSVError(f"Row {row_number}: value is required")
     value = _parse_float(value_raw, row_number=row_number, field="value")
 
     (

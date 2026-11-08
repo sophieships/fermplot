@@ -8,7 +8,6 @@ blocks the commit.
 from __future__ import annotations
 
 import json
-import math
 import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
@@ -18,6 +17,7 @@ from uuid import UUID
 
 from app.core.digests import ASCII_COMPACT, canonical_digest, sha256_hex
 from app.core.elapsed import elapsed_hours
+from app.core.numeric_cells import CellReading, read_cell
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.core.study_limits import (
@@ -351,39 +351,32 @@ def _require_columns(
     return complete
 
 
+_CENSORED_REFUSAL = ("value_censored_undeclared", "reports a censored value with no declared limit")
+_REFUSED_CELL = {
+    CellReading.MISSING: ("value_missing", "holds a missing-value marker"),
+    CellReading.NON_FINITE: ("value_nonfinite", "is not finite"),
+    CellReading.NOT_NUMERIC: ("value_not_numeric", "is not a number"),
+}
+
+
 def _parse_number(
     raw: str, *, row_number: int, column: str, problems: _Collector
 ) -> float | None:
-    if _CENSORED.match(raw):
-        problems.add(
-            "value_censored_undeclared",
-            f"Row {row_number}: column {column!r} reports a censored value with no declared limit",
-            row=row_number,
-            column=column,
-            value=raw,
-        )
-        return None
-    try:
-        value = float(raw)
-    except ValueError:
-        problems.add(
-            "value_not_numeric",
-            f"Row {row_number}: column {column!r} is not a number",
-            row=row_number,
-            column=column,
-            value=raw,
-        )
-        return None
-    if not math.isfinite(value):
-        problems.add(
-            "value_nonfinite",
-            f"Row {row_number}: column {column!r} is not finite",
-            row=row_number,
-            column=column,
-            value=raw,
-        )
-        return None
-    return value
+    reading, value = read_cell(raw)
+    if reading is not CellReading.MISSING and _CENSORED.match(raw):
+        code, reason = _CENSORED_REFUSAL
+    elif value is None:
+        code, reason = _REFUSED_CELL[reading]
+    else:
+        return value
+    problems.add(
+        code,
+        f"Row {row_number}: column {column!r} {reason}",
+        row=row_number,
+        column=column,
+        value=raw,
+    )
+    return None
 
 
 def _parse_instant(

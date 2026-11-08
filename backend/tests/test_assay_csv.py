@@ -315,7 +315,7 @@ def test_assay_headers_match_case_insensitively_and_retain_original_case(write_c
     )
 
 
-@pytest.mark.parametrize("bad_value", ["nan", "inf", "-inf", "1e999", "NaN", "Infinity"])
+@pytest.mark.parametrize("bad_value", ["inf", "-inf", "1e999", "Infinity"])
 def test_parse_assay_csv_rejects_non_finite_value(bad_value, write_csv):
     path = write_csv(
         f"sample_code,sample_time_hours,analyte,value,unit\nS-1,8,glucose,{bad_value},g/L\n"

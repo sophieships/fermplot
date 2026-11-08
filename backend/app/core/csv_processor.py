@@ -2,7 +2,6 @@
 
 import hashlib
 import logging
-import math
 import re
 from datetime import datetime
 from typing import Any, Optional
@@ -13,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
+from app.core.numeric_cells import CellReading, read_cell
 from app.core.record_producers import OriginKind, ParseResult, unsupported_interpretation_result
 from app.core.source_interpretation import (
     CURRENT_PARSER_VERSION,
@@ -76,47 +76,65 @@ class NonFiniteValueError(ValueError):
         }
 
 
+def _skip(
+    skipped: list[dict[str, Any]],
+    *,
+    row_index: int,
+    column_name: str,
+    field: str,
+    text: str,
+    reason: CellReading,
+) -> None:
+    """List one skipped cell, up to ``REPORTED_SKIPPED_VALUE_LIMIT`` entries."""
+    if len(skipped) < REPORTED_SKIPPED_VALUE_LIMIT:
+        skipped.append(
+            {
+                # One-based to match how a spreadsheet counts data rows.
+                "row": row_index + 1,
+                "row_index": row_index,
+                "column": column_name,
+                "field": field,
+                "value": text,
+                "reason": reason.value,
+            }
+        )
+
+
 def _parse_finite(
-    cell: Any,
+    text: str,
     *,
     row_index: int,
     column_name: str,
     field: str,
     skipped: list[dict[str, Any]],
 ) -> Optional[float]:
-    """Parse one cell into a finite float.
+    """Parse one cell's source text into a finite float.
 
     Returns:
-        The parsed float, or None when the cell is not numeric at all. A skipped cell is
-        appended to ``skipped`` with its row, column and text, up to
-        ``REPORTED_SKIPPED_VALUE_LIMIT`` entries.
+        The parsed float, or None when the cell is missing or not a number; such a
+        cell is listed in ``skipped`` with its reason.
 
     Raises:
-        NonFiniteValueError: If the cell parses to infinity or NaN.
+        NonFiniteValueError: If the cell is an infinity.
     """
-    try:
-        value = float(cell)
-    except (ValueError, TypeError):
-        if len(skipped) < REPORTED_SKIPPED_VALUE_LIMIT:
-            skipped.append(
-                {
-                    # One-based to match how a spreadsheet counts data rows.
-                    "row": row_index + 1,
-                    "row_index": row_index,
-                    "column": column_name,
-                    "field": field,
-                    "value": str(cell),
-                }
-            )
-        return None
-    if not math.isfinite(value):
+    reading, value = read_cell(text)
+    if reading is CellReading.NON_FINITE:
         raise NonFiniteValueError(
             # One-based to match how a spreadsheet counts data rows; row_index stays zero-based.
             row_number=row_index + 1,
             row_index=row_index,
             column_name=column_name,
             field=field,
-            raw=str(cell),
+            raw=text,
+        )
+    if value is None:
+        _skip(
+            skipped,
+            row_index=row_index,
+            column_name=column_name,
+            field=field,
+            text=text,
+            reason=reading,
         )
     return value
 
@@ -231,7 +249,7 @@ class CSVProcessor:
                 keep_default_na=False,
                 encoding="utf-8-sig",
             )
-            time_groups = self._identify_time_groups(df)
+            time_groups = self._identify_time_groups(source_text_df)
             relative_origin = self._declared_relative_origin(time_groups)
 
             raw_records: list[dict[str, Any]] = []
@@ -261,22 +279,30 @@ class CSVProcessor:
                     if summary["unit"] is None and unit is not None:
                         summary["unit"] = unit
 
-                    subset = df.iloc[:, [time_col_idx, var_col_idx]].dropna()
-                    row_positions = subset.index.to_numpy()
-                    value_texts = source_text_df.iloc[:, var_col_idx].to_numpy(dtype=object)
-
+                    time_column_name = str(df.columns[time_col_idx])
                     # Read the time cell from both columns together: their shared dtype sets
                     # the text a rejected numeric timestamp reports (2025.0 beside floats).
-                    for row_idx, time_cell, time_text, val_cell in zip(
-                        row_positions.tolist(),
-                        subset.to_numpy()[:, 0],
-                        time_texts[row_positions],
-                        value_texts[row_positions],
-                        strict=True,
+                    time_cells = df.iloc[:, [time_col_idx, var_col_idx]].to_numpy()[:, 0]
+                    value_texts = source_text_df.iloc[:, var_col_idx].to_numpy(dtype=object)
+
+                    for row_idx, (time_cell, time_text, val_cell) in enumerate(
+                        zip(time_cells, time_texts, value_texts, strict=True)
                     ):
+                        if pd.isna(time_cell):
+                            if read_cell(val_cell)[0] is not CellReading.MISSING:
+                                skipped_time_parsing += 1
+                                _skip(
+                                    skipped_values,
+                                    row_index=row_idx,
+                                    column_name=time_column_name,
+                                    field="time_hours" if kind == "hours" else "timestamp",
+                                    text=time_text,
+                                    reason=CellReading.MISSING,
+                                )
+                            continue
                         value_numeric = _parse_finite(
                             val_cell,
-                            row_index=int(row_idx),
+                            row_index=row_idx,
                             column_name=str(var_col_name),
                             field="value",
                             skipped=skipped_values,
@@ -286,7 +312,7 @@ class CSVProcessor:
                             continue
 
                         record: dict[str, Any] = {
-                            "row_index": int(row_idx),
+                            "row_index": row_idx,
                             "column_name": var_col_name,
                             "column_position": int(var_col_idx),
                             "time_column_position": int(time_col_idx),
@@ -302,8 +328,8 @@ class CSVProcessor:
                         if kind == "hours":
                             time_hours = _parse_finite(
                                 time_text,
-                                row_index=int(row_idx),
-                                column_name=str(df.columns[time_col_idx]),
+                                row_index=row_idx,
+                                column_name=time_column_name,
                                 field="time_hours",
                                 skipped=skipped_values,
                             )
@@ -328,8 +354,8 @@ class CSVProcessor:
                             parsed_ts = parse_timestamp(
                                 time_cell,
                                 self.interpretation,
-                                row_number=int(row_idx) + 2,
-                                column_name=str(df.columns[time_col_idx]),
+                                row_number=row_idx + 2,
+                                column_name=time_column_name,
                             )
                             ts_py = parsed_ts.utc
                             instant_key = (str(var_col_name), ts_py)
@@ -339,9 +365,9 @@ class CSVProcessor:
                                     column_name=str(var_col_name),
                                     ts_utc=ts_py,
                                     first_row_index=first_row_index,
-                                    second_row_index=int(row_idx),
+                                    second_row_index=row_idx,
                                 )
-                            first_row_at_instant[instant_key] = int(row_idx)
+                            first_row_at_instant[instant_key] = row_idx
                             record["time_raw"] = time_text
                             record["ts_utc"] = ts_py
                             record["timestamp_timezone"] = parsed_ts.timezone
@@ -435,13 +461,13 @@ class CSVProcessor:
             logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
             return _parse_invalid(e, None)
 
-    def _identify_time_groups(self, df: pd.DataFrame) -> dict[int, dict[str, Any]]:
-        """Map time columns to their dependent measurement columns."""
+    def _identify_time_groups(self, texts: pd.DataFrame) -> dict[int, dict[str, Any]]:
+        """Map time columns to their dependent measurement columns, skipping empty ones."""
         time_groups: dict[int, dict[str, Any]] = {}
         current_time_col = None
         current_kind = None
 
-        for i, col in enumerate(df.columns):
+        for i, col in enumerate(texts.columns):
             if TIME_HOURS_HEADER.search(str(col)):
                 current_time_col = i
                 current_kind = "hours"
@@ -450,7 +476,7 @@ class CSVProcessor:
                 current_time_col = i
                 current_kind = "timestamp"
                 time_groups[i] = {"kind": current_kind, "variables": []}
-            elif current_time_col is not None and df.iloc[:, i].notna().any():
+            elif current_time_col is not None and texts.iloc[:, i].str.strip().ne("").any():
                 time_groups[current_time_col]["variables"].append(i)
 
         return time_groups
