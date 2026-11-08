@@ -31,7 +31,7 @@ def worker(request, monkeypatch):
     supervisor._python = "python"
     supervisor._child_module = "unused"
     now = datetime.now(timezone.utc)
-    supervisor._now = lambda: now
+    monkeypatch.setattr(response_supervisor, "database_now", lambda _db: now)
     claim = SimpleNamespace(
         as_dict=lambda: {}, wall_deadline_at=now + timedelta(seconds=10),
         sql_deadline_at=now + timedelta(seconds=5),
@@ -115,7 +115,10 @@ def test_startup_refusal_never_sends_go(worker, child_pipe, monkeypatch, identit
 def test_startup_wait_never_renews_the_original_budget(worker, child_pipe, monkeypatch, seconds, expected):
     _, supervisor, claim = worker
     process, handle, _ = child_pipe
-    claim.wall_deadline_at = supervisor._now() + timedelta(seconds=seconds)
+    monkeypatch.setattr(
+        response_supervisor, "database_now",
+        lambda _db: claim.wall_deadline_at - timedelta(seconds=seconds),
+    )
     monkeypatch.setattr(response_supervisor, "monotonic", lambda: 1000.0)
     deadlines = []
 
@@ -141,7 +144,6 @@ def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe,
     monkeypatch.setattr(response_supervisor, "monotonic", lambda: clock[0])
     monkeypatch.setattr(child_process, "monotonic", lambda: clock[0])
     monkeypatch.setattr(child_process, "select", SimpleNamespace(select=wait))
-    claim.sql_deadline_at = supervisor._now()
     monkeypatch.setattr(response_supervisor, "TERMINATE_GRACE_SECONDS", 0.5)
     supervisor._heartbeat_seconds = 0.125
     stops, heartbeats = [], []
@@ -156,7 +158,7 @@ def test_partial_frames_keep_sql_and_heartbeat_checks_active(worker, child_pipe,
         monkeypatch.setattr(module, "attempt_refused", lambda *_: None)
     assert supervisor._monitor(
         FramedReader(process.stdout.fileno()), handle, deadline=1001.0,
-        poll=supervisor._control_poll(claim, 1001.0),
+        poll=supervisor._control_poll(claim, 1001.0, 1000.0),
     ) == (None, "deadline_exceeded")
     assert stops == [(1000.0, False), (1000.5, True)]
     assert heartbeats == [1000.0, 1000.125, 1000.25, 1000.375, 1000.5, 1000.625, 1000.75, 1000.875]
@@ -193,7 +195,7 @@ def test_finished_attempt_heartbeat_keeps_domain_refusal_semantics(worker, monke
     else:
         monkeypatch.setattr(module, "attempt_refused", lambda *_: None)
     supervisor._heartbeat_seconds = 0
-    poll = supervisor._control_poll(claim, monotonic() + 1)
+    poll = supervisor._control_poll(claim, monotonic() + 1, monotonic() + 5)
     if module is response_supervisor:
         assert poll() is None
         assert poll() is None
@@ -224,15 +226,13 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
-    now = datetime.now(timezone.utc)
-    supervisor._now = lambda: now
-    claim = SimpleNamespace(sql_deadline_at=now + timedelta(seconds=5))
+    claim = SimpleNamespace()
     monkeypatch.setattr(module, "Session", lambda *_: nullcontext(object()))
     calls = []
     monkeypatch.setattr(module, "heartbeat_attempt", lambda *_, **__: calls.append("heartbeat") or True)
     monkeypatch.setattr(module, "bound_control_session", lambda *_: calls.append("bound"))
     monkeypatch.setattr(module, "attempt_refused", lambda *_: calls.append("refusal") or "cancelled")
-    assert supervisor._control_poll(claim, monotonic() + 1)() == "cancelled"
+    assert supervisor._control_poll(claim, monotonic() + 1, monotonic() + 5)() == "cancelled"
     assert calls == ["heartbeat", "bound", "refusal"]
 
 

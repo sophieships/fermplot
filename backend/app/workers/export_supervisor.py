@@ -22,7 +22,6 @@ import signal
 import subprocess
 import tempfile
 import threading
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 
@@ -47,6 +46,7 @@ from app.workers.export_control import (
     heartbeat_attempt,
     load_manifest,
     record_child_identity,
+    remaining_wall_seconds,
 )
 from app.workers.export_guardian import GuardedDirectory, guard_attempt, session_members
 from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
@@ -192,12 +192,10 @@ class ExportSupervisor:
         try:
             with Session(self._engine) as db:
                 manifest = load_manifest(db, claim)
+                deadline = monotonic() + max(remaining_wall_seconds(db, claim), 0)
         except AttemptRefused as refused:
             self._finalize(claim, refused.code, exit_confirmed=True)
             return
-        deadline = monotonic() + max(
-            (claim.wall_deadline_at - datetime.now(timezone.utc)).total_seconds(), 0
-        )
         with guard_attempt(
             self._temp_root, prefix=f"export-{claim.attempt_id}-", deadline=deadline
         ) as guarded:
@@ -257,7 +255,7 @@ class ExportSupervisor:
                 refusal = "child_start_failed"
             else:
                 guarded.register(handle)
-                report, refusal = self._gate_and_monitor(process, handle, claim)
+                report, refusal = self._gate_and_monitor(process, handle, claim, guarded.deadline)
         finally:
             exited = self._terminate_tree(process, handle)
             if handle is not None:
@@ -317,7 +315,7 @@ class ExportSupervisor:
         return RENDERED
 
     def _gate_and_monitor(
-        self, process: subprocess.Popen, handle: ChildHandle, claim: ExportClaim
+        self, process: subprocess.Popen, handle: ChildHandle, claim: ExportClaim, deadline: float
     ) -> tuple[dict | None, str | None]:
         with Session(self._engine) as db:
             recorded = record_child_identity(
@@ -327,13 +325,15 @@ class ExportSupervisor:
                 return None, attempt_refused(db, claim) or "lease_expired"
         process.stdin.write("GO\n")
         process.stdin.flush()
-        return self._monitor(process, handle, claim)
+        return self._monitor(process, handle, claim, deadline)
 
     def _monitor(
-        self, process: subprocess.Popen, handle: ChildHandle, claim: ExportClaim
+        self,
+        process: subprocess.Popen,
+        handle: ChildHandle,
+        claim: ExportClaim,
+        deadline: float,
     ) -> tuple[dict | None, str | None]:
-        now = datetime.now(timezone.utc)
-        deadline = monotonic() + max((claim.wall_deadline_at - now).total_seconds(), 0)
         next_heartbeat = monotonic() + self.heartbeat_seconds
 
         def control() -> str | None:

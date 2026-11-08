@@ -7,19 +7,21 @@ import os
 import signal
 import sys
 import threading
-from datetime import datetime, timezone
+from time import monotonic
 
 from app.workers.address_space import cap_address_space
 from app.workers.process_identity import process_start_ticks
 
 
-def await_go(wall_deadline_at: datetime, work_address_space_bytes: int) -> threading.Event | None:
+def await_go(
+    wall_deadline_monotonic: float, work_address_space_bytes: int
+) -> threading.Event | None:
     """Cap the child, arm its deadline, report its identity and wait for ``GO``.
 
     Returns the event SIGTERM sets, or None when the deadline has already passed or the
     supervisor sent anything but ``GO``.
     """
-    remaining = (wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
+    remaining = wall_deadline_monotonic - monotonic()
     if remaining <= 0:
         return None
     # The cap is applied here, not inside the work, so scripted work cannot run without it.

@@ -2,12 +2,14 @@
 
 import hashlib
 import os
-from datetime import datetime
+from datetime import datetime, timedelta
 from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 from sqlalchemy import text
 
+from app.core import clock
+from app.workers import export_supervisor
 from app.workers.export_control import (
     ExportClaim,
     attach_output,
@@ -54,9 +56,6 @@ def _lapse_lease(db, attempt_id: UUID) -> datetime:
 
 def await_database_clock(db, moment: datetime) -> None:
     """Return once the database clock has passed `moment`."""
-    # `claimed_at` is stamped from the application clock, the schema keeps the lease after
-    # it, and every expiry reads `clock_timestamp()`: while the server's clock runs behind
-    # the host's, no writable lease is in its past and the attempt still counts as live.
     deadline = monotonic() + 30.0
     while not db.scalar(text("SELECT clock_timestamp() > :moment"), {"moment": moment}):
         if monotonic() > deadline:
@@ -73,3 +72,15 @@ def _attach(db, claim, manifest, content=b"%PDF-1.7 bytes") -> UUID:
         sha256=hashlib.sha256(content).hexdigest(),
         digests={"profile": PROFILE},
     )
+
+
+def skew_host_clock(monkeypatch, skew: timedelta) -> None:
+    """Move this host's wall clock by `skew` for `utc_now` and the export supervisor."""
+
+    class Skewed(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.now(tz) + skew
+
+    monkeypatch.setattr(clock, "datetime", Skewed)
+    monkeypatch.setattr(export_supervisor, "datetime", Skewed, raising=False)
