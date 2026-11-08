@@ -169,3 +169,16 @@ Decided 2026-11-07 for #1820. `reversed_by_action_id` keeps `SET NULL`, but a re
 action must name its reverser at commit (`docs/contracts/measurement-rw.md`, "Reverser
 pair amendment"). Deleting a reversal while the action it reversed remains is refused;
 deleting a workspace's actions together still commits.
+
+## Membership in an inactive workspace (2026-11-08)
+
+Decided 2026-11-08 for #1938, as arch spec #1372 (T6) proposed. Corpus replacement
+archives a workspace (`db/corpus/replace.py`), and a grant could still add or reactivate
+a member there. A membership is active only in an `active` workspace. A platform admin's
+grant, re-role or reactivation in an archived or quarantined workspace answers
+`404 workspace_not_found` and writes nothing, and access-request approval skips an
+example workspace that is not active, as it skips a missing one.
+`fermplot_guard_membership_workspace_status` refuses, under a share lock on the
+workspace row, any write that leaves a membership active in a workspace that is not
+active. Deactivating a membership stays allowed in every workspace, and archiving a
+workspace does not check its memberships.

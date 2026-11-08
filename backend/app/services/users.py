@@ -363,11 +363,12 @@ def assign_membership(
     """Grant, re-role or reactivate one workspace membership; return whether anything changed.
 
     Raises:
-        WorkspaceNotFoundError: If no workspace has that ID.
+        WorkspaceNotFoundError: If no active workspace has that ID.
         UnknownRoleError: If the role name has no vocabulary row.
     """
-    if db.get(Workspace, workspace_id) is None:
-        raise WorkspaceNotFoundError(f"No workspace {workspace_id}")
+    workspace = db.get(Workspace, workspace_id)
+    if workspace is None or workspace.status != "active":
+        raise WorkspaceNotFoundError(f"No active workspace {workspace_id}")
     role = _role_by_name(db, role_name)
 
     membership = (
@@ -406,7 +407,7 @@ def assign_recorded_membership(
     """Assign one membership and stage its strict audit row when anything changed.
 
     Raises:
-        WorkspaceNotFoundError: If no workspace has that ID.
+        WorkspaceNotFoundError: If no active workspace has that ID.
         UnknownRoleError: If the role name has no vocabulary row.
     """
     if not assign_membership(db, user, workspace_id=workspace_id, role_name=role_name):

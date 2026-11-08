@@ -399,6 +399,7 @@ def test_real_membership_query_hides_inactive_and_archived_workspaces(
     assert inactive_error.value.status_code == 404
 
     membership.is_active = True
+    db.commit()
     workspace = db.get(Workspace, DEVELOPMENT_SANDBOX_ID)
     assert workspace is not None
     for unavailable_status in ("archived", "quarantined"):

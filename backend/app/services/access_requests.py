@@ -286,7 +286,11 @@ def approve_access_request(
     demo_workspace: Workspace | None = None
     if grant_demo_workspace:
         demo_slug = demo_workspace_slug()
-        demo_workspace = db.query(Workspace).filter(Workspace.slug == demo_slug).first()
+        demo_workspace = (
+            db.query(Workspace)
+            .filter(Workspace.slug == demo_slug, Workspace.status == ACTIVE_STATUS)
+            .first()
+        )
         if demo_workspace is not None:
             db.add(
                 WorkspaceMembership(
@@ -297,7 +301,7 @@ def approve_access_request(
                 )
             )
         else:
-            logger.info("No %s workspace to admit %s to", demo_slug, user.id)
+            logger.info("No active %s workspace to admit %s to", demo_slug, user.id)
 
     if platform_role is not None:
         db.add(UserRole(user_id=user.id, role_id=platform_role.id))
