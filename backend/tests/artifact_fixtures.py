@@ -3,6 +3,7 @@
 import hashlib
 from datetime import datetime, timedelta, timezone
 from threading import Event
+from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
@@ -26,10 +27,10 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.workers.artifact_child import run_attempt as run_materialization
 from app.workers.process_identity import HostIdentity
-from app.workers.response_child import run_attempt
 from app.workers.response_control import claim_next_attempt
-from tests.response_fixtures import _plan, _spec
+from tests.response_fixtures import IN_PROCESS_WALL_SECONDS, _plan, _spec, run_claimed
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
@@ -170,13 +171,7 @@ def run_all_attempts(engine, tmp_path) -> int:
             )
         if claimed is None:
             return published
-        outcome = run_attempt(
-            claimed,
-            database_url=str(engine.url.render_as_string(hide_password=False)),
-            storage_root=tmp_path,
-            max_retained_bytes=8 * 1024**2,
-            stop=Event(),
-        )
+        outcome = run_claimed(claimed, database_url=_database_url(engine), storage_root=tmp_path)
         assert outcome["outcome"] == "published", outcome
         published += 1
 
@@ -387,6 +382,14 @@ def _archive_artifact(study, artifact_id):
 
 def _database_url(engine):
     return engine.url.render_as_string(hide_password=False)
+
+
+def materialize(claim, engine, stop=None) -> dict:
+    """Run one claimed materialization in this process, as its child would."""
+    return run_materialization(
+        claim, database_url=_database_url(engine), stop=stop or Event(),
+        wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+    )
 
 
 def _async_refresh(study, artifact_id, *, key=None):

@@ -24,6 +24,7 @@ from tests.response_fixtures import (
     _recompute,
     _spec,
     _versions,
+    run_claimed,
 )
 from tests.response_fixtures import (
     responses as responses,
@@ -36,14 +37,11 @@ pytestmark = pytest.mark.integration
 def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     responses, guarded_database, tmp_path, monkeypatch, expire_before_final_fence
 ):
-    from threading import Event
-
     from app.models.domain import (
         AnalysisResult,
         AnalysisRun,
         ExperimentResponseResult,
     )
-    from app.workers.response_child import run_attempt
     from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
     client, engine, actor, catalogue = responses
@@ -100,12 +98,8 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
             original_credential_check(db, actor)
 
         monkeypatch.setattr(response_control, "assert_deferred_credential_current", cross_deadline)
-    outcome = run_attempt(
-        claimed,
-        database_url=guarded_database.database_url,
-        storage_root=tmp_path,
-        max_retained_bytes=8 * 1024**2,
-        stop=Event(),
+    outcome = run_claimed(
+        claimed, database_url=guarded_database.database_url, storage_root=tmp_path
     )
     if expire_before_final_fence:
         assert outcome == {
@@ -171,11 +165,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     published = client.get(f"/api/analysis-runs/{execution_id}")
     assert published.status_code == 200, published.text
     assert published.json()["results"][0]["warnings"] == []
-    again = run_attempt(
-        claimed,
-        database_url=guarded_database.database_url,
-        storage_root=tmp_path,
-        max_retained_bytes=8 * 1024**2,
-        stop=Event(),
+    again = run_claimed(
+        claimed, database_url=guarded_database.database_url, storage_root=tmp_path
     )
     assert again == {"outcome": "failed", "code": "cancelled", "transient": False}

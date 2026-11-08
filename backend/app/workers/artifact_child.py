@@ -17,7 +17,7 @@ import sys
 import threading
 from collections.abc import Callable
 from dataclasses import asdict
-from datetime import datetime, timezone
+from datetime import datetime
 from time import monotonic
 from uuid import UUID
 
@@ -53,21 +53,25 @@ def _failure(code: str) -> dict:
     return {"outcome": "failed", "code": code, "transient": code in TRANSIENT_FAILURES}
 
 
-def run_attempt(claim: ArtifactClaim, *, database_url: str, stop: threading.Event) -> dict:
+def run_attempt(
+    claim: ArtifactClaim,
+    *,
+    database_url: str,
+    stop: threading.Event,
+    wall_deadline_monotonic: float,
+) -> dict:
     """Prepare and publish one claimed materialization, or report one closed failure.
 
     Preparation reads a fresh scientific snapshot with no write transaction open, and the
     credential is authorized both before that work and again inside the publication
     transaction.
     """
-    now = datetime.now(timezone.utc)
-    remaining = (claim.wall_deadline_at - now).total_seconds()
-    if remaining <= 0:
+    if monotonic() >= wall_deadline_monotonic:
         return _failure("deadline_exceeded")
     control = control_engine(database_url, f"fermplot-artifact-control:{claim.attempt_id}")
     science = control_engine(database_url, f"fermplot-artifact:{claim.attempt_id}")
     guard = ArtifactAttemptGuard(
-        control, claim, stop=stop, wall_deadline_monotonic=monotonic() + remaining
+        control, claim, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
     )
     try:
         with Session(control) as db:
@@ -114,10 +118,13 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     )
     descriptor = json.loads(sys.stdin.readline())
     claim = ArtifactClaim(**_decoded(descriptor["claim"]))
-    stop = await_go(claim.wall_deadline_at, int(descriptor["work_address_space_bytes"]))
+    deadline = float(descriptor["wall_deadline_monotonic"])
+    stop = await_go(deadline, int(descriptor["work_address_space_bytes"]))
     if stop is None:
         return EXIT_BEFORE_GO
-    outcome = run(claim, database_url=os.environ["DATABASE_URL"], stop=stop)
+    outcome = run(
+        claim, database_url=os.environ["DATABASE_URL"], stop=stop, wall_deadline_monotonic=deadline
+    )
     sys.stdout.write(json.dumps(outcome) + "\n")
     sys.stdout.flush()
     return 0
