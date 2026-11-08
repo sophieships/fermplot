@@ -27,7 +27,7 @@ from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import database_clock, skewed_application_clock
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 _finalize = partial(finalize_attempt, actor_name="artifact-test-supervisor")
 

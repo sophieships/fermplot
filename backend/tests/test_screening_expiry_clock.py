@@ -14,7 +14,7 @@ from tests.response_fixtures import database_clock
 from tests.screening_fixtures import _commit, single_well_preview
 from tests.screening_fixtures import screening as screening
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 class _LaggingDatetime(datetime):

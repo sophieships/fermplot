@@ -18,7 +18,7 @@ from app.services.scientific_admission import (
 )
 from tests.preview_fixtures import _age_admissions
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 LAG = timedelta(hours=1)
 

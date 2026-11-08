@@ -18,7 +18,7 @@ from tests.test_ingestion_worker_lease import (
     _write_timeseries,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 SKEW = timedelta(hours=1)
 

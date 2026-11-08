@@ -31,7 +31,7 @@ from tests.export_control_fixtures import (
 from tests.report_export_fixtures import exports as exports
 from tests.report_export_fixtures import register_worker as register_fresh_worker
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 AHEAD = timedelta(hours=1)
 BEHIND = -timedelta(hours=1)
