@@ -248,8 +248,10 @@ describe('CurationPanel', () => {
     );
     await choose(user, 'Action', 'Deviation note');
     await selectEarlyOd(user);
-    await user.type(screen.getByLabelText('Note'), 'Fed-batch deviation observed');
-    await user.type(screen.getByLabelText('Reason'), 'Deviation review');
+    await user.click(screen.getByLabelText('Note'));
+    await user.paste('Fed-batch deviation observed');
+    await user.click(screen.getByLabelText('Reason'));
+    await user.paste('Deviation review');
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.addDeviationNote).toHaveBeenCalledWith(

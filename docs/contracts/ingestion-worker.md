@@ -930,3 +930,12 @@ Decided for #1916. This extends "Pipeline start and completion times on the data
 clock amendment (2026-11-08)" to the remap handler. A failed metric remap or remap
 reversal writes its job's `started_at` and `completed_at`, and the job snapshot its failed
 curation action records, from the database clock through the remap handler's session.
+
+## Upload status reads give up after ten failures (2026-11-08)
+
+Decided for #1923. This extends "Durable list polling and job statistics amendment
+(2026-09-05)" to the upload page's per-job poll and the Recent uploads and Data Library
+list poll. After ten failed status reads in a row each stops automatic checks, including
+on focus, visibility and reconnect, as 401, 403 and 404 do, and keeps the warning and the
+last known progress. A manual retry resets the count and reads at once; it is disabled
+while a read runs.

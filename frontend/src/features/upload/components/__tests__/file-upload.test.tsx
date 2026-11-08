@@ -385,4 +385,31 @@ describe('FileUpload durable ingestion progress', () => {
     });
     expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
   });
+
+  it('stops after ten failed reads until a retry, which is disabled while it reads', async () => {
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+    ingestionMocks.get.mockRejectedValue(new APIError(503, 'Unavailable'));
+    await submitUpload();
+    await act(async () => vi.advanceTimersByTimeAsync(600000));
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
+    await act(async () => {
+      window.dispatchEvent(new Event('focus'));
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(3600000);
+    });
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
+    expect(screen.getByText(/^Status checks are unavailable\. Any displayed progress/))
+      .toBeInTheDocument();
+
+    let finishRead: (value: ReturnType<typeof job>) => void = () => undefined;
+    ingestionMocks.get.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Retry status' }));
+    });
+    expect(ingestionMocks.get).toHaveBeenCalledTimes(11);
+    expect(screen.getByRole('button', { name: 'Checking status…' })).toBeDisabled();
+    await act(async () => finishRead(job('completed')));
+    expect(screen.getByText('Ingestion complete')).toBeInTheDocument();
+    vi.mocked(Math.random).mockRestore();
+  });
 });

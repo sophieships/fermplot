@@ -51,13 +51,13 @@ function RecentUploads({
   refreshKey: number;
   suppressUnavailable: boolean;
 }): React.ReactElement {
-  const { data, isPending, isError, error, refetch, isFetching } = useIngestionJobs({
+  const { data, isPending, isError, error, retry, isFetching } = useIngestionJobs({
     limit: RECENT_UPLOAD_COUNT,
     refreshKey,
   });
   const warning =
     isError && !suppressUnavailable ? (
-      <StatusUnavailable error={error} retry={() => void refetch()} fetching={isFetching} />
+      <StatusUnavailable error={error} retry={retry} fetching={isFetching} />
     ) : null;
   if (isPending) return <Skeleton className="h-24 w-full" />;
   if (!data && isError) return <>{warning}</>;

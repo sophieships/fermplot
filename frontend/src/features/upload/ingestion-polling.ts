@@ -9,9 +9,9 @@ export function pollingFailureMessage(error: unknown): string {
     if (error.status === 403)
       return 'You cannot read this status. Check your workspace access, then retry.';
     if (error.status === 404) return 'This status is no longer available in this workspace.';
-    if (error.status === 429) return 'Too many status requests. Checks will resume more slowly.';
+    if (error.status === 429) return 'Too many status requests.';
   }
-  return 'Status checks are temporarily unavailable. We will retry automatically.';
+  return 'Status checks are unavailable.';
 }
 
 export function pollingFailureDelay(failures: number): number {
@@ -19,7 +19,7 @@ export function pollingFailureDelay(failures: number): number {
   return Math.round(ceiling * (0.8 + Math.random() * 0.2));
 }
 
-const MAX_FAILED_STATUS_READS = 10;
+export const MAX_FAILED_STATUS_READS = 10;
 
 /** Query retry options that give up on a status read after ten failures in a row. */
 export function boundedStatusRetry(retryable: (error: unknown) => boolean) {

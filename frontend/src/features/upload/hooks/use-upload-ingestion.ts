@@ -13,7 +13,11 @@ import type {
   BoundUploadDestination,
   UploadDestinationAccepted,
 } from '@/lib/validation/upload-destination.schema';
-import { pollingFailureDelay, TERMINAL_JOB_STATUSES } from '../ingestion-polling';
+import {
+  MAX_FAILED_STATUS_READS,
+  pollingFailureDelay,
+  TERMINAL_JOB_STATUSES,
+} from '../ingestion-polling';
 
 export interface DestinationPlace {
   studyName: string;
@@ -57,6 +61,7 @@ export function useUploadIngestion({
   const [boundDestination, setBoundDestination] = useState<BoundUploadDestination | null>(null);
   const [backendResponse, setBackendResponse] = useState<UploadCompletion | null>(null);
   const [pollError, setPollError] = useState<unknown>(null);
+  const [isPolling, setIsPolling] = useState(false);
   const pollNowRef = useRef<() => void>(() => {});
   const ingestion = useIngestionCommand();
   const acceptedScope = useRef(scopeKey);
@@ -106,6 +111,7 @@ export function useUploadIngestion({
     const poll = async () => {
       if (requestInFlight || stopped || controller.signal.aborted) return;
       requestInFlight = true;
+      setIsPolling(true);
       try {
         const job = await ingestionsAPI.get(acceptedUpload.job_id, {
           signal: controller.signal,
@@ -143,10 +149,12 @@ export function useUploadIngestion({
       } catch (error: unknown) {
         if (controller.signal.aborted) return;
         setPollError(error);
-        paused = isAccessRefusal(error);
-        delay = pollingFailureDelay(++failures);
+        failures += 1;
+        paused = isAccessRefusal(error) || failures >= MAX_FAILED_STATUS_READS;
+        delay = pollingFailureDelay(failures);
       } finally {
         requestInFlight = false;
+        setIsPolling(false);
       }
       schedule();
     };
@@ -231,6 +239,6 @@ export function useUploadIngestion({
     isBoundOutcome,
     isUnreportedOutcome,
     isProcessing,
-    pollNow: () => pollNowRef.current(),
+    statusRead: { error: pollError, retry: () => pollNowRef.current(), fetching: isPolling },
   };
 }
