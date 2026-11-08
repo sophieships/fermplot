@@ -1,5 +1,6 @@
 """Run status moves: the declared compare-and-set, its fences and the publication audit row."""
 
+from collections.abc import Mapping
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, exists, or_, select
@@ -49,9 +50,18 @@ def move_run_status(
 
 
 def publish_run_status(
-    db: Session, run: Run, ctx: AuditContext, *, source: str, target: str
+    db: Session,
+    run: Run,
+    ctx: AuditContext,
+    *,
+    source: str,
+    target: str,
+    alongside: Mapping[str, tuple[object, object]] | None = None,
 ) -> bool:
     """Make a publication's move only if the run is still in ``source``, with its audit row.
+
+    ``alongside`` names the other run fields the caller changes only when the move
+    applies, each as its value before and after, so the same audit row records them.
 
     Returns:
         Whether the run moved.
@@ -67,8 +77,8 @@ def publish_run_status(
         action=AuditAction.UPDATE,
         target_type=TargetType.RUN,
         target_id=str(run.id),
-        before=moved.before,
-        after=moved.after,
+        before={**moved.before, **{name: pair[0] for name, pair in (alongside or {}).items()}},
+        after={**moved.after, **{name: pair[1] for name, pair in (alongside or {}).items()}},
         workspace_id=run.workspace_id,
         strict=True,
     )

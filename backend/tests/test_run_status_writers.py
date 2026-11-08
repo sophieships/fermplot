@@ -19,6 +19,7 @@ from tests.unit_resolution_support import (
 pytestmark = pytest.mark.integration
 
 GOOD_CSV = "Time (h),Glucose (g/L),OD 600\n0,13.0,0.10\n2,15.0,0.25\n"
+LATER_CSV = "Time (h),Glucose (g/L),OD 600\n0,12.0,0.12\n2,14.0,0.30\n"
 UNMATCHED_CSV = "Time (h),Mystery probe\n0,1.0\n2,2.0\n"
 
 
@@ -53,6 +54,22 @@ def _status_moves(run_id: str) -> list[tuple[str, str]]:
         for row in rows
         if row.before_json is not None
         and row.before_json.get("status") != (row.after_json or {}).get("status")
+    ]
+
+
+def _demotion(run_id: str) -> tuple[bool, list[tuple[bool, bool]]]:
+    with SessionLocal() as db:
+        flag = bool((db.get(Run, UUID(run_id)).run_metadata or {}).get("ingestion_incomplete"))
+        rows = (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "run", AuditLog.target_id == run_id)
+            .order_by(AuditLog.id)
+            .all()
+        )
+    return flag, [
+        (row.before_json["ingestion_incomplete"], row.after_json["ingestion_incomplete"])
+        for row in rows
+        if "ingestion_incomplete" in (row.before_json or {})
     ]
 
 
@@ -110,10 +127,56 @@ def test_an_empty_ingestion_demotes_and_a_rerun_restores_each_with_one_audit_row
     ingest(client, api_key, "unmatched.csv", UNMATCHED_CSV, run_id)
     assert _status(run_id) == "draft"
     assert _status_moves(run_id) == [("completed", "draft")]
+    assert _demotion(run_id) == (True, [(False, True)])
 
     ingest(client, api_key, "good.csv", GOOD_CSV, run_id)
     assert _status(run_id) == "completed"
     assert _status_moves(run_id) == [("completed", "draft"), ("draft", "completed")]
+    assert _demotion(run_id) == (False, [(False, True), (True, False)])
+
+
+def _demote_then_archive_during_rerun(client, api_key, monkeypatch, name: str) -> str:
+    run_id = create_run(name)
+    ingest(client, api_key, "unmatched.csv", UNMATCHED_CSV, run_id)
+    with monkeypatch.context() as patched:
+        _archive_before(patched, "_publish_run_time_axis", run_id)
+        ingest(client, api_key, "good.csv", GOOD_CSV, run_id)
+    return run_id
+
+
+def _patch_status(client, api_key: str, run_id: str, status: str) -> None:
+    response = client.patch(
+        f"/api/runs/{run_id}", json={"status": status}, headers=keyed({"X-Api-Key": api_key})
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_a_run_archived_before_its_rerun_keeps_its_demotion_until_a_rerun_restores_it(
+    api_key, client, monkeypatch
+):
+    run_id = _demote_then_archive_during_rerun(client, api_key, monkeypatch, "via draft")
+    assert _status(run_id) == "archived"
+    assert _demotion(run_id) == (True, [(False, True)])
+
+    _patch_status(client, api_key, run_id, "draft")
+    ingest(client, api_key, "later.csv", LATER_CSV, run_id)
+
+    assert _status(run_id) == "completed"
+    assert _demotion(run_id) == (False, [(False, True), (True, False)])
+
+
+def test_a_rerun_clears_the_demotion_of_a_run_already_restored_as_completed(
+    api_key, client, monkeypatch
+):
+    run_id = _demote_then_archive_during_rerun(client, api_key, monkeypatch, "via completed")
+    _patch_status(client, api_key, run_id, "completed")
+    assert _demotion(run_id) == (True, [(False, True)])
+
+    ingest(client, api_key, "later.csv", LATER_CSV, run_id)
+
+    assert _status(run_id) == "completed"
+    assert _demotion(run_id) == (False, [(False, True), (True, False)])
+    assert _status_moves(run_id) == [("completed", "draft"), ("archived", "completed")]
 
 
 def test_an_empty_ingestion_leaves_a_run_with_curated_data_completed(api_key, client):
