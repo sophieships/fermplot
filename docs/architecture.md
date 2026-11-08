@@ -314,6 +314,17 @@ of those codes; a CHECK on each table enforces it.
 
 Decisions: ADR-0010 and `docs/contracts/scientific-response-jobs.md`.
 
+## Every waiting state has an owner, and the report finds the ones without
+
+Contained attempts, sessions and delegated credentials have no move table. Each is one
+SQL predicate on the database clock that every reader uses (`services/attempt_state.py`,
+`session_live`, `delegated_credential_live`). An attempt holds its slot until its child's
+exit is proven, and what it held is released after, in its own transaction.
+`make stuck-states` lists, in one read-only transaction, the rows of each machine in
+`db/stuck_states.py` that are past their deadline or whose owner is absent.
+
+Decisions: ADR-0010 and `docs/ops/stuck-states.md`.
+
 ## Loaders are writers
 
 A bulk load of synthetic or historical data goes through the same handlers as a user's
