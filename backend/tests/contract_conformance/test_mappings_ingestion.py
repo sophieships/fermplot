@@ -44,7 +44,6 @@ def ingestion_study(series_study, authed_client, monkeypatch, tmp_path, write_cs
         study.run_id = source.run_id
         study.data_source_id = source.id
         study.mapping_id = mapping.id
-        study.file_id = source.uploaded_file_id
         study.job_id = job.id
         study.metric_id = mapping.measurement_type_id
     assert str(study.job_id) == payload["job_id"]
@@ -91,7 +90,6 @@ def test_mappings_ingestion(operation, ingestion_study, authed_client, ids):
 MISSING_OPERATIONS = [op for op in OPERATIONS if op.path_parameters]
 MISSING_ISSUES = {
     'GET /api/data-sources/{data_source_id}/metric-mappings': 1648,
-    'GET /api/data/{file_id}': 1640,
     'POST /api/ingestions/{data_source_id}/reprocess': 1649,
     'GET /api/ingestions/{job_id}': 1642,
     'POST /api/metric-mappings/{mapping_id}/confirm': 1650,
@@ -113,7 +111,7 @@ def _known(identifiers):
         )
 
     def quality_filter(case, response):
-        if case.operation.path not in {"/api/data/normalized", "/api/data/{file_id}"}:
+        if case.operation.path != "/api/data/normalized":
             return False
         detail = response.json().get("detail") if response.status_code == 422 else None
         return isinstance(detail, str) and (
@@ -166,18 +164,11 @@ def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: quality refusal detail is a string; #1639")
-@pytest.mark.parametrize("operation", [registered(schema[path]["get"]) for path in (
-    "/api/data/normalized", "/api/data/{file_id}",
-)])
-def test_pin_quality_filter(operation, ingestion_study, authed_client):
+def test_pin_quality_filter(ingestion_study, authed_client):
     study = ingestion_study
-    query = {"quality": ""}
-    kwargs = {}
-    if operation.path_parameters:
-        kwargs["path_parameters"] = {"file_id": str(study.file_id)}
-    else:
-        query["run_id"] = str(study.run_id)
-    check_case(operation.Case(query=query, headers=authorized_headers(study.actor), **kwargs), authed_client(study))
+    operation = schema["/api/data/normalized"]["get"]
+    query = {"quality": "", "run_id": str(study.run_id)}
+    check_case(operation.Case(query=query, headers=authorized_headers(study.actor)), authed_client(study))
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance body-schema: mapping identity refusal detail is an object; #1646")

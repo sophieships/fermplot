@@ -969,3 +969,12 @@ cell that is not a number, and a blank optional cell is still absent; the refusa
 context names the `row`, `field`, `value` and `reason` (`missing`, `non_finite` or
 `not_numeric`). The ambr250 adapter keeps the value grammar of
 `source-interpretation.md` and shares only its decimal grammar.
+
+## File data read removed (2026-11-08)
+
+Decided for #1345 and #1347. `GET /data/{file_id}` is deleted. It returned bad-quality
+rows by default and merged separate acquisitions of one metric into one variable, and no
+frontend, MCP or delegated caller read it; `GET /runs/{run_id}/data` is the run-data read.
+The rule of "The upload status rule" that a recorded cause is built from the code and
+never from the exception stands: a duplicate upload of a failed file returns that cause as
+a warning, and `GET /ingestions/{job_id}` returns the job's.

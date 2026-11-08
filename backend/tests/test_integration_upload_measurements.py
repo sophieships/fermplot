@@ -317,8 +317,6 @@ def test_upload_pipeline_failure_preserves_durable_file(
         assert uploaded_file.upload_metadata["ingestion_error_code"] == (
             "ingestion_worker_failed"
         )
-        # `GET /data/{file_id}` returns this metadata whole, so the cause is built
-        # from the failure code and never from the exception text.
         ingestion_error = uploaded_file.upload_metadata["ingestion_error"]
         assert ingestion_error == (
             "Ingestion could not be completed. Retry later or contact an administrator."

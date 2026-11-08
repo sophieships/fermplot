@@ -32,7 +32,7 @@ def test_a_golden_fixture_change_runs_the_frontend_tests_that_read_it(tmp_path, 
     _, _, frontend_tests, _ = test_changed.gate_plan([GOLDEN + "page.html", "frontend/src/lib/units.ts"], {}, graph)
     assert frontend_tests == ["frontend/src/lib/__tests__/html.test.ts", "frontend/src/lib/__tests__/units.test.ts"]
 
-    lanes, _, frontend_tests, _ = test_changed.gate_plan([GOLDEN + "series-data.json"], {}, graph)
+    lanes, _, frontend_tests, _ = test_changed.gate_plan([GOLDEN + "run-export/run.json"], {}, graph)
     assert frontend_tests == []
     assert "test-frontend" not in lanes
 

@@ -21,7 +21,6 @@ from tests.db_doubles import FakeQuery
 
 RUN_ID = "00000000-0000-4000-8000-000000000001"
 PATHS = [
-    f"/api/data/{RUN_ID}",
     "/api/runs",
     f"/api/runs/{RUN_ID}",
     f"/api/runs/{RUN_ID}/data?series_representation=acquisition-v1",

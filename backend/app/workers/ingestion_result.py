@@ -21,8 +21,6 @@ def complete_ingestion_artifacts(
     """Publish completed upload metadata and promote a draft run."""
     if uploaded_file is not None:
         uploaded_file.status = "completed"
-        # A transient failure records its cause on an upload it leaves in
-        # `processing`, and `GET /data/{file_id}` returns this metadata whole.
         existing_metadata.pop("ingestion_error", None)
         existing_metadata.pop("ingestion_error_code", None)
         uploaded_file.upload_metadata = {
