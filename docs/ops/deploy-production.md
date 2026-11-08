@@ -270,6 +270,8 @@ rsync -av --relative \
   ./docker/nginx/nginx.conf.template \
   ./docker/nginx/entrypoint.sh \
   ./scripts/ops/pg-backup-to-s3.sh \
+  ./scripts/ops/stuck-states-to-cloudwatch.sh \
+  ./scripts/ops/stuck_states_metrics.py \
   ./scripts/ops/deploy.sh \
   fermplot-alpha:/srv/fermplot/deploy/
 ```
@@ -791,7 +793,8 @@ allows this, so the role needs no IAM change. The us-east-1 alarm
 `fermplot-backup-missed` goes to `ALARM` after 26 hours with no heartbeat and notifies
 the SNS topic `fermplot-ses-events`, which mails `sophie@fermplot.com` (see (m)). CloudWatch
 alarms notify only a topic in their own region, which is why the heartbeat goes to
-us-east-1. The topic's policy admitted only SES, so it also names this alarm. Run the
+us-east-1. The topic's policy admitted only SES, so it also names this alarm and the
+[stuck-state](stuck-states.md#schedule-and-alarms) alarms. Run the
 script once first: with no heartbeat at all the alarm fires within the hour. Create or
 update both from the Mac; rerunning replaces them:
 
@@ -800,7 +803,7 @@ aws sns set-topic-attributes --region us-east-1 \
   --topic-arn arn:aws:sns:us-east-1:695259538164:fermplot-ses-events --attribute-name Policy \
   --attribute-value '{"Version":"2012-10-17","Statement":[
     {"Sid":"AllowSESPublish","Effect":"Allow","Principal":{"Service":"ses.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"StringEquals":{"AWS:SourceAccount":"695259538164"}}},
-    {"Sid":"AllowBackupAlarm","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":"arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-backup-missed"}}}]}'
+    {"Sid":"AllowAlarms","Effect":"Allow","Principal":{"Service":"cloudwatch.amazonaws.com"},"Action":"sns:Publish","Resource":"arn:aws:sns:us-east-1:695259538164:fermplot-ses-events","Condition":{"ArnEquals":{"AWS:SourceArn":["arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-backup-missed","arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-stuck-states","arn:aws:cloudwatch:us-east-1:695259538164:alarm:fermplot-stuck-states-missed"]}}}]}'
 aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-backup-missed \
   --alarm-description "No verified alpha backup in 26 hours (scripts/ops/pg-backup-to-s3.sh)" \
   --namespace fermplot/capacity --metric-name backup_succeeded --dimensions Name=Prefix,Value=alpha \

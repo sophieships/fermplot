@@ -60,3 +60,69 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   it. The response runtime is not running its watchdog.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
+
+## Schedule and alarms
+
+`scripts/ops/stuck-states-to-cloudwatch.sh` runs the report inside `response-runtime`,
+then publishes to `fermplot/capacity` in us-east-1, dimensioned by `InstanceId`:
+`stuck_rows` per machine (with a `Machine` dimension), `stuck_rows` total (no `Machine`
+dimension) and the heartbeat `stuck_states_reported` = 1, even when every count is 0. A
+report that exits non-zero or that `scripts/ops/stuck_states_metrics.py` cannot read
+publishes nothing, so a stopped runtime raises the missed alarm, not a zero. It reads the
+instance id from IMDSv2, runs `python3` on the host and logs to
+`/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 for the reason the
+backup alarm is ([Backups and restore](deploy-production.md#i-backups-and-restore)).
+
+Install on the box after syncing `scripts/ops/` ([Sync the deploy directory](deploy-production.md#2-sync-the-deploy-directory)):
+
+```bash
+sudo touch /var/log/fermplot-stuck-states.log && sudo chmod 640 /var/log/fermplot-stuck-states.log
+sudo /srv/fermplot/deploy/scripts/ops/stuck-states-to-cloudwatch.sh     # run once by hand first
+sudo tail -5 /var/log/fermplot-stuck-states.log
+```
+
+Root's crontab (`sudo crontab -e`) carries:
+
+```cron
+7,22,37,52 * * * * FERMPLOT_DEPLOY_DIR=/srv/fermplot/deploy /srv/fermplot/deploy/scripts/ops/stuck-states-to-cloudwatch.sh
+```
+
+From the Mac, run the topic-policy command in
+[Backups and restore](deploy-production.md#i-backups-and-restore) first (it names both
+alarms), then create or replace them:
+
+```bash
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states \
+  --alarm-description "Alpha stuck-state rows for 30 minutes (docs/ops/stuck-states.md)" \
+  --namespace fermplot/capacity --metric-name stuck_rows \
+  --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
+  --statistic Maximum --period 900 --evaluation-periods 2 --datapoints-to-alarm 2 \
+  --threshold 0 --comparison-operator GreaterThanThreshold --treat-missing-data missing \
+  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+aws cloudwatch put-metric-alarm --region us-east-1 --alarm-name fermplot-stuck-states-missed \
+  --alarm-description "No alpha stuck-state report in 1 hour (scripts/ops/stuck-states-to-cloudwatch.sh)" \
+  --namespace fermplot/capacity --metric-name stuck_states_reported \
+  --dimensions Name=InstanceId,Value=i-0529101d9d28d56be \
+  --statistic Sum --period 900 --evaluation-periods 4 --datapoints-to-alarm 4 \
+  --threshold 1 --comparison-operator LessThanThreshold --treat-missing-data breaching \
+  --alarm-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events \
+  --ok-actions arn:aws:sns:us-east-1:695259538164:fermplot-ses-events
+aws cloudwatch describe-alarms --region us-east-1 \
+  --alarm-names fermplot-stuck-states fermplot-stuck-states-missed \
+  --query 'MetricAlarms[].{name:AlarmName,state:StateValue}'
+```
+
+Two periods let a row stuck only across a deploy's restart clear before it alarms. A
+replaced instance has a new id: update both alarms.
+
+When `fermplot-stuck-states` fires, the per-machine `stuck_rows` names the machine. Run
+the report inside the runtime
+([Stranded attempts](response-runtime.md#stranded-attempts)) and follow that machine's
+entry above. It returns to `OK` once a report counts no rows.
+
+When `fermplot-stuck-states-missed` fires, the last `FAILED:` line in
+`/var/log/fermplot-stuck-states.log` says which step stopped: `response-runtime` not
+running or the report failing, a report the parser refused (its reason is on the line
+before), IMDS, or `put-metric-data`. No new lines at all means cron is not running it
+(`sudo crontab -l | grep stuck-states`).
