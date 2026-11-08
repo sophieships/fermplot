@@ -886,3 +886,14 @@ a `monotonic()` stop time. Its wait for the consumer gives up with
 the time left until it. A host whose clock runs ahead of the database no longer cancels a
 live preview or refuses a prepared one, and one running behind no longer waits past the
 database's deadline when no runtime claims the preview.
+
+## One time namespace for a child's deadline (2026-11-08)
+
+Decided under ADR-0010. A `CLOCK_MONOTONIC` instant names the same moment only inside one
+time namespace. Every contained child is a direct subprocess of its supervisor, and no
+supervisor creates a time namespace: the response, materialization and preview children
+share the supervisor's namespaces, and the export supervisor unshares only its user and
+network namespaces. The descriptor carries an instant rather than a remaining duration so
+that a child's startup, which includes its scientific imports, is spent from the
+attempt's budget. A containment change that gives a child its own time namespace must
+hand it the remaining duration instead and count the child's startup separately.
