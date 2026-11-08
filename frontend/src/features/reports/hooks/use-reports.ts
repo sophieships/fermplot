@@ -32,7 +32,7 @@ export function useReport(id: string) {
     retry: false,
   });
 }
-function isTransient(error: unknown): boolean {
+export function isTransient(error: unknown): boolean {
   if (isNetworkError(error) || isTimeoutError(error)) return true;
   return isAPIError(error) && (error.status >= 500 || error.status === 429);
 }

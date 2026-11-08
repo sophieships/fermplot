@@ -11,8 +11,9 @@ import {
 } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
+import { isAPIError } from '@/lib/api/errors';
 import { useReportCommand } from '../hooks/use-report-command';
-import { useOpenReportExport, useReportExport } from '../hooks/use-reports';
+import { isTransient, useOpenReportExport, useReportExport } from '../hooks/use-reports';
 import { reportRefusal } from '../lib/report-refusals';
 
 export function ReportExport({ publicationId, etag }: { publicationId: string; etag: string }) {
@@ -32,8 +33,14 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
     ['technician', 'scientist', 'admin'].includes(principal.active_workspace?.role ?? '') &&
     capabilities.data?.delegated === null;
   const lookupUnresolved = requestedId === null && open.data === undefined;
+  const readRefused =
+    !query.data &&
+    isAPIError(query.error) &&
+    query.error.status < 500 &&
+    !isTransient(query.error);
   const waiting =
     exportId !== null &&
+    !readRefused &&
     (!query.data || OpenReportExportStateSchema.safeParse(query.data.state).success);
   const permitted =
     humanTechnician &&

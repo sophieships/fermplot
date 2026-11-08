@@ -176,11 +176,20 @@ it('keeps polling through transient status errors until the export ends', async 
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(3);
 });
 
-it('keeps the request locked when every status read fails and retries the read', async () => {
+it('stops polling on a client error and lets a new export be requested', async () => {
   vi.mocked(reportExportsAPI.get).mockRejectedValue(new APIError(404, 'Not Found', {}));
   await requestAndPoll();
   expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
   expect(reportExportsAPI.get).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+});
+
+it('keeps the request locked when every status read fails and retries the read', async () => {
+  vi.mocked(reportExportsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable', {}));
+  await requestAndPoll();
+  await advance(200000);
+  expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(10);
   expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
 
   vi.mocked(reportExportsAPI.get).mockResolvedValue(exportRead('failed'));
