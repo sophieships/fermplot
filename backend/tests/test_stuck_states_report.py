@@ -20,7 +20,7 @@ from app.workers import response_control
 from app.workers.process_identity import HostIdentity
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 def _reservation_aged(engine, workspace_id, age):

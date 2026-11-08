@@ -34,7 +34,7 @@ from tests.screening_fixtures import (
     screening as screening,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 LIVE = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026532001, service_instance_id=uuid4())
 HOUR_AGO = timedelta(hours=1)
@@ -90,6 +90,22 @@ def test_a_queued_response_job_nothing_claims_is_listed_once_the_claim_deadline_
     monkeypatch.setitem(stuck_states.CLAIM_DEADLINES, "response", timedelta(0))
     jobs = _stuck(guarded_database.database_url, "response_job")
     assert [(row["job_id"], row["stuck"]) for row in jobs] == [(str(job_id), "owner_absent")]
+
+
+def test_a_claim_older_than_the_claim_deadline_does_not_hide_a_queued_response_job(
+    responses, guarded_database, monkeypatch
+):
+    client, engine, _actor, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=2)
+    claimed = claim_under(engine, LIVE)
+    with Session(engine) as db:
+        waiting = db.scalar(text("SELECT id FROM response_jobs WHERE state = 'queued'"))
+
+    monkeypatch.setitem(stuck_states.CLAIM_DEADLINES, "response", timedelta(0))
+    jobs = _stuck(guarded_database.database_url, "response_job")
+
+    assert waiting != claimed.job_id
+    assert [(row["job_id"], row["stuck"]) for row in jobs] == [(str(waiting), "owner_absent")]
 
 
 def test_a_queued_materialization_request_nothing_claims_is_listed(
