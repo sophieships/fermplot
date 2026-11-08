@@ -1,6 +1,7 @@
 """Durable asynchronous materialization: claims, reauthorization and publication fences."""
 
 from contextlib import contextmanager, suppress
+from functools import partial
 from datetime import datetime, timedelta, timezone
 from threading import Event, Thread
 from time import monotonic
@@ -40,7 +41,7 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.database_synchronization import wait_for_blocked_session
-from tests.export_control_fixtures import _lapse_lease
+from tests.export_control_fixtures import await_database_clock
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
@@ -59,6 +60,7 @@ from tests.response_fixtures import clock_after, runtime_supervisor_settings
 pytestmark = pytest.mark.integration
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
+_finalize = partial(finalize_attempt, actor_name="artifact-test-supervisor")
 
 
 def _claim(engine, **overrides):
@@ -295,7 +297,7 @@ def test_a_transient_failure_requeues_only_once_its_containment_is_proven(series
     assert claim is not None
 
     with Session(series_study.engine) as db:
-        unproven = finalize_attempt(
+        unproven = _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -309,7 +311,7 @@ def test_a_transient_failure_requeues_only_once_its_containment_is_proven(series
     assert _claim(series_study.engine) is None, "an unreleased attempt keeps its request"
 
     with Session(series_study.engine) as db:
-        released = finalize_attempt(
+        released = _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -339,7 +341,7 @@ def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease
         wall_deadline_seconds=settings["wall_deadline_seconds"],
     )) is not None:
         with Session(series_study.engine) as db:
-            states.append(finalize_attempt(
+            states.append(_finalize(
                 db,
                 request_id=claim.request_id,
                 attempt_id=claim.attempt_id,
@@ -368,7 +370,7 @@ def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study)
     request_id = UUID(accepted.json()["result"]["id"])
     first = _claim(series_study.engine)
     with Session(series_study.engine) as db:
-        finalize_attempt(
+        _finalize(
             db,
             request_id=first.request_id,
             attempt_id=first.attempt_id,
@@ -382,7 +384,7 @@ def test_a_superseded_attempt_can_no_longer_transition_its_request(series_study)
     assert second is not None and second.attempt_number == 2
 
     with Session(series_study.engine) as db:
-        late = finalize_attempt(
+        late = _finalize(
             db,
             request_id=first.request_id,
             attempt_id=first.attempt_id,
@@ -543,7 +545,7 @@ def test_a_failed_attempt_leaves_the_request_discoverable_with_its_reason(series
     claim = _claim(series_study.engine)
 
     with Session(series_study.engine) as db:
-        state = finalize_attempt(
+        state = _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -710,7 +712,7 @@ def test_finalising_an_attempt_gives_its_shared_slot_back(series_study):
         admission_id = db.get(ArtifactMaterializationAttempt, claim.attempt_id).admission_id
         assert db.get(ScientificPreparationAdmission, admission_id).finished_at is None
         # Containment is not yet proven, so the slot must stay charged.
-        finalize_attempt(
+        _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -722,7 +724,7 @@ def test_finalising_an_attempt_gives_its_shared_slot_back(series_study):
         db.commit()
         assert db.get(ScientificPreparationAdmission, admission_id).finished_at is None
         assert db.get(ArtifactMaterializationAttempt, claim.attempt_id).released_at is None
-        finalize_attempt(
+        _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -875,7 +877,7 @@ def test_a_supervisor_whose_attempt_was_finished_elsewhere_stops_on_its_next_hea
 ):
     claim = _claimed_refresh(series_study)
     with Session(series_study.engine) as db:
-        finalize_attempt(
+        _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -897,9 +899,11 @@ def test_a_supervisor_whose_attempt_was_finished_elsewhere_stops_on_its_next_hea
 
 
 def test_an_attempt_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
-    claim = _claimed_refresh(series_study)
+    _async_refresh(series_study, _created_artifact(series_study, _timeseries_spec(series_study)))
+    claim = _claim(series_study.engine, lease_seconds=1)
     with Session(series_study.engine) as db:
-        expiry = _lapse_lease(db, claim.attempt_id, table="artifact_materialization_attempts")
+        expiry = db.get_one(ArtifactMaterializationAttempt, claim.attempt_id).lease_expires_at
+        await_database_clock(db, expiry)
 
     assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) == "lease_expired"
     with Session(series_study.engine) as db:
@@ -909,7 +913,7 @@ def test_an_attempt_whose_lease_lapsed_is_refused_and_not_renewed(series_study):
 def test_an_attempt_whose_request_failed_is_a_lost_lease_not_a_cancellation(series_study):
     claim = _claimed_refresh(series_study)
     with Session(series_study.engine) as db:
-        finalize_attempt(
+        _finalize(
             db,
             request_id=claim.request_id,
             attempt_id=claim.attempt_id,
@@ -932,11 +936,11 @@ def test_a_heartbeat_renews_the_lease_from_database_time(series_study, monkeypat
         lambda: datetime(2099, 1, 1, tzinfo=timezone.utc),
     )
 
-    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 60) is None
+    assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) is None
     with Session(series_study.engine) as db:
         remaining = db.scalar(
             select(ArtifactMaterializationAttempt.lease_expires_at - func.clock_timestamp()).where(
                 ArtifactMaterializationAttempt.id == claim.attempt_id
             )
         )
-    assert timedelta(0) < remaining <= timedelta(seconds=60)
+    assert timedelta(0) < remaining <= timedelta(seconds=120)

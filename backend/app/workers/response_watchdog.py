@@ -189,6 +189,7 @@ class ResponseWatchdog:
                 code=reason,
                 exit_confirmed=exited,
                 backend_confirmed=backend_confirmed,
+                actor_name=WATCHDOG_ACTOR,
             )
             db.commit()
         if state is None:

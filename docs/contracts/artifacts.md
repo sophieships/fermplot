@@ -433,3 +433,15 @@ stop signal (a runtime shutdown or a watchdog stop) reports `worker_stopped`, no
 `busy_contention`, and retries within the request's three attempts. A cancellation is
 recorded on the request, and a request with a cancellation becomes `cancelled` whatever
 code its attempt reports, so a signal alone never ends a request as cancelled.
+
+## One live attempt per request and the attempt guard (2026-11-07)
+
+This amends typed asynchronous materialization. Revision `artifact_attempt_20261107_01`
+adds a partial unique index that allows a request at most one unreleased attempt, so a
+replacement attempt can never be inserted beside one whose containment is unproven. The
+attempt guard now enforces the rules the response attempt guard does: an attempt's
+cancellation is recorded once, its lease and heartbeat only move forward, and a finished
+attempt keeps its lease, heartbeat and child identity and accepts no new backend
+registration (clearing one is still allowed). Every move the worker makes on a request
+(to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row naming
+the actor that made it, the state before and after, and the attempt's outcome code.

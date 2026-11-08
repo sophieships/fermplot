@@ -269,6 +269,7 @@ def _finalize_artifact(
     return finalize_artifact_attempt(
         db, request_id=attempt.request_id, attempt_id=attempt.id, token=attempt.token,
         code=SUPERVISOR_LOST, exit_confirmed=True, backend_confirmed=backend,
+        actor_name=RELEASE_ACTOR,
     )
 
 

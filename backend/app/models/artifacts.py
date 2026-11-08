@@ -862,6 +862,12 @@ class ArtifactMaterializationAttempt(Base):
             "workspace_id",
             postgresql_where=text("released_at IS NULL"),
         ),
+        Index(
+            "uq_artifact_attempts_unreleased",
+            "request_id",
+            unique=True,
+            postgresql_where=text("released_at IS NULL"),
+        ),
     )
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
     workspace_id = Column(
