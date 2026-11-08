@@ -23,6 +23,13 @@ DEMO_USER_EMAIL_ENV = "DEMO_USER_EMAIL"
 DEMO_SESSION_HOURS_ENV = "DEMO_SESSION_HOURS"
 DEFAULT_DEMO_SESSION_HOURS = 4
 DEMO_ROLE = "viewer"
+DEMO_WORKSPACE_SLUG = "demo-lab"
+DEMO_WORKSPACE_SLUG_ENV = "DEMO_WORKSPACE_SLUG"
+
+
+def demo_workspace_slug() -> str:
+    """Return the shared example workspace's slug: ``DEMO_WORKSPACE_SLUG`` or ``demo-lab``."""
+    return (os.getenv(DEMO_WORKSPACE_SLUG_ENV) or "").strip() or DEMO_WORKSPACE_SLUG
 
 
 class DemoNotConfiguredError(Exception):

@@ -34,7 +34,7 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from app.core.csv_processor import TIME_HOURS_HEADER
-from app.db.ensure_demo_workspace import demo_workspace_slug
+from app.core.demo_access import demo_workspace_slug
 from app.core.ingestion_status import INGESTION_ACTIVE
 
 DEFAULT_BASE_URL = "https://alpha.fermplot.com"

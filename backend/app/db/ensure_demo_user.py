@@ -15,9 +15,13 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_account_problem
+from app.core.demo_access import (
+    DEMO_ROLE,
+    DEMO_USER_EMAIL_ENV,
+    demo_account_problem,
+    demo_workspace_slug,
+)
 from app.core.emails import normalize_email
-from app.db.ensure_demo_workspace import demo_workspace_slug
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import USER_DEACTIVATED, revoke_ended_credentials

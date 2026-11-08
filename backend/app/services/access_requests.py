@@ -24,7 +24,7 @@ from app.core.tokens import (
     invite_ttl,
     issue_invite_token,
 )
-from app.db.ensure_demo_workspace import demo_workspace_slug
+from app.core.demo_access import demo_workspace_slug
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
     AccessRequest,

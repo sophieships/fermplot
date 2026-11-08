@@ -14,12 +14,11 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.demo_access import demo_workspace_slug
 from app.core.emails import normalize_email
 from app.db.bootstrap_admin import ADMIN_ROLE_NAME, EMAIL_ENV
 from app.models.domain import Role, User, Workspace, WorkspaceMembership
 
-DEMO_WORKSPACE_SLUG = "demo-lab"
-DEMO_WORKSPACE_SLUG_ENV = "DEMO_WORKSPACE_SLUG"
 DEMO_WORKSPACE_NAME = "Demo Lab"
 ACTIVE_STATUS = "active"
 
@@ -37,11 +36,6 @@ class DemoWorkspaceResult:
     user_id: UUID
     email: str
     changes: tuple[str, ...]
-
-
-def demo_workspace_slug() -> str:
-    """Return the shared example workspace's slug: ``DEMO_WORKSPACE_SLUG`` or ``demo-lab``."""
-    return (os.getenv(DEMO_WORKSPACE_SLUG_ENV) or "").strip() or DEMO_WORKSPACE_SLUG
 
 
 def _account_email(raw: str) -> str:
