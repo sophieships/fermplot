@@ -13,7 +13,7 @@ twice"; the answer is spread over the files below and no single one of them stat
       useCommandReplay.begin          hooks/use-command-replay.ts    mints or reuses the key
       runsAPI.update(id, body, key)   lib/api/endpoints/runs.ts      Idempotency-Key header
         apiClient                     lib/api/client.ts              retries only keyed writes
-PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run -> _run_command
+PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run -> run_command
   run_scoped_command                  api/command_routes.py
     _execute_command                  services/command_receipts.py
       pg_advisory_xact_lock           (workspace, principal, operation, key)

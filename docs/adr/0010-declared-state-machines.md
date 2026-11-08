@@ -156,13 +156,27 @@ matches no row, shown in the filter chip that clears it, and never sends it to t
 
 ## Delivered shape (2026-11-07)
 
-This records where the delivery departs from rules 1, 3 and 6.
+This records where the delivery departs from rules 1, 2, 3, 5 and 6, and which machines
+it leaves implicit.
 
 - **Declared machines.** Runs (`core/run_status.py`), ingestion jobs and uploaded files
   (`core/ingestion_status.py`), studies (`core/experiment_status.py`) and response jobs
   (`core/response_job_status.py`) each have a `StateMachine` with a move table, an ORM
-  hook and a guard trigger. `backend/tests/test_status_machines.py` makes every listed
-  and every unlisted move of each against the database.
+  hook and a guard trigger. `guard_state_column` records each machine it guards, and
+  `backend/tests/test_status_machines.py` takes its machines from that record, makes every
+  listed and every unlisted move of each against the database, and checks that the guard
+  trigger itself refused each unlisted one.
+- **Locked writers assign the state column.** Run moves, study moves and the ingestion
+  moves of a leased attempt go through `transition()` (`services/run_status_moves.py`,
+  `services/experiment_lifecycle.py`, `services/attempt_lease.py`,
+  `services/ingestion_pipeline.py`). The response job claim, cancel, requeue and finish
+  (`workers/response_control.py`, `services/response_jobs.py`) and the ingestion claim,
+  reaper and operator retry (`workers/ingestion.py`, `_stage_retry` in
+  `api/endpoints/ingestion.py`) lock the row first, with `FOR UPDATE SKIP LOCKED` for a
+  claim or a sweep, and assign the column through the ORM. Upload moves
+  (`services/ingestion_artifacts.py`) run in the transaction of the job that owns the
+  upload. The lock is the fence a compare-and-set would add; the ORM hook and the guard
+  trigger still check each pair.
 - **Timestamp machines declare predicates only.** Contained attempts
   (`services/attempt_state.py`), sessions (`session_live`, `core/auth.py`) and delegated
   credentials (`delegated_credential_live`, `core/delegated_credentials.py`) have no move
@@ -170,9 +184,24 @@ This records where the delivery departs from rules 1, 3 and 6.
   one unreleased attempt, cancellation and exit proof are written once, a lease only moves
   forward, and a finished attempt does not change.
 - **The response job guard stays hand-written.** `fermplot_guard_response_job` also
-  checks the control revision and attempt count each move sets, which literal pairs
-  cannot express. Its pairs are exactly the moves `RESPONSE_JOB` declares, and the
-  generated test makes each of them against the database.
+  checks that each update advances the control revision by one and that only the claim
+  changes the attempt count (revision `response_count_20261107_01`), which literal pairs
+  cannot express. Besides the moves `RESPONSE_JOB` declares, it accepts an update that
+  keeps the state, such as a cancel request on a running job, as every machine's guard
+  does.
+- **Migrations refuse rather than correct.** Revisions 0053, 0056, 0063 and 0064 add
+  their constraint over the stored rows, so a row that breaks it stops the upgrade
+  instead of being corrected as rule 3 says. Every writer obeyed each rule before its
+  constraint shipped, and on 2026-11-07 every preflight count on alpha, at revision 0047,
+  was 0 for each revision through 0067. A correcting step would have had to choose which
+  of two applied reversals, or which unit state, was right.
+- **A preparation slot is released in its attempt's transaction.** A storage reservation
+  is released after the attempt's release commits, as rule 5 says. A preparation admission
+  is finished in the same transaction as its preview or materialization attempt's release
+  (`workers/preview_control.py`, `workers/artifact_control.py`), after the attempt row.
+  Every path that locks both locks the attempt first, so the shared transaction cannot
+  deadlock, and a separate step would leave the slot counted live until `expires_at` if
+  the process died between the two commits.
 - **Owners and deadlines are not fields on `StateMachine`.** Each machine's owner check
   and deadline live in its finder in `db/stuck_states.py` (`MACHINES`), which reads each
   deadline from the policy that sets it (`core/attempt_policies.py`, the reservation
@@ -181,8 +210,23 @@ This records where the delivery departs from rules 1, 3 and 6.
   heartbeat, an active ingestion job) and checking it needs SQL over other tables; a
   deadline on the declaration would be a second copy of the policy.
 - **Some deadlines are reported, not swept.** Queued response jobs, materialization
-  requests, export requests and screening batches have no sweeper. `make stuck-states`
-  applies the wall deadline plus one lease with no claim and lists them, so an absent
-  consumer shows in the report instead of being covered by another process. An attempt
-  whose child exit cannot be proven stays unreleased and listed, and its job is not
-  failed. `docs/ops/stuck-states.md` names each machine's checks.
+  requests and export requests have no sweeper. `make stuck-states` lists one that has
+  waited one wall deadline plus one lease while its runtime claimed nothing in that same
+  window, so an absent consumer shows in the report instead of being covered by another
+  process. A queued screening batch is listed once its `available_at` is more than one
+  lease past. An attempt whose child exit cannot be proven stays unreleased and listed,
+  and its job is not failed. `docs/ops/stuck-states.md` names each machine's checks.
+
+### Machines left implicit
+
+| Machine | What enforces it | Why it has no declaration | Tracking |
+|---|---|---|---|
+| Screening batch and attempt | vocabulary CHECK; a trigger freezes `published` | screening takes bug fixes only; `make stuck-states` lists a stuck batch | #1486 |
+| Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
+| Preparation admission | time CHECK, `occupies_slot`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
+| Workspace | vocabulary CHECK | no API changes its state | none |
+| Membership, user account, initiating authority | application code | the auth spec owns them; a member can still be added to an archived workspace | #1372 |
+| Metric mapping | pairing CHECK (0056) | its state is the pairing of `unit_resolution` and `unit_id` | none |
+| Retired definitions | application code | writers retire and restore inside one batch to swap names under partial indexes (`services/experiment_design.py`) | none |
+| MCP drafts | nothing; the adapter keeps them in memory (`mcp/journal.py`) | not stored; the server's receipt is the durable record | none |
+| Frontend state rules | a test pins each to the snapshot | see "Frontend vocabularies and job polling" | none |

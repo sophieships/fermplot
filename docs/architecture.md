@@ -319,7 +319,8 @@ Decisions: ADR-0010 and `docs/contracts/scientific-response-jobs.md`.
 Contained attempts, sessions and delegated credentials have no move table. Each is one
 SQL predicate on the database clock that every reader uses (`services/attempt_state.py`,
 `session_live`, `delegated_credential_live`). An attempt holds its slot until its child's
-exit is proven, and what it held is released after, in its own transaction.
+exit is proven. Its storage reservation is released after, in its own transaction; its
+preparation slot is released in the same transaction, after the attempt row.
 `make stuck-states` lists, in one read-only transaction, the rows of each machine in
 `db/stuck_states.py` that are past their deadline or whose owner is absent.
 
