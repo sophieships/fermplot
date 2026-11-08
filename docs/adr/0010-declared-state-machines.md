@@ -1,6 +1,6 @@
 # ADR-0010: Each state machine is declared once and enforced in the database
 
-Date: 2026-11-06. Status: decided; not yet delivered. The delivery order is spec #1766.
+Date: 2026-11-06. Status: delivered.
 
 ## Context
 
@@ -153,3 +153,36 @@ matches no row, shown in the filter chip that clears it, and never sends it to t
   reads in a row** (`boundedStatusRetry` in `frontend/src/features/upload/ingestion-polling.ts`).
   Each keeps the last state it read, says the status could not be read, and offers a retry
   that is disabled while it reads. A command whose job was last seen open stays locked.
+
+## Delivered shape (2026-11-07)
+
+This records where the delivery departs from rules 1, 3 and 6.
+
+- **Declared machines.** Runs (`core/run_status.py`), ingestion jobs and uploaded files
+  (`core/ingestion_status.py`), studies (`core/experiment_status.py`) and response jobs
+  (`core/response_job_status.py`) each have a `StateMachine` with a move table, an ORM
+  hook and a guard trigger. `backend/tests/test_status_machines.py` makes every listed
+  and every unlisted move of each against the database.
+- **Timestamp machines declare predicates only.** Contained attempts
+  (`services/attempt_state.py`), sessions (`session_live`, `core/auth.py`) and delegated
+  credentials (`delegated_credential_live`, `core/delegated_credentials.py`) have no move
+  table. The response and materialization attempt guards are hand-written: a request has
+  one unreleased attempt, cancellation and exit proof are written once, a lease only moves
+  forward, and a finished attempt does not change.
+- **The response job guard stays hand-written.** `fermplot_guard_response_job` also
+  checks the control revision and attempt count each move sets, which literal pairs
+  cannot express. Its pairs are exactly the moves `RESPONSE_JOB` declares, and the
+  generated test makes each of them against the database.
+- **Owners and deadlines are not fields on `StateMachine`.** Each machine's owner check
+  and deadline live in its finder in `db/stuck_states.py` (`MACHINES`), which reads each
+  deadline from the policy that sets it (`core/attempt_policies.py`, the reservation
+  sweep, the export worker's freshness, the admission expiry). An owner is a different
+  thing per machine (a runtime boot and PID namespace, an advisory lock, a worker
+  heartbeat, an active ingestion job) and checking it needs SQL over other tables; a
+  deadline on the declaration would be a second copy of the policy.
+- **Some deadlines are reported, not swept.** Queued response jobs, materialization
+  requests, export requests and screening batches have no sweeper. `make stuck-states`
+  applies the wall deadline plus one lease with no claim and lists them, so an absent
+  consumer shows in the report instead of being covered by another process. An attempt
+  whose child exit cannot be proven stays unreleased and listed, and its job is not
+  failed. `docs/ops/stuck-states.md` names each machine's checks.

@@ -49,6 +49,9 @@ workspace.
 - **Receipt.** `command_receipts` is unique on (workspace, principal, operation, key)
   and its status code is `2xx` by CHECK; the receipt and the handler's rows commit
   together or not at all.
+- **A deleted receipt re-arms its key.** Deleting a study deletes its commands'
+  receipts and a workspace reset deletes the rest; the same key then runs the handler
+  again. That is by design: the receipt's target is gone, so there is nothing to replay.
 
 ADR-0001 (revision and receipt) and ADR-0002 (one runner) record why; `GLOSSARY.md`
 defines command, receipt and data revision.
