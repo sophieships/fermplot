@@ -1,7 +1,7 @@
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it, vi } from 'vitest';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import UploadView from '../upload-view';
 import { UploadQueuedAlert } from '../components/upload-ingestion-outcome';
@@ -88,7 +88,12 @@ describe('upload page by workspace role', () => {
   });
 });
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 it('finds an upload still in flight after a reload and follows it to its result', async () => {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
   const job = {
     id: 'job-1',
     data_source_id: 'source-1',
@@ -128,7 +133,8 @@ it('finds an upload still in flight after a reload and follows it to its result'
     { origin: 'upload', started_by_me: true, status: ['pending', 'running'], limit: 200 },
     expect.any(Object)
   );
-  expect(await screen.findByText('Ingestion complete', {}, { timeout: 3000 })).toBeInTheDocument();
+  await act(async () => vi.advanceTimersByTimeAsync(1000));
+  expect(await screen.findByText('Ingestion complete')).toBeInTheDocument();
   expect(screen.getByText('42')).toBeInTheDocument();
   expect(ingestionsAPI.get).toHaveBeenCalledWith('job-1', expect.any(Object));
 });

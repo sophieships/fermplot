@@ -9,7 +9,7 @@ import { type RenderOptions, act, render, screen, waitFor, within } from '@testi
 import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
-import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 
@@ -157,6 +157,24 @@ beforeAll(() => {
   Element.prototype.scrollIntoView = () => undefined;
 });
 
+const settleChart = () => act(async () => void (await vi.advanceTimersByTimeAsync(1000)));
+
+function fakeTimerUser() {
+  vi.useFakeTimers({ shouldAdvanceTime: true });
+  return userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+}
+
+async function followUrl(view: ReturnType<typeof renderView>) {
+  navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
+  view.rerender(<CompareView />);
+  await settleChart();
+  return new URLSearchParams(navigation.search);
+}
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(runsAPI.get).mockImplementation(
@@ -202,7 +220,7 @@ describe('CompareView', () => {
   });
 
   it('refetches the diagnostic quality set and explains exclusions', async () => {
-    const user = userEvent.setup();
+    const user = fakeTimerUser();
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...comparison([series(RUN_A)]),
       quality_exclusions: [
@@ -222,9 +240,7 @@ describe('CompareView', () => {
       screen.getByText(/product_concentration.*\(g\/L\).*12 bad rows excluded/)
     ).toBeInTheDocument();
     await user.click(screen.getByLabelText('Include invalidated data'));
-    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
-    expect(new URLSearchParams(navigation.search).get('invalidated')).toBe('1');
-    view.rerender(<CompareView />);
+    expect((await followUrl(view)).get('invalidated')).toBe('1');
     await waitFor(() =>
       expect(runsAPI.compare).toHaveBeenCalledWith(
         expect.objectContaining({ quality: ['good', 'suspect', 'bad'] }),
@@ -409,7 +425,7 @@ describe('CompareView', () => {
   });
 
   it('requests and displays the selected alignment, omitting the default from the URL', async () => {
-    const user = userEvent.setup();
+    const user = fakeTimerUser();
     vi.mocked(runsAPI.compare).mockImplementation(
       async (body) =>
         comparison(
@@ -432,9 +448,7 @@ describe('CompareView', () => {
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to induction/ }));
 
-    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
-    expect(new URLSearchParams(navigation.search).get('align')).toBe('induction');
-    view.rerender(<CompareView />);
+    expect((await followUrl(view)).get('align')).toBe('induction');
     await waitFor(() =>
       expect(runsAPI.compare).toHaveBeenCalledWith(
         expect.objectContaining({ alignment: 'relative', event_anchor: 'induction' }),
@@ -446,9 +460,7 @@ describe('CompareView', () => {
     await user.click(screen.getByTestId('alignment-select'));
     await user.click(await screen.findByRole('option', { name: /Align to inoculation/ }));
 
-    navigation.search = (navigation.replace.mock.lastCall?.[0] as string).split('?')[1];
-    expect(new URLSearchParams(navigation.search).has('align')).toBe(false);
-    view.rerender(<CompareView />);
+    expect((await followUrl(view)).has('align')).toBe(false);
     await waitFor(() => expect(screen.getByTestId('compare-window')).toHaveTextContent('0–24 h'));
   });
 

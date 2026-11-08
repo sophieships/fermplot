@@ -511,11 +511,7 @@ describe('Upload into a planned unit', () => {
     fireEvent.click(await screen.findByRole('radio', { name: /Reactor A/ }));
 
     expect(
-      await screen.findByText(
-        'Could not load the destination: Proxy refused the request',
-        {},
-        { timeout: 3000 }
-      )
+      await screen.findByText('Could not load the destination: Proxy refused the request')
     ).toBeInTheDocument();
     expect(
       screen.getByRole('radio', { name: 'A new run bound to a planned unit in an experiment' })

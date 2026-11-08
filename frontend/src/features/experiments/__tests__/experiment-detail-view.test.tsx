@@ -294,7 +294,7 @@ describe('Experiment page', () => {
 
     await user.click(await screen.findByRole('tab', { name: 'Runs' }));
     expect(
-      await screen.findByText('Could not load runs: connection reset', {}, { timeout: 3000 })
+      await screen.findByText('Could not load runs: connection reset')
     ).toBeVisible();
     expect(screen.getByTestId('experiment-detail-title')).toHaveTextContent('Glucose feed screen');
 
@@ -312,8 +312,8 @@ describe('Experiment page', () => {
 
     renderWithProviders(<ExperimentDetailView experimentId={experimentId} />);
 
-    // One automatic retry a second later comes first; the button is the second chance.
-    await user.click(await screen.findByRole('button', { name: 'Retry' }, { timeout: 3000 }));
+    // One automatic retry comes first; the button is the second chance.
+    await user.click(await screen.findByRole('button', { name: 'Retry' }));
 
     expect(await screen.findByTestId('experiment-detail-title')).toHaveTextContent(
       'Glucose feed screen'
@@ -376,7 +376,7 @@ it('warns when a run refetch fails and recovers through Retry', async () => {
   await screen.findByRole('link', { name: 'Run 1' });
   listRuns.mockRejectedValue(new Error('offline'));
   await user.click(screen.getByRole('button', { name: 'Refresh queries' }));
-  await screen.findByText('Could not refresh runs: offline', {}, { timeout: 3000 });
+  await screen.findByText('Could not refresh runs: offline');
   expect(screen.getByRole('link', { name: 'Run 1' })).toBeVisible();
   serveRuns([run(2)]);
   await user.click(screen.getByRole('button', { name: 'Retry' }));

@@ -319,6 +319,7 @@ describe('the clock-time fallback', () => {
   });
 
   it('keeps the notice through the reload its own alignment change starts', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(runsAPI.compare)
       .mockResolvedValueOnce(
         clockResponse({
@@ -336,7 +337,9 @@ describe('the clock-time fallback', () => {
       };
     });
 
-    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    await waitFor(() => expect(result.current.alignment).toBe('inoculation'));
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(result.current.data.loading).toBe(false));
     expect(result.current.alignment).toBe('inoculation');
     expect(result.current.data.fallbackNotice).toBe(
@@ -346,6 +349,7 @@ describe('the clock-time fallback', () => {
   });
 
   it('clears the notice when other runs are loaded before the fallback reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
     vi.mocked(runsAPI.compare)
       .mockResolvedValueOnce(
         clockResponse({
@@ -363,8 +367,9 @@ describe('the clock-time fallback', () => {
     await waitFor(() => expect(result.current.fallbackNotice).not.toBeNull());
 
     rerender({ runIds: [RUN_A], alignment: 'clock' });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
 
-    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3), { timeout: 3000 });
+    await waitFor(() => expect(runsAPI.compare).toHaveBeenCalledTimes(3));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.fallbackNotice).toBeNull();
   });

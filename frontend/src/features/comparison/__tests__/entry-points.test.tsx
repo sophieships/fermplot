@@ -8,8 +8,11 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
 import RunsView from '@/features/runs/runs-view';
 import type { RequestConfig } from '@/lib/api/types';
+import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+preloadRunsTable();
 
 beforeEach(() => {
   navigation.pathname = '/runs';

@@ -494,7 +494,8 @@ describe('writing text in place on the board', () => {
       )
     );
     const { cell, text } = await openTextCell();
-    await userEvent.type(text, 'Treated ran higher.');
+    await userEvent.click(text);
+    await userEvent.paste('Treated ran higher.');
     await userEvent.click(screen.getByRole('button', { name: 'Add artifact' }));
     const row = (await screen.findByText('Second chart')).closest('li') as HTMLElement;
     await userEvent.click(within(row).getByRole('button', { name: 'Add' }));

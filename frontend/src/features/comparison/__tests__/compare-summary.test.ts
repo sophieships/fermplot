@@ -9,6 +9,7 @@ import type { SeriesDescriptor } from '@/lib/validation/series.schema';
 import { RunComparisonResponseSchema } from '@/lib/validation/runs.schema';
 import type { CohortPanel } from '../lib/compare-cohort';
 import { cohortBundleCsv, cohortBundleLongCsv, cohortPanelCsv } from '../lib/compare-export';
+import { comparisonShareUrl, parseComparisonSnapshot } from '../lib/comparison-provenance';
 import {
   columnHeaderText,
   columnKey,
@@ -539,10 +540,7 @@ describe('cohort CSVs with spreadsheet-hostile names', () => {
   });
 });
 
-it('records the displayed revision map and fingerprint in comparison exports and links', async () => {
-  const { comparisonShareUrl, parseComparisonSnapshot } = await import(
-    '../lib/comparison-provenance'
-  );
+it('records the displayed revision map and fingerprint in comparison exports and links', () => {
   const provenance = {
     series_representation: 'acquisition-v1' as const,
     input_revisions: [
