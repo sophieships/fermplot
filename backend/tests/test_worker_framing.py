@@ -4,6 +4,7 @@ import io
 import json
 import os
 import select
+import threading
 from contextlib import nullcontext
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
@@ -27,6 +28,7 @@ def worker(request, monkeypatch):
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
+    supervisor._stopping = threading.Event()
     supervisor._work_address_space_bytes = 1024**3
     supervisor._python = "python"
     supervisor._child_module = "unused"
@@ -226,6 +228,7 @@ def test_artifact_cancel_read_has_a_new_transaction_bound(monkeypatch):
     supervisor._engine = object()
     supervisor._heartbeat_seconds = 0.1
     supervisor._lease_seconds = 3
+    supervisor._stopping = threading.Event()
     claim = SimpleNamespace()
     monkeypatch.setattr(module, "Session", lambda *_: nullcontext(object()))
     calls = []
