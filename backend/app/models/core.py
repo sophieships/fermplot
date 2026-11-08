@@ -2483,7 +2483,7 @@ class CorpusLoad(Base):
     __tablename__ = "corpus_loads"
     __table_args__ = (
         CheckConstraint(
-            "status IN ('pending','running','completed','failed')",
+            "status IN ('pending','running','limited','completed','failed')",
             name="chk_corpus_loads_status",
         ),
         UniqueConstraint("id", "workspace_id", name="uq_corpus_loads_id_workspace"),

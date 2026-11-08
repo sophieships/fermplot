@@ -704,7 +704,7 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
         ledger = db.query(CorpusLoad).one()
         assert ledger.created_count == 1
-        assert ledger.status == "running"
+        assert ledger.status == "limited"
     finally:
         db.rollback()
         db.close()

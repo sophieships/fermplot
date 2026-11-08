@@ -190,3 +190,26 @@ def test_a_restarted_ledger_drops_its_earlier_completion_time(database, tmp_path
 
     database.refresh(ledger)
     assert (ledger.status, ledger.completed_at) == ("failed", None)
+
+
+def test_a_limited_load_ends_its_ledger_limited_and_the_next_full_load_completes_it(
+    database, guarded_database, tmp_path
+):
+    workspace = _seed_workspace(database, "ledger-limited")
+    manifest_path = _one_entry_manifest(tmp_path / "corpus")
+
+    limited = _load(database, manifest_path, workspace, tmp_path, limit=0)
+
+    assert limited.created == 0
+    ledger = database.query(CorpusLoad).one()
+    assert (ledger.status, ledger.completed_at) == ("limited", None)
+    assert _corpus_load_rows(guarded_database.database_url) == (0, [])
+
+    summary = _load(database, manifest_path, workspace, tmp_path)
+
+    assert summary.created == 1
+    assert not any("took over" in warning for warning in summary.warnings)
+    database.refresh(ledger)
+    assert ledger.status == "completed"
+    assert ledger.completed_at is not None
+    assert database.query(CorpusLoadItem).one().status == "completed"
