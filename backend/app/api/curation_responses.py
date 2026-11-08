@@ -12,7 +12,7 @@ from app.schemas.curation import (
     CurationMutationResponse,
     CurationReplayOutcome,
 )
-from app.services.curation_replay import latest_replay_outcomes
+from app.services.curation_replay_outcomes import latest_replay_outcomes
 from app.services.run_data_revisions import RunDataRevision, bump_run_data_revisions
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 

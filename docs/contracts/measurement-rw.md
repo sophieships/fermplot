@@ -314,3 +314,12 @@ that correction for good. The curation history reports each action's `replay_out
 read from its latest `curation_replayed` or `curation_orphaned` audit event: `replayed`,
 `orphaned`, or null when no reprocess has replayed it. The history shows an orphan as
 applied and orphaned.
+
+An orphan can be reversed. The reversal goes through the ordinary reversal command: it
+records a `reverse_action`, and the orphan becomes `reversed` and names it. The reversal
+restores the before-state of each target that still resolves on its own, and skips each
+target that does not. An orphan whose targets are all gone is therefore reversed without
+changing any row. A reversed orphan is never replayed again, so it stays retired even when a
+later reprocess brings its targets back. An action that is not an orphan keeps the
+all-or-nothing rule: if any of its targets does not resolve, the reversal is refused as
+not found.

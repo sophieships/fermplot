@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Iterable, Mapping
-from typing import cast
 from uuid import UUID
 
 from sqlalchemy import null
@@ -30,13 +29,13 @@ from app.services.audit_snapshots import (
 )
 from app.services.curation.actions import record_curation_action
 from app.services.curation.remap_handler import RemapHandler, RemapTarget
+from app.services.curation.reversal_targets import reversal_targets
 from app.services.curation_target_identity import measurement_target_identities
 from app.services.curation_errors import (
     CurationConflictError,
     CurationNotFoundError,
     CurationValidationError,
 )
-from app.services.curation_replay import resolve_current_measurement_targets
 from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
 
 _UNSET = object()
@@ -270,26 +269,11 @@ class CorrectionService:
                 workspace_id=self._workspace_id,
             )
 
-        snapshots = cast(
-            list[MeasurementSnapshot],
-            (action.before_state or {}).get("measurements", []),
+        measurements, snapshots = reversal_targets(
+            self._db,
+            action,
+            restores_measurements=action.action_type in _MUTATING_ACTIONS,
         )
-        if action.action_type in _MUTATING_ACTIONS and not snapshots:
-            raise CurationValidationError(
-                f"CurationAction {action_id} has no reversible measurement state"
-            )
-        if action.action_type in _MUTATING_ACTIONS:
-            target_identity = action.target_identity or []
-            measurements = resolve_current_measurement_targets(
-                self._db,
-                identities=target_identity,
-                workspace_id=action.workspace_id,
-            )
-            if len(measurements) != len(snapshots):
-                raise CurationNotFoundError("Measurement", "stable correction targets")
-        else:
-            snapshots = []
-            measurements = []
         with savepoint(self._db):
             before = [measurement_snapshot(measurement) for measurement in measurements]
 

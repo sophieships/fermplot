@@ -80,7 +80,7 @@ function action(id: string, actionType: string, replayOutcome: string | null) {
   };
 }
 
-it('marks an applied action that its last reprocess orphaned', async () => {
+it('marks an applied action that its last reprocess orphaned and lets it be reversed', async () => {
   vi.mocked(curationAPI.listRunActions).mockResolvedValue({
     run_id: RUN_ID,
     total: 2,
@@ -102,4 +102,5 @@ it('marks an applied action that its last reprocess orphaned', async () => {
   expect(within(replayedRow).queryByText('Orphaned')).not.toBeInTheDocument();
   expect(within(orphanedRow).getByText('Completed')).toBeInTheDocument();
   expect(within(orphanedRow).getByText('Orphaned')).toBeInTheDocument();
+  expect(within(orphanedRow).getByRole('button', { name: 'Reverse Edit value' })).toBeEnabled();
 });

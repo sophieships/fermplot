@@ -12,7 +12,6 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import (
     AuditAction,
-    AuditLog,
     CurationAction,
     DataSource,
     IngestionJob,
@@ -21,7 +20,6 @@ from app.models.domain import (
     MeasurementRaw,
     TargetType,
 )
-from app.schemas.curation import CurationReplayOutcome
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import JsonValue, MeasurementSnapshot
@@ -39,10 +37,6 @@ REPLAYABLE_ACTIONS = frozenset(
     }
 )
 QUALITY_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality"})
-REPLAY_OUTCOMES: dict[str, CurationReplayOutcome] = {
-    "curation_replayed": "replayed",
-    "curation_orphaned": "orphaned",
-}
 SecondaryKey = tuple[str | None, str, str, object]
 
 
@@ -168,31 +162,6 @@ def replay_curation_actions(
     }
 
 
-def latest_replay_outcomes(
-    db: Session,
-    *,
-    workspace_id: UUID,
-    action_ids: Sequence[UUID],
-) -> dict[UUID, CurationReplayOutcome]:
-    """Return each action's outcome on the latest reprocess that replayed or orphaned it."""
-    if not action_ids:
-        return {}
-    event = AuditLog.after_json["event"].astext
-    rows = (
-        db.query(AuditLog.target_id, event)
-        .filter(
-            AuditLog.workspace_id == workspace_id,
-            AuditLog.target_type == TargetType.CURATION_ACTION.value,
-            AuditLog.target_id.in_([str(action_id) for action_id in action_ids]),
-            event.in_(REPLAY_OUTCOMES),
-        )
-        .distinct(AuditLog.target_id)
-        .order_by(AuditLog.target_id, AuditLog.id.desc())
-        .all()
-    )
-    return {UUID(target_id): REPLAY_OUTCOMES[name] for target_id, name in rows}
-
-
 def resolve_current_measurement_targets(
     db: Session,
     *,
@@ -221,6 +190,35 @@ def resolve_current_measurement_targets(
             return []
         resolved.append(measurement)
     return resolved
+
+
+def resolve_present_measurement_targets(
+    db: Session,
+    *,
+    identities: Sequence[TargetIdentity],
+    workspace_id,
+) -> list[tuple[int, Measurement]]:
+    """Resolve each stable identity on its own, keeping the index of every one still present.
+
+    Raises:
+        CurationValidationError: If a stored identity field holds a value that is not a
+            UUID or an ISO 8601 timestamp, naming the field and the value.
+    """
+    _lock_identity_data_sources(
+        db,
+        identities=identities,
+        workspace_id=workspace_id,
+    )
+    present: list[tuple[int, Measurement]] = []
+    for index, identity in enumerate(identities):
+        measurement = _resolve_current_measurement_target(
+            db,
+            identity=identity,
+            workspace_id=workspace_id,
+        )
+        if measurement is not None and all(measurement is not m for _, m in present):
+            present.append((index, measurement))
+    return present
 
 
 def _lock_identity_data_sources(

@@ -60,7 +60,7 @@ from app.services.command_receipts import (
     CommandResult,
 )
 from app.services.correction_service import CorrectionService
-from app.services.curation_replay import latest_replay_outcomes
+from app.services.curation_replay_outcomes import latest_replay_outcomes
 from app.services.curation.remap_handler import RemapTarget
 
 router = APIRouter()
