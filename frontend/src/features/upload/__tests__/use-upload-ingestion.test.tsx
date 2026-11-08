@@ -1,5 +1,5 @@
-import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, expect, it, vi } from 'vitest';
+import { act, renderHook } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { testQueryWrapper } from '@/__tests__/query-client';
 import { useUploadIngestion } from '../hooks/use-upload-ingestion';
@@ -16,6 +16,11 @@ vi.mock(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.useFakeTimers();
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 it.each(['completed', 'superseded'])(
@@ -52,7 +57,8 @@ it.each(['completed', 'superseded'])(
     });
     expect(result.current.isProcessing).toBe(true);
 
-    await waitFor(() => expect(onUploadComplete).toHaveBeenCalled(), { timeout: 3000 });
+    await act(async () => vi.advanceTimersByTimeAsync(1000));
+    expect(onUploadComplete).toHaveBeenCalled();
     expect(result.current.isProcessing).toBe(false);
     expect(result.current.isTerminalFailure).toBe(false);
     expect(result.current.isUnreportedOutcome).toBe(true);
