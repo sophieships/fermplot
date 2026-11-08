@@ -27,7 +27,6 @@ from app.core.attempt_policies import (
     FAMILY_POLICIES,
     LEASE_EXPIRED_CODE,
     RetryPolicy,
-    policy_for,
 )
 from app.core.ingestion_status import (
     INGESTION_FAILED,
@@ -634,7 +633,7 @@ class IngestionWorker:
                 IngestionJob.status == IngestionJobStatus.PENDING,
                 IngestionJob.terminal_failure.is_(False),
                 IngestionJob.available_at <= now,
-                ~IngestionJob.attempts_exhausted(FAMILY_POLICIES["ingestion"].max_attempts),
+                ~IngestionJob.attempts_exhausted(),
             )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
         )
@@ -720,7 +719,7 @@ class IngestionWorker:
         expired = query.all()
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
-            if job.attempts_exhausted(policy_for(LEASE_EXPIRED_CODE).max_attempts):
+            if job.attempts_exhausted(LEASE_EXPIRED_CODE):
                 # No attempt reported this, so nothing else writes the envelope
                 # `GET /ingestions/{job_id}` reads; without it that resource shows
                 # a null code while the upload names the expired lease (#650).
@@ -1426,7 +1425,7 @@ class IngestionWorker:
         job.last_error_message = envelope.internal_message
         job.error_message = envelope.message
         job.error_detail = envelope.as_error_detail()
-        exhausted = job.attempts_exhausted(policy.max_attempts)
+        exhausted = job.attempts_exhausted(envelope.code)
         self._record_upload_failure(
             job,
             code=envelope.code,

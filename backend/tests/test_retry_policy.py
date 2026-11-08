@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import ast
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from uuid import uuid4
@@ -291,11 +292,41 @@ def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff():
     assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
 
 
+def test_a_looser_policy_ceiling_dead_letters_where_the_claim_stops(monkeypatch):
+    monkeypatch.setattr(
+        attempt_policies,
+        "FAILURE_POLICIES",
+        {UNCLASSIFIED_FAILURE_CODE: RetryPolicy(True, True, max_attempts=12)},
+    )
+    db = OwnedSourceLeaseDB()
+    job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
+    job.max_attempts = 12
+
+    class _Bug:
+        def __init__(self, db, **kwargs):
+            pass
+
+        def reprocess(self, **kwargs):
+            raise KeyError("variables")
+
+    worker = IngestionWorker(db, pipeline_cls=_Bug)
+    while job.status == "pending":
+        with pytest.raises(KeyError):
+            worker.run_once(actor="worker")
+
+    assert (job.status, job.failure_kind, job.job_attempt) == ("dead_letter", "exhausted", 5)
+
+
 def test_an_expired_lease_backs_off_no_longer_than_five_minutes(monkeypatch):
     monkeypatch.setattr(
         attempt_policies,
         "FAILURE_POLICIES",
         {"attempt_lease_expired": RetryPolicy(True, True, max_attempts=12)},
+    )
+    monkeypatch.setattr(
+        attempt_policies,
+        "FAMILY_POLICIES",
+        {"ingestion": replace(attempt_policies.FAMILY_POLICIES["ingestion"], max_attempts=12)},
     )
     db = OwnedSourceLeaseDB()
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")

@@ -29,6 +29,7 @@ from sqlalchemy.sql import text
 
 from app.models.base import Base
 from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
+from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
 from app.core.state_machine import guard_state_column
 from app.core.quality import validate_quality_value, validate_validation_flags
@@ -1890,14 +1891,15 @@ class IngestionJob(Base):
     )
 
     @hybrid_method
-    def attempts_exhausted(self, ceiling: int) -> bool:
-        """Return whether the attempts reached the lower of ``ceiling`` and the job's own."""
+    def attempts_exhausted(self, code: str | None = None) -> bool:
+        """Return whether the job has used its attempts, after a failure with ``code`` if given."""
+        ceiling = ingestion_attempt_ceiling(code)
         return (self.job_attempt or 0) >= min(ceiling, self.max_attempts or ceiling)
 
     @attempts_exhausted.expression
-    def attempts_exhausted(cls, ceiling: int):
+    def attempts_exhausted(cls, code: str | None = None):
         """Return the SQL form of the attempt ceiling check."""
-        return cls.job_attempt >= func.least(cls.max_attempts, ceiling)
+        return cls.job_attempt >= func.least(cls.max_attempts, ingestion_attempt_ceiling(code))
 
 
 guard_state_column(IngestionJob.status, INGESTION_JOB)

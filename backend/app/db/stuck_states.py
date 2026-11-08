@@ -19,6 +19,8 @@ from pathlib import Path
 from uuid import UUID
 
 import psycopg
+from psycopg import sql
+from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
 from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
@@ -26,6 +28,7 @@ from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
 from app.db.stranded_attempts import FAMILIES, stranded_attempts
+from app.models.domain import IngestionJob
 from app.services.report_exports import WORKER_FRESH_SECONDS
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY_SWEEP_AGE
@@ -170,13 +173,21 @@ def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, 
 
 
 def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+    exhausted = sql.SQL(
+        str(
+            IngestionJob.attempts_exhausted().compile(
+                dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
+            )
+        )
+    )
     cursor.execute(
-        """
+        sql.SQL(
+            """
         SELECT id, data_source_id, status,
                CASE
                    WHEN status = 'running' AND lease_expires_at IS NULL THEN 'owner_absent'
-                   WHEN status = 'pending' AND (terminal_failure
-                       OR job_attempt >= least(max_attempts, %(ceiling)s)) THEN 'owner_absent'
+                   WHEN status = 'pending' AND (terminal_failure OR {exhausted})
+                       THEN 'owner_absent'
                    ELSE 'past_deadline'
                END AS stuck,
                COALESCE(lease_expires_at, available_at) AS deadline
@@ -184,14 +195,11 @@ def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str
         WHERE (status = 'running'
                AND (lease_expires_at IS NULL OR lease_expires_at < now() - %(grace)s))
            OR (status = 'pending'
-               AND (terminal_failure OR job_attempt >= least(max_attempts, %(ceiling)s)
-                    OR available_at < now() - %(grace)s))
+               AND (terminal_failure OR {exhausted} OR available_at < now() - %(grace)s))
         ORDER BY created_at, id
-        """,
-        {
-            "grace": timedelta(seconds=_INGESTION.lease_seconds or 0),
-            "ceiling": _INGESTION.max_attempts,
-        },
+        """
+        ).format(exhausted=exhausted),
+        {"grace": timedelta(seconds=_INGESTION.lease_seconds or 0)},
     )
     return [
         {
