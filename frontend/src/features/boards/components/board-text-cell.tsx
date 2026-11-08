@@ -5,6 +5,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
+import { useArtifactCommand } from '@/features/artifacts/hooks/use-artifact-command';
 import { savedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
 import {
   buildArtifactSpec,
@@ -16,7 +17,6 @@ import {
   narrativeTitle,
 } from '@/features/artifacts/lib/artifact-drafts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
-import { newIdempotencyKey } from '@/lib/api/idempotency';
 import { ArtifactPayloadSchema } from '@/lib/validation/artifacts.schema';
 import { cn } from '@/lib/utils';
 import { BOARD_ITEM_LIMIT, type BoardCitationWrite } from '@/lib/validation/boards.schema';
@@ -54,6 +54,10 @@ export function BoardTextCell({
   const editor = useRef<HTMLTextAreaElement | null>(null);
   const [caret, setCaret] = useState<{ at: number } | null>(null);
   const latestItems = useRef(items);
+  const command = useArtifactCommand(null);
+  const created = useRef<{ source: string; citations: CitedEvidence[]; artifactId: string } | null>(
+    null
+  );
   const written = useRef<
     | (Omit<ComposedNarrative, 'citations'> & {
         source: string;
@@ -136,8 +140,16 @@ export function BoardTextCell({
           ? written.current
           : null;
       if (!artifact) {
-        const receipt = await artifactsAPI.create(built.spec, 'inline', newIdempotencyKey());
-        const { artifactId } = await savedArtifact(receipt.result);
+        let artifactId =
+          created.current?.source === source && created.current.citations === citations
+            ? created.current.artifactId
+            : null;
+        if (artifactId === null) {
+          const receipt = await command.create(built.spec, 'inline');
+          if (!receipt) return;
+          ({ artifactId } = await savedArtifact(receipt.result));
+          created.current = { source, citations, artifactId };
+        }
         const saved = await artifactsAPI.get(artifactId);
         const head = saved.data.head_materialization;
         const payload = ArtifactPayloadSchema.safeParse(head?.payload);
@@ -173,12 +185,17 @@ export function BoardTextCell({
         citations: bound.citations,
       });
     } catch (error) {
-      setFailure(refusalMessage(error, 'The text could not be saved. Nothing was written.'));
+      setFailure(
+        refusalMessage(
+          error,
+          'The text was saved but could not be read back. Add it to the board again; it will not be saved twice.'
+        )
+      );
     } finally {
       setSaving(false);
       onSaving(false);
     }
-  }, [blocks, citations, onComposed, onSaving, source]);
+  }, [blocks, citations, command, onComposed, onSaving, source]);
 
   return (
     <section aria-label="New text" className="space-y-3">
@@ -242,9 +259,9 @@ export function BoardTextCell({
         </Alert>
       ) : null}
 
-      {failure ? (
+      {(failure ?? command.error) ? (
         <Alert variant="error">
-          <AlertDescription>{failure}</AlertDescription>
+          <AlertDescription>{failure ?? command.error}</AlertDescription>
         </Alert>
       ) : null}
     </section>
