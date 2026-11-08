@@ -15,7 +15,6 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 
@@ -28,7 +27,6 @@ from sqlalchemy.orm import Session
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
-from app.core.clock import utc_now
 from app.db.transaction_budget import TransactionBudgetExceeded
 from app.models.domain import Experiment, ScientificPreviewAttempt
 from app.schemas.response_input_discovery import ResponseInputStudy
@@ -121,15 +119,14 @@ def run_preview(
     database_url: str,
     storage_root: Path,
     stop: threading.Event,
+    deadline_monotonic: float,
 ) -> PreviewChildSuccess | PreviewChildFailure:
     """Evaluate the admitted specification and return the detached preview or a refusal."""
-    remaining = (claim.deadline_at - datetime.now(timezone.utc)).total_seconds()
-    if remaining <= 0:
+    if monotonic() >= deadline_monotonic:
         return PreviewChildFailure(code="preview_deadline_exceeded")
     control = control_engine(database_url, f"fermplot-preview-control:{claim.preview_id}")
     science = control_engine(database_url, f"fermplot-preview:{claim.preview_id}")
-    deadline = monotonic() + remaining
-    guard = PreviewGuard(control, claim, stop=stop, deadline_monotonic=deadline)
+    guard = PreviewGuard(control, claim, stop=stop, deadline_monotonic=deadline_monotonic)
     try:
         resolved = _resolve_preview(control, claim)
         actor, request, catalogue_plan, registration_id, study, spec_digest = resolved
@@ -142,7 +139,7 @@ def run_preview(
             guard,
             catalogue_plan=catalogue_plan,
             storage_root=storage_root,
-            deadline_monotonic=deadline,
+            deadline_monotonic=deadline_monotonic,
         )
         guard.check_active()
         preview = ResponsePreview(
@@ -218,13 +215,12 @@ def _read_bounded_line(stream, limit: int) -> str | None:
 
 def main(
     run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_preview,
-    now: Callable[[], datetime] = utc_now,
 ) -> int:
     """Handshake with the preview supervisor, evaluate after GO and report one outcome line.
 
-    ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``
-    and ``stop``; the containment suite substitutes scripted work while keeping this exact
-    handshake, address-space cap and timer.
+    ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``,
+    ``stop`` and ``deadline_monotonic``; the containment suite substitutes scripted work
+    while keeping this exact handshake, address-space cap and timer.
     """
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -238,7 +234,7 @@ def main(
     except ValidationError:
         return EXIT_BEFORE_GO
     claim = descriptor.claim
-    remaining = (claim.deadline_at - now()).total_seconds()
+    remaining = descriptor.deadline_monotonic - monotonic()
     if remaining <= 0:
         return EXIT_BEFORE_GO
     # The cap is applied here, not in the work itself, so a scripted child cannot run
@@ -264,6 +260,7 @@ def main(
         database_url=os.environ["DATABASE_URL"],
         storage_root=Path(descriptor.storage_root),
         stop=stop,
+        deadline_monotonic=descriptor.deadline_monotonic,
     )
     sys.stdout.write(report.model_dump_json() + "\n")
     sys.stdout.flush()

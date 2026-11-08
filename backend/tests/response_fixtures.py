@@ -2,6 +2,8 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
+from threading import Event
+from time import monotonic
 from unittest import mock
 from uuid import UUID, uuid4
 
@@ -19,13 +21,14 @@ from app.models.domain import MeasurementType, Run, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers import response_runtime
+from app.workers import response_child, response_runtime
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt, finalize_attempt
 from tests.migration_fixtures import _alembic
 
 
 HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_instance_id=uuid4())
+IN_PROCESS_WALL_SECONDS = 600
 
 
 def clock_after(seconds: float):
@@ -63,31 +66,16 @@ _ATTEMPT_INSTANTS = (
 
 
 @pytest.fixture
-def backdate_attempt(guarded_database):
-    """Return a function that moves one attempt's claim, lease and deadlines ``age`` back.
-
-    The attempt guards make those columns immutable or forward-only, so the owner role
-    lifts them for this one update.
-    """
-    owner = create_engine(guarded_database.migration_database_url)
+def backdate_attempt(backdate_row):
+    """Return a function that moves one attempt's claim, lease and deadlines ``age`` back."""
 
     def backdate(model, attempt_id: UUID, age: timedelta) -> None:
-        table = model.__tablename__
-        moved = ", ".join(
-            f"{column} = {column} - :age"
-            for column in _ATTEMPT_INSTANTS
-            if column in model.__table__.c
+        backdate_row(
+            model.__tablename__, attempt_id, age,
+            *(column for column in _ATTEMPT_INSTANTS if column in model.__table__.c),
         )
-        with owner.begin() as connection:
-            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
-            connection.execute(
-                text(f"UPDATE {table} SET {moved} WHERE id = :id"),
-                {"age": age, "id": attempt_id},
-            )
-            connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
 
-    yield backdate
-    owner.dispose()
+    return backdate
 
 
 @pytest.fixture
@@ -255,6 +243,15 @@ def finalize_proven(engine, claimed, code, actor_name="test"):
         )
         db.commit()
     return state
+
+
+def run_claimed(claimed, *, database_url, storage_root, stop=None) -> dict:
+    """Run one claimed attempt in this process, as its child would, with ten minutes left."""
+    return response_child.run_attempt(
+        claimed, database_url=database_url, storage_root=storage_root,
+        max_retained_bytes=8 * 1024**2, stop=stop or Event(),
+        wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+    )
 
 
 def claim_under(engine, host: HostIdentity):

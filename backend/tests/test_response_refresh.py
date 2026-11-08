@@ -2,7 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
-from threading import Barrier, Event
+from threading import Barrier
 from uuid import UUID, uuid4
 
 import pytest
@@ -18,7 +18,7 @@ from app.models.domain import (
 )
 from app.services import response_jobs, scientific_admission
 from app.services.sessions import revoke_session
-from app.workers.response_child import _resolve_attempt, run_attempt
+from app.workers.response_child import _resolve_attempt
 from app.workers.response_control import finalize_attempt
 from tests.response_fixtures import (
     _activate_plan,
@@ -29,6 +29,7 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     responses as responses,
+    run_claimed,
 )
 
 pytestmark = pytest.mark.integration
@@ -177,10 +178,7 @@ def test_revoked_refresh_requires_explicit_resubmit_and_preserves_old_credential
         assert revoke_session(db, old_session, user_id=actor.id, reason=SessionRevocationReason.LOGOUT)
         db.commit()
 
-    outcome = run_attempt(
-        claimed, database_url=guarded_database.database_url, storage_root=tmp_path,
-        max_retained_bytes=8 * 1024**2, stop=Event(),
-    )
+    outcome = run_claimed(claimed, database_url=guarded_database.database_url, storage_root=tmp_path)
     assert outcome["outcome"] == "failed" and outcome["code"] == "authority_revoked"
     with Session(engine) as db:
         assert finalize_attempt(

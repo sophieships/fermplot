@@ -92,6 +92,7 @@ class PreviewDescriptor(ClosedStrict):
     claim: PreviewClaim
     storage_root: str
     work_address_space_bytes: int = Field(gt=0)
+    deadline_monotonic: float = Field(allow_inf_nan=False)
 
 
 class PreviewChildIdentity(ClosedStrict):

@@ -25,6 +25,7 @@ from tests.response_fixtures import (
     _spec,
     _versions,
     database_clock,
+    run_claimed,
     skewed_application_clock,
 )
 from tests.response_fixtures import (
@@ -38,14 +39,11 @@ pytestmark = pytest.mark.integration
 def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     responses, guarded_database, tmp_path, monkeypatch, expire_before_final_fence
 ):
-    from threading import Event
-
     from app.models.domain import (
         AnalysisResult,
         AnalysisRun,
         ExperimentResponseResult,
     )
-    from app.workers.response_child import run_attempt
     from tests.retained_execution_fixtures import attach_retained_source, retained_run
 
     client, engine, actor, catalogue = responses
@@ -105,12 +103,8 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        outcome = run_attempt(
-            claimed,
-            database_url=guarded_database.database_url,
-            storage_root=tmp_path,
-            max_retained_bytes=8 * 1024**2,
-            stop=Event(),
+        outcome = run_claimed(
+            claimed, database_url=guarded_database.database_url, storage_root=tmp_path
         )
     after = database_clock(engine)
     if expire_before_final_fence:
@@ -178,11 +172,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
     published = client.get(f"/api/analysis-runs/{execution_id}")
     assert published.status_code == 200, published.text
     assert published.json()["results"][0]["warnings"] == []
-    again = run_attempt(
-        claimed,
-        database_url=guarded_database.database_url,
-        storage_root=tmp_path,
-        max_retained_bytes=8 * 1024**2,
-        stop=Event(),
+    again = run_claimed(
+        claimed, database_url=guarded_database.database_url, storage_root=tmp_path
     )
     assert again == {"outcome": "failed", "code": "cancelled", "transient": False}

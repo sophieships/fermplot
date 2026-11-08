@@ -6,6 +6,7 @@ import subprocess
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from time import monotonic
 from uuid import uuid4
 
 import pytest
@@ -79,6 +80,7 @@ def _response(now, tmp_path):
         "storage_root": str(tmp_path),
         "max_retained_bytes": 1,
         "work_address_space_bytes": RESPONSE_BUDGET,
+        "wall_deadline_monotonic": monotonic() + 60,
     })
 
 
@@ -90,7 +92,11 @@ def _artifact(now, _tmp_path):
         intent={}, sql_deadline_at=now + timedelta(minutes=1),
         wall_deadline_at=now + timedelta(minutes=1),
     )
-    return json.dumps({"claim": encode_claim(claim), "work_address_space_bytes": ARTIFACT_BUDGET})
+    return json.dumps({
+        "claim": encode_claim(claim),
+        "work_address_space_bytes": ARTIFACT_BUDGET,
+        "wall_deadline_monotonic": monotonic() + 60,
+    })
 
 
 def _preview(now, tmp_path):
@@ -99,7 +105,8 @@ def _preview(now, tmp_path):
         experiment_id=uuid4(), run_id=uuid4(), deadline_at=now + timedelta(minutes=1),
     )
     return PreviewDescriptor(
-        claim=claim, storage_root=str(tmp_path), work_address_space_bytes=PREVIEW_BUDGET
+        claim=claim, storage_root=str(tmp_path), work_address_space_bytes=PREVIEW_BUDGET,
+        deadline_monotonic=monotonic() + 60,
     ).model_dump_json()
 
 

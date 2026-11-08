@@ -1,21 +1,19 @@
 """Prepared-study refusals keep their status and detail at every caller that reaches them."""
 
 import json
-from threading import Event
 from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
 from app.services import prepared_study
-from app.workers.artifact_child import run_attempt
 from app.workers.artifact_control import claim_next_request
 from app.workers.process_identity import HostIdentity
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
-    _database_url,
     _table_spec,
+    materialize,
     artifact_study as artifact_study,
     series_study as series_study,
 )
@@ -204,9 +202,7 @@ def test_a_table_artifact_whose_response_retired_is_refused_inline_and_by_its_wo
     with Session(artifact_study.engine) as db:
         claim = claim_next_request(db, host=HOST, supervisor_pid=4243, supervisor_start_ticks=7)
     assert claim is not None
-    outcome = run_attempt(
-        claim, database_url=_database_url(artifact_study.engine), stop=Event()
-    )
+    outcome = materialize(claim, artifact_study.engine)
     assert outcome == {"outcome": "failed", "code": "not_found", "transient": False}
 
 
