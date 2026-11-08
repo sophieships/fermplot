@@ -9,7 +9,6 @@ from collections import Counter
 from collections.abc import Callable, Iterable, Mapping
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 from time import monotonic
 from typing import Protocol
@@ -986,7 +985,7 @@ def publish_retained_scalar(
     publication.budget.reserved_bytes -= remaining
     publication.reservation.remaining_bytes = 0
     publication.reservation.state = "published"
-    publication.reservation.finished_at = datetime.now(timezone.utc)
+    publication.reservation.finished_at = func.clock_timestamp()
     db.flush()
     log_event(
         db,

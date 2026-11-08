@@ -45,13 +45,14 @@ class _SkewedDatetime(datetime):
         return datetime.now(tz) + APPLICATION_CLOCK_SKEW
 
 
-def skewed_application_clock(patch: pytest.MonkeyPatch) -> None:
-    """Run the application host's clock an hour ahead, wherever response code reads it."""
+def skewed_application_clock(patch: pytest.MonkeyPatch, *modules) -> None:
+    """Run the application host's clock an hour ahead in ``clock`` and each named module."""
     from app.core import clock
     from app.services import response_jobs
 
     patch.setattr(clock, "datetime", _SkewedDatetime)
-    patch.setattr(response_jobs, "datetime", _SkewedDatetime, raising=False)
+    for module in (response_jobs, *modules):
+        patch.setattr(module, "datetime", _SkewedDatetime, raising=False)
 
 
 def database_clock(engine) -> datetime:
