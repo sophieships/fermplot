@@ -733,6 +733,10 @@ class ResponseJob(Base):
             name="chk_response_jobs_outcome",
         ),
         CheckConstraint(
+            "state <> 'queued' OR cancel_requested_at IS NULL",
+            name="chk_response_jobs_queued_uncancelled",
+        ),
+        CheckConstraint(
             vocabulary_check("failure_code", ResponseFailureCode),
             name="chk_response_jobs_failure_code",
         ),
