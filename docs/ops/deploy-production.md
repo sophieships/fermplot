@@ -783,7 +783,10 @@ its log and the box has no mail agent. The script appends the system directories
 **A failed or missed backup raises an alarm.** After `aws s3 ls` finds the uploaded
 object, the script publishes `backup_succeeded` = 1 (namespace `fermplot/capacity`,
 dimension `Prefix=alpha`, us-east-1); a failed dump, upload or check publishes nothing
-and the script exits 1. The existing `fermplot-cloudwatch-capacity-metric` policy already
+and the script exits 1. A run killed mid-dump can still upload that day's object: gzip
+closes a valid stream over a truncated dump, which passes `gzip -t` and can restore without
+an error. Treat a day's object as unusable unless that day published its heartbeat, and
+rerun the script to replace it. The existing `fermplot-cloudwatch-capacity-metric` policy already
 allows this, so the role needs no IAM change. The us-east-1 alarm
 `fermplot-backup-missed` goes to `ALARM` after 26 hours with no heartbeat and notifies
 the SNS topic `fermplot-ses-events`, which mails `sophie@fermplot.com` (see (m)). CloudWatch
@@ -837,7 +840,11 @@ It downloads the newest `alpha/*.sql.gz`, checks the gzip stream, starts a throw
 `OWNER`/`GRANT` statements name (a plain `pg_dump` carries no `CREATE ROLE`), restores
 with `ON_ERROR_STOP=1`, prints row counts for `users`, `workspaces` and `runs`, and
 removes the container on exit, success or failure. Non-zero exit means the backup is not
-usable.
+usable. A killed rehearsal (SIGKILL, a closed laptop lid that ends the shell) skips that
+cleanup: the next run replaces the `fermplot-restore-rehearsal` container, but the
+`mktemp -d` directory holding the downloaded production dump stays. The script prints no
+path for it; find it with `ls -d "${TMPDIR:-/tmp}"/tmp.*/backup.sql.gz` and delete that
+directory by its literal path.
 
 Rehearse at least quarterly, and before any migration that is not trivially reversible.
 
@@ -868,6 +875,12 @@ empty `fermplot` database: piped into `-d postgres` it would load every table in
 the data volume (`df -h /srv/fermplot`); drop it with `DROP DATABASE fermplot_failed` once
 the restored stack passes the health checks in (d)(5). Rehearse the exact commands in the
 throwaway container first.
+
+If the `gzip -dc | psql` load is interrupted, `fermplot` is half loaded and the app
+services are still stopped. Do not rerun the block from the top: the rename would fail
+because `fermplot_failed` already exists, and it holds the only good copy. Run
+`DROP DATABASE fermplot`, then only the `CREATE DATABASE` and `gzip -dc` steps, then
+`up -d`.
 
 **Uploads are not in these backups.** `/srv/fermplot/storage/uploads` holds the source
 files behind every ingested run and is protected only by living on the EBS volume. An

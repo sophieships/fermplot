@@ -18,19 +18,17 @@ from sqlalchemy.orm import Session
 
 from app.core.emails import normalize_email
 from app.core.passwords import PasswordPolicyError, hash_password
-from app.models.domain import (
-    Role,
-    User,
-    UserRole,
-    Workspace,
-    WorkspaceMembership,
-)
+from app.models.domain import Role, User, UserRole, Workspace
+from app.services.audit_context import AuditContext
+from app.services.identity_audit import record_platform_role_granted, record_user_created
+from app.services.users import assign_recorded_membership
 
 ADMIN_ROLE_NAME = "admin"
 DEFAULT_DISPLAY_NAME = "Platform Administrator"
 DEFAULT_WORKSPACE_SLUG = "default"
 DEFAULT_WORKSPACE_NAME = "Default Workspace"
 EMAIL_ENV = "BOOTSTRAP_ADMIN_EMAIL"
+AUDIT = AuditContext(actor_name="bootstrap_admin", source="system")
 PASSWORD_ENV = "BOOTSTRAP_ADMIN_PASSWORD"
 
 
@@ -151,28 +149,21 @@ def bootstrap_admin(
     if platform_grant is None:
         db.add(UserRole(user_id=user.id, role_id=role.id))
         changes.append("platform admin role")
-
-    membership = (
-        db.query(WorkspaceMembership)
-        .filter(
-            WorkspaceMembership.workspace_id == workspace.id,
-            WorkspaceMembership.user_id == user.id,
-        )
-        .first()
-    )
-    if membership is None:
-        db.add(
-            WorkspaceMembership(
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=role.id,
-                is_active=True,
+        if created_user:
+            record_user_created(
+                db,
+                AUDIT,
+                user,
+                platform_roles=[ADMIN_ROLE_NAME],
+                via="bootstrap_admin",
+                strict=True,
             )
-        )
-        changes.append("workspace admin membership")
-    elif not membership.is_active or membership.role_id != role.id:
-        membership.role_id = role.id
-        membership.is_active = True
+        else:
+            record_platform_role_granted(db, AUDIT, user, role=ADMIN_ROLE_NAME, strict=True)
+
+    if assign_recorded_membership(
+        db, AUDIT, user, workspace_id=workspace.id, role_name=ADMIN_ROLE_NAME
+    ):
         changes.append("workspace admin membership")
 
     db.commit()

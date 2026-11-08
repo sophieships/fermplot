@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.core.demo_access import DEMO_WORKSPACE_SLUG
 from app.kernel.wire import IDEMPOTENCY_KEY_PATTERN
 from app.db.seed_demo_corpus import (
     CORPUS_FILES,

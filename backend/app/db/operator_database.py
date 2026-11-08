@@ -461,8 +461,9 @@ def backup(
     if parsed.password is not None:
         child_environment["PGPASSWORD"] = parsed.password
 
+    partial = target.with_name(f".{target.name}.partial")
     try:
-        with target.open("wb") as output_stream:
+        with partial.open("wb") as output_stream:
             completed = subprocess.run(
                 command,
                 env=child_environment,
@@ -470,13 +471,14 @@ def backup(
                 check=False,
             )
     except OSError:
-        target.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
         raise
     if completed.returncode != 0:
-        target.unlink(missing_ok=True)
+        partial.unlink(missing_ok=True)
         raise OperatorDatabaseError(
             f"pg_dump failed with exit code {completed.returncode}"
         )
+    partial.replace(target)
     return target
 
 

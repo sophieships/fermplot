@@ -38,7 +38,11 @@ from app.services.experiment_responses import canonical_spec_digest
 from app.services.experiments import visible_experiment
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.pilot_catalogue_plans import active_plan, plan_admission_refusal
-from app.services.scientific_admission import AdmissionRefused, admit_preparation
+from app.services.scientific_admission import (
+    AdmissionRefused,
+    admit_preparation,
+    finish_admission,
+)
 
 _POLICY = FAMILY_POLICIES["preview"]
 _REFUSAL_KINDS = {
@@ -194,9 +198,11 @@ def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime 
     """Mark an unreleased preview cancelled so its child stops and publishes nothing.
 
     A released preview is left alone: its identity is closed and only its ephemeral
-    payload may still be cleared.
+    payload may still be cleared. A preview no consumer claimed started nothing, so its
+    admission finishes here; a claimed one keeps it until the consumer proves its exit.
     """
-    db.execute(
+    moment = now or utc_now()
+    cancelled = db.execute(
         update(ScientificPreviewAttempt)
         .where(
             ScientificPreviewAttempt.id == preview_id,
@@ -204,9 +210,12 @@ def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime 
             ScientificPreviewAttempt.cancel_requested_at.is_(None),
             ScientificPreviewAttempt.released_at.is_(None),
         )
-        .values(cancel_requested_at=now or utc_now())
+        .values(cancel_requested_at=moment)
+        .returning(ScientificPreviewAttempt.admission_id, ScientificPreviewAttempt.claimed_at)
         .execution_options(synchronize_session=False)
-    )
+    ).one_or_none()
+    if cancelled is not None and cancelled.claimed_at is None:
+        finish_admission(db, cancelled.admission_id, now=moment)
 
 
 def preview_terminal_reason(db: Session, preview_id: UUID, token: UUID) -> str | None:

@@ -135,6 +135,21 @@ def test_backup_removes_partial_output_when_executable_is_missing(
     assert not output.exists()
 
 
+def test_a_backup_killed_mid_dump_leaves_nothing_under_the_final_name(monkeypatch, tmp_path):
+    output = tmp_path / "killed.dump"
+
+    def killed_mid_dump(*args, stdout, **kwargs):
+        stdout.write(b"PGDMP truncated")
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr("subprocess.run", killed_mid_dump)
+
+    with pytest.raises(KeyboardInterrupt):
+        backup(DATABASE_URL, output)
+
+    assert list(tmp_path.glob("*.dump")) == []
+
+
 def test_backup_refuses_to_overwrite_existing_file(tmp_path):
     output = tmp_path / "existing.dump"
     output.write_bytes(b"existing")

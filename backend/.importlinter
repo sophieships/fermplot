@@ -61,7 +61,6 @@ forbidden_modules = app.db
 allow_indirect_imports = True
 ignore_imports =
     app.core.auth -> app.db.database
-    app.core.auth -> app.db.ensure_demo_workspace
     app.core.auth -> app.db.seeds.workspaces
     app.core.authorization -> app.db.database
     app.core.delegated_credentials -> app.db.database

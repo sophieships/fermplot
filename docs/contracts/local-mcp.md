@@ -189,3 +189,12 @@ restart the adapter with a new credential from the same human and repeat
 the command committed, and otherwise runs it or refuses it definitively. A draft whose
 credential was already discarded before it was first sent is still `refused`, since
 nothing reached the API.
+
+## Any 5xx after submission is an unknown outcome (2026-11-07)
+
+A `500` can follow a commit, for example when the connection drops while the commit is
+acknowledged, so after a submission every `5xx`, not only the gateway `502`/`503`/`504`,
+leaves the journal entry `submitted` with its key and body, and the refusal carries
+`operation_id`. `get_operation` repeats the identical command, and the API's answer to
+that replay, its receipt or a definitive refusal, settles the entry. Only a `4xx` other
+than `401` and `409 command_busy` marks the entry `refused`.

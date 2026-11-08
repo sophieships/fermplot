@@ -61,7 +61,7 @@ from app.services.users import (
     UserProfile,
     UserServiceError,
     WorkspaceNotFoundError,
-    assign_membership,
+    assign_recorded_membership,
     create_user,
     list_user_profiles,
     load_user_profile,
@@ -311,16 +311,9 @@ def assign_user_membership(
     def stage(deadline: float) -> UserRead:
         user = lock_existing_user(db, user_id)
         _refuse_demo_account(user.email)
-        if assign_membership(db, user, workspace_id=payload.workspace_id, role_name=payload.role):
-            record_membership_changed(
-                db,
-                ctx,
-                user,
-                event="membership_assigned",
-                workspace_id=payload.workspace_id,
-                role=payload.role,
-                strict=True,
-            )
+        assign_recorded_membership(
+            db, ctx, user, workspace_id=payload.workspace_id, role_name=payload.role
+        )
         return _read(db, user)
 
     granted = _run_identity_command(db, principal, stage)

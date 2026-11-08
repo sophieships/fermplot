@@ -9,7 +9,7 @@ from sqlalchemy.exc import IntegrityError
 
 from app.api.endpoints import access_requests as access_requests_endpoint
 from app.db.database import SessionLocal
-from app.db.ensure_demo_workspace import DEMO_WORKSPACE_SLUG
+from app.core.demo_access import DEMO_WORKSPACE_SLUG
 from app.models.domain import AccessRequest, AuditLog, Role, User, Workspace, WorkspaceMembership
 from app.schemas.auth import Principal
 from tests.factories.access_requests import (

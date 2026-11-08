@@ -14,14 +14,16 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.demo_access import demo_workspace_slug
 from app.core.emails import normalize_email
 from app.db.bootstrap_admin import ADMIN_ROLE_NAME, EMAIL_ENV
-from app.models.domain import Role, User, Workspace, WorkspaceMembership
+from app.models.domain import Role, User, Workspace
+from app.services.audit_context import AuditContext
+from app.services.users import assign_recorded_membership
 
-DEMO_WORKSPACE_SLUG = "demo-lab"
-DEMO_WORKSPACE_SLUG_ENV = "DEMO_WORKSPACE_SLUG"
 DEMO_WORKSPACE_NAME = "Demo Lab"
 ACTIVE_STATUS = "active"
+AUDIT = AuditContext(actor_name="ensure_demo_workspace", source="system")
 
 
 class DemoWorkspaceError(RuntimeError):
@@ -37,11 +39,6 @@ class DemoWorkspaceResult:
     user_id: UUID
     email: str
     changes: tuple[str, ...]
-
-
-def demo_workspace_slug() -> str:
-    """Return the shared example workspace's slug: ``DEMO_WORKSPACE_SLUG`` or ``demo-lab``."""
-    return (os.getenv(DEMO_WORKSPACE_SLUG_ENV) or "").strip() or DEMO_WORKSPACE_SLUG
 
 
 def _account_email(raw: str) -> str:
@@ -107,7 +104,7 @@ def ensure_demo_workspace(
     """
     workspace_slug = workspace_slug or demo_workspace_slug()
     normalized = _account_email(email)
-    role = _admin_role(db)
+    _admin_role(db)
     user = _operator_account(db, normalized)
     changes: list[str] = []
 
@@ -125,27 +122,9 @@ def ensure_demo_workspace(
             "Reactivate it deliberately, or seed under a different --workspace-slug."
         )
 
-    membership = (
-        db.query(WorkspaceMembership)
-        .filter(
-            WorkspaceMembership.workspace_id == workspace.id,
-            WorkspaceMembership.user_id == user.id,
-        )
-        .first()
-    )
-    if membership is None:
-        db.add(
-            WorkspaceMembership(
-                workspace_id=workspace.id,
-                user_id=user.id,
-                role_id=role.id,
-                is_active=True,
-            )
-        )
-        changes.append("workspace admin membership")
-    elif not membership.is_active or membership.role_id != role.id:
-        membership.role_id = role.id
-        membership.is_active = True
+    if assign_recorded_membership(
+        db, AUDIT, user, workspace_id=workspace.id, role_name=ADMIN_ROLE_NAME
+    ):
         changes.append("workspace admin membership")
 
     db.commit()

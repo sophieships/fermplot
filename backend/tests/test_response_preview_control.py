@@ -90,6 +90,27 @@ def test_a_caller_disconnect_cancels_the_preview(previewable, monkeypatch):
     assert preview.cancel_requested_at is not None and preview.claimed_at is None
 
 
+def test_a_cancelled_unclaimed_preview_frees_its_admission_slot(previewable, monkeypatch):
+    _admit(previewable, 1)
+    _disconnect_when(monkeypatch)
+    assert _post(previewable).status_code == 499
+    response = _post(previewable)
+    assert response.status_code == 499, response.text
+
+
+def test_a_cancelled_claimed_preview_keeps_its_admission_for_the_consumer(previewable):
+    _admit(previewable, 1)
+    with Session(previewable.engine) as db:
+        _claim_with_child(db)
+        db.commit()
+    preview = _only_preview(previewable.engine)
+    with Session(previewable.engine) as db:
+        service.cancel_preview(db, preview.id, preview.token)
+        db.commit()
+        admission = db.get(ScientificPreparationAdmission, preview.admission_id)
+        assert admission.finished_at is None
+
+
 def test_a_disconnect_whose_cancel_times_out_answers_the_cancel_refusal(previewable, monkeypatch):
     with ExitStack() as stack:
         _disconnect_when(

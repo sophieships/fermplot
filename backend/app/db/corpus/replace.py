@@ -22,13 +22,16 @@ from app.models.domain import (
     CorpusLoad,
     CorpusLoadItem,
     Experiment,
+    Role,
     Run,
     ScientificInputManifest,
+    User,
     Workspace,
     WorkspaceMembership,
 )
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import WORKSPACE_ARCHIVED, revoke_ended_credentials
+from app.services.identity_audit import record_membership_changed
 from app.services.retained_storage_operations import grant_default_workspace_budget
 
 ARCHIVED_STATUS = "archived"
@@ -224,8 +227,34 @@ def retire_for_replacement(
             )
         )
         membership.is_active = False
+        if membership.user_id is not None:
+            _record_moved_membership(db, audit, membership, locked.id, replacement.id)
     grant_default_workspace_budget(db, audit, replacement.id)
     db.commit()
     return WorkspaceRetirement(
         **{**retirement.__dict__, "replacement_workspace_id": replacement.id}
+    )
+
+
+def _record_moved_membership(
+    db: Session,
+    audit: AuditContext,
+    membership: WorkspaceMembership,
+    retired_id: UUID,
+    replacement_id: UUID,
+) -> None:
+    """Record one account's move from the retired workspace to its replacement."""
+    user = db.get(User, membership.user_id)
+    role = db.get(Role, membership.role_id)
+    record_membership_changed(
+        db, audit, user, event="membership_revoked", workspace_id=retired_id, role=None, strict=True
+    )
+    record_membership_changed(
+        db,
+        audit,
+        user,
+        event="membership_assigned",
+        workspace_id=replacement_id,
+        role=role.name,
+        strict=True,
     )

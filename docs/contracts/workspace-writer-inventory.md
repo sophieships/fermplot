@@ -1236,3 +1236,36 @@ are platform commands (2026-10-28)" for such an account.
 
 Links signed before the generation existed carry no `lgn` claim and stopped working when
 revision `link_generation_20261107_01` applied.
+
+## Operator membership writes are audited (2026-11-07)
+
+Every operator command that grants, re-roles or reactivates a membership stages the same
+`membership_assigned` row as `POST /api/users/{user_id}/memberships`, through
+`assign_recorded_membership` (`app/services/users.py`), with `strict=True` and in the
+command's own transaction. A grant that changes nothing records nothing, and a command
+that rolls back keeps no row.
+
+| Source | Audit actor |
+| --- | --- |
+| `app/db/bootstrap_admin.py` | `bootstrap_admin` |
+| `app/db/ensure_demo_workspace.py` | `ensure_demo_workspace` |
+| `app/db/ensure_demo_user.py` | `ensure_demo_user` |
+| `app/db/corpus/replace.py`, through `load_demo_corpus --replace` | the `--actor` value |
+
+A corpus replacement records each account's move as `membership_revoked` in the retired
+workspace, then `membership_assigned` with the same role in its replacement. A
+service-principal membership it moves is excluded and not recorded, because `TargetType`
+has no service-principal member to name it by.
+
+These commands run with no principal, so they do not use `run_platform_command` or
+`execute_platform_command`, which re-check a live platform-admin credential. The
+development seed (`app/db/seeds/runner.py`), which refuses outside `ENV=development`,
+writes its persona memberships without audit.
+
+`app/db/bootstrap_admin.py` also records the account it creates with the row
+`POST /api/users` writes (`record_user_created`, `via` `bootstrap_admin`, with its
+`admin` platform role), and an `admin` grant to an account that already existed, under
+`--force-add`, as a `user` update with `event` `platform_role_granted`. No API command
+grants a platform role to an existing account, so that event is new. A re-run that grants
+nothing records nothing. This replaces the 2026-09-02 correction's statement that
+`app/db/bootstrap_admin.py` writes no audit row.

@@ -15,17 +15,22 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.core.demo_access import DEMO_ROLE, DEMO_USER_EMAIL_ENV, demo_account_problem
+from app.core.demo_access import (
+    DEMO_ROLE,
+    DEMO_USER_EMAIL_ENV,
+    demo_account_problem,
+    demo_workspace_slug,
+)
 from app.core.emails import normalize_email
-from app.db.ensure_demo_workspace import demo_workspace_slug
-from app.models.domain import Role, User, Workspace, WorkspaceMembership
+from app.models.domain import Role, User, Workspace
 from app.services.audit_context import AuditContext
 from app.services.delegated_credentials import USER_DEACTIVATED, revoke_ended_credentials
 from app.services.sessions import REASON_DEACTIVATED, revoke_all_sessions_for_user
-from app.services.users import lock_user
+from app.services.users import assign_recorded_membership, lock_user
 
 DEMO_DISPLAY_NAME = "Demo visitor"
 DEACTIVATION_ACTOR = "ensure_demo_user --deactivate"
+AUDIT = AuditContext(actor_name="ensure_demo_user", source="system")
 
 
 class DemoUserError(RuntimeError):
@@ -81,26 +86,8 @@ def ensure_demo_user(
         db.flush()
         changes.append(f"account {normalized}")
 
-    membership = (
-        db.query(WorkspaceMembership)
-        .filter(
-            WorkspaceMembership.workspace_id == workspace.id,
-            WorkspaceMembership.user_id == user.id,
-        )
-        .first()
-    )
-    if membership is None:
-        db.add(
-            WorkspaceMembership(
-                workspace_id=workspace.id, user_id=user.id, role_id=role.id, is_active=True
-            )
-        )
+    if assign_recorded_membership(db, AUDIT, user, workspace_id=workspace.id, role_name=DEMO_ROLE):
         changes.append("viewer membership")
-    elif not membership.is_active or membership.role_id != role.id:
-        membership.role_id = role.id
-        membership.is_active = True
-        changes.append("viewer membership")
-    db.flush()
 
     problem = demo_account_problem(db, user)
     if problem is not None:

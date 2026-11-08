@@ -4,9 +4,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.demo_access import DEMO_WORKSPACE_SLUG
 from app.db.ensure_demo_workspace import (
     DEMO_WORKSPACE_NAME,
-    DEMO_WORKSPACE_SLUG,
     DemoWorkspaceError,
     ensure_demo_workspace,
 )
