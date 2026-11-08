@@ -1305,3 +1305,12 @@ out of `approved` or `declined`. Every writer already obeyed both: session write
 only a live family under its row lock, and a decision is a compare-and-set from
 `pending`. A decided request still takes its approval's later columns and the `SET NULL`
 of a deleted account.
+
+## Access decisions are the only access request moves (2026-11-08)
+
+Decided 2026-11-08 for #1931. Revision `guard_allowlists_20261108_01` replaces
+`fermplot_guard_access_request_decision` so it allows a status change only from `pending`
+to `approved` or `declined`, the two moves `_claim_pending` (`services/access_requests.py`)
+makes, and refuses every other change, including one to a status added to the vocabulary
+later, with SQLSTATE `23514` and the message `access request <id> cannot move from <old>
+to <new>`.

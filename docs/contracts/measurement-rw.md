@@ -335,3 +335,14 @@ back before it restores `applied`, so the database never sees `reversed` to `app
 Deleting a reversal alone is refused at once, since its `SET NULL` clears a recorded
 reverser; deleting a workspace's actions in one statement, as the demo reset does, still
 commits.
+
+## Curation status guard lists its one move (2026-11-08)
+
+Decided 2026-11-08 for #1931. Revision `guard_allowlists_20261108_01` replaces
+`fermplot_guard_curation_action_status` so it allows a status change only from `applied`
+to `reversed` and refuses every other change, including one to a status added to the
+vocabulary later, with SQLSTATE `23514` and the message `curation action <id> cannot move
+from <old> to <new>`. An update that keeps the status, such as a remap reversal recording
+its reverser, passes the status check. The reverser rule is unchanged. The writers are
+`services/correction_service.py` and `services/curation/remap_handler.py`; each moves an
+action only from `applied` to `reversed`, and `failed` is only ever inserted.
