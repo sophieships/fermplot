@@ -11,8 +11,9 @@ import {
 } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
+import { isAPIError } from '@/lib/api/errors';
 import { useReportCommand } from '../hooks/use-report-command';
-import { useOpenReportExport, useReportExport } from '../hooks/use-reports';
+import { isTransient, useOpenReportExport, useReportExport } from '../hooks/use-reports';
 import { reportRefusal } from '../lib/report-refusals';
 
 export function ReportExport({ publicationId, etag }: { publicationId: string; etag: string }) {
@@ -31,11 +32,16 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
     principal?.principal_type === 'user' &&
     ['technician', 'scientist', 'admin'].includes(principal.active_workspace?.role ?? '') &&
     capabilities.data?.delegated === null;
+  const lookupUnresolved = requestedId === null && open.data === undefined;
+  const readRefused =
+    !query.data &&
+    isAPIError(query.error) &&
+    query.error.status < 500 &&
+    !isTransient(query.error);
   const waiting =
     exportId !== null &&
-    (query.data
-      ? OpenReportExportStateSchema.safeParse(query.data.state).success
-      : !query.error);
+    !readRefused &&
+    (!query.data || OpenReportExportStateSchema.safeParse(query.data.state).success);
   const permitted =
     humanTechnician &&
     !capabilities.isLoading &&
@@ -81,7 +87,7 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
         </label>
         <Button
           variant="outline"
-          disabled={!permitted || open.isPending || command.busy || waiting}
+          disabled={!permitted || lookupUnresolved || command.busy || waiting}
           onClick={async () => {
             const body = { format, renderer_profile: PUBLICATION_RENDER_OPTIONS.profile };
             const receipt = await command.run(['export', publicationId, etag, body], (key) =>
@@ -110,18 +116,22 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
       {command.receipt ? (
         <p className="text-muted-foreground text-xs">Export requested.</p>
       ) : null}
+      {lookupUnresolved && open.error ? (
+        <ReadRetry
+          message="Open exports could not be read."
+          label="Retry"
+          fetching={open.isFetching}
+          retry={() => void open.refetch()}
+        />
+      ) : null}
       {exportId && query.isPending ? <p role="status">Reading export status…</p> : null}
       {query.error ? (
-        <div role="alert">
-          <p>Export status could not be read.</p>
-          <Button
-            variant="outline"
-            disabled={query.isFetching}
-            onClick={() => void query.refetch()}
-          >
-            {query.isFetching ? 'Checking status…' : 'Retry status'}
-          </Button>
-        </div>
+        <ReadRetry
+          message="Export status could not be read."
+          label="Retry status"
+          fetching={query.isFetching}
+          retry={() => void query.refetch()}
+        />
       ) : null}
       {query.data ? (
         <p role="status">
@@ -142,5 +152,26 @@ export function ReportExport({ publicationId, etag }: { publicationId: string; e
       ) : null}
       {downloadError ? <p role="alert">{downloadError}</p> : null}
     </section>
+  );
+}
+
+function ReadRetry({
+  message,
+  label,
+  fetching,
+  retry,
+}: {
+  message: string;
+  label: string;
+  fetching: boolean;
+  retry: () => void;
+}) {
+  return (
+    <div role="alert">
+      <p>{message}</p>
+      <Button variant="outline" disabled={fetching} onClick={retry}>
+        {fetching ? 'Checking…' : label}
+      </Button>
+    </div>
   );
 }

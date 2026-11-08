@@ -9,7 +9,7 @@ import time
 from collections.abc import Mapping
 from contextlib import closing, contextmanager
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from typing import Callable, Literal
 from uuid import UUID, uuid4
 
@@ -21,6 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
+from app.core.clock import database_clock
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
@@ -599,13 +600,11 @@ class IngestionWorker:
         worker_id: str | None = None,
         lease_seconds: int = FAMILY_POLICIES["ingestion"].lease_seconds,
         heartbeat_session_factory: Callable[[], Session] | None = None,
-        now: Callable[[], datetime] | None = None,
     ):
         self._db = db
         self._pipeline_cls = pipeline_cls
         self._worker_id = worker_id or f"ingestion-worker:{uuid4()}"
         self._lease_seconds = lease_seconds
-        self._now = now or (lambda: datetime.now(timezone.utc))
         self._heartbeat_session_factory = heartbeat_session_factory
         if self._heartbeat_session_factory is None:
             bind = db.get_bind() if hasattr(db, "get_bind") else None
@@ -626,13 +625,12 @@ class IngestionWorker:
 
     def claim_next(self) -> IngestionJob | None:
         """Commit a lease for the oldest eligible job and return it."""
-        now = self._now()
         query = (
             self._db.query(IngestionJob)
             .filter(
                 IngestionJob.status == IngestionJobStatus.PENDING,
                 IngestionJob.terminal_failure.is_(False),
-                IngestionJob.available_at <= now,
+                IngestionJob.available_at <= database_clock(),
                 ~IngestionJob.attempts_exhausted(),
             )
             .order_by(IngestionJob.created_at.asc(), IngestionJob.id.asc())
@@ -643,13 +641,17 @@ class IngestionWorker:
         if job is None:
             self._rollback()
             return None
-        self._record_claim(job, now=now)
+        self._record_claim(job)
         self._commit()
         return job
 
-    def _record_claim(self, job: IngestionJob, *, now: datetime | None = None) -> None:
+    def _database_now(self, db: Session | None = None) -> datetime:
+        """Read the database clock that every lease and backoff deadline is measured on."""
+        return (db or self._db).scalar(select(database_clock()))
+
+    def _record_claim(self, job: IngestionJob) -> None:
         """Record an owner-scoped worker lease and attempt."""
-        claimed_at = now or self._now()
+        claimed_at = self._database_now()
         job.job_attempt = (job.job_attempt or 0) + 1
         job.status = "running"
         job.current_step = "claimed"
@@ -680,10 +682,10 @@ class IngestionWorker:
         """
         if self._heartbeat_session_factory is None:
             raise RuntimeError("A separate heartbeat session is unavailable")
-        now = self._now()
         heartbeat_db = self._heartbeat_session_factory()
         try:
             bound_lease_session(heartbeat_db)
+            now = self._database_now(heartbeat_db)
             updated = (
                 heartbeat_db.query(IngestionJob)
                 .filter(
@@ -708,15 +710,15 @@ class IngestionWorker:
 
     def reap_expired_leases(self) -> int:
         """Return expired attempts to the queue or dead-letter exhausted jobs."""
-        now = self._now()
         query = self._db.query(IngestionJob).filter(
             IngestionJob.status == "running",
             IngestionJob.lease_expires_at.is_not(None),
-            IngestionJob.lease_expires_at <= now,
+            IngestionJob.lease_expires_at <= database_clock(),
         )
         if hasattr(query, "with_for_update"):
             query = query.with_for_update(skip_locked=True)
         expired = query.all()
+        now = self._database_now()
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
             if job.attempts_exhausted(LEASE_EXPIRED_CODE):
@@ -757,7 +759,7 @@ class IngestionWorker:
         job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
-        job.available_at = self._now()
+        job.available_at = self._database_now()
         job.terminal_failure = False
         job.failure_kind = None
         job.error_message = None
@@ -814,11 +816,7 @@ class IngestionWorker:
         """Build the fenced progress writer for one attempt, when a session exists."""
         if self._heartbeat_session_factory is None:
             return None
-        return AttemptProgress(
-            self._heartbeat_session_factory,
-            lease,
-            now=self._now,
-        )
+        return AttemptProgress(self._heartbeat_session_factory, lease)
 
     def _key_share_leased_job(self, lease: AttemptLease) -> None:
         """Hold the leased job row for the whole scientific transaction."""
@@ -852,9 +850,8 @@ class IngestionWorker:
                 the job and nothing this attempt produced may be published.
             MoveRefused: When ``actor`` may not move a running job to that status.
         """
-        now = self._now()
         values = {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
-        values["updated_at"] = now
+        values["updated_at"] = self._database_now(db)
         # The science session inherits the worker engine's lock_timeout of 0, so
         # without a bound here publication waits a whole statement_timeout on a job
         # row somebody else is holding. SET LOCAL is safe because this is the last
@@ -866,7 +863,7 @@ class IngestionWorker:
             target=job.status,
             actor=actor,
             values=values,
-            unexpired_at=now if require_unexpired else None,
+            require_unexpired=require_unexpired,
         ):
             raise LeaseLostError(
                 f"Ingestion job {lease.job_id} is no longer leased by {lease.owner} "
@@ -1411,7 +1408,7 @@ class IngestionWorker:
 
     def _record_failure(self, job: IngestionJob, envelope: FailureEnvelope) -> None:
         """Write one attempt's failure envelope and the retry its failure code selects."""
-        now = self._now()
+        now = self._database_now()
         policy = envelope.policy
         if envelope.code not in FAILURE_POLICIES:
             # The default applies, which is the most permissive cell in the table.

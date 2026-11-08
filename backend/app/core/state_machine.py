@@ -16,7 +16,8 @@ class Move:
     """One allowed move, the actors that may make it and the columns it also sets.
 
     Each ``sets`` value receives the mapped class and returns the value or SQL expression
-    the move writes to that column.
+    the move writes to that column. ``chosen`` names the columns the move also writes with
+    a value its caller chooses.
     """
 
     source: str
@@ -25,6 +26,7 @@ class Move:
     sets: Mapping[str, Callable[[type], Any]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    chosen: frozenset[str] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -106,17 +108,21 @@ def transition(
 
     Raises:
         MoveRefused: The move is not declared, or ``actor`` may not make it.
+        ValueError: ``values`` lacks a column the move's caller chooses.
     """
     move = machine.move(source, target)
     if move is None or actor not in move.actors:
         raise MoveRefused(machine, source, target)
+    if missing := move.chosen - values.keys():
+        raise ValueError(f"{machine.name} {source} -> {target} needs {sorted(missing)}")
     entity = column.class_
     companions = {name: compute(entity) for name, compute in move.sets.items()}
+    written = (*companions, *sorted(move.chosen))
     statement = (
         update(entity)
         .where(where, column == source, *fences)
         .values({**values, column.key: target, **companions})
-        .returning(column, *(getattr(entity, name) for name in companions))
+        .returning(column, *(getattr(entity, name) for name in written))
         .execution_options(synchronize_session="fetch")
     )
     row = db.execute(statement).one_or_none()
@@ -125,13 +131,35 @@ def transition(
     return Transition(before={column.key: source}, after=dict(row._mapping))
 
 
+@dataclass(frozen=True)
+class GuardedColumn:
+    """A column whose ORM writes one machine judges."""
+
+    machine: StateMachine
+    column: InstrumentedAttribute
+
+
+_GUARDED: dict[str, GuardedColumn] = {}
+
+
+def guarded_columns() -> tuple[GuardedColumn, ...]:
+    """Return every column ``guard_state_column`` has guarded, in registration order."""
+    return tuple(_GUARDED.values())
+
+
 def guard_state_column(column: InstrumentedAttribute, machine: StateMachine) -> None:
     """Refuse, before flush, an ORM write of ``column`` that makes an undeclared move.
 
     The move is judged from the value the row was loaded with, so several writes before
     one flush are judged as the one move the database will see. An expired column is
     loaded first. An insert is not a move and is not judged.
+
+    Raises:
+        ValueError: A machine of the same name already guards a column.
     """
+    if machine.name in _GUARDED:
+        raise ValueError(f"{machine.name} already guards a column")
+    _GUARDED[machine.name] = GuardedColumn(machine, column)
 
     def check(target: object, value: object, _old: object, _initiator: object) -> None:
         history = inspect(target).attrs[column.key].history

@@ -299,7 +299,7 @@ class IngestionPipeline:
                 expected_checksum=data_source.checksum,
             )
             if replace:
-                self._replace_canonical_generation(job, data_source)
+                self._replace_canonical_generation(job, data_source, ctx)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
             job.status = "failed"
@@ -1848,7 +1848,7 @@ class IngestionPipeline:
                 self._db,
                 data_source=data_source,
             )
-            self._replace_canonical_generation(job, data_source)
+            self._replace_canonical_generation(job, data_source, ctx)
             self._replay_curation_actions(
                 job,
                 data_source,
@@ -1960,6 +1960,7 @@ class IngestionPipeline:
         self,
         job: IngestionJob,
         data_source: DataSource,
+        ctx: AuditContext,
     ) -> None:
         """Replace older source generations only after the new one is complete."""
         if data_source.source_kind == "assay":
@@ -1995,22 +1996,39 @@ class IngestionPipeline:
             MeasurementRaw.data_source_id == data_source.id,
             MeasurementRaw.job_id != job.id,
         ).delete(synchronize_session=False)
-        replaced = self._db.execute(
-            select(IngestionJob.id, IngestionJob.status).where(
+        replaced = self._db.scalars(
+            select(IngestionJob).where(
                 IngestionJob.data_source_id == data_source.id,
                 IngestionJob.id != job.id,
                 INGESTION_SUPERSEDABLE.sql(IngestionJob.status),
             )
         ).all()
-        for replaced_id, status in replaced:
-            transition(
+        for replaced_job in replaced:
+            before = self._job_audit_snapshot(replaced_job)
+            event_key = self._worker_event_key(replaced_job, "superseded")
+            moved = transition(
                 self._db,
                 INGESTION_JOB,
                 IngestionJob.status,
-                where=IngestionJob.id == replaced_id,
-                source=status,
+                where=IngestionJob.id == replaced_job.id,
+                source=replaced_job.status,
                 target=IngestionJobStatus.SUPERSEDED,
                 actor=IngestionActor.PIPELINE,
+            )
+            if moved is None:
+                continue
+            log_event(
+                self._db,
+                ctx=ctx,
+                action=AuditAction.UPDATE,
+                target_type=TargetType.INGESTION_JOB,
+                target_id=before["id"],
+                before=before,
+                after=before | {
+                    key: value for key, value in moved.after.items() if key in before
+                },
+                workspace_id=data_source.workspace_id,
+                idempotency_key=event_key,
             )
         self._db.flush()
 

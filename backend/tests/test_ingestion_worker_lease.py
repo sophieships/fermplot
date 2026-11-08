@@ -27,6 +27,7 @@ from app.models.domain import (
 from app.services.attempt_lease import LeaseLostError
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker, enqueue_ingestion_job
+from tests.upload_fixtures import backdate_ingestion_job
 
 pytestmark = pytest.mark.integration
 
@@ -216,15 +217,6 @@ class _AttemptAtBarrier:
         )
 
 
-def _expire_lease(engine, job_id: UUID) -> None:
-    with Session(engine) as db:
-        db.execute(
-            text("UPDATE ingestion_jobs SET lease_expires_at = :expired WHERE id = :id"),
-            {"expired": datetime.now(timezone.utc) - timedelta(seconds=1), "id": job_id},
-        )
-        db.commit()
-
-
 def _end_attempt_connections(engine, application_name: str) -> None:
     """Wait for every backend held by an attempt to terminate."""
     with Session(engine) as db:
@@ -344,7 +336,7 @@ def test_a_live_attempt_is_not_reaped_before_its_first_measurement_row(
     try:
         with Session(engine) as db:
             assert _generation_counts(db, job_id) == (0, 0, 0)
-        _expire_lease(engine, job_id)
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
 
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
@@ -396,7 +388,7 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
     engine = create_engine(guarded_database.database_url)
     try:
         stale_token = _job_row(engine, job_id).lease_token
-        _expire_lease(engine, job_id)
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
 
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 1
@@ -405,14 +397,9 @@ def test_a_reaped_attempt_publishes_nothing_after_its_replacement_completes(
         assert requeued.failure_kind == "expired_lease"
         assert requeued.lease_owner is None
 
+        backdate_ingestion_job(engine, job_id, "available_at")
         with Session(engine) as db:
-            # Past the reaper's one-second retry backoff, which otherwise leaves the
-            # requeued job unclaimable.
-            replacement = IngestionWorker(
-                db,
-                worker_id="replacement-worker",
-                now=lambda: datetime.now(timezone.utc) + timedelta(seconds=5),
-            ).run_once()
+            replacement = IngestionWorker(db, worker_id="replacement-worker").run_once()
             assert isinstance(replacement, IngestionJob)
         assert _job_row(engine, job_id).status == "completed"
 
@@ -459,7 +446,7 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
 
     engine = create_engine(guarded_database.database_url)
     try:
-        _expire_lease(engine, job_id)
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
 
@@ -474,12 +461,9 @@ def test_a_stale_attempt_records_its_failure_before_the_successor_publishes(
 
         with Session(engine) as db:
             assert IngestionWorker(db, worker_id="lease-reaper").reap_expired_leases() == 0
+        backdate_ingestion_job(engine, job_id, "available_at")
         with Session(engine) as db:
-            successor = IngestionWorker(
-                db,
-                worker_id="successor-worker",
-                now=lambda: datetime.now(timezone.utc) + timedelta(seconds=5),
-            ).run_once()
+            successor = IngestionWorker(db, worker_id="successor-worker").run_once()
             assert isinstance(successor, IngestionJob)
 
         with Session(engine) as db:
@@ -570,7 +554,7 @@ def test_a_stolen_lease_stops_the_stale_attempt_at_publication(
     engine = create_engine(guarded_database.database_url)
     successor_token = uuid4()
     try:
-        _expire_lease(engine, job_id)
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
 
         # The reaper takes FOR UPDATE, which the attempt's own FOR KEY SHARE on this
         # row refuses, so a live attempt's job cannot be reaped out from under it.
@@ -639,7 +623,7 @@ def test_an_expired_lease_stops_the_attempt_at_publication(
     engine = create_engine(guarded_database.database_url)
     try:
         held = _job_row(engine, job_id)
-        _expire_lease(engine, job_id)
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
 
         attempt.release()
         assert isinstance(attempt.outcome.get("error"), LeaseLostError), attempt.outcome

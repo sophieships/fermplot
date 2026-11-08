@@ -788,9 +788,48 @@ capacity. The 202 receipt is unchanged and does not list skipped pairs, as refre
 not; the batch it names records how many jobs it queued, `0` when every selected pair is
 live.
 
+## Preparation admissions on the database clock (2026-11-07)
+
+Decided for #1868 under ADR-0010 rule 6. `admit_preparation` reads the database clock
+after the principal's advisory lock and the workspace control row lock. The minute's
+rate, the live count and the new admission's `admitted_at` and `expires_at` all use that
+instant, and a preview takes its `deadline_at` and `created_at` from its admission. The
+expiry sweep deletes an admission whose `expires_at` is more than a minute behind
+`statement_timestamp()`. An early release writes `finished_at` from the database clock
+too, because the table requires `finished_at >= admitted_at`.
+
+## Attempt claims on the database clock (2026-11-07)
+
+Decided for #1888 under ADR-0010 rule 6. A response job claim reads the database clock
+once, after the workspace control row lock and the job row lock. A materialization
+claim takes the `admitted_at` of the admission it creates, which is read after the
+request row lock, the principal's advisory lock and the workspace control row lock. The
+attempt's `claimed_at` and `heartbeat_at` are that instant, and its `sql_deadline_at`,
+`wall_deadline_at` and `lease_expires_at` are measured from it. Heartbeats already renew
+the lease from `clock_timestamp()`.
+
+## The admission sweep keeps an admission a preview row names (2026-11-07)
+
+Decided for #1888. The expiry sweep deletes the expired previews that hold no slot, then
+the expired admissions that no preview row and no materialization attempt names. A
+preview released between the two statements keeps its row and its admission until the
+next sweep, instead of failing the admission delete on its foreign key.
+
+## A child's address-space cap is a budget above its imports (2026-11-07)
+
+Decided for #1864. This amends the containment rule that a child caps its address space
+before reporting its kernel identity. The cap each job, artifact and preview child sets is
+its own `VmSize` at that moment plus a stated work budget, not a fixed total, so the work
+keeps the whole budget however large the imports grow. `RESPONSE_ADDRESS_SPACE_BYTES`,
+`ARTIFACT_ADDRESS_SPACE_BYTES` and `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES` set those
+budgets; their defaults are unchanged. Where the process has no `/proc` the budget alone is
+the cap.
+||||||| 2a802aae6
+
 ## Only a claim changes the attempt count (2026-11-07)
 
 Decided for #1869. This amends "Declared job moves and closed failure codes". The claim,
 `queued` to `running`, raises a job's attempt count by exactly one, and the job guard
 trigger refuses any other update that changes it, so a requeue, cancellation or failure
 keeps the count the claim set.
+||||||| d2e6428f2

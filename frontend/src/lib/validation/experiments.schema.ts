@@ -9,6 +9,7 @@ export const ExperimentStatusFilterSchema = z.enum([
   'archived',
   'legacy',
 ]);
+export const LegacyTargetStatusSchema = ExperimentStatusFilterSchema.exclude(['legacy']);
 export const ArchivedFromStatusSchema = ExperimentStatusFilterSchema.extract([
   'planned',
   'active',

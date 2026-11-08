@@ -92,7 +92,7 @@ class ResponseWatchdog:
         try:
             with Session(self._engine) as db:
                 bound_control_session(db)
-                removed = expire_preparations(db, now=self._clock(db))
+                removed = expire_preparations(db)
                 db.commit()
             if removed:
                 logger.info("Expired %s preparation admissions", removed)

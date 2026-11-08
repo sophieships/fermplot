@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import os
-import resource
 import signal
 import sys
 import threading
@@ -52,6 +51,7 @@ from app.services.response_preview import request_digest
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import CatalogueEpochChanged
+from app.workers.address_space import cap_address_space
 from app.workers.attempt_updates import bound_control_session
 from app.workers.preview_control import (
     PreviewGuard,
@@ -242,10 +242,8 @@ def main(
     if remaining <= 0:
         return EXIT_BEFORE_GO
     # The cap is applied here, not in the work itself, so a scripted child cannot run
-    # without it. RLIMIT_AS also has to precede the imports the work will pull in.
-    resource.setrlimit(
-        resource.RLIMIT_AS, (descriptor.address_space_bytes, descriptor.address_space_bytes)
-    )
+    # without it.
+    cap_address_space(descriptor.work_address_space_bytes)
     # setitimer, not alarm: alarm rounds up to a whole second and would let the child
     # outlive its deadline. SIGALRM keeps its default disposition, so this ends the
     # process even when both control processes are gone; nothing rearms it.

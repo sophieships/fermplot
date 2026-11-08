@@ -9,12 +9,10 @@ outcome is reported to the supervisor as one JSON line; every failure is a close
 
 from __future__ import annotations
 
-import codecs
 import json
 import logging
 import math
 import os
-import resource
 import signal
 import sys
 import threading
@@ -59,6 +57,7 @@ from app.services.retained_storage import (
 )
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
+from app.workers.address_space import cap_address_space
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS, bound_control_session
 from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
@@ -269,13 +268,8 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     remaining = (claimed.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
     if remaining <= 0:
         return EXIT_BEFORE_GO
-    # The cap is applied here, not inside the work, so scripted work cannot run without
-    # it, and it precedes the imports the work will pull in.
-    address_space = int(descriptor["address_space_bytes"])
-    # Resolving the database host loads the idna codec and its unicodedata library, and
-    # no library can be mapped once the cap is set.
-    codecs.lookup("idna")
-    resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
+    # The cap is applied here, not inside the work, so scripted work cannot run without it.
+    cap_address_space(int(descriptor["work_address_space_bytes"]))
     # SIGALRM keeps its default disposition, so this timer ends the process even when
     # both control processes are gone; nothing here ever calls alarm() again.
     signal.alarm(max(1, math.ceil(remaining)))
