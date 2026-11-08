@@ -184,6 +184,37 @@ it('stops polling on a client error and lets a new export be requested', async (
   expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
 });
 
+it('keeps the request locked when every status read fails and retries the read', async () => {
+  vi.mocked(reportExportsAPI.get).mockRejectedValue(new APIError(503, 'Unavailable', {}));
+  await requestAndPoll();
+  await advance(200000);
+  expect(screen.getByText('Export status could not be read.')).toBeInTheDocument();
+  expect(reportExportsAPI.get).toHaveBeenCalledTimes(10);
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
+
+  vi.mocked(reportExportsAPI.get).mockResolvedValue(exportRead('failed'));
+  await userEvent
+    .setup({ advanceTimers: vi.advanceTimersByTime })
+    .click(screen.getByRole('button', { name: 'Retry status' }));
+  await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Export failed.'));
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled();
+  expect(reportExportsAPI.create).toHaveBeenCalledTimes(1);
+});
+
+it('keeps the request locked when the open export lookup fails until a retry finds none', async () => {
+  vi.mocked(reportExportsAPI.list).mockRejectedValueOnce(new APIError(503, 'Unavailable', {}));
+  await renderExport();
+  await screen.findByText('Open exports could not be read.');
+  expect(screen.getByRole('button', { name: 'Request export' })).toBeDisabled();
+
+  await userEvent.setup().click(screen.getByRole('button', { name: 'Retry' }));
+  await waitFor(() =>
+    expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled()
+  );
+  expect(screen.queryByText('Open exports could not be read.')).not.toBeInTheDocument();
+  expect(reportExportsAPI.list).toHaveBeenCalledTimes(2);
+});
+
 it('gives up after ten failed reads in a row, keeps the last state and the request locked, and retries on request', async () => {
   vi.mocked(reportExportsAPI.get)
     .mockResolvedValueOnce(exportRead('running'))
