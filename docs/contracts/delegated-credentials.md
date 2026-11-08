@@ -407,5 +407,5 @@ wrote stay valid.
 Decided for #1907 under ADR-0010. Whether a credential's last-use mark is due, and the
 mark itself, are both decided in SQL on the database clock (`statement_timestamp()`): a
 mark is due when none exists or the stored one is older than the write interval measured
-from the database, and the upsert writes the database time under the same condition. A
-host whose clock runs ahead or behind no longer writes marks early or late.
+from the database, and the upsert writes the database time under the same condition. The
+application host's clock decides neither.
