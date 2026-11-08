@@ -6,6 +6,7 @@ import { z } from 'zod';
 import { CountSchema } from '@/lib/validation/common.schema';
 import type { RefreshRequest } from '@/lib/validation/response-history.schema';
 import { newIdempotencyKey } from '@/lib/api/idempotency';
+import { commandSignature } from '@/hooks/use-command-replay';
 import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail, SHARED_REFUSALS } from '@/lib/api/problem';
@@ -106,9 +107,16 @@ export type JobCommand =
   | { kind: 'recompute'; body: RecomputeRequest; etag: string }
   | { kind: 'cancel'; jobId: string; etag: string };
 
+const EARLIER_UNCONFIRMED =
+  ' The earlier request was never confirmed; the job list shows whether it was queued.';
+
+function jobCommandSignature(command: JobCommand): string {
+  return commandSignature(command.kind, command);
+}
+
 /**
- * A committed command keeps its idempotency key so a retry after an uncertain result replays the
- * original request instead of queuing a second batch.
+ * An uncertain command keeps its idempotency key, so retrying exactly that command replays it
+ * instead of queuing a second batch. Any other command gets its own key.
  */
 export function useResponseJobCommand({
   experimentId,
@@ -124,12 +132,15 @@ export function useResponseJobCommand({
   const [diagnostics, setDiagnostics] = useState<string[]>([]);
   const [conflict, setConflict] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const [retryable, setRetryable] = useState(false);
-  const pending = useRef<{ command: JobCommand; key: string } | null>(null);
-  const setPending = useCallback((value: { command: JobCommand; key: string } | null) => {
-    pending.current = value;
-    setRetryable(value !== null);
-  }, []);
+  const [pendingSignature, setPendingSignature] = useState<string | null>(null);
+  const pending = useRef<{ command: JobCommand; signature: string; key: string } | null>(null);
+  const setPending = useCallback(
+    (value: { command: JobCommand; signature: string; key: string } | null) => {
+      pending.current = value;
+      setPendingSignature(value?.signature ?? null);
+    },
+    []
+  );
   const controller = useRef<AbortController | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
@@ -148,8 +159,11 @@ export function useResponseJobCommand({
 
   async function run(command: JobCommand): Promise<boolean> {
     if (controller.current) return false;
-    const key = pending.current?.key ?? newIdempotencyKey();
-    setPending({ command, key });
+    const signature = jobCommandSignature(command);
+    const replay = pending.current?.signature === signature ? pending.current : null;
+    const earlier = pending.current !== null && replay === null ? EARLIER_UNCONFIRMED : '';
+    const key = replay?.key ?? newIdempotencyKey();
+    setPending({ command, signature, key });
     setBusy(true);
     reset();
     const request = new AbortController();
@@ -185,9 +199,9 @@ export function useResponseJobCommand({
           : null;
       if (!mounted.current || request.signal.aborted) return false;
       setMessage(
-        command.kind !== 'cancel'
+        (command.kind !== 'cancel'
           ? `Queued batch ${receipt.result.id}. Values stay unchanged until a job succeeds.`
-          : cancelMessage(cancelled)
+          : cancelMessage(cancelled)) + earlier
       );
       return true;
     } catch (failure) {
@@ -198,21 +212,26 @@ export function useResponseJobCommand({
         void client.resetQueries({ queryKey: ['experiment', scopeKey, experimentId] });
         return false;
       }
+      if (earlier)
+        void client.invalidateQueries({
+          queryKey: ['experiment', scopeKey, experimentId, 'response-jobs'],
+        });
+      const fail = (text: string) => setError(text + earlier);
       const detail = isAPIError(failure) ? problemDetail(failure.body, ErrorDetailSchema) : null;
       if (isAPIError(failure) && failure.status === 412) {
         setPending(null);
         setConflict(true);
-        setError(
+        fail(
           command.kind !== 'cancel'
             ? 'This experiment changed. Reload the results and review the selection before requesting a recompute.'
             : 'This job changed. Reload the job and review its state before cancelling.'
         );
       } else if (isAPIError(failure) && failure.status === 422) {
         setPending(null);
-        setError('The server refused this selection. Reload the results and choose again.');
+        fail('The server refused this selection. Reload the results and choose again.');
       } else if (isAPIError(failure) && failure.status < 500) {
         setPending(null);
-        setError(
+        fail(
           (detail?.code && jobFailures[detail.code]) ??
             (command.kind !== 'cancel'
               ? 'Nothing was queued. Review the selection and try again.'
@@ -224,7 +243,7 @@ export function useResponseJobCommand({
           )
         );
       } else
-        setError(
+        fail(
           'The result could not be confirmed. Retry safely: the same request is never queued twice.'
         );
       return false;
@@ -242,7 +261,8 @@ export function useResponseJobCommand({
     diagnostics,
     conflict,
     message,
-    pendingRetry: retryable,
+    pendingRetry: pendingSignature !== null,
+    isPending: (command: JobCommand) => pendingSignature === jobCommandSignature(command),
     discardPending: () => setPending(null),
     retryPending: () => (pending.current ? run(pending.current.command) : Promise.resolve(false)),
     run,
