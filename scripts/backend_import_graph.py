@@ -45,6 +45,26 @@ def imported_modules(path: Path, tree: ast.AST) -> set[str]:
     return {name for name in found if name.split(".")[0] in TRACKED_ROOTS + ("tests",)}
 
 
+def closure(graph: dict[str, set[str]], start: str) -> set[str]:
+    """Return every module reachable from ``start`` through the import graph."""
+    seen: set[str] = set()
+    stack = [start]
+    while stack:
+        name = stack.pop()
+        # `from app.db import bulk` may resolve to a package attribute rather than a
+        # module; walk up dotted prefixes so package-level edges still count.
+        candidates = [name]
+        while "." in name:
+            name = name.rsplit(".", 1)[0]
+            candidates.append(name)
+        for candidate in candidates:
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            stack.extend(graph.get(candidate, ()))
+    return seen
+
+
 def backend_graph() -> dict[str, set[str]]:
     """Map backend modules and pytest fixtures to their tracked dependencies."""
     graph: dict[str, set[str]] = {}

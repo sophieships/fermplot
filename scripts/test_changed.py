@@ -18,7 +18,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from backend_import_graph import backend_graph, module_name  # noqa: E402
+from backend_import_graph import backend_graph, closure, module_name  # noqa: E402
 from ci_changed import (  # noqa: E402
     DEPENDENCY_FILES,
     classify_paths,
@@ -27,6 +27,7 @@ from ci_changed import (  # noqa: E402
     worktree_changed_files,
 )
 from test_sets import (  # noqa: E402
+    conformance_tests,
     core_backend_tests,
     scientific_regression_tests,
     script_tests,
@@ -48,26 +49,6 @@ FRONTEND_GLOBAL_INPUTS = (
     "frontend/tsconfig.json",
     "frontend/src/features/runs/__tests__/setup.ts",
 )
-
-
-def closure(graph: dict[str, set[str]], start: str) -> set[str]:
-    """Return every module reachable from ``start`` through the import graph."""
-    seen: set[str] = set()
-    stack = [start]
-    while stack:
-        name = stack.pop()
-        # `from app.db import bulk` may resolve to a package attribute rather than a
-        # module; walk up dotted prefixes so package-level edges still count.
-        candidates = [name]
-        while "." in name:
-            name = name.rsplit(".", 1)[0]
-            candidates.append(name)
-        for candidate in candidates:
-            if candidate in seen:
-                continue
-            seen.add(candidate)
-            stack.extend(graph.get(candidate, ()))
-    return seen
 
 
 def select_backend_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], bool]:
@@ -209,8 +190,12 @@ def gate_plan(
     elif len(selected) > BACKEND_SELECTION_CAP:
         notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
         selected = []
-    # Over the cap or not, a scientific input change runs the baselines it can move.
-    selected = sorted({*selected, *scientific_regression_tests(paths)})
+    # Over the cap or not, a scientific input change runs the baselines it can move, and a
+    # route change runs the strict-xfail pins it can flip.
+    conformance, note = conformance_tests(paths, backend)
+    if note:
+        notes.append(note)
+    selected = sorted({*selected, *scientific_regression_tests(paths), *conformance})
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
     if paths and classified.frontend:
