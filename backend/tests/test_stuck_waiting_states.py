@@ -34,7 +34,7 @@ from tests.screening_fixtures import (
     screening as screening,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 LIVE = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026532001, service_instance_id=uuid4())
 HOUR_AGO = timedelta(hours=1)
