@@ -787,3 +787,10 @@ replaces succeeded, failed and cancelled work. Only queued pairs count against q
 capacity. The 202 receipt is unchanged and does not list skipped pairs, as refresh's does
 not; the batch it names records how many jobs it queued, `0` when every selected pair is
 live.
+
+## Only a claim changes the attempt count (2026-11-07)
+
+Decided for #1869. This amends "Declared job moves and closed failure codes". The claim,
+`queued` to `running`, raises a job's attempt count by exactly one, and the job guard
+trigger refuses any other update that changes it, so a requeue, cancellation or failure
+keeps the count the claim set.
