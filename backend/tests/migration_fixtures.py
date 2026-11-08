@@ -27,6 +27,16 @@ def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
     )
 
 
+def write_below_head(target, engine, revision: str, statement: str, parameters: dict) -> None:
+    """Downgrade to `revision`, commit `statement` there, and upgrade back to head."""
+    downgraded = _alembic(target, "downgrade", revision)
+    assert downgraded.returncode == 0, downgraded.stderr
+    with engine.begin() as connection:
+        connection.execute(text(statement), parameters)
+    upgraded = _alembic(target, "upgrade", "head")
+    assert upgraded.returncode == 0, upgraded.stderr
+
+
 def _psycopg_url(database_url: str, **changes: str) -> str:
     """Render a SQLAlchemy URL as a libpq URL, with `changes` applied to its parts."""
     return (

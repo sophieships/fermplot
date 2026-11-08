@@ -329,7 +329,7 @@ def _screening_batches(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[
                    AS deadline
         FROM screening_import_batches AS b
         LEFT JOIN screening_import_attempts AS a
-          ON a.batch_id = b.id AND a.released_at IS NULL
+          ON a.batch_id = b.id AND a.receipt_id = b.receipt_id AND a.released_at IS NULL
         WHERE (b.state = 'queued' AND b.available_at < now() - %(grace)s)
            OR (b.state = 'running'
                AND (a.id IS NULL OR a.lease_expires_at < now() - %(grace)s))

@@ -64,7 +64,7 @@ A machine with neither is under "Left implicit".
 
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
-| Screening batch and attempt | vocabulary CHECK; a trigger freezes `published` | screening takes bug fixes only; `make stuck-states` lists a stuck batch | #1486 |
+| Screening batch and attempt | vocabulary CHECK; a trigger freezes `published`; `fermplot_guard_screening_running_attempt` (0074) refuses at commit a `running` batch with no open attempt for its receipt | screening takes bug fixes only; `make stuck-states` lists a stuck batch, and a `running` batch with no open attempt as `owner_absent` | #1486 |
 | Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
 | Preparation admission | time CHECK, `occupies_slot`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
 | Workspace | vocabulary CHECK | no API changes its state | none |
