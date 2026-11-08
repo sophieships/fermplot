@@ -1,5 +1,7 @@
 """Each declared status machine is what the database and the ORM enforce."""
 
+import importlib
+import pkgutil
 from itertools import permutations
 from uuid import uuid4
 
@@ -7,39 +9,45 @@ import pytest
 from sqlalchemy import text, update
 from sqlalchemy.exc import IntegrityError
 
+import app.core
+import app.models
 from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
-from app.core.response_job_status import RESPONSE_JOB
+from app.core.response_job_status import RESPONSE_JOB, RESPONSE_JOB_TERMINAL
 from app.core.run_status import RUN_STATUS
-from app.core.state_machine import MoveRefused
+from app.core.state_machine import MoveRefused, StateMachine, guarded_columns
 from app.db.database import SessionLocal, engine
-from app.models.domain import (
-    Experiment,
-    IngestionJob,
-    ResponseJob,
-    Run,
-    UploadedFile,
-    Workspace,
-)
+from app.models.domain import ResponseJob, Workspace
 from tests.response_fixtures import response_job_probe as response_job_probe
 from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
-MACHINES = (RUN_STATUS, INGESTION_JOB, UPLOADED_FILE, EXPERIMENT_STATUS, RESPONSE_JOB)
-MODELS = {
-    RUN_STATUS.name: Run,
-    INGESTION_JOB.name: IngestionJob,
-    UPLOADED_FILE.name: UploadedFile,
-    EXPERIMENT_STATUS.name: Experiment,
-    RESPONSE_JOB.name: ResponseJob,
-}
-COLUMNS = {RESPONSE_JOB.name: "state"}
+GUARDED = guarded_columns()
 CASES = [
-    pytest.param(machine, source, target, id=f"{machine.name}:{source}->{target}")
-    for machine in MACHINES
-    for source, target in permutations(sorted(machine.states), 2)
+    pytest.param(guarded, source, target, id=f"{guarded.machine.name}:{source}->{target}")
+    for guarded in GUARDED
+    for source, target in permutations(sorted(guarded.machine.states), 2)
 ]
+
+
+def _modules(package):
+    for info in pkgutil.walk_packages(package.__path__, f"{package.__name__}."):
+        yield importlib.import_module(info.name)
+
+
+def test_every_declared_machine_guards_a_column_this_test_collected():
+    declared = {
+        value.name
+        for module in _modules(app.core)
+        for value in vars(module).values()
+        if isinstance(value, StateMachine)
+    }
+    list(_modules(app.models))
+
+    collected = [guarded.machine.name for guarded in GUARDED]
+    assert [guarded.machine.name for guarded in guarded_columns()] == collected
+    assert set(collected) == declared
 
 
 @pytest.fixture
@@ -111,16 +119,37 @@ INSERTS = {
 }
 
 
+def _response_refusal(row_id, source: str, target: str) -> str:
+    if RESPONSE_JOB_TERMINAL.holds(source):
+        return f"response job {row_id} is terminal"
+    return f"invalid response job transition {source} -> {target}"
+
+
+def _refusal(noun: str):
+    return lambda row_id, source, target: f"{noun} {row_id} cannot move from {source} to {target}"
+
+
+REFUSALS = {
+    RUN_STATUS.name: _refusal("run"),
+    INGESTION_JOB.name: _refusal("ingestion job"),
+    UPLOADED_FILE.name: _refusal("uploaded file"),
+    EXPERIMENT_STATUS.name: _refusal("experiment"),
+    RESPONSE_JOB.name: _response_refusal,
+}
+
+
 class _Probe:
     """Insert a row of one machine and name the columns a move into a state also writes."""
 
-    def __init__(self, request, machine, workspace_id) -> None:
-        self.machine = machine
-        self.model = MODELS[machine.name]
-        self.column = COLUMNS.get(machine.name, "status")
+    def __init__(self, request, guarded, workspace_id) -> None:
+        self.machine = guarded.machine
+        self.model = guarded.column.class_
+        self.column = guarded.column.key
         self._workspace_id = workspace_id
         self._responses = (
-            request.getfixturevalue("response_job_probe") if machine is RESPONSE_JOB else None
+            request.getfixturevalue("response_job_probe")
+            if self.machine is RESPONSE_JOB
+            else None
         )
 
     def insert(self, state: str):
@@ -142,6 +171,10 @@ class _Probe:
         outcome = self._responses.outcome(target) if self._responses is not None else {}
         return {**computed, **outcome}
 
+    def refusal(self, row_id, source: str, target: str) -> str:
+        """Return the message the machine's guard trigger raises for an unlisted move."""
+        return REFUSALS[self.machine.name](row_id, source, target)
+
     def keep(self) -> dict:
         """Return what an update that keeps the state must still write."""
         if self.machine is RESPONSE_JOB:
@@ -158,12 +191,14 @@ class _Probe:
 
 @pytest.fixture
 def probe(request, workspace_id):
-    return lambda machine: _Probe(request, machine, workspace_id)
+    return lambda guarded: _Probe(request, guarded, workspace_id)
 
 
-@pytest.mark.parametrize(("machine", "source", "target"), CASES)
-def test_the_database_commits_listed_moves_and_refuses_the_rest(probe, machine, source, target):
-    probed = probe(machine)
+@pytest.mark.parametrize(("guarded", "source", "target"), CASES)
+def test_the_database_commits_listed_moves_and_its_guard_refuses_the_rest(
+    probe, guarded, source, target
+):
+    probed = probe(guarded)
     row_id = probed.insert(source)
 
     model = probed.model
@@ -172,21 +207,22 @@ def test_the_database_commits_listed_moves_and_refuses_the_rest(probe, machine, 
         .where(model.id == row_id)
         .values({probed.column: target, **probed.companions(source, target)})
     )
-    listed = machine.move(source, target) is not None
+    listed = probed.machine.move(source, target) is not None
     if listed:
         with engine.begin() as connection:
             connection.execute(move)
     else:
-        with pytest.raises(IntegrityError), engine.begin() as connection:
+        with pytest.raises(IntegrityError) as refused, engine.begin() as connection:
             connection.execute(move)
+        assert refused.value.orig.diag.message_primary == probed.refusal(row_id, source, target)
 
     assert probed.stored(row_id) == (target if listed else source)
 
 
-@pytest.mark.parametrize("machine", MACHINES, ids=lambda m: m.name)
-def test_an_update_that_keeps_the_status_passes_the_guard(probe, machine):
-    probed = probe(machine)
-    source = machine.moves[0].source
+@pytest.mark.parametrize("guarded", GUARDED, ids=lambda guarded: guarded.machine.name)
+def test_an_update_that_keeps_the_status_passes_the_guard(probe, guarded):
+    probed = probe(guarded)
+    source = probed.machine.moves[0].source
     row_id = probed.insert(source)
     with engine.begin() as connection:
         connection.execute(
@@ -198,16 +234,16 @@ def test_an_update_that_keeps_the_status_passes_the_guard(probe, machine):
     assert probed.stored(row_id) == source
 
 
-@pytest.mark.parametrize(("machine", "source", "target"), CASES)
+@pytest.mark.parametrize(("guarded", "source", "target"), CASES)
 def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(
-    probe, machine, source, target
+    probe, guarded, source, target
 ):
-    probed = probe(machine)
+    probed = probe(guarded)
     row_id = probed.insert(source)
 
     with SessionLocal() as db:
         row = db.get(probed.model, row_id)
-        if machine.move(source, target) is not None:
+        if probed.machine.move(source, target) is not None:
             setattr(row, probed.column, target)
             for name, value in probed.companions(source, target).items():
                 setattr(row, name, value)
