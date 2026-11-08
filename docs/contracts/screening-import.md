@@ -196,3 +196,11 @@ host's clock. A preview whose expiry has passed on the database is refused with
 Decided for #1907. This completes "Preview expiry on the database clock". A preview sets
 the batch's `expires_at` to the database clock, read after the study and batch locks,
 plus the preview lifetime, so the expiry is set and judged on one clock.
+
+## Missing-value markers (2026-11-08)
+
+Decided for #1344. This amends "The file". A mapped cell is read with the numeric rule of
+`ingestion-worker.md` "Missing and non-finite source cells (2026-11-08)". An empty cell
+is still no observation. A non-blank missing-value marker (`NA`, `N/A`, `NaN`, `null`) is
+refused as `value_missing`, before the censoring check, so `N/A` is no longer reported as
+`value_censored_undeclared`. `1_000` and `1,5` are `value_not_numeric`.
