@@ -129,6 +129,15 @@ def _preview(client, experiment_id, csv_text, mapping, filename="plate.csv"):
     )
 
 
+def single_well_preview(screening) -> dict:
+    """Preview one clean culture well into a new planned study; return the preview body."""
+    client, engine, catalogue = screening
+    experiment_id = _study(engine, placements=["P1/A01"])
+    return _preview(
+        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
+    ).json()
+
+
 def _commit(client, preview_body, key="screening-commit-01"):
     return client.post(
         f"/api/imports/{preview_body['batch_id']}/commit",

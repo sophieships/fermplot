@@ -50,6 +50,7 @@ from tests.screening_fixtures import (
     _publish,
     _sample_assay_study,
     _study,
+    single_well_preview,
     _wells,
 )
 from tests.screening_fixtures import (
@@ -925,11 +926,8 @@ def test_revoked_membership_at_publication_writes_no_scientific_row(screening):
 
 
 def test_an_expired_preview_cannot_be_committed(screening):
-    client, engine, catalogue = screening
-    experiment_id = _study(engine, placements=["P1/A01"])
-    body = _preview(
-        client, experiment_id, "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n", _mapping(catalogue)
-    ).json()
+    client, engine, _ = screening
+    body = single_well_preview(screening)
     with Session(engine) as db:
         batch = db.get(ScreeningImportBatch, UUID(body["batch_id"]))
         batch.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
