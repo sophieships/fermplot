@@ -1,6 +1,7 @@
 import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { preloadRunsTable } from '@/__tests__/runs-table-preload';
 import { experimentsAPI } from '@/lib/api/endpoints/experiments';
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
@@ -91,13 +92,10 @@ const EMPTY_FACETS_RESPONSE = {
   total: 0,
 };
 
+preloadRunsTable();
+
 // Radix's Select drives its trigger with the pointer-capture APIs happy-dom does not
 // implement, and the scale filter below is one.
-// next/dynamic would transform the table inside the first test's timeout.
-beforeAll(async () => {
-  await import('@/features/runs/components/runs-table');
-});
-
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.setPointerCapture = vi.fn();
@@ -645,6 +643,11 @@ describe('RunsView filter chips and the URL', () => {
 });
 
 describe('RunsView in a workspace with more experiments than one names page', () => {
+  const olderChipNamed = () =>
+    waitFor(() =>
+      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
+    );
+
   const OLDER_ID = 'eeeeeeee-1111-4222-8333-444444444444';
 
   beforeEach(() => {
@@ -684,9 +687,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
 
     renderWithProviders(<RunsView />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
-    );
+    await olderChipNamed();
     expect(experimentsAPI.get).toHaveBeenCalledTimes(1);
   });
 
@@ -709,9 +710,7 @@ describe('RunsView in a workspace with more experiments than one names page', ()
 
     renderWithProviders(<RunsView />);
 
-    await waitFor(() =>
-      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
-    );
+    await olderChipNamed();
     expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
   });
 
