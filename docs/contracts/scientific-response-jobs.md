@@ -746,3 +746,14 @@ Revoking every family an account holds changes only families still live. A famil
 revoked earlier keeps its first `revoked_at` and `revoked_reason`, including one whose
 revocation commits while the bulk revocation waits for its row: a sign-out followed by a
 deactivation stays `logout`.
+
+## Cancelling an unclaimed preview frees its slot (2026-11-07)
+
+`cancel_preview` (`app/services/response_preview.py`) finishes the preparation admission
+of a preview no consumer has claimed, in the transaction that records the cancel, so a
+caller who disconnects or whose wait ends gets the slot back at once instead of at the
+admission's expiry. A claimed preview keeps its admission until the consumer proves the
+child's exit, as before. The cancel's `UPDATE` and the consumer's `FOR UPDATE SKIP
+LOCKED` claim take the same row lock: a consumer skips a preview whose cancel is in
+flight, and a cancel that waits on a claim sees it committed and leaves the admission
+to the consumer.
