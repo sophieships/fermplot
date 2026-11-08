@@ -875,3 +875,14 @@ clock after its fences. A materialization cancel reads the database clock after 
 the request and its unreleased attempt and stamps `cancel_requested_at` (and a queued
 request's `finished_at`) from it. A preview's `claimed_at`, its finish stamps and its
 `cancel_requested_at` come from the database clock, read after the preview row lock.
+
+## The preview route waits on the database deadline (2026-11-08)
+
+Decided for #1916 under ADR-0010. This extends "Remaining wall time on the database
+clock" to the preview route. Inside the admission transaction, after the admission's
+locks, the route reads the database clock once and turns the preview's `deadline_at` into
+a `monotonic()` stop time. Its wait for the consumer gives up with
+`preview_runtime_unavailable` at that stop time, and the release's transaction budget is
+the time left until it. A host whose clock runs ahead of the database no longer cancels a
+live preview or refuses a prepared one, and one running behind no longer waits past the
+database's deadline when no runtime claims the preview.
