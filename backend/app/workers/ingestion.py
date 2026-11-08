@@ -21,7 +21,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 from sqlalchemy.orm import sessionmaker
 
-from app.core.clock import database_clock
+from app.core.clock import database_clock, database_now
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
     FAILURE_POLICIES,
@@ -645,13 +645,9 @@ class IngestionWorker:
         self._commit()
         return job
 
-    def _database_now(self, db: Session | None = None) -> datetime:
-        """Read the database clock that every lease and backoff deadline is measured on."""
-        return (db or self._db).scalar(select(database_clock()))
-
     def _record_claim(self, job: IngestionJob) -> None:
         """Record an owner-scoped worker lease and attempt."""
-        claimed_at = self._database_now()
+        claimed_at = database_now(self._db)
         job.job_attempt = (job.job_attempt or 0) + 1
         job.status = "running"
         job.current_step = "claimed"
@@ -685,7 +681,7 @@ class IngestionWorker:
         heartbeat_db = self._heartbeat_session_factory()
         try:
             bound_lease_session(heartbeat_db)
-            now = self._database_now(heartbeat_db)
+            now = database_now(heartbeat_db)
             updated = (
                 heartbeat_db.query(IngestionJob)
                 .filter(
@@ -718,7 +714,7 @@ class IngestionWorker:
         if hasattr(query, "with_for_update"):
             query = query.with_for_update(skip_locked=True)
         expired = query.all()
-        now = self._database_now()
+        now = database_now(self._db)
         for job in expired:
             message = f"Lease held by {job.lease_owner or 'unknown worker'} expired"
             if job.attempts_exhausted(LEASE_EXPIRED_CODE):
@@ -759,7 +755,7 @@ class IngestionWorker:
         job.status = IngestionJobStatus.PENDING
         job.current_step = "operator_retry"
         job.job_attempt = 0
-        job.available_at = self._database_now()
+        job.available_at = database_now(self._db)
         job.terminal_failure = False
         job.failure_kind = None
         job.error_message = None
@@ -851,7 +847,7 @@ class IngestionWorker:
             MoveRefused: When ``actor`` may not move a running job to that status.
         """
         values = {name: getattr(job, name) for name in _ATTEMPT_COLUMNS}
-        values["updated_at"] = self._database_now(db)
+        values["updated_at"] = database_now(db)
         # The science session inherits the worker engine's lock_timeout of 0, so
         # without a bound here publication waits a whole statement_timeout on a job
         # row somebody else is holding. SET LOCAL is safe because this is the last
@@ -1408,7 +1404,7 @@ class IngestionWorker:
 
     def _record_failure(self, job: IngestionJob, envelope: FailureEnvelope) -> None:
         """Write one attempt's failure envelope and the retry its failure code selects."""
-        now = self._database_now()
+        now = database_now(self._db)
         policy = envelope.policy
         if envelope.code not in FAILURE_POLICIES:
             # The default applies, which is the most permissive cell in the table.

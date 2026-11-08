@@ -16,7 +16,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_clock
+from app.core.clock import database_clock, database_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJob,
@@ -25,7 +25,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
-from app.services.attempt_state import database_now, occupies_slot
+from app.services.attempt_state import occupies_slot
 from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
