@@ -182,10 +182,10 @@ def test_integrity_error_recovery_on_concurrent_create():
 def test_identify_time_groups_kinds():
     df = pd.DataFrame(
         {
-            "Time (h)": [0.0, 1.0],
-            "A": [1.0, 2.0],
+            "Time (h)": ["0.0", "1.0"],
+            "A": ["1.0", "2.0"],
             "Timestamp": ["2025-01-01T08:00:00Z", "2025-01-01T09:00:00Z"],
-            "B": [3.0, 4.0],
+            "B": ["3.0", "4.0"],
         }
     )
     proc = CSVProcessor()
@@ -333,14 +333,15 @@ def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     assert result["error_context"]["row"] == 2
 
 
-def test_parse_to_raw_treats_nan_text_as_a_missing_cell(write_csv):
-    """pandas reads `nan` as NA before numeric parsing, so it is dropped, not a file failure."""
+def test_parse_to_raw_counts_nan_text_as_a_missing_cell(write_csv):
     path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
     assert result["success"] is True
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
+    assert result["metadata"]["skipped_non_numeric"] == 1
+    assert result["metadata"]["skipped_values"][0]["reason"] == "missing"
 
 
 def test_parse_to_raw_still_skips_unparseable_text(write_csv):
@@ -357,6 +358,7 @@ def test_parse_to_raw_still_skips_unparseable_text(write_csv):
             "column": "OD 600",
             "field": "value",
             "value": "sensor fault",
+            "reason": "not_numeric",
         }
     ]
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
@@ -452,15 +454,20 @@ def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(w
         ("Temperature (C)", 5, 3, 0, "2025-01-01T00:00:00Z", "30", 0.0),
         ("Temperature (C)", 5, 3, 2, "2025-01-01T01:30:00+01:00", "31", 0.5),
     ]
-    assert result["metadata"]["skipped_values"] == [
-        {
-            "row": 4,
-            "row_index": 3,
-            "column": "OD 600",
-            "field": "value",
-            "value": "sensor fault",
-        }
+    assert [
+        (entry["row_index"], entry["column"], entry["field"], entry["value"], entry["reason"])
+        for entry in result["metadata"]["skipped_values"]
+    ] == [
+        (1, "OD 600", "value", "", "missing"),
+        (2, "Time (h)", "time_hours", "", "missing"),
+        (3, "OD 600", "value", "sensor fault", "not_numeric"),
+        (0, "OD 600.1", "value", "", "missing"),
+        (2, "Time (h)", "time_hours", "", "missing"),
+        (2, "pH", "value", "nan", "missing"),
+        (3, "Temperature (C)", "value", "", "missing"),
     ]
+    assert result["metadata"]["skipped_non_numeric"] == 5
+    assert result["metadata"]["skipped_time_parsing"] == 2
 
 
 def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write_csv):

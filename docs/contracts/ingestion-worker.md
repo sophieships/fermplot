@@ -939,3 +939,33 @@ list poll. After ten failed status reads in a row each stops automatic checks, i
 on focus, visibility and reconnect, as 401, 403 and 404 do, and keeps the warning and the
 last known progress. A manual retry resets the count and reads at once; it is disabled
 while a read runs.
+
+## Missing and non-finite source cells (2026-11-08)
+
+Decided for #1344. This amends "Rejected parse values amendment (2026-09-20)". The
+time-series CSV parser, which the plain upload and the corpus loader share, and the assay
+CSV parser read a numeric cell through one rule (`app/core/numeric_cells.py`), after
+removing surrounding whitespace:
+
+- A plain ASCII decimal with optional sign and exponent that is finite is a number.
+  `1e3` is 1000; `1_000` and `1,5` are not numbers.
+- A blank cell and the markers `NaN`, `NA`, `N/A`, `null`, `None` and the other pandas
+  default missing-value strings, in any case, are missing.
+- `inf`, `Infinity` and their signed forms, in any case, and a decimal that overflows
+  are non-finite.
+- Anything else is not a number.
+
+pandas no longer removes a missing cell before the parser sees it. A time-series value
+cell that is missing or not a number is counted in `skipped_non_numeric`, and its
+`skipped_values` entry carries a `reason` of `missing` or `not_numeric`. A row whose time
+cell is missing while its value cell is not is counted in `skipped_time_parsing` with
+`reason` `missing` and `field` `time_hours` or `timestamp`. A row whose time and value
+cells are both missing carries no source reading and is not counted, nor is a column with
+no non-blank cell. A non-finite value or `Time (h)` cell still fails the job with
+`non_finite_value`.
+
+An assay CSV still refuses the file on a `value`, `sample_time_hours` or `dilution_factor`
+cell that is not a number, and a blank optional cell is still absent; the refusal's
+context names the `row`, `field`, `value` and `reason` (`missing`, `non_finite` or
+`not_numeric`). The ambr250 adapter keeps the value grammar of
+`source-interpretation.md` and shares only its decimal grammar.
