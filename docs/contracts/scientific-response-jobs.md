@@ -833,3 +833,17 @@ Decided for #1869. This amends "Declared job moves and closed failure codes". Th
 trigger refuses any other update that changes it, so a requeue, cancellation or failure
 keeps the count the claim set.
 ||||||| d2e6428f2
+
+## Job and attempt finish times on the database clock (2026-11-08)
+
+Decided for #1894 under ADR-0010. This amends "Declared job moves and closed
+failure codes" and "Jobs, attempts and cancellation". Every writer of a declared job move
+other than the claim writes the columns `RESPONSE_JOB` lists for it, on the row it
+already holds locked: the control revision advances by one, a finish writes `finished_at`
+from `statement_timestamp()`, and a cancellation writes `cancel_requested_at` the same way
+unless it is already set. A cancellation of a running job writes its `cancel_requested_at`
+from the same clock, and the attempt it names takes the job's value. Finalising an attempt
+reads the database clock after the job and attempt row locks and stamps the attempt's
+`finished_at`, `exit_confirmed_at` and `released_at` from it; publication reads it after
+the publication fence and stamps the attempt's `finished_at` and the pointer's
+`published_at` from it. The application host's clock decides none of these times.
