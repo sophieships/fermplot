@@ -141,6 +141,8 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
         reversal = db.get(CurationAction, UUID(reverse_job["curation_action_id"]))
         assert reversal.action_type == "reverse_action"
         assert reversal.actor == remap_job["actor"]
+        remap = db.get(CurationAction, UUID(remap_job["curation_action_id"]))
+        assert remap.reversed_by_action_id == reversal.id
 
 
 def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):

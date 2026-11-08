@@ -297,3 +297,10 @@ idempotency keys of the requests. A reversal locks the action row before it chec
 action is applied, so a second reversal waits for the first to commit and is refused
 with `409`. The database allows one applied `reverse_action` per reversed action and
 refuses a recorded reverser on an action that is not `reversed`.
+
+## Reverser pair amendment (2026-11-07)
+
+Decided 2026-11-07 for #1820. A committed action is `reversed` exactly when it names its
+reverser. A deferred constraint trigger refuses, at commit, a `reversed` action with no
+`reversed_by_action_id`, so a remap reversal may still mark its action `reversed` before
+the reprocess and record the reverser after it, within one transaction.
