@@ -899,3 +899,15 @@ recover uploads still in flight after a reload.
   `?origin=upload&started_by_me=true&status=pending&status=running&limit=200` once and
   follows each job with the same per-job poll as an upload made on that page. This
   replaces the earlier statement that per-job polling does not resume after a refresh.
+
+## Lease deadlines on the database clock amendment (2026-11-07)
+
+Decided for #1868 under ADR-0010 rule 6. This amends "Lease and claim" and "Retry and
+terminal states". The worker measures every lease and backoff deadline on the database
+clock, `statement_timestamp()`, never its host's clock. A claim takes a job whose
+`available_at` has passed on that clock, the reaper takes a running job whose
+`lease_expires_at` has, and publication's fence requires `lease_expires_at` to be after it.
+A claim, a heartbeat, a reap, a recorded failure and an operator retry write
+`claimed_at`, `heartbeat_at`, `lease_expires_at`, `available_at`, `completed_at`,
+`last_error_at` and `updated_at` from one read of it, so a worker host whose clock drifts
+neither reaps a live lease early nor leaves a lapsed one unreclaimed.

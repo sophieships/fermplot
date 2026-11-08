@@ -170,7 +170,16 @@ class FakePipeline:
         )
 
 
-class FakeRemapSession:
+class DatabaseClockDouble:
+    """Answers the ingestion worker's database clock read, pinned when ``database_clock`` is set."""
+
+    database_clock: datetime | None = None
+
+    def scalar(self, statement):
+        return self.database_clock or datetime.now(timezone.utc)
+
+
+class FakeRemapSession(DatabaseClockDouble):
     """Session double over the rows a metric remap reads and writes."""
 
     def __init__(
@@ -348,7 +357,7 @@ class FakeLeaseResult:
         return SimpleNamespace(_mapping={}) if self.rowcount else None
 
 
-class FakeLeaseDB:
+class FakeLeaseDB(DatabaseClockDouble):
     """An in-memory session whose `execute` answers the lease fence.
 
     `fence_matches` stands in for what PostgreSQL would report; the predicate
