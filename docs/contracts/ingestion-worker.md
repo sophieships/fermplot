@@ -922,4 +922,6 @@ resumes an attempt, completes it, supersedes it as a duplicate, or records a fai
 left the transaction usable. The audit row for each of those moves carries the value the
 job row stores. After a database error the pipeline writes no completion time, because its
 transaction is already aborted; the worker records that failure after its rollback, from
-the database clock, as the 2026-11-07 amendment says.
+the database clock, as the 2026-11-07 amendment says. A failed metric remap or remap
+reversal writes its job's `started_at` and `completed_at`, and the job snapshot its failed
+curation action records, from the database clock through the remap handler's session.

@@ -5,12 +5,12 @@ from __future__ import annotations
 import logging
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from typing import cast
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import database_now
 from app.models.domain import (
     AuditAction,
     CurationAction,
@@ -451,7 +451,7 @@ class RemapHandler:
         job: IngestionJob | None = None,
         current_step: str = "remap_metric",
     ) -> IngestionJob:
-        now = datetime.now(timezone.utc)
+        now = database_now(self._db)
         if job is None:
             job = IngestionJob(
                 data_source_id=mapping.data_source_id,
