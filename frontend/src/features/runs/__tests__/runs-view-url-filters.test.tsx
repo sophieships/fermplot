@@ -35,6 +35,7 @@ vi.mock('@/providers/auth-provider', () => ({
     scopeKey: 'principal:workspace',
     isSwitching: false,
     selectWorkspace: vi.fn(),
+    recoverLostWorkspace: vi.fn(),
     principal: {
       active_workspace: { id: 'active-workspace', role: 'admin' },
       workspaces: [],
