@@ -862,6 +862,7 @@ from the same clock, and the attempt it names takes the job's value. Finalising 
 reads the database clock after the job and attempt row locks and stamps the attempt's
 `finished_at`, `exit_confirmed_at` and `released_at` from it; publication reads it after
 the publication fence and stamps the attempt's `finished_at` and the pointer's
+`published_at` from it. The application host's clock decides none of these times.
 
 ## Materialization and preview stamps on the database clock (2026-11-08)
 
