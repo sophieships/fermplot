@@ -3,6 +3,7 @@
 from datetime import datetime, timezone
 from uuid import UUID
 
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 import pytest
 
@@ -114,4 +115,18 @@ def _finish_job(engine, job_id):
         db.flush()
         job.status = "completed"
         job.completed_at = datetime.now(timezone.utc)
+        db.commit()
+
+
+def backdate_ingestion_job(engine, job_id, column: str) -> None:
+    """Put one deadline column of the job a second behind the database clock."""
+    assert column in {"available_at", "lease_expires_at"}
+    with Session(engine) as db:
+        db.execute(
+            text(
+                f"UPDATE ingestion_jobs SET {column} = statement_timestamp()"
+                " - interval '1 second' WHERE id = :id"
+            ),
+            {"id": job_id},
+        )
         db.commit()

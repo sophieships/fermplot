@@ -137,8 +137,6 @@ def admit_preview(
     actor: Principal,
     experiment_id: UUID,
     request: ResponsePreviewRequest,
-    *,
-    now: datetime | None = None,
 ) -> ScientificPreviewAttempt:
     """Take one preparation slot and record the ephemeral control row for this request.
 
@@ -153,14 +151,12 @@ def admit_preview(
     require_capability_enabled("responses")
     workspace_id = active_workspace(actor).id
     assert_live_workspace_authority(db, actor, "scientist")
-    moment = now or utc_now()
     try:
         admission = admit_preparation(
             db,
             workspace_id=workspace_id,
             principal_id=actor.id,
             ttl_seconds=_POLICY.wall_deadline_seconds,
-            now=moment,
         )
     except AdmissionRefused as exc:
         fields = {key: value for key, value in exc.detail.items() if key != "code"}
@@ -186,7 +182,7 @@ def admit_preview(
         spec_digest=canonical_spec_digest(request.spec.model_dump(mode="json")),
         plan_registration_id=plan.registration.id,
         deadline_at=admission.expires_at,
-        created_at=moment,
+        created_at=admission.admitted_at,
         **initiating_authority_fields(actor),
     )
     db.add(preview)
@@ -215,7 +211,7 @@ def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime 
         .execution_options(synchronize_session=False)
     ).one_or_none()
     if cancelled is not None and cancelled.claimed_at is None:
-        finish_admission(db, cancelled.admission_id, now=moment)
+        finish_admission(db, cancelled.admission_id)
 
 
 def preview_terminal_reason(db: Session, preview_id: UUID, token: UUID) -> str | None:

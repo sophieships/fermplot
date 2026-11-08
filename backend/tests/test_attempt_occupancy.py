@@ -22,7 +22,7 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt, record_child_identity
 from tests.preview_fixtures import _admit, _claim_of, _claim_with_backend, _dead_pid
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _claim, _queued_jobs
+from tests.response_fixtures import HOST, _claim, _queued_jobs, clock_after
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -32,7 +32,7 @@ BOOT, INODE = HOST.boot_id, HOST.pid_namespace_inode
 
 
 def _admit_long_ago(fixture, count: int) -> None:
-    _admit(fixture, count, now=utc_now() - ADMITTED_AGO)
+    _admit(fixture, count, age=ADMITTED_AGO)
 
 
 def _clear_backend(db) -> None:
@@ -97,7 +97,9 @@ def test_the_watchdog_releases_every_preview_admission_counts(
     assert _principal_is_full(previewable) is occupies
     _children_gone(monkeypatch)
 
-    response_watchdog.ResponseWatchdog(previewable.engine, host=HOST).run_once()
+    response_watchdog.ResponseWatchdog(
+        previewable.engine, host=HOST, now=clock_after(ADMITTED_AGO.total_seconds())
+    ).run_once()
 
     assert _principal_is_full(previewable) is False
     with Session(previewable.engine) as db:
@@ -170,7 +172,9 @@ def test_a_foreign_watchdog_leaves_a_held_preview_held(previewable):
         db.commit()
 
     response_watchdog.ResponseWatchdog(
-        previewable.engine, host=HostIdentity(BOOT, INODE + 1, HOST.service_instance_id)
+        previewable.engine,
+        host=HostIdentity(BOOT, INODE + 1, HOST.service_instance_id),
+        now=clock_after(ADMITTED_AGO.total_seconds()),
     ).run_once()
 
     assert _principal_is_full(previewable) is True

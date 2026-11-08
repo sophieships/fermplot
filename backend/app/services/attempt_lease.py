@@ -4,13 +4,13 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import datetime
 from typing import Callable
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, text, update
 from sqlalchemy.orm import Session
 
+from app.core.clock import database_clock
 from app.core.ingestion_status import INGESTION_JOB, IngestionJobStatus
 from app.core.state_machine import transition
 from app.models.domain import IngestionJob
@@ -41,13 +41,13 @@ def bound_lease_session(db: Session) -> None:
     db.execute(text(f"SET LOCAL lock_timeout = {LEASE_WRITE_LOCK_TIMEOUT_MS}"))
 
 
-def _lease_fences(lease: AttemptLease, unexpired_at: datetime | None) -> list[ColumnElement[bool]]:
+def _lease_fences(lease: AttemptLease, *, require_unexpired: bool) -> list[ColumnElement[bool]]:
     fences = [
         IngestionJob.lease_owner == lease.owner,
         IngestionJob.lease_token == lease.token,
     ]
-    if unexpired_at is not None:
-        fences.append(IngestionJob.lease_expires_at > unexpired_at)
+    if require_unexpired:
+        fences.append(IngestionJob.lease_expires_at > database_clock())
     return fences
 
 
@@ -58,11 +58,11 @@ def fenced_job_move(
     target: str,
     actor: str,
     values: Mapping[str, object],
-    unexpired_at: datetime | None = None,
+    require_unexpired: bool = False,
 ) -> bool:
     """Move the leased job out of ``running`` with ``values``, only while this attempt owns it.
 
-    ``unexpired_at`` also requires the lease to be live at that time. Publication
+    ``require_unexpired`` also requires the lease to be live on the database clock. Publication
     passes it; recording a failure does not, because an expired lease no other
     worker has reclaimed is still this attempt's to close out.
 
@@ -81,7 +81,7 @@ def fenced_job_move(
         source=IngestionJobStatus.RUNNING,
         target=target,
         actor=actor,
-        fences=_lease_fences(lease, unexpired_at),
+        fences=_lease_fences(lease, require_unexpired=require_unexpired),
         values=values,
     )
     return moved is not None
@@ -94,12 +94,9 @@ class AttemptProgress:
         self,
         session_factory: Callable[[], Session],
         lease: AttemptLease,
-        *,
-        now: Callable[[], datetime],
     ):
         self._session_factory = session_factory
         self._lease = lease
-        self._now = now
 
     def record(self, job: IngestionJob) -> None:
         """Commit the attempt's step, step details and start time.
@@ -116,13 +113,13 @@ class AttemptProgress:
                 .where(
                     IngestionJob.id == self._lease.job_id,
                     IngestionJob.status == IngestionJobStatus.RUNNING,
-                    *_lease_fences(self._lease, None),
+                    *_lease_fences(self._lease, require_unexpired=False),
                 )
                 .values(
                     current_step=job.current_step,
                     step_details=job.step_details,
                     started_at=job.started_at,
-                    updated_at=self._now(),
+                    updated_at=database_clock(),
                 )
             ).rowcount
             db.commit()

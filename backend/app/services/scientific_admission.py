@@ -9,14 +9,14 @@ previews and the artifact materialization attempts a supervisor claims. Moving t
 work to another route cannot multiply a principal's allowance.
 """
 
-from datetime import datetime, timedelta
+from datetime import timedelta
 from uuid import UUID, uuid4
 
 from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
+from app.core.clock import database_clock
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJob,
@@ -25,7 +25,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
     ScientificWorkspaceControl,
 )
-from app.services.attempt_state import occupies_slot
+from app.services.attempt_state import database_now, occupies_slot
 from app.services.command_receipts import advisory_lock_key
 
 QUEUE_LIMIT_PER_WORKSPACE = 500
@@ -138,7 +138,6 @@ def admit_preparation(
     workspace_id: UUID,
     principal_id: UUID,
     ttl_seconds: int,
-    now: datetime | None = None,
 ) -> ScientificPreparationAdmission:
     """Admit one interactive preparation under the workspace control lock.
 
@@ -147,7 +146,6 @@ def admit_preparation(
     """
     if ttl_seconds <= 0:
         raise ValueError("ttl_seconds must be positive")
-    moment = now or utc_now()
     # The per-principal limits span workspaces, so the principal is serialised before the
     # workspace control row; the caller's live authority locks precede both.
     db.execute(
@@ -155,6 +153,7 @@ def admit_preparation(
         {"key": advisory_lock_key("scientific-preparation-principal", principal_id)},
     )
     lock_workspace_control(db, workspace_id)
+    moment = database_now(db)
     model = ScientificPreparationAdmission
     scopes = {
         "workspace": model.workspace_id == workspace_id,
@@ -197,7 +196,7 @@ def admit_preparation(
     return admission
 
 
-def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None) -> bool:
+def finish_preparation(db: Session, token: UUID) -> bool:
     """Release an admitted slot early; returns whether an unfinished admission matched."""
     admission = db.execute(
         select(ScientificPreparationAdmission)
@@ -209,12 +208,12 @@ def finish_preparation(db: Session, token: UUID, *, now: datetime | None = None)
     ).scalar_one_or_none()
     if admission is None:
         return False
-    admission.finished_at = now or utc_now()
+    admission.finished_at = database_now(db)
     db.flush()
     return True
 
 
-def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
+def expire_preparations(db: Session) -> int:
     """Delete long-expired admissions that no live preview process still occupies.
 
     A preview or materialization attempt that recorded a child or a backend keeps its row
@@ -223,7 +222,7 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     admission. A materialization attempt is durable control state that is never deleted and
     references its admission, so an admission any attempt consumed is retained with it.
     """
-    stale = ScientificPreparationAdmission.expires_at < (now or utc_now()) - EXPIRY_SWEEP_AGE
+    stale = ScientificPreparationAdmission.expires_at < database_clock() - EXPIRY_SWEEP_AGE
     db.execute(
         delete(ScientificPreviewAttempt).where(
             ~occupies_slot(ScientificPreviewAttempt),
@@ -242,11 +241,11 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     return result.rowcount
 
 
-def finish_admission(db: Session, admission_id: UUID, *, now: datetime | None = None) -> bool:
+def finish_admission(db: Session, admission_id: UUID) -> bool:
     """Release the slot an attempt holds by admission identity rather than by token."""
     token = db.execute(
         select(ScientificPreparationAdmission.token).where(
             ScientificPreparationAdmission.id == admission_id
         )
     ).scalar_one_or_none()
-    return False if token is None else finish_preparation(db, token, now=now)
+    return False if token is None else finish_preparation(db, token)

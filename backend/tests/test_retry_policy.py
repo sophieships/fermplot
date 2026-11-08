@@ -279,7 +279,8 @@ def test_ingestion_runs_five_attempts_on_a_minute_lease_doubling_its_backoff():
             leases.append(kwargs["job"].lease_expires_at - kwargs["job"].claimed_at)
             raise KeyError("variables")
 
-    worker = IngestionWorker(db, pipeline_cls=_LeaseRecordingBug, now=lambda: now)
+    db.database_clock = now
+    worker = IngestionWorker(db, pipeline_cls=_LeaseRecordingBug)
     delays = []
     while job.status == "pending":
         with pytest.raises(KeyError):
@@ -332,12 +333,13 @@ def test_an_expired_lease_backs_off_no_longer_than_five_minutes(monkeypatch):
     job = enqueue_reprocess_job(db, data_source_id=str(uuid4()), actor="curator")
     now = datetime(2026, 10, 22, 12, tzinfo=timezone.utc)
     job.max_attempts = 12
+    db.database_clock = now
     delays = []
     for attempt in (8, 9, 10, 11):
         job.status = "running"
         job.job_attempt = attempt
         job.lease_expires_at = now - timedelta(seconds=1)
-        IngestionWorker(db, now=lambda: now).reap_expired_leases()
+        IngestionWorker(db).reap_expired_leases()
         delays.append(job.available_at - now)
 
     assert delays == [timedelta(seconds=seconds) for seconds in (128, 256, 300, 300)]

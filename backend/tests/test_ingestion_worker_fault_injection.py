@@ -42,6 +42,7 @@ from app.workers.ingestion import (
     enqueue_assay_ingestion_job,
     enqueue_reprocess_job,
 )
+from tests.upload_fixtures import backdate_ingestion_job
 
 pytestmark = [pytest.mark.integration, pytest.mark.fault_injection]
 
@@ -314,24 +315,18 @@ def _recover_expired_job(
     only behind the lease fence, so only the stored row proves what was published.
     """
     engine = create_engine(database_url)
-    expired_at = datetime.now(timezone.utc) + timedelta(hours=1)
     try:
+        backdate_ingestion_job(engine, job_id, "lease_expires_at")
         with Session(engine) as db:
-            reaper = IngestionWorker(
-                db,
-                worker_id="fault-reaper",
-                now=lambda: expired_at,
-            )
+            reaper = IngestionWorker(db, worker_id="fault-reaper")
             assert reaper.reap_expired_leases() == 1
             reaped = db.get(IngestionJob, job_id)
             assert reaped is not None
             assert reaped.status == "pending"
             assert reaped.failure_kind == "expired_lease"
-            retry = IngestionWorker(
-                db,
-                worker_id="fault-recovery",
-                now=lambda: expired_at + timedelta(seconds=2),
-            )
+        backdate_ingestion_job(engine, job_id, "available_at")
+        with Session(engine) as db:
+            retry = IngestionWorker(db, worker_id="fault-recovery")
             if expected_exception is None:
                 assert isinstance(retry.run_once(), IngestionJob)
             else:
@@ -1070,8 +1065,9 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
             recovered = _recover_expired_job(database_url, job_id)
         else:
             assert state == "pending"
+            backdate_ingestion_job(engine, job_id, "available_at")
             with Session(engine) as db:
-                IngestionWorker(db, now=lambda: datetime.now(timezone.utc) + timedelta(hours=1)).run_once()
+                IngestionWorker(db).run_once()
                 recovered = db.get(IngestionJob, job_id)
         assert recovered.status == "completed"
         assert recovered.job_attempt == 2
@@ -1163,7 +1159,7 @@ def test_postcommit_kill_does_not_republish(guarded_database, tmp_path, kind, re
         with Session(engine) as db:
             samples = db.scalars(select(Sample.id).where(Sample.run_id == run_id)).all()
             results = db.scalars(select(result_model.id).where(result_model.run_id == run_id)).all()
-            worker = IngestionWorker(db, now=lambda: datetime.now(timezone.utc) + timedelta(hours=1))
+            worker = IngestionWorker(db)
             assert worker.reap_expired_leases() == 0
             assert worker.run_once() is None
             assert db.get(IngestionJob, job_id).status == "completed"

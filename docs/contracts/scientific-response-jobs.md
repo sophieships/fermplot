@@ -787,3 +787,13 @@ replaces succeeded, failed and cancelled work. Only queued pairs count against q
 capacity. The 202 receipt is unchanged and does not list skipped pairs, as refresh's does
 not; the batch it names records how many jobs it queued, `0` when every selected pair is
 live.
+
+## Preparation admissions on the database clock (2026-11-07)
+
+Decided for #1868 under ADR-0010 rule 6. `admit_preparation` reads the database clock
+after the principal's advisory lock and the workspace control row lock. The minute's
+rate, the live count and the new admission's `admitted_at` and `expires_at` all use that
+instant, and a preview takes its `deadline_at` and `created_at` from its admission. The
+expiry sweep deletes an admission whose `expires_at` is more than a minute behind
+`statement_timestamp()`. An early release writes `finished_at` from the database clock
+too, because the table requires `finished_at >= admitted_at`.
