@@ -89,11 +89,12 @@ whose lease lapsed and whose supervisor is gone is recorded as `supervisor_lost`
 
 A failed job's `failure_code` is one of the codes below (`ResponseFailureCode` in
 `core/response_job_status.py`; a CHECK on `response_jobs` refuses any other). An attempt
-that ends without publishing records the same code as its `terminal_reason`. The codes
-marked retry requeue the job, within three attempts; the last attempt's code is the
-failure. Every other code fails the job at once and needs a new explicit recompute
-command after the cause is fixed. A job with a cancellation request ends `cancelled`,
-whatever code its attempt reports.
+that ends without publishing records the same code as its `terminal_reason`, and one that
+publishes records `published`; a CHECK on `response_job_attempts` refuses any other.
+The codes marked retry requeue the job, within three attempts; the last attempt's code
+is the failure. Every other code fails the job at once and needs a new explicit
+recompute command after the cause is fixed. A job with a cancellation request ends
+`cancelled`, whatever code its attempt reports.
 
 | Code | Retry | Meaning |
 | --- | --- | --- |

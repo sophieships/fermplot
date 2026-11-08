@@ -761,17 +761,17 @@ to the consumer.
 ## Declared job moves and closed failure codes (2026-11-07)
 
 This amends "Jobs, attempts and cancellation". `RESPONSE_JOB` in
-`core/response_job_status.py` declares the moves a response job makes, exactly the pairs
-the job guard trigger has allowed since it was created: `queued` to `running`, `cancelled`
-or `failed`, and `running` to `queued`, `succeeded`, `failed` or `cancelled`. A terminal
-job never changes. A claim makes `queued` to `running`, a cancellation command makes
-`queued` to `cancelled`, publication makes `running` to `succeeded`, and finalising an
-attempt makes the other moves out of `running`. No writer makes `queued` to `failed`; the
-trigger still allows it. An ORM write of any other pair fails before flush, and the
-trigger refuses it in the database.
+`core/response_job_status.py` declares the six moves a response job makes: a claim makes
+`queued` to `running`, a cancellation command makes `queued` to `cancelled`, publication
+makes `running` to `succeeded`, and finalising an attempt makes `running` to `queued`,
+`failed` or `cancelled`. A terminal job never changes. A queued job never fails; it is
+cancelled or claimed. The job guard trigger allows exactly these pairs, and an ORM write
+of any other pair fails before flush.
 
 The failure code is closed: `ResponseFailureCode` lists every code, and a CHECK on
-`response_jobs.failure_code` refuses any other. `docs/ops/response-runtime.md` gives each
-code's meaning and whether it retries. A contained child that reports a code outside the
-set is recorded as `internal_error`, and finalising an attempt with one is refused before
-anything is written.
+`response_jobs.failure_code` refuses any other. An attempt's `terminal_reason` is
+`published` or one of those codes, and a CHECK on `response_job_attempts` refuses any
+other. The API returns `failure_code` as that closed set. `docs/ops/response-runtime.md`
+gives each code's meaning and whether it retries. A contained child that reports a code
+outside the set is recorded as `internal_error`, and finalising an attempt with one is
+refused before anything is written.

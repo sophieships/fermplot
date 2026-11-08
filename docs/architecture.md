@@ -309,7 +309,8 @@ Decisions: ADR-0010 and `docs/contracts/study-planning.md`.
 A response job is `queued`, `running`, `succeeded`, `failed` or `cancelled`, and the last
 three are terminal. `RESPONSE_JOB` in `core/response_job_status.py` lists the moves; the
 job guard trigger refuses any other pair, and an ORM write of one fails before flush. A
-failed job's code is a `ResponseFailureCode`, which a CHECK on `response_jobs` enforces.
+failed job's code is a `ResponseFailureCode`, and an attempt ends `published` or with one
+of those codes; a CHECK on each table enforces it.
 
 Decisions: ADR-0010 and `docs/contracts/scientific-response-jobs.md`.
 
