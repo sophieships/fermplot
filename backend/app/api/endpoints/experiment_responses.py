@@ -275,7 +275,7 @@ def post_recompute(
     actor: Principal = Depends(require_workspace_scientist),
     db: Session = Depends(get_db),
 ):
-    """Queue one job per selected run and active spec version, or refuse the whole request."""
+    """Queue one job per selected pair without a live matching job, or refuse the whole request."""
     values = body.model_dump(mode="json")
     outcome = run_scoped_command(
         request,

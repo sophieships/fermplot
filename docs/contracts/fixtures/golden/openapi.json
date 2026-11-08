@@ -37241,7 +37241,7 @@
     },
     "/api/experiments/{experiment_id}/responses/recompute": {
       "post": {
-        "description": "Queue one job per selected run and active spec version, or refuse the whole request.",
+        "description": "Queue one job per selected pair without a live matching job, or refuse the whole request.",
         "operationId": "recompute_experiment_responses",
         "parameters": [
           {

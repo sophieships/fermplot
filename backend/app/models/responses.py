@@ -625,9 +625,7 @@ class ResponseJobBatch(Base):
             "AND cardinality(spec_version_ids) BETWEEN 1 AND 12 "
             "AND admission_kind IN ('recompute', 'refresh') "
             "AND job_count BETWEEN 0 AND 6144 "
-            "AND job_count <= cardinality(run_ids) * cardinality(spec_version_ids) "
-            "AND (admission_kind = 'refresh' OR "
-            "job_count = cardinality(run_ids) * cardinality(spec_version_ids))",
+            "AND job_count <= cardinality(run_ids) * cardinality(spec_version_ids)",
             name="chk_response_job_batches_selection",
         ),
         CheckConstraint(

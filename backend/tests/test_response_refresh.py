@@ -124,6 +124,33 @@ def test_concurrent_refresh_keys_share_one_dependency_job(responses, monkeypatch
         assert sorted(db.scalars(select(ResponseJobBatch.job_count))) == [0, 1]
 
 
+def test_recompute_with_a_new_key_skips_live_pairs_and_requeues_finished_ones(responses):
+    from tests.response_fixtures import _recompute
+
+    client, engine, _, _ = responses
+    experiment_id, run_ids, definition = _setup(responses)
+    selection = {"run_ids": list(map(str, run_ids)), "spec_version_ids": [definition["active_spec"]["id"]]}
+    first = _recompute(client, experiment_id, selection, key="recompute-first")
+    assert first.status_code == 202, first.text
+    second = _recompute(client, experiment_id, selection, key="recompute-after-reload")
+    assert second.status_code == 202, second.text
+    jobs = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
+    finished = next(job for job in jobs if job["run_id"] == str(run_ids[0]))
+    cancelled = client.post(
+        f"/api/response-jobs/{finished['id']}/cancel",
+        headers={"Idempotency-Key": str(uuid4()), "If-Match": finished["etag"]},
+    )
+    assert cancelled.status_code == 200, cancelled.text
+    third = _recompute(client, experiment_id, selection)
+    assert third.status_code == 202, third.text
+    with Session(engine) as db:
+        assert [db.get(ResponseJobBatch, UUID(result.json()["result"]["id"])).job_count
+                for result in (first, second, third)] == [2, 0, 1]
+        assert sorted((job.run_id == run_ids[0], job.state) for job in db.scalars(select(ResponseJob))) == [
+            (False, "queued"), (True, "cancelled"), (True, "queued"),
+        ]
+
+
 def _sign_in(engine, actor, expires_at):
     actor.credential_type = "session"
     actor.session_id = uuid4()

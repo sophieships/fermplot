@@ -116,7 +116,7 @@ def job_request_hash(
 
 
 def admit_recompute(db: Session, context: CommandContext, experiment_id: UUID) -> CommandResult:
-    """Queue one job per selected run and version, or refuse the whole request."""
+    """Queue one job per selected pair without a live matching job, or refuse the whole request."""
     return _admit_jobs(db, context, experiment_id, refresh=False)
 
 
@@ -205,21 +205,27 @@ def _admit_jobs(db, context, experiment_id, *, refresh):
         )
         for run_id in run_ids for version in ordered_versions
     }
-    pairs = [(run_id, version) for run_id in run_ids for version in ordered_versions]
+    matching = matching_response_jobs(
+        db, context.workspace_id, experiment_id,
+        [identity.digest for identity in dependencies.values()],
+    )
+    found = {pair: matching.get(identity.digest) for pair, identity in dependencies.items()}
+    pairs = [
+        (run_id, version)
+        for run_id in run_ids for version in ordered_versions
+        if (job := found[run_id, version.id]) is None
+        or RESPONSE_JOB_TERMINAL.holds(job.state)
+    ]
     if refresh:
         current = _current_pairs(db, context.workspace_id, experiment_id, runs,
                                  ordered_versions, epoch, plan)
-        matching = matching_response_jobs(
-            db, context.workspace_id, experiment_id,
-            [identity.digest for identity in dependencies.values()],
-        )
         pairs = [
             (run_id, version) for run_id, version in pairs
             if (run_id, version.id) not in current
             and (
-                (found := matching.get(dependencies[run_id, version.id].digest)) is None
-                or found.state == "succeeded"
-                or (body["retry_failed"] and found.state in {"failed", "cancelled"})
+                (job := found[run_id, version.id]) is None
+                or job.state == "succeeded"
+                or body["retry_failed"]
             )
         ]
     try:

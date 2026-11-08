@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
+from app.core.response_job_status import RESPONSE_JOB_TERMINAL
 from app.models.domain import ResponseJob
 from app.schemas.common import ClosedStrict, Digest, Revision
 from app.schemas.scientific_specs import MethodName
@@ -31,7 +32,7 @@ def matching_response_jobs(
         job.workspace_id == workspace_id, job.experiment_id == experiment_id,
         job.dependency_digest.in_(digests),
     ).distinct(job.dependency_digest).order_by(
-        job.dependency_digest, job.state.in_(("queued", "running")).desc(),
+        job.dependency_digest, RESPONSE_JOB_TERMINAL.sql(job.state),
         job.admission_order.desc(),
     )
     return {
