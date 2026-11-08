@@ -911,3 +911,15 @@ A claim, a heartbeat, a reap, a recorded failure and an operator retry write
 `claimed_at`, `heartbeat_at`, `lease_expires_at`, `available_at`, `completed_at`,
 `last_error_at` and `updated_at` from one read of it, so a worker host whose clock drifts
 neither reaps a live lease early nor leaves a lapsed one unreclaimed.
+
+## Pipeline start and completion times on the database clock amendment (2026-11-08)
+
+Decided for #1894. This extends "Lease deadlines on the database clock amendment
+(2026-11-07)" from the worker to the pipeline it runs. `IngestionPipeline` writes a job's
+`started_at` and `completed_at` from the database clock, `clock_timestamp()` read
+through the pipeline's own session, never its host's clock. That applies when it starts or
+resumes an attempt, completes it, supersedes it as a duplicate, or records a failure that
+left the transaction usable. The audit row for each of those moves carries the value the
+job row stores. After a database error the pipeline writes no completion time, because its
+transaction is already aborted; the worker records that failure after its rollback, from
+the database clock, as the 2026-11-07 amendment says.

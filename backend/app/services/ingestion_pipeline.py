@@ -4,7 +4,7 @@ import logging
 import time
 from collections import Counter
 from collections.abc import Sequence
-from datetime import datetime, timezone as tz
+from datetime import datetime
 from typing import Any, NoReturn
 from uuid import UUID, uuid4
 
@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
+from app.core.clock import database_now
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
@@ -237,9 +238,6 @@ class IngestionPipeline:
                 self._publish_run_time_axis(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
-            job.status = "failed"
-            job.error_message = str(exc)
-            job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
@@ -302,9 +300,6 @@ class IngestionPipeline:
                 self._replace_canonical_generation(job, data_source, ctx)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
-            job.status = "failed"
-            job.error_message = str(exc)
-            job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
@@ -329,7 +324,7 @@ class IngestionPipeline:
             job.actor = actor
             job.error_message = None
             job.error_detail = None
-            job.completed_at = datetime.now(tz.utc)
+            job.completed_at = database_now(self._db)
             self._db.flush()
             log_event(
                 self._db,
@@ -369,14 +364,14 @@ class IngestionPipeline:
                     if workspace_id is not None
                     else {}
                 ),
-                started_at=datetime.now(tz.utc),
+                started_at=database_now(self._db),
                 actor=actor,
             )
             self._db.add(job)
         else:
             before_snapshot = self._job_audit_snapshot(job)
             job.status = "running"
-            job.started_at = job.started_at or datetime.now(tz.utc)
+            job.started_at = job.started_at or database_now(self._db)
             job.completed_at = None
             job.actor = actor
             job.error_message = None
@@ -442,7 +437,7 @@ class IngestionPipeline:
         # Before the status: chk_ingestion_jobs_terminal_completed_at rejects a
         # terminal row with no completion time, and anything between here and the
         # flush may autoflush one.
-        job.completed_at = datetime.now(tz.utc)
+        job.completed_at = database_now(self._db)
         if failure is None:
             job.status = "completed"
             job.error_message = None
@@ -520,13 +515,18 @@ class IngestionPipeline:
         running_snapshot: JobSnapshot,
         error: Exception,
     ) -> None:
-        """Flush failure status and write the matching audit event.
+        """Mark the job failed, flush it and write the matching audit event.
 
         A database error has already aborted the transaction, so any further
         statement would replace it with ``InFailedSqlTransaction``. The caller
         owns the rollback and records the original failure after it.
         """
-        if isinstance(error, SQLAlchemyError):
+        aborted = isinstance(error, SQLAlchemyError)
+        if not aborted:
+            job.completed_at = database_now(self._db)
+        job.status = "failed"
+        job.error_message = str(error)
+        if aborted:
             return
         self._db.flush()
 
@@ -1858,9 +1858,6 @@ class IngestionPipeline:
             self._publish_run_time_axis(job, data_source)
             self._complete_job(job, ctx, running_snapshot)
         except Exception as exc:
-            job.status = "failed"
-            job.error_message = str(exc)
-            job.completed_at = datetime.now(tz.utc)
             self._handle_pipeline_failure(job, ctx, running_snapshot, exc)
             raise
 
