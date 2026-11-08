@@ -81,3 +81,5 @@ backend/app/workers/screening.py::ScreeningImportWorker.reap_expired_leases
 backend/app/workers/screening.py::ScreeningImportWorker.renew_lease
 backend/app/workers/screening.py::ScreeningImportWorker.run_once
 backend/app/workers/session_purge.py::purge_once
+backend/app/workers/stranded_release.py::_backend_absent
+backend/app/workers/stranded_release.py::_release
