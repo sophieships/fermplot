@@ -28,7 +28,7 @@ from tests.response_fixtures import (
     responses as responses,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 EARLIER = uuid4()
 CURRENT = uuid4()

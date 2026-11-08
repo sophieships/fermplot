@@ -15,6 +15,8 @@ from app.workers.stranded_release import (
 )
 from tests.response_fixtures import FakeJournal, plain_boot_list
 
+pytestmark = pytest.mark.core
+
 EARLIER = UUID("8b0b6a2a1e4f4c3a9b6d1f2e3a4b5c6d")
 LAST = UUID("0f1e2d3c4b5a69788796a5b4c3d2e1f0")
 CURRENT = UUID("3c9d2e7f5a1b4c8d9e0f1a2b3c4d5e6f")
