@@ -20,6 +20,7 @@ from uuid import UUID
 
 import psycopg
 from psycopg import sql
+from sqlalchemy import ColumnElement
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
@@ -28,7 +29,8 @@ from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
 from app.db.stranded_attempts import FAMILIES, stranded_attempts
-from app.models.domain import IngestionJob
+from app.models.domain import IngestionJob, ResponseJobAttempt, ScientificPreviewAttempt
+from app.services.attempt_state import occupies_slot
 from app.services.report_exports import WORKER_FRESH_SECONDS
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY_SWEEP_AGE
@@ -59,6 +61,12 @@ RELEASE_COMMAND = (
 )
 
 type Finder = Callable[[psycopg.Cursor, LiveRuntime], list[dict[str, object]]]
+
+
+def _compiled(clause: ColumnElement[bool]) -> str:
+    return str(
+        clause.compile(dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True})
+    )
 
 
 def _plain(value: object) -> object:
@@ -173,13 +181,7 @@ def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, 
 
 
 def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
-    exhausted = sql.SQL(
-        str(
-            IngestionJob.attempts_exhausted().compile(
-                dialect=postgresql.dialect(), compile_kwargs={"literal_binds": True}
-            )
-        )
-    )
+    exhausted = sql.SQL(_compiled(IngestionJob.attempts_exhausted()))
     cursor.execute(
         sql.SQL(
             """
@@ -276,9 +278,10 @@ def _queued(
 def _response_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
     return _queued(
         cursor, "response", "response_jobs", "response_job_attempts", "job_id",
-        claimable="""r.cancel_requested_at IS NULL AND (
-            SELECT count(*) FROM response_job_attempts AS o
-            WHERE o.workspace_id = r.workspace_id AND o.released_at IS NULL
+        claimable=f"""r.cancel_requested_at IS NULL AND (
+            SELECT count(*) FROM response_job_attempts
+            WHERE response_job_attempts.workspace_id = r.workspace_id
+              AND {_compiled(occupies_slot(ResponseJobAttempt))}
         ) < %(slots)s""",
     )
 
@@ -341,16 +344,15 @@ def _preparation_admissions(
     cursor: psycopg.Cursor, _live: LiveRuntime
 ) -> list[dict[str, object]]:
     cursor.execute(
-        """
+        f"""
         SELECT 'past_deadline' AS stuck, p.id AS admission_id, p.workspace_id, p.principal_id,
                p.expires_at AS deadline
         FROM scientific_preparation_admissions AS p
         WHERE p.expires_at < now() - %(grace)s
           AND NOT EXISTS (
-              SELECT 1 FROM scientific_preview_attempts AS v
-              WHERE v.admission_id = p.id AND v.released_at IS NULL
-                AND v.claimed_at IS NOT NULL
-                AND (v.child_pid IS NOT NULL OR v.backend_pid IS NOT NULL)
+              SELECT 1 FROM scientific_preview_attempts
+              WHERE scientific_preview_attempts.admission_id = p.id
+                AND {_compiled(occupies_slot(ScientificPreviewAttempt))}
           )
           AND NOT EXISTS (
               SELECT 1 FROM artifact_materialization_attempts AS m WHERE m.admission_id = p.id
