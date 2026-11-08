@@ -30,6 +30,11 @@ from sqlalchemy.orm import Session
 
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
+from app.core.response_job_status import (
+    RESPONSE_TRANSIENT_FAILURES,
+    ResponseFailureCode,
+    ResponseJobState,
+)
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
 from app.models.domain import Experiment, ExperimentResponseSpecVersion, ResponseJob, Run
 from app.schemas.scientific_specs import ScientificSpecV1
@@ -57,7 +62,6 @@ from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS, bound_control_session
 from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
-    TRANSIENT_FAILURES,
     AttemptRefused,
     ClaimedAttempt,
     PublishedOutcome,
@@ -71,8 +75,12 @@ PUBLICATION_BUDGET_MS = 60_000
 EXIT_BEFORE_GO = 3
 
 
-def _failure(code: str, **detail: object) -> dict:
-    outcome = {"outcome": "failed", "code": code, "transient": code in TRANSIENT_FAILURES}
+def _failure(code: ResponseFailureCode, **detail: object) -> dict:
+    outcome = {
+        "outcome": "failed",
+        "code": code,
+        "transient": code in RESPONSE_TRANSIENT_FAILURES,
+    }
     return {**outcome, "detail": detail} if detail else outcome
 
 
@@ -88,7 +96,7 @@ def run_attempt(
     now = datetime.now(timezone.utc)
     remaining = (claimed.wall_deadline_at - now).total_seconds()
     if remaining <= 0:
-        return _failure("deadline_exceeded")
+        return _failure(ResponseFailureCode.DEADLINE_EXCEEDED)
     control = control_engine(database_url, f"fermplot-response-control:{claimed.attempt_id}")
     science = control_engine(database_url, f"fermplot-response:{claimed.attempt_id}")
     started = monotonic()
@@ -127,7 +135,7 @@ def run_attempt(
             prepared.context.catalogue_epoch,
             prepared.context.resolver_implementation_digest,
         ):
-            raise AttemptRefused("dependencies_changed")
+            raise AttemptRefused(ResponseFailureCode.DEPENDENCIES_CHANGED)
         guard.check_active()
         paths = tuple(storage_root / proof.storage_key for proof in prepared.file_proofs)
         with retained_file_exclusion(storage_root, paths):
@@ -166,28 +174,29 @@ def run_attempt(
                     committed = True
         return {"outcome": "published", "pointer_advanced": advanced}
     except AttemptRefused as exc:
-        return _failure(exc.code)
+        return _failure(ResponseFailureCode(exc.code))
     except HTTPException as exc:
         detail = exc.detail if isinstance(exc.detail, dict) else {}
-        code = detail.get("code")
         return _failure(
-            "capability_disabled" if code == "capability_unavailable" else "authority_revoked"
+            ResponseFailureCode.CAPABILITY_DISABLED
+            if detail.get("code") == "capability_unavailable"
+            else ResponseFailureCode.AUTHORITY_REVOKED
         )
     except CatalogueEpochChanged:
-        return _failure("catalogue_changed")
+        return _failure(ResponseFailureCode.CATALOGUE_CHANGED)
     except RetainedStorageError as exc:
         logger.warning("Attempt %s refused by retained storage: %s", claimed.attempt_id, exc)
-        return _failure("storage_refused", refusal=exc.code, **exc.detail)
+        return _failure(ResponseFailureCode.STORAGE_REFUSED, refusal=exc.code, **exc.detail)
     except TransactionBudgetExceeded:
-        return _failure("busy_contention")
+        return _failure(ResponseFailureCode.BUSY_CONTENTION)
     except DBAPIError as exc:
         if is_bounded_wait_error(exc):
-            return _failure("busy_contention")
+            return _failure(ResponseFailureCode.BUSY_CONTENTION)
         logger.exception("Attempt %s failed in the database", claimed.attempt_id)
-        return _failure("internal_error")
+        return _failure(ResponseFailureCode.INTERNAL_ERROR)
     except Exception:
         logger.exception("Attempt %s failed", claimed.attempt_id)
-        return _failure("internal_error")
+        return _failure(ResponseFailureCode.INTERNAL_ERROR)
     finally:
         if reservation_id is not None and not committed:
             try:
@@ -209,8 +218,8 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
     with Session(control) as db:
         bound_control_session(db)
         job = db.get(ResponseJob, claimed.job_id)
-        if job is None or job.state != "running":
-            raise AttemptRefused("cancelled")
+        if job is None or job.state != ResponseJobState.RUNNING:
+            raise AttemptRefused(ResponseFailureCode.CANCELLED)
         fields = {name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS}
         actor = restore_initiating_authority(db, workspace_id=job.workspace_id, fields=fields)
         assert_live_workspace_authority(db, actor, "scientist")
@@ -220,19 +229,19 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
             or (job.resolver_implementation_digest is not None
                 and job.resolver_implementation_digest != RESOLVER_IMPLEMENTATION_DIGEST)
         ):
-            raise AttemptRefused("implementation_changed")
+            raise AttemptRefused(ResponseFailureCode.IMPLEMENTATION_CHANGED)
         if job.dependency_digest is not None and (
             db.scalar(select(Run.data_revision).where(
                 Run.id == job.run_id, Run.workspace_id == job.workspace_id,
             )) != job.run_data_revision or read_catalog_epoch(db) != job.catalogue_epoch
         ):
-            raise AttemptRefused("dependencies_changed")
+            raise AttemptRefused(ResponseFailureCode.DEPENDENCIES_CHANGED)
         plan = active_plan(db)
         if plan is None or plan.registration.id != job.plan_registration_id:
-            raise AttemptRefused("plan_changed")
+            raise AttemptRefused(ResponseFailureCode.PLAN_CHANGED)
         version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
         if version is None or latest_spec_version(db, job.response_id).id != version.id:
-            raise AttemptRefused("spec_version_stale")
+            raise AttemptRefused(ResponseFailureCode.SPEC_VERSION_STALE)
         spec = ScientificSpecV1.model_validate_json(json.dumps(version.spec))
         catalogue_plan = registered_plan(plan.registration)
         dependencies = (

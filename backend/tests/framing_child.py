@@ -35,7 +35,8 @@ def main() -> int:
         os.write(sys.stdout.fileno(), b"x" * (limit + 1) + b"\n")
         signal.pause()
     elif mode == "valid":
-        report = b'{"outcome":"failed","code":"preparation_refused"}'
+        code = os.environ.get("FRAMING_CODE", "preparation_refused")
+        report = json.dumps({"outcome": "failed", "code": code}).encode()
         os.write(sys.stdout.fileno(), report + b" " * (16 * 1024 - len(report)) + b"\n")
     elif mode == "exit":
         os.write(sys.stdout.fileno(), b"{")

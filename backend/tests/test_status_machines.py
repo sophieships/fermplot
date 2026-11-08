@@ -9,21 +9,32 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
+from app.core.response_job_status import RESPONSE_JOB
 from app.core.run_status import RUN_STATUS
 from app.core.state_machine import MoveRefused
 from app.db.database import SessionLocal, engine
-from app.models.domain import Experiment, IngestionJob, Run, UploadedFile, Workspace
+from app.models.domain import (
+    Experiment,
+    IngestionJob,
+    ResponseJob,
+    Run,
+    UploadedFile,
+    Workspace,
+)
+from tests.response_fixtures import response_job_probe as response_job_probe
+from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
-MACHINES = (RUN_STATUS, INGESTION_JOB, UPLOADED_FILE, EXPERIMENT_STATUS)
+MACHINES = (RUN_STATUS, INGESTION_JOB, UPLOADED_FILE, EXPERIMENT_STATUS, RESPONSE_JOB)
 MODELS = {
     RUN_STATUS.name: Run,
     INGESTION_JOB.name: IngestionJob,
     UPLOADED_FILE.name: UploadedFile,
     EXPERIMENT_STATUS.name: Experiment,
+    RESPONSE_JOB.name: ResponseJob,
 }
-TABLES = {name: model.__tablename__ for name, model in MODELS.items()}
+COLUMNS = {RESPONSE_JOB.name: "state"}
 CASES = [
     pytest.param(machine, source, target, id=f"{machine.name}:{source}->{target}")
     for machine in MACHINES
@@ -92,37 +103,76 @@ def _experiment(connection, workspace_id, status: str):
     ).scalar_one()
 
 
-def _insert(machine, connection, workspace_id, status: str):
-    insert = {
-        RUN_STATUS.name: _run,
-        INGESTION_JOB.name: _job,
-        UPLOADED_FILE.name: _upload,
-        EXPERIMENT_STATUS.name: _experiment,
-    }
-    return insert[machine.name](connection, workspace_id, status)
+INSERTS = {
+    RUN_STATUS.name: _run,
+    INGESTION_JOB.name: _job,
+    UPLOADED_FILE.name: _upload,
+    EXPERIMENT_STATUS.name: _experiment,
+}
 
 
-def _stored(machine, row_id):
-    with engine.connect() as connection:
-        return connection.execute(
-            text(f"SELECT status FROM {TABLES[machine.name]} WHERE id = :id"), {"id": row_id}
-        ).scalar_one()
+class _Probe:
+    """Insert a row of one machine and name the columns a move into a state also writes."""
+
+    def __init__(self, request, machine, workspace_id) -> None:
+        self.machine = machine
+        self.model = MODELS[machine.name]
+        self.column = COLUMNS.get(machine.name, "status")
+        self._workspace_id = workspace_id
+        self._responses = (
+            request.getfixturevalue("response_job_probe") if machine is RESPONSE_JOB else None
+        )
+
+    def insert(self, state: str):
+        with engine.begin() as connection:
+            if self._responses is not None:
+                return self._responses.insert(connection, state)
+            return INSERTS[self.machine.name](connection, self._workspace_id, state)
+
+    def companions(self, source: str, target: str) -> dict:
+        """Return what the declared move, or any declared move into ``target``, also writes.
+
+        An unlisted move carries the columns a listed move into the same state needs, so
+        the database refuses it for the pair alone.
+        """
+        move = self.machine.move(source, target) or next(
+            (move for move in self.machine.moves if move.target == target), None
+        )
+        computed = {name: compute(self.model) for name, compute in move.sets.items()} if move else {}
+        outcome = self._responses.outcome(target) if self._responses is not None else {}
+        return {**computed, **outcome}
+
+    def keep(self) -> dict:
+        """Return what an update that keeps the state must still write."""
+        if self.machine is RESPONSE_JOB:
+            return {"control_revision": ResponseJob.control_revision + 1}
+        return {}
+
+    def stored(self, row_id) -> str:
+        with engine.connect() as connection:
+            return connection.execute(
+                text(f"SELECT {self.column} FROM {self.model.__tablename__} WHERE id = :id"),
+                {"id": row_id},
+            ).scalar_one()
+
+
+@pytest.fixture
+def probe(request, workspace_id):
+    return lambda machine: _Probe(request, machine, workspace_id)
 
 
 @pytest.mark.parametrize(("machine", "source", "target"), CASES)
-def test_the_database_commits_listed_moves_and_refuses_the_rest(
-    workspace_id, machine, source, target
-):
-    with engine.begin() as connection:
-        row_id = _insert(machine, connection, workspace_id, source)
+def test_the_database_commits_listed_moves_and_refuses_the_rest(probe, machine, source, target):
+    probed = probe(machine)
+    row_id = probed.insert(source)
 
-    model = MODELS[machine.name]
-    declared = machine.move(source, target)
-    companions = (
-        {name: compute(model) for name, compute in declared.sets.items()} if declared else {}
+    model = probed.model
+    move = (
+        update(model)
+        .where(model.id == row_id)
+        .values({probed.column: target, **probed.companions(source, target)})
     )
-    move = update(model).where(model.id == row_id).values(status=target, **companions)
-    listed = declared is not None
+    listed = machine.move(source, target) is not None
     if listed:
         with engine.begin() as connection:
             connection.execute(move)
@@ -130,40 +180,40 @@ def test_the_database_commits_listed_moves_and_refuses_the_rest(
         with pytest.raises(IntegrityError), engine.begin() as connection:
             connection.execute(move)
 
-    assert _stored(machine, row_id) == (target if listed else source)
+    assert probed.stored(row_id) == (target if listed else source)
 
 
 @pytest.mark.parametrize("machine", MACHINES, ids=lambda m: m.name)
-def test_an_update_that_keeps_the_status_passes_the_guard(workspace_id, machine):
-    source = sorted(machine.states)[0]
+def test_an_update_that_keeps_the_status_passes_the_guard(probe, machine):
+    probed = probe(machine)
+    source = machine.moves[0].source
+    row_id = probed.insert(source)
     with engine.begin() as connection:
-        row_id = _insert(machine, connection, workspace_id, source)
         connection.execute(
-            text(f"UPDATE {TABLES[machine.name]} SET status = :status WHERE id = :id"),
-            {"status": source, "id": row_id},
+            update(probed.model)
+            .where(probed.model.id == row_id)
+            .values({probed.column: source, **probed.keep()})
         )
 
-    assert _stored(machine, row_id) == source
+    assert probed.stored(row_id) == source
 
 
 @pytest.mark.parametrize(("machine", "source", "target"), CASES)
 def test_an_orm_write_of_an_unlisted_move_is_refused_before_flush(
-    workspace_id, machine, source, target
+    probe, machine, source, target
 ):
-    with engine.begin() as connection:
-        row_id = _insert(machine, connection, workspace_id, source)
+    probed = probe(machine)
+    row_id = probed.insert(source)
 
     with SessionLocal() as db:
-        model = MODELS[machine.name]
-        row = db.get(model, row_id)
-        declared = machine.move(source, target)
-        if declared is not None:
-            row.status = target
-            for name, compute in declared.sets.items():
-                setattr(row, name, compute(model))
+        row = db.get(probed.model, row_id)
+        if machine.move(source, target) is not None:
+            setattr(row, probed.column, target)
+            for name, value in probed.companions(source, target).items():
+                setattr(row, name, value)
             db.commit()
-            assert _stored(machine, row_id) == target
+            assert probed.stored(row_id) == target
         else:
             with pytest.raises(MoveRefused):
-                row.status = target
-            assert row.status == source
+                setattr(row, probed.column, target)
+            assert getattr(row, probed.column) == source

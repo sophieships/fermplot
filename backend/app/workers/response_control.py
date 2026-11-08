@@ -21,6 +21,12 @@ from app.core.attempt_policies import FAMILY_POLICIES, decide
 from app.core.clock import utc_now
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
+from app.core.response_job_status import (
+    RESPONSE_ATTEMPT_PUBLISHED,
+    RESPONSE_TRANSIENT_FAILURES,
+    ResponseFailureCode,
+    ResponseJobState,
+)
 from app.models.domain import (
     AuditAction,
     ExperimentResponseDefinition,
@@ -53,11 +59,7 @@ from app.workers.process_identity import ChildHandle, HostIdentity, process_star
 from app.workers.response_run import response_run_state
 
 _POLICY = FAMILY_POLICIES["response"]
-TRANSIENT_FAILURES = frozenset(
-    {"supervisor_lost", "lease_expired", "worker_stopped", "busy_contention", "catalogue_changed"}
-)
-PUBLISHED = "published"
-SQL_DEADLINE_EXCEEDED = "sql_deadline_exceeded"
+PUBLISHED = RESPONSE_ATTEMPT_PUBLISHED
 BACKEND_TERMINATE_WAIT_MS = 1_000
 
 
@@ -163,7 +165,10 @@ def claim_next_attempt(
         return None
     workspaces = db.execute(
         select(ResponseJob.workspace_id)
-        .where(ResponseJob.state == "queued", ResponseJob.cancel_requested_at.is_(None))
+        .where(
+            ResponseJob.state == ResponseJobState.QUEUED,
+            ResponseJob.cancel_requested_at.is_(None),
+        )
         .group_by(ResponseJob.workspace_id)
         .order_by(func.min(ResponseJob.created_at))
     ).scalars().all()
@@ -177,7 +182,7 @@ def claim_next_attempt(
             select(ResponseJob)
             .where(
                 ResponseJob.workspace_id == workspace_id,
-                ResponseJob.state == "queued",
+                ResponseJob.state == ResponseJobState.QUEUED,
                 ResponseJob.cancel_requested_at.is_(None),
             )
             .order_by(ResponseJob.created_at, ResponseJob.id)
@@ -205,7 +210,7 @@ def claim_next_attempt(
             lease_expires_at=now + timedelta(seconds=lease_seconds),
             heartbeat_at=now,
         )
-        job.state = "running"
+        job.state = ResponseJobState.RUNNING
         job.attempt_count += 1
         job.control_revision += 1
         db.add(attempt)
@@ -338,22 +343,23 @@ def _transition_job(
     db: Session,
     job: ResponseJob,
     *,
-    code: str,
+    code: ResponseFailureCode,
     detail: dict | None,
     released: bool,
     actor_name: str,
     now: datetime,
 ) -> str:
     before = {"state": job.state, "attempt_count": job.attempt_count}
+    retryable = code in RESPONSE_TRANSIENT_FAILURES
     if job.cancel_requested_at is not None:
-        job.state = "cancelled"
+        job.state = ResponseJobState.CANCELLED
         job.finished_at = now
-    elif decide(_POLICY, job.attempt_count, retryable=code in TRANSIENT_FAILURES) is not None:
+    elif decide(_POLICY, job.attempt_count, retryable=retryable) is not None:
         if not released:
             return job.state
-        job.state = "queued"
+        job.state = ResponseJobState.QUEUED
     else:
-        job.state = "failed"
+        job.state = ResponseJobState.FAILED
         job.failure_code = code
         job.failure_detail = detail or None
         job.finished_at = now
@@ -384,7 +390,7 @@ def finalize_attempt(
     job_id: UUID,
     attempt_id: UUID,
     token: UUID,
-    code: str,
+    code: ResponseFailureCode | str,
     exit_confirmed: bool,
     backend_confirmed: bool,
     actor_name: str,
@@ -396,8 +402,14 @@ def finalize_attempt(
     The job row is locked first, then the attempt is matched by id and token while
     unreleased; a stale owner matches nothing and returns None without touching a
     replacement attempt. Recovery identities and occupancy remain until child exit
-    and matching backend absence are both confirmed.
+    and matching backend absence are both confirmed. ``code`` is ``PUBLISHED`` or a
+    ``ResponseFailureCode``.
+
+    Raises:
+        ValueError: ``code`` is neither.
     """
+    if code != PUBLISHED:
+        code = ResponseFailureCode(code)
     moment = now or utc_now()
     bound_control_session(db)
     job = db.execute(
@@ -412,10 +424,20 @@ def finalize_attempt(
         attempt, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
     )
     db.flush()
-    if code == PUBLISHED or job.state != "running" or attempt.attempt_number != job.attempt_count:
+    if (
+        code == PUBLISHED
+        or job.state != ResponseJobState.RUNNING
+        or attempt.attempt_number != job.attempt_count
+    ):
         return job.state
     return _transition_job(
-        db, job, code=code, detail=detail, released=released, actor_name=actor_name, now=moment
+        db,
+        job,
+        code=ResponseFailureCode(code),
+        detail=detail,
+        released=released,
+        actor_name=actor_name,
+        now=moment,
     )
 
 
@@ -459,12 +481,12 @@ class ResponseAttemptGuard:
     def check_active(self) -> None:
         """Raise on a stop request, the wall deadline, or the SQL deadline while reading."""
         if self._stop.is_set():
-            raise AttemptRefused("worker_stopped")
+            raise AttemptRefused(ResponseFailureCode.WORKER_STOPPED)
         now = monotonic()
         if now > self._deadline:
-            raise AttemptRefused("deadline_exceeded")
+            raise AttemptRefused(ResponseFailureCode.DEADLINE_EXCEEDED)
         if self._backend_registered and now > self._sql_deadline:
-            raise AttemptRefused(SQL_DEADLINE_EXCEEDED)
+            raise AttemptRefused(ResponseFailureCode.SQL_DEADLINE_EXCEEDED)
 
     def register_backend(self, connection: Connection) -> None:
         """Name the scientific connection and record its PID and start time."""
@@ -476,7 +498,7 @@ class ResponseAttemptGuard:
             self.claimed.token,
             f"fermplot-response:{self.claimed.attempt_id}",
         ):
-            raise AttemptRefused("lease_lost")
+            raise AttemptRefused(ResponseFailureCode.LEASE_LOST)
         self._backend_registered = True
         self.check_active()
 
@@ -500,9 +522,9 @@ class ResponseAttemptGuard:
             .with_for_update(read=True)
         ).scalar_one_or_none()
         if definition is None or definition.retired_at is not None:
-            raise AttemptRefused("response_retired")
+            raise AttemptRefused(ResponseFailureCode.RESPONSE_RETIRED)
         if latest_spec_version(db, claimed.response_id).id != claimed.spec_version_id:
-            raise AttemptRefused("spec_version_stale")
+            raise AttemptRefused(ResponseFailureCode.SPEC_VERSION_STALE)
         job = db.execute(
             select(ResponseJob).where(ResponseJob.id == claimed.job_id).with_for_update()
         ).scalar_one()
@@ -516,12 +538,12 @@ class ResponseAttemptGuard:
             or attempt.finished_at is not None
             or attempt.cancel_requested_at is not None
             or job.cancel_requested_at is not None
-            or job.state != "running"
+            or job.state != ResponseJobState.RUNNING
         ):
-            raise AttemptRefused("cancelled")
+            raise AttemptRefused(ResponseFailureCode.CANCELLED)
         lapsed = lapse(attempt, database_now(db))
         if lapsed is not None:
-            raise AttemptRefused(lapsed)
+            raise AttemptRefused(ResponseFailureCode(lapsed))
         self.pointer = db.execute(
             select(ExperimentResponseResult)
             .where(
@@ -534,7 +556,7 @@ class ResponseAttemptGuard:
         self.editable, self.member = response_run_state(db, job)
         plan = active_plan(db, lock=True)
         if plan is None or plan.registration.id != job.plan_registration_id:
-            raise AttemptRefused("plan_changed")
+            raise AttemptRefused(ResponseFailureCode.PLAN_CHANGED)
         self.job, self.attempt, self.plan_registration_id = job, attempt, plan.registration.id
 
 
@@ -567,7 +589,7 @@ def publish_job_outcome(
     moment = now or utc_now()
     job, attempt = guard.job, guard.attempt
     if job is None or attempt is None:
-        raise AttemptRefused("fence_missing")
+        raise AttemptRefused(ResponseFailureCode.FENCE_MISSING)
     version = db.get(ExperimentResponseSpecVersion, job.spec_version_id)
     advanced = False
     if published.generation_matches and guard.member and guard.editable:
@@ -607,7 +629,7 @@ def publish_job_outcome(
             pointer.published_at = moment
             advanced = True
     before = {"state": job.state}
-    job.state = "succeeded"
+    job.state = ResponseJobState.SUCCEEDED
     job.analysis_run_id = published.execution_id
     job.analysis_result_id = published.result_id
     job.finished_at = moment
@@ -633,9 +655,9 @@ def publish_job_outcome(
     require_capability_enabled("responses")
     assert_deferred_credential_current(db, actor)
     if not final_attempt_fence(db, attempt.id, guard.claimed.token):
-        raise AttemptRefused("publication_fence_failed")
+        raise AttemptRefused(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):
-        raise AttemptRefused("publication_fence_failed")
+        raise AttemptRefused(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     return advanced
 
 

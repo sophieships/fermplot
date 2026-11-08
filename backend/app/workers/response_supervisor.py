@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.clock import utc_now
+from app.core.response_job_status import ResponseFailureCode
 from app.kernel.database_waits import is_lock_timeout_error
 from app.models.domain import ResponseJobAttempt
 from app.services.attempt_state import DEADLINE_EXCEEDED, LEASE_EXPIRED, database_now, lapse
@@ -408,7 +409,10 @@ def _report_valid(report: dict) -> bool:
         return False
     if report.get("outcome") == PUBLISHED:
         return type(report.get("pointer_advanced")) is bool
-    return detail is None or isinstance(detail, dict)
+    return report.get("code") in _FAILURE_CODES and (detail is None or isinstance(detail, dict))
+
+
+_FAILURE_CODES = frozenset(ResponseFailureCode)
 
 
 def _finalize(

@@ -25,6 +25,13 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.sql import text
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
+from app.core.response_job_status import (
+    RESPONSE_ATTEMPT_REASONS,
+    RESPONSE_JOB,
+    ResponseFailureCode,
+    ResponseJobState,
+)
+from app.core.state_machine import guard_state_column
 from app.models.base import Base
 from app.models.core import vocabulary_check
 
@@ -38,20 +45,6 @@ class ResponseObjective(StrEnum):
     TARGET = "target"
     WITHIN_RANGE = "within_range"
 
-
-class ResponseJobState(StrEnum):
-    """Public lifecycle of one explicit scalar computation request."""
-
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-
-RESPONSE_JOB_TERMINAL_STATES = frozenset(
-    {ResponseJobState.SUCCEEDED, ResponseJobState.FAILED, ResponseJobState.CANCELLED}
-)
 
 INITIATING_AUTHORITY_CHECK = (
     "(credential_kind = 'session' AND principal_type = 'user' AND session_id IS NOT NULL "
@@ -715,7 +708,7 @@ class ResponseJob(Base):
             and the live family for a session.
         api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
         state: ``ResponseJobState``.
-        failure_code: Closed safe reason when failed.
+        failure_code: ``ResponseFailureCode`` when failed.
         failure_detail: Bounded originating refusal and its figures, for an operator.
         attempt_count: Attempts claimed so far, at most three.
         analysis_run_id: Immutable scientific execution on success.
@@ -740,6 +733,10 @@ class ResponseJob(Base):
             "AND (state = 'failed') = (failure_code IS NOT NULL) "
             "AND (state <> 'cancelled' OR cancel_requested_at IS NOT NULL)",
             name="chk_response_jobs_outcome",
+        ),
+        CheckConstraint(
+            vocabulary_check("failure_code", ResponseFailureCode),
+            name="chk_response_jobs_failure_code",
         ),
         CheckConstraint(
             "failure_detail IS NULL OR (failure_code IS NOT NULL "
@@ -904,7 +901,7 @@ class ResponseJobAttempt(Base):
         backend_start: Start time of that backend.
         backend_application_name: Application name that backend carries.
         finished_at: When the attempt stopped doing work.
-        terminal_reason: Closed reason the attempt ended.
+        terminal_reason: ``published`` or the ``ResponseFailureCode`` the attempt ended with.
         exit_confirmed_at: When the child's exit was verified through its pidfd.
         released_at: When the slot was released.
     """
@@ -938,6 +935,10 @@ class ResponseJobAttempt(Base):
             "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
             "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
             name="chk_response_job_attempts_terminal",
+        ),
+        CheckConstraint(
+            vocabulary_check("terminal_reason", RESPONSE_ATTEMPT_REASONS),
+            name="chk_response_job_attempts_reason",
         ),
         ForeignKeyConstraint(
             ["job_id", "workspace_id"],
@@ -1106,3 +1107,6 @@ class ExperimentResponseResult(Base):
     published_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
+
+guard_state_column(ResponseJob.state, RESPONSE_JOB)

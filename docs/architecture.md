@@ -304,6 +304,16 @@ before flush.
 
 Decisions: ADR-0010 and `docs/contracts/study-planning.md`.
 
+## A response job moves only along declared pairs and fails with a declared code
+
+A response job is `queued`, `running`, `succeeded`, `failed` or `cancelled`, and the last
+three are terminal. `RESPONSE_JOB` in `core/response_job_status.py` lists the moves; the
+job guard trigger refuses any other pair, and an ORM write of one fails before flush. A
+failed job's code is a `ResponseFailureCode`, and an attempt ends `published` or with one
+of those codes; a CHECK on each table enforces it.
+
+Decisions: ADR-0010 and `docs/contracts/scientific-response-jobs.md`.
+
 ## Loaders are writers
 
 A bulk load of synthetic or historical data goes through the same handlers as a user's

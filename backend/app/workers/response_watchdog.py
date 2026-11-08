@@ -20,6 +20,7 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import KILL_WAIT_SECONDS, TERMINATE_GRACE_SECONDS
+from app.core.response_job_status import ResponseFailureCode
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
@@ -320,8 +321,8 @@ class ResponseWatchdog:
         if attempt.child_pid is None:
             if not supervisor_gone:
                 return False
-            if reason == "lease_expired":
-                reason = "supervisor_lost"
+            if reason == ResponseFailureCode.LEASE_EXPIRED:
+                reason = ResponseFailureCode.SUPERVISOR_LOST
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
@@ -334,8 +335,8 @@ class ResponseWatchdog:
                 handle.close()
                 if not exited:
                     logger.error("Child %s survived termination; slot retained", attempt.child_pid)
-            if supervisor_gone and reason == "lease_expired":
-                reason = "supervisor_lost"
+            if supervisor_gone and reason == ResponseFailureCode.LEASE_EXPIRED:
+                reason = ResponseFailureCode.SUPERVISOR_LOST
         backend_confirmed = self._stop_backend(attempt, terminate=True)
         with Session(self._engine) as db:
             state = finalize_attempt(

@@ -1,15 +1,17 @@
 """Shared response authoring, catalogue and worker claim fixtures."""
 
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
 from app.core.rate_limit import limiter
+from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseFailureCode
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import MeasurementType, Run, Unit, UnitAlias
@@ -231,3 +233,86 @@ def runtime_supervisor_settings(monkeypatch, tmp_path, builder: str) -> dict:
         monkeypatch.setattr(response_runtime, name, double)
     getattr(response_runtime, builder)()
     return supervisor.call_args.kwargs
+
+
+_PROBE_COPIED = (
+    "workspace_id, experiment_id, batch_id, response_id, spec_version_id, request_hash, "
+    "method, implementation_digest, plan_registration_id, plan_digest, principal_id, "
+    "principal_type, actor_name, credential_kind, session_id, credential_expires_at, "
+    "api_key_fingerprint, resolver_implementation_digest, run_data_revision, catalogue_epoch, "
+    "dependency_digest"
+)
+
+
+@dataclass(frozen=True)
+class ResponseJobProbe:
+    """Insert response jobs in any state, each a copy of one admitted job on its own run."""
+
+    template_id: UUID
+    workspace_id: UUID
+    analysis_run_id: UUID
+    analysis_result_id: UUID
+
+    def insert(self, connection, state: str) -> UUID:
+        """Insert a job in ``state`` with the outcome columns that state requires."""
+        run_id = connection.execute(
+            text(
+                "INSERT INTO runs (workspace_id, name, status) "
+                "VALUES (:workspace_id, 'machine probe', 'draft') RETURNING id"
+            ),
+            {"workspace_id": self.workspace_id},
+        ).scalar_one()
+        return connection.execute(
+            text(
+                f"INSERT INTO response_jobs ({_PROBE_COPIED}, run_id, state, attempt_count, "
+                "failure_code, analysis_run_id, analysis_result_id, cancel_requested_at, "
+                f"finished_at) SELECT {_PROBE_COPIED}, :run_id, :state, :attempts, "
+                ":failure_code, :analysis_run_id, :analysis_result_id, :cancel, :finished "
+                "FROM response_jobs WHERE id = :template_id RETURNING id"
+            ),
+            {
+                "template_id": self.template_id,
+                "run_id": run_id,
+                "state": state,
+                "attempts": 0 if state in {"queued", "cancelled"} else 1,
+                **self.outcome(state),
+                "cancel": utc_now() if state == "cancelled" else None,
+                "finished": utc_now() if RESPONSE_JOB_TERMINAL.holds(state) else None,
+            },
+        ).scalar_one()
+
+    def outcome(self, state: str) -> dict:
+        """Return the outcome columns a job in ``state`` carries and no move computes."""
+        succeeded = state == "succeeded"
+        return {
+            "failure_code": ResponseFailureCode.INTERNAL_ERROR if state == "failed" else None,
+            "analysis_run_id": self.analysis_run_id if succeeded else None,
+            "analysis_result_id": self.analysis_result_id if succeeded else None,
+        }
+
+
+@pytest.fixture
+def response_job_probe(responses):
+    """Admit one job and record an execution a succeeded probe job can name."""
+    client, engine, _actor, catalogue = responses
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    with engine.begin() as connection:
+        job = connection.execute(
+            text("SELECT id, workspace_id, run_id FROM response_jobs WHERE experiment_id = :id"),
+            {"id": experiment_id},
+        ).one()
+        analysis_run_id = connection.execute(
+            text(
+                "INSERT INTO analysis_runs (workspace_id, run_id, analysis_type, method_version) "
+                "VALUES (:workspace_id, :run_id, 'growth_rate', 'legacy:v1') RETURNING id"
+            ),
+            {"workspace_id": job.workspace_id, "run_id": job.run_id},
+        ).scalar_one()
+        analysis_result_id = connection.execute(
+            text(
+                "INSERT INTO analysis_results (analysis_run_id, result_type) "
+                "VALUES (:id, 'growth_rate') RETURNING id"
+            ),
+            {"id": analysis_run_id},
+        ).scalar_one()
+    return ResponseJobProbe(job.id, job.workspace_id, analysis_run_id, analysis_result_id)

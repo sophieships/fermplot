@@ -26,6 +26,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Engine, select
 from sqlalchemy.orm import Session
 
+from app.core.response_job_status import ResponseFailureCode
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJobAttempt,
@@ -251,8 +252,8 @@ def _backend_absent(engine: Engine, model: AttemptModel, attempt: ContainedAttem
 def _finalize_response(db: Session, attempt: ResponseJobAttempt, backend: bool) -> str | None:
     return finalize_attempt(
         db, job_id=attempt.job_id, attempt_id=attempt.id, token=attempt.token,
-        code=SUPERVISOR_LOST, exit_confirmed=True, backend_confirmed=backend,
-        actor_name=RELEASE_ACTOR,
+        code=ResponseFailureCode.SUPERVISOR_LOST, exit_confirmed=True,
+        backend_confirmed=backend, actor_name=RELEASE_ACTOR,
     )
 
 

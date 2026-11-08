@@ -22,6 +22,12 @@ from app.workers.response_control import (
 )
 
 
+_CAP_NOT_APPLIED = {
+    "outcome": "failed", "code": "internal_error", "transient": False,
+    "detail": {"cap": "not_applied"},
+}
+
+
 def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
     """Run the selected containment scenario and report like the production child."""
     mode = os.environ["CONTAINMENT_CHILD_MODE"]
@@ -46,7 +52,7 @@ def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
         if mode == "allocate_beyond_cap":
             limit = resource.getrlimit(resource.RLIMIT_AS)[0]
             if limit == resource.RLIM_INFINITY:
-                return {"outcome": "failed", "code": "cap_not_applied", "transient": False}
+                return _CAP_NOT_APPLIED
             # Bounded so an unapplied cap reports itself instead of exhausting the host;
             # an applied one raises MemoryError, which ends the child exactly as an
             # uncaught failure in production work would.
@@ -54,7 +60,7 @@ def scripted(claimed, *, database_url, storage_root, max_retained_bytes, stop):
             while allocated < limit * 2:
                 blocks.append(bytearray(block))
                 allocated += block
-            return {"outcome": "failed", "code": "cap_not_applied", "transient": False}
+            return _CAP_NOT_APPLIED
         if mode == "spin_cooperative":
             while True:
                 guard.check_active()

@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.commands import versioned_etag
+from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseJobState
 from app.core.run_status import ARCHIVED_RUN_STATUS
 from app.models.domain import (
-    RESPONSE_JOB_TERMINAL_STATES,
     AuditAction,
     ExperimentReferenceRun,
     ExperimentResponseDefinition,
@@ -359,13 +359,13 @@ def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandRes
         raise PreconditionRequiredError()
     if context.request.precondition != etag:
         raise PreconditionFailedError(current_record_revision=job.control_revision, etag=etag)
-    if job.state in RESPONSE_JOB_TERMINAL_STATES or job.cancel_requested_at is not None:
+    if RESPONSE_JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
         return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)
     now = datetime.now(timezone.utc)
     before = {"state": job.state, "cancel_requested_at": None}
     job.cancel_requested_at = now
-    if job.state == "queued":
-        job.state = "cancelled"
+    if job.state == ResponseJobState.QUEUED:
+        job.state = ResponseJobState.CANCELLED
         job.finished_at = now
     job.control_revision += 1
     attempt = db.execute(

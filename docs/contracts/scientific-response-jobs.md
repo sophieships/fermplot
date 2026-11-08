@@ -757,3 +757,21 @@ child's exit, as before. The cancel's `UPDATE` and the consumer's `FOR UPDATE SK
 LOCKED` claim take the same row lock: a consumer skips a preview whose cancel is in
 flight, and a cancel that waits on a claim sees it committed and leaves the admission
 to the consumer.
+
+## Declared job moves and closed failure codes (2026-11-07)
+
+This amends "Jobs, attempts and cancellation". `RESPONSE_JOB` in
+`core/response_job_status.py` declares the six moves a response job makes: a claim makes
+`queued` to `running`, a cancellation command makes `queued` to `cancelled`, publication
+makes `running` to `succeeded`, and finalising an attempt makes `running` to `queued`,
+`failed` or `cancelled`. A terminal job never changes. A queued job never fails; it is
+cancelled or claimed. The job guard trigger allows exactly these pairs, and an ORM write
+of any other pair fails before flush.
+
+The failure code is closed: `ResponseFailureCode` lists every code, and a CHECK on
+`response_jobs.failure_code` refuses any other. An attempt's `terminal_reason` is
+`published` or one of those codes, and a CHECK on `response_job_attempts` refuses any
+other. The API returns `failure_code` as that closed set. `docs/ops/response-runtime.md`
+gives each code's meaning and whether it retries. A contained child that reports a code
+outside the set is recorded as `internal_error`, and finalising an attempt with one is
+refused before anything is written.

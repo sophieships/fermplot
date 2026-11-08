@@ -132,8 +132,6 @@ from app.models.experiments import (
 )
 from app.models.responses import (
     ResponseObjective as ResponseObjective,
-    ResponseJobState as ResponseJobState,
-    RESPONSE_JOB_TERMINAL_STATES as RESPONSE_JOB_TERMINAL_STATES,
     INITIATING_AUTHORITY_CHECK as INITIATING_AUTHORITY_CHECK,
     PilotCatalogueRegistration as PilotCatalogueRegistration,
     ActivePilotCataloguePlan as ActivePilotCataloguePlan,
