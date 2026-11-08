@@ -7,7 +7,12 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
-from app.core.experiment_status import EXPERIMENT_ACTIONS, ExperimentStatus, ExperimentStatusActor
+from app.core.experiment_status import (
+    EXPERIMENT_ACTIONS,
+    EXPERIMENT_STATUS,
+    ExperimentStatusActor,
+)
+from app.core.state_machine import MoveRefused, transition
 from app.core.study_limits import CONTEXT_BYTES, MANIFEST_BYTES
 from app.models.domain import Experiment, ExperimentCompletionSnapshot
 from app.services.command_receipts import CommandContext, CommandResult
@@ -32,64 +37,59 @@ def transition_allowed(experiment: Experiment, action: str) -> bool:
     return any(move.source == experiment.status for move in EXPERIMENT_ACTIONS[action])
 
 
-def _iso(value: datetime | None) -> str | None:
-    return value.isoformat() if value else None
+def _iso(value: object) -> object:
+    return value.astimezone(timezone.utc).isoformat() if isinstance(value, datetime) else value
 
 
-def apply_transition(experiment: Experiment, body: dict, now: datetime) -> tuple[dict, dict]:
+def _target(experiment: Experiment, body: dict) -> str:
+    action = body["action"]
+    if action == "classify_legacy":
+        return body["target_status"]
+    if action != "restore":
+        return next(
+            move.target for move in EXPERIMENT_ACTIONS[action] if move.source == experiment.status
+        )
+    target = experiment.archived_from_status
+    if target is None:
+        target = body.get("restore_as")
+        if target is None:
+            raise HTTPException(422, detail={"code": "restore_state_required"})
+    elif body.get("restore_as") is not None and body["restore_as"] != target:
+        raise HTTPException(422, detail={"code": "restore_state_conflict"})
+    return target
+
+
+def apply_transition(db: Session, experiment: Experiment, body: dict) -> tuple[dict, dict]:
     """Move a study by one table-listed action and return the fields before and after it."""
     action = body["action"]
     if not transition_allowed(experiment, action):
         raise HTTPException(409, detail={"code": "experiment_transition_conflict"})
-    before = {"status": experiment.status}
-    after = {}
-    if action == "start":
-        experiment.status = ExperimentStatus.ACTIVE
-        if experiment.started_at is None:
-            before["started_at"] = None
-            experiment.started_at = now
-            after["started_at"] = now.isoformat()
-    elif action == "reopen":
-        experiment.status = ExperimentStatus.ACTIVE
-    elif action == "archive":
-        before.update(
-            archived_at=_iso(experiment.archived_at),
-            archived_from_status=experiment.archived_from_status,
-        )
-        experiment.archived_from_status = experiment.status
-        experiment.archived_at = now
-        experiment.status = ExperimentStatus.ARCHIVED
-        after.update(
-            archived_at=now.isoformat(), archived_from_status=experiment.archived_from_status
-        )
-    elif action == "restore":
-        target = experiment.archived_from_status
-        if target is None:
-            target = body.get("restore_as")
-            if target is None:
-                raise HTTPException(422, detail={"code": "restore_state_required"})
-        elif body.get("restore_as") is not None and body["restore_as"] != target:
-            raise HTTPException(422, detail={"code": "restore_state_conflict"})
-        before["archived_from_status"] = experiment.archived_from_status
-        experiment.status = target
-        experiment.archived_from_status = None
-        after["archived_from_status"] = None
-    elif action == "classify_legacy":
-        before["legacy_status"] = experiment.legacy_status
-        experiment.status = body["target_status"]
-        experiment.legacy_status = None
-        after["legacy_status"] = None
-        if body["archived_from_status"] is not None:
-            before["archived_from_status"] = experiment.archived_from_status
-            experiment.archived_from_status = body["archived_from_status"]
-            after["archived_from_status"] = experiment.archived_from_status
-    elif action == "complete":
-        experiment.status = ExperimentStatus.COMPLETED
-        before["completed_at"] = _iso(experiment.completed_at)
-        experiment.completed_at = now
-        after["completed_at"] = now.isoformat()
-    after["status"] = experiment.status
-    return before, after
+    source = experiment.status
+    target = _target(experiment, body)
+    move = EXPERIMENT_STATUS.move(source, target)
+    if move is None:
+        raise MoveRefused(EXPERIMENT_STATUS, source, target)
+    kept = {"started_at"} if experiment.started_at is not None else set()
+    written = [name for name in (*move.sets, *sorted(move.chosen)) if name not in kept]
+    before = {"status": source, **{name: _iso(getattr(experiment, name)) for name in written}}
+    moved = transition(
+        db,
+        EXPERIMENT_STATUS,
+        Experiment.status,
+        where=Experiment.id == experiment.id,
+        source=source,
+        target=target,
+        actor=(
+            ExperimentStatusActor.ADMIN
+            if action in ADMIN_TRANSITIONS
+            else ExperimentStatusActor.SCIENTIST
+        ),
+        values={name: body[name] for name in move.chosen},
+    )
+    if moved is None:
+        raise HTTPException(409, detail={"code": "experiment_transition_conflict"})
+    after = {name: _iso(moved.after[name]) for name in written}
+    return before, {**after, "status": moved.after["status"]}
 
 
 def _record_completion(
@@ -145,7 +145,7 @@ def transition_experiment(
     assert_experiment_revision(experiment, context.request.precondition)
     body = context.request.body
     change_id = uuid4()
-    before, after = apply_transition(experiment, body, datetime.now(timezone.utc))
+    before, after = apply_transition(db, experiment, body)
     experiment.record_revision += 1
     if body["action"] == "complete":
         after.update(_record_completion(db, context, experiment, body, change_id))

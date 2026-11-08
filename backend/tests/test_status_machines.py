@@ -119,6 +119,9 @@ INSERTS = {
 }
 
 
+CHOSEN = {"archived_from_status": "completed"}
+
+
 def _response_refusal(row_id, source: str, target: str) -> str:
     if RESPONSE_JOB_TERMINAL.holds(source):
         return f"response job {row_id} is terminal"
@@ -168,6 +171,7 @@ class _Probe:
             (move for move in self.machine.moves if move.target == target), None
         )
         computed = {name: compute(self.model) for name, compute in move.sets.items()} if move else {}
+        computed |= {name: CHOSEN[name] for name in move.chosen} if move else {}
         outcome = self._responses.outcome(target) if self._responses is not None else {}
         return {**computed, **outcome}
 
