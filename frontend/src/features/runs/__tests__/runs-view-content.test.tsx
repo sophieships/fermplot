@@ -399,9 +399,8 @@ describe('RunsViewContent bulk archive', () => {
     const user = userEvent.setup();
     vi.mocked(runsAPI.list).mockResolvedValue(listOf(names));
     renderWithProviders(<RunsView />);
-    for (const name of names) {
-      await user.click(await screen.findByRole('checkbox', { name: `Select ${name}` }));
-    }
+    await screen.findByRole('checkbox', { name: `Select ${names.at(-1)}` });
+    await user.click(screen.getByRole('checkbox', { name: 'Select all runs on this page' }));
     await user.click(screen.getByTestId('archive-runs-button'));
     await user.click(await screen.findByLabelText('Reason'));
     await user.paste('Superseded');
