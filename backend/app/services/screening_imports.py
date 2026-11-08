@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import database_now
 from app.core.digests import sha256_hex
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
@@ -672,7 +673,7 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
         raise ScreeningImportError(
             409, "screening_import_has_problems", problem_total=batch.problem_count
         )
-    if batch.expires_at <= datetime.now(timezone.utc):
+    if batch.expires_at <= database_now(db):
         raise ScreeningImportError(409, "screening_preview_expired")
     experiment = visible_experiment(db, context.workspace_id, batch.experiment_id, lock=True)
     assert_experiment_editable(experiment, context.request.precondition)
