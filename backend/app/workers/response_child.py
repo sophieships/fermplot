@@ -9,6 +9,7 @@ outcome is reported to the supervisor as one JSON line; every failure is a close
 
 from __future__ import annotations
 
+import codecs
 import json
 import logging
 import math
@@ -262,6 +263,9 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     # The cap is applied here, not inside the work, so scripted work cannot run without
     # it, and it precedes the imports the work will pull in.
     address_space = int(descriptor["address_space_bytes"])
+    # Resolving the database host loads the idna codec and its unicodedata library, and
+    # no library can be mapped once the cap is set.
+    codecs.lookup("idna")
     resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
     # SIGALRM keeps its default disposition, so this timer ends the process even when
     # both control processes are gone; nothing here ever calls alarm() again.
