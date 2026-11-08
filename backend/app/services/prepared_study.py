@@ -11,6 +11,7 @@ from sqlalchemy import Text, and_, case, cast, func, select
 from sqlalchemy.dialects.postgresql import JSONPATH
 from sqlalchemy.orm import Session
 
+from app.core.response_job_status import ResponseFailureCode
 from app.core.study_limits import PLANNING_LIMITS, PREPARED_BYTES, RESPONSE_DEFINITIONS
 from app.kernel.refusals import RefusalKind
 from app.models.domain import (
@@ -376,7 +377,9 @@ def _jobs(db, workspace_id, experiment_id, run_ids, response_ids):
             id=row.id,
             spec_version_id=row.spec_version_id,
             state=row.state,
-            failure_code=row.failure_code,
+            failure_code=(
+                ResponseFailureCode(row.failure_code) if row.failure_code is not None else None
+            ),
             control_revision=str(row.control_revision),
             created_at=row.created_at,
         )

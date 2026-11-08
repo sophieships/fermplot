@@ -279,6 +279,30 @@ export const ResponseJobStateSchema = z.enum([
   'failed',
   'cancelled',
 ]);
+export const ResponseFailureCodeSchema = z.enum([
+  'authority_revoked',
+  'busy_contention',
+  'cancelled',
+  'capability_disabled',
+  'catalogue_changed',
+  'child_identity_mismatch',
+  'child_start_failed',
+  'deadline_exceeded',
+  'dependencies_changed',
+  'fence_missing',
+  'implementation_changed',
+  'internal_error',
+  'lease_expired',
+  'lease_lost',
+  'plan_changed',
+  'publication_fence_failed',
+  'response_retired',
+  'spec_version_stale',
+  'sql_deadline_exceeded',
+  'storage_refused',
+  'supervisor_lost',
+  'worker_stopped',
+]);
 export const OpenResponseJobStateSchema = ResponseJobStateSchema.extract(['queued', 'running']);
 export const TerminalResponseJobStateSchema = ResponseJobStateSchema.extract([
   'succeeded',
@@ -302,7 +326,7 @@ export const ResponseJobSchema = z
     response_id: UuidSchema,
     spec_version_id: UuidSchema,
     state: ResponseJobStateSchema,
-    failure_code: z.string().nullable(),
+    failure_code: ResponseFailureCodeSchema.nullable(),
     failure_detail: z.record(z.string(), JsonValueSchema).nullable(),
     attempt_count: CountSchema,
     control_revision: RevisionSchema,
@@ -373,6 +397,7 @@ export const RecomputeRequestSchema = z
   });
 
 export type ResponseJobState = z.infer<typeof ResponseJobStateSchema>;
+export type ResponseFailureCode = z.infer<typeof ResponseFailureCodeSchema>;
 export type ResponseJob = z.infer<typeof ResponseJobSchema>;
 export type ResponseJobPage = z.infer<typeof ResponseJobPageSchema>;
 export type JobCommandReceipt = z.infer<typeof JobCommandReceiptSchema>;

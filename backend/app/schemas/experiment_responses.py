@@ -18,7 +18,7 @@ from pydantic import (
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
-from app.core.response_job_status import ResponseJobState
+from app.core.response_job_status import ResponseFailureCode, ResponseJobState
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import ResponseObjective
 from app.schemas.common import CommandReceiptRead, Revision
@@ -159,7 +159,7 @@ class ResponseJobRead(BaseModel):
     response_id: UUID
     spec_version_id: UUID
     state: ResponseJobState
-    failure_code: str | None
+    failure_code: ResponseFailureCode | None
     failure_detail: dict[str, JsonValue] | None
     attempt_count: int
     control_revision: Revision

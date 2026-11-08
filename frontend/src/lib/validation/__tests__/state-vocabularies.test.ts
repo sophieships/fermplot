@@ -15,6 +15,7 @@ import { DelegatedCredentialSummarySchema } from '../delegated-credentials.schem
 import { ReferenceRunPageSchema } from '../experiment-actions.schema';
 import {
   OpenResponseJobStateSchema,
+  ResponseFailureCodeSchema,
   ResponseJobStateSchema,
   TerminalResponseJobStateSchema,
 } from '../experiment-responses.schema';
@@ -147,7 +148,17 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
   ],
   ['plate well state', fieldSchema(ScreeningPreviewSchema, 'plate', 'state'), field('PlateCellRead', 'state')],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
+  [
+    'response job failure code',
+    ResponseFailureCodeSchema,
+    field('ResponseJobRead', 'failure_code'),
+  ],
   ['prepared job state', fieldSchema(PreparedCellSchema, 'latest_job', 'state'), field('PreparedJob', 'state')],
+  [
+    'prepared job failure code',
+    fieldSchema(PreparedCellSchema, 'latest_job', 'failure_code'),
+    field('PreparedJob', 'failure_code'),
+  ],
   [
     'prepared refresh status',
     fieldSchema(PreparedCellSchema, 'refresh', 'status'),

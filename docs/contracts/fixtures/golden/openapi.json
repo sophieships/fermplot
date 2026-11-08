@@ -13345,13 +13345,12 @@
           "failure_code": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ResponseFailureCode"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Failure Code"
+            ]
           },
           "id": {
             "format": "uuid",
@@ -17034,6 +17033,35 @@
         "title": "ResponseEventPage",
         "type": "object"
       },
+      "ResponseFailureCode": {
+        "description": "Why a response job failed; also every reason its attempt ends without publishing.",
+        "enum": [
+          "authority_revoked",
+          "busy_contention",
+          "cancelled",
+          "capability_disabled",
+          "catalogue_changed",
+          "child_identity_mismatch",
+          "child_start_failed",
+          "deadline_exceeded",
+          "dependencies_changed",
+          "fence_missing",
+          "implementation_changed",
+          "internal_error",
+          "lease_expired",
+          "lease_lost",
+          "plan_changed",
+          "publication_fence_failed",
+          "response_retired",
+          "spec_version_stale",
+          "sql_deadline_exceeded",
+          "storage_refused",
+          "supervisor_lost",
+          "worker_stopped"
+        ],
+        "title": "ResponseFailureCode",
+        "type": "string"
+      },
       "ResponseFieldChange": {
         "additionalProperties": false,
         "description": "An exact before/after value at one JSON Pointer in the retained evidence.",
@@ -17750,13 +17778,12 @@
           "failure_code": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ResponseFailureCode"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Failure Code"
+            ]
           },
           "failure_detail": {
             "anyOf": [

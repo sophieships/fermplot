@@ -340,14 +340,15 @@ def test_response_dependency_identity_covers_every_numerical_generation():
 ])
 def test_prepared_outcomes_and_refresh_jobs_are_independent(job_state, outcome, reason):
     from dataclasses import replace
+    from app.core.response_job_status import ResponseFailureCode
     from app.schemas.prepared_study import PreparedJob
     from app.services.prepared_study import current_value, prepared_cell
 
     response, spec, stored = _prepared_fixture()
     stored = replace(stored, scalar={**stored.scalar, "outcome": outcome,
                                     "value": 13.5 if outcome == "value" else None, "reason": reason})
-    job = PreparedJob(id=uuid4(), spec_version_id=spec.id, state=job_state,
-                      failure_code="lease_expired" if job_state == "failed" else None,
+    failure = ResponseFailureCode.LEASE_EXPIRED if job_state == "failed" else None
+    job = PreparedJob(id=uuid4(), spec_version_id=spec.id, state=job_state, failure_code=failure,
                       control_revision="9007199254740993", created_at=datetime.now(timezone.utc))
     args = (response, spec, spec, 7, 3, stored.pointer.plan_registration_id, "b" * 64, stored, job)
     current = prepared_cell(*args)

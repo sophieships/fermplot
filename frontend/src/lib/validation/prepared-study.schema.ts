@@ -10,6 +10,7 @@ import {
   MethodNameSchema,
   RetainedRateContextSchema,
   ResponseDecimalSchema,
+  ResponseFailureCodeSchema,
   ResponseJobStateSchema,
   ResponseObjectiveSchema,
   ScientificSpecV1Schema,
@@ -329,7 +330,7 @@ const PreparedJobSchema = z
     id: UuidSchema,
     spec_version_id: UuidSchema,
     state: ResponseJobStateSchema,
-    failure_code: z.string().nullable(),
+    failure_code: ResponseFailureCodeSchema.nullable(),
     control_revision: RevisionSchema,
     created_at: DatetimeSchema,
   })

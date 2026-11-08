@@ -7,6 +7,7 @@ from uuid import UUID
 
 from pydantic import model_serializer, Field, TypeAdapter, field_validator, model_validator
 
+from app.core.response_job_status import ResponseFailureCode
 from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.models.domain import ResponseObjective
 from app.schemas.common import Closed, ClosedStrict, Digest, Revision
@@ -243,7 +244,7 @@ class PreparedJob(ClosedStrict):
     id: UUID
     spec_version_id: UUID
     state: Literal["queued", "running", "succeeded", "failed", "cancelled"]
-    failure_code: str | None
+    failure_code: ResponseFailureCode | None
     control_revision: Revision
     created_at: datetime
 
