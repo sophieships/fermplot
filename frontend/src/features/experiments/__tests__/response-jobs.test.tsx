@@ -8,7 +8,7 @@ import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
 import { APIError } from '@/lib/api/errors';
 import { StudyResults } from '../components/study-results';
 import { FAST_POLL_MS, SLOW_POLL_AFTER_MS, SLOW_POLL_MS } from '@/hooks/use-active-poll-interval';
-import { experiment, ids, job, jobReceipt, study } from './study-results-fixtures';
+import { cell, experiment, ids, job, jobReceipt, run, study } from './study-results-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/study-results', () => ({
@@ -21,6 +21,7 @@ vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
     job: vi.fn(),
     cancelJob: vi.fn(),
     recompute: vi.fn(),
+    refresh: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
 vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
@@ -208,5 +209,39 @@ describe('Response job polling', () => {
       await vi.advanceTimersByTimeAsync(SLOW_POLL_MS * 4);
     });
     expect(jobs.mock.calls.length).toBe(terminal);
+  });
+});
+
+describe('a remount after a refresh whose result was lost', () => {
+  const withRefresh = (status: 'needed' | 'queued') =>
+    study({
+      rows: [
+        run({
+          cells: [
+            cell({
+              refresh: {
+                dependency_digest: 'd'.repeat(64),
+                status,
+                job_id: status === 'queued' ? ids.job : null,
+              },
+            }),
+          ],
+        }),
+      ],
+    });
+
+  it('queues nothing again once the matrix shows the first refresh queued', async () => {
+    vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('needed'));
+    vi.mocked(experimentResponsesAPI.refresh).mockRejectedValue(new APIError(503, 'Unavailable'));
+    const first = renderWithProviders(<StudyResults experiment={experiment} active />);
+    await screen.findByRole('button', { name: 'Retry the saved refresh request' });
+    first.unmount();
+
+    vi.mocked(studyResultsAPI.matrix).mockResolvedValue(withRefresh('queued'));
+    renderWithProviders(<StudyResults experiment={experiment} active />);
+    await screen.findByText('Refreshing this selection…');
+
+    expect(experimentResponsesAPI.refresh).toHaveBeenCalledTimes(1);
+    expect(experimentResponsesAPI.recompute).not.toHaveBeenCalled();
   });
 });
