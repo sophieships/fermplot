@@ -8,11 +8,12 @@ from typing import Optional
 from uuid import NAMESPACE_URL, UUID, uuid5
 
 from fastapi import Depends, Header, HTTPException, Request, status
-from sqlalchemy import ColumnElement, and_, func
+from sqlalchemy import ColumnElement, and_
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
+from app.core.clock import database_clock
 from app.core.digests import sha256_hex
 from app.core.demo_access import is_demo_address
 from app.core.identity_reads import AUTH_SERVICE_UNAVAILABLE_DETAIL, AuthServiceBusy, identity_read
@@ -102,8 +103,8 @@ def session_live() -> ColumnElement[bool]:
     """
     return and_(
         UserSession.revoked_at.is_(None),
-        UserSession.last_rotated_at > func.now() - (refresh_ttl() + ROTATION_GRACE),
-        UserSession.created_at > func.now() - session_ttl(),
+        UserSession.last_rotated_at > database_clock() - (refresh_ttl() + ROTATION_GRACE),
+        UserSession.created_at > database_clock() - session_ttl(),
     )
 
 

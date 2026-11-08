@@ -6,9 +6,8 @@ from datetime import timedelta
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 
-from app.core.clock import utc_now
 from app.core.passwords import verify_password
 from app.core.digests import short_fingerprint
 from app.core.tokens import (
@@ -20,7 +19,7 @@ from app.core.tokens import (
 )
 from app.db.database import SessionLocal
 from app.models.domain import AccessRequest, AuditLog, User, UserSession
-from app.services.sessions import ROTATION_GRACE
+from app.core.auth import ROTATION_GRACE
 from tests.factories.access_requests import commit_access_request, commit_workspace, mail as mail
 from tests.factories.credentials import (
     EACH_RECOVERY,
@@ -63,9 +62,9 @@ def _signed_in(client) -> str:
 def _age_family(family_id, *, rotated: timedelta | None = None, created: timedelta | None = None):
     values = {}
     if rotated is not None:
-        values["last_rotated_at"] = utc_now() - rotated
+        values["last_rotated_at"] = func.now() - rotated
     if created is not None:
-        values["created_at"] = utc_now() - created
+        values["created_at"] = func.now() - created
     with SessionLocal() as db:
         db.execute(update(UserSession).where(UserSession.id == family_id).values(**values))
         db.commit()
