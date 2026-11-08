@@ -183,3 +183,10 @@ row: `screening_import_batches` carries its own state and `screening_import_atte
 carries its own fenced claims. A screening sample gets no `sample_imports` row for the
 same reason; its generation is the batch, recorded on the item. A published batch pins its
 retained `uploaded_files` row with `ON DELETE RESTRICT`.
+
+## Preview expiry on the database clock (2026-11-08)
+
+Decided for #1894. This amends "Commit". After it locks the batch, the commit compares
+the preview's `expires_at` with the database clock (`clock_timestamp()`), not with its
+host's clock. A preview whose expiry has passed on the database is refused with
+`screening_preview_expired`, however far the application host's clock lags.
