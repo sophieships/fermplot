@@ -12,9 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
-import signal
 import sys
 import threading
 from collections.abc import Callable
@@ -33,7 +31,6 @@ from app.services.artifact_kinds import prepare_artifact
 from app.kernel.database_waits import is_bounded_wait_error
 from app.services.experiment_refusals import ExperimentRefused
 from app.services.scientific_queries import QueryRefused
-from app.workers.address_space import cap_address_space
 from app.workers.artifact_control import (
     TRANSIENT_FAILURES,
     ArtifactAttemptGuard,
@@ -42,7 +39,7 @@ from app.workers.artifact_control import (
     publish_materialization,
     reauthorize,
 )
-from app.workers.process_identity import process_start_ticks
+from app.workers.child_handshake import await_go
 from app.workers.response_control import AttemptRefused, control_engine
 
 logger = logging.getLogger(__name__)
@@ -117,18 +114,8 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     )
     descriptor = json.loads(sys.stdin.readline())
     claim = ArtifactClaim(**_decoded(descriptor["claim"]))
-    remaining = (claim.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
-    if remaining <= 0:
-        return EXIT_BEFORE_GO
-    cap_address_space(int(descriptor["work_address_space_bytes"]))
-    signal.alarm(max(1, math.ceil(remaining)))
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    sys.stdout.write(
-        json.dumps({"pid": os.getpid(), "start_ticks": process_start_ticks(os.getpid())}) + "\n"
-    )
-    sys.stdout.flush()
-    if sys.stdin.readline().strip() != "GO":
+    stop = await_go(claim.wall_deadline_at, int(descriptor["work_address_space_bytes"]))
+    if stop is None:
         return EXIT_BEFORE_GO
     outcome = run(claim, database_url=os.environ["DATABASE_URL"], stop=stop)
     sys.stdout.write(json.dumps(outcome) + "\n")
