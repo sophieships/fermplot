@@ -93,6 +93,8 @@ services:
     # Recreating the runtime keeps the PID namespace its attempts were claimed in, so the
     # new watchdog can prove the old children exited (docs/ops/response-runtime.md).
     pid: service:response-pid-holder
+    # Outlasts the runtime's 30 s wait for consumers to end and finalise their attempts.
+    stop_grace_period: 40s
     depends_on:
       backend:
         condition: service_healthy
