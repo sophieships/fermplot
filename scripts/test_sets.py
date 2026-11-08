@@ -104,7 +104,7 @@ def _conformance_tags() -> dict[str, set[str]]:
 
 
 def conformance_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[list[str], str | None]:
-    """Return the conformance modules covering the routes a diff reaches, or a note if too many."""
+    """Return the conformance modules covering the routes a diff reaches, or all of them over the cap."""
     changed = {
         name for path in paths if path.startswith("backend/app/")
         for name in [module_name(REPO_ROOT / path)] if name is not None
@@ -116,10 +116,11 @@ def conformance_tests(paths: list[str], graph: dict[str, set[str]]) -> tuple[lis
         tag for module, mounted in routers.items()
         if changed & closure(graph, module) for tag in mounted
     }
-    selected = sorted(test for test, covered in _conformance_tags().items() if covered & tags)
+    covering = _conformance_tags()
+    selected = sorted(test for test, covered in covering.items() if covered & tags)
     if len(selected) > CONFORMANCE_SELECTION_CAP:
-        return [], (
+        return sorted(covering), (
             f"{len(selected)} conformance modules cover the changed routes, over the cap of "
-            f"{CONFORMANCE_SELECTION_CAP}"
+            f"{CONFORMANCE_SELECTION_CAP}: all {len(covering)} conformance modules"
         )
     return selected, None
