@@ -18,15 +18,18 @@ from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
 from app.core.attempt_policies import FAMILY_POLICIES, decide
-from app.core.clock import database_now, utc_now
+from app.core.clock import database_now
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.response_job_status import (
     RESPONSE_ATTEMPT_PUBLISHED,
+    RESPONSE_JOB,
     RESPONSE_TRANSIENT_FAILURES,
     ResponseFailureCode,
+    ResponseJobActor,
     ResponseJobState,
 )
+from app.core.state_machine import move_locked
 from app.models.domain import (
     AuditAction,
     ExperimentResponseDefinition,
@@ -299,7 +302,7 @@ def record_child_identity(
 
 
 def finish_attempt(
-    db: Session, attempt_id: UUID, token: UUID, *, reason: str, now: datetime | None = None
+    db: Session, attempt_id: UUID, token: UUID, *, reason: str, now: datetime
 ) -> bool:
     """Mark the exact attempt finished; its slot stays occupied until exit is proven."""
     return update_unfinished_attempt(
@@ -308,7 +311,7 @@ def finish_attempt(
         attempt_id,
         token,
         {
-            "finished_at": now or utc_now(),
+            "finished_at": now,
             "terminal_reason": reason,
         },
     )
@@ -347,23 +350,27 @@ def _transition_job(
     detail: dict | None,
     released: bool,
     actor_name: str,
-    now: datetime,
 ) -> str:
     before = {"state": job.state, "attempt_count": job.attempt_count}
     retryable = code in RESPONSE_TRANSIENT_FAILURES
+    values = {}
     if job.cancel_requested_at is not None:
-        job.state = ResponseJobState.CANCELLED
-        job.finished_at = now
+        target = ResponseJobState.CANCELLED
     elif decide(_POLICY, job.attempt_count, retryable=retryable) is not None:
         if not released:
             return job.state
-        job.state = ResponseJobState.QUEUED
+        target = ResponseJobState.QUEUED
     else:
-        job.state = ResponseJobState.FAILED
-        job.failure_code = code
-        job.failure_detail = detail or None
-        job.finished_at = now
-    job.control_revision += 1
+        target = ResponseJobState.FAILED
+        values = {"failure_code": code, "failure_detail": detail or None}
+    move_locked(
+        job,
+        RESPONSE_JOB,
+        ResponseJob.state,
+        target=target,
+        actor=ResponseJobActor.WORKER,
+        values=values,
+    )
     db.flush()
     stage_required_audit(
         db,
@@ -395,7 +402,6 @@ def finalize_attempt(
     backend_confirmed: bool,
     actor_name: str,
     detail: dict | None = None,
-    now: datetime | None = None,
 ) -> str | None:
     """Finish and optionally release exactly one attempt, then route its job, in Job→Attempt order.
 
@@ -410,7 +416,6 @@ def finalize_attempt(
     """
     if code != PUBLISHED:
         code = ResponseFailureCode(code)
-    moment = now or utc_now()
     bound_control_session(db)
     job = db.execute(
         select(ResponseJob).where(ResponseJob.id == job_id).with_for_update()
@@ -421,7 +426,11 @@ def finalize_attempt(
     if attempt is None:
         return None
     code, released = close_attempt(
-        attempt, code, moment, exit_confirmed=exit_confirmed, backend_confirmed=backend_confirmed
+        attempt,
+        code,
+        database_now(db),
+        exit_confirmed=exit_confirmed,
+        backend_confirmed=backend_confirmed,
     )
     db.flush()
     if (
@@ -437,7 +446,6 @@ def finalize_attempt(
         detail=detail,
         released=released,
         actor_name=actor_name,
-        now=moment,
     )
 
 
@@ -577,8 +585,6 @@ def publish_job_outcome(
     guard: ResponseAttemptGuard,
     published: PublishedOutcome,
     actor: Principal,
-    *,
-    now: datetime | None = None,
 ) -> bool:
     """Advance the pre-locked pointer and finish the job on rows the fence already holds.
 
@@ -586,7 +592,7 @@ def publish_job_outcome(
     in the same transaction; it takes no new row locks. The attempt is finished without
     exit evidence; the supervisor or watchdog releases it after the child's exit is proven.
     """
-    moment = now or utc_now()
+    moment = database_now(db)
     job, attempt = guard.job, guard.attempt
     if job is None or attempt is None:
         raise AttemptRefused(ResponseFailureCode.FENCE_MISSING)
@@ -629,11 +635,17 @@ def publish_job_outcome(
             pointer.published_at = moment
             advanced = True
     before = {"state": job.state}
-    job.state = ResponseJobState.SUCCEEDED
-    job.analysis_run_id = published.execution_id
-    job.analysis_result_id = published.result_id
-    job.finished_at = moment
-    job.control_revision += 1
+    move_locked(
+        job,
+        RESPONSE_JOB,
+        ResponseJob.state,
+        target=ResponseJobState.SUCCEEDED,
+        actor=ResponseJobActor.PUBLICATION,
+        values={
+            "analysis_run_id": published.execution_id,
+            "analysis_result_id": published.result_id,
+        },
+    )
     db.flush()
     stage_required_audit(
         db,

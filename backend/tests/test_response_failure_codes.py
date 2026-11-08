@@ -5,6 +5,7 @@ from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import database_now
 from app.core.response_job_status import RESPONSE_ATTEMPT_REASONS, ResponseFailureCode
 from app.db.database import engine
 from app.models.domain import ResponseJob, ResponseJobAttempt
@@ -77,7 +78,9 @@ def test_the_database_refuses_an_undeclared_attempt_reason(responses):
         claimed = _claim(db)
 
     with pytest.raises(IntegrityError) as refused, Session(job_engine) as db:
-        finish_attempt(db, claimed.attempt_id, claimed.token, reason="rendered")
+        finish_attempt(
+            db, claimed.attempt_id, claimed.token, reason="rendered", now=database_now(db)
+        )
         db.commit()
 
     assert refused.value.orig.diag.constraint_name == "chk_response_job_attempts_reason"

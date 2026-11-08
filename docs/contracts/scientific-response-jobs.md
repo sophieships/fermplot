@@ -849,3 +849,16 @@ spent from the attempt's budget as before. A child's SQL deadline stays as far b
 wall deadline as the claim set it. A host whose clock runs ahead of the database no longer
 refuses a fresh attempt at once, and one running behind no longer lets a child outlive the
 database's deadline.
+
+## Job and attempt finish times on the database clock (2026-11-08)
+
+Decided for #1894 under ADR-0010. This amends "Declared job moves and closed
+failure codes" and "Jobs, attempts and cancellation". Every writer of a declared job move
+other than the claim writes the columns `RESPONSE_JOB` lists for it, on the row it
+already holds locked: the control revision advances by one, a finish writes `finished_at`
+from `statement_timestamp()`, and a cancellation writes `cancel_requested_at` the same way
+unless it is already set. A cancellation of a running job writes its `cancel_requested_at`
+from the same clock, and the attempt it names takes the job's value. Finalising an attempt
+reads the database clock after the job and attempt row locks and stamps the attempt's
+`finished_at`, `exit_confirmed_at` and `released_at` from it; publication reads it after
+the publication fence and stamps the attempt's `finished_at` and the pointer's

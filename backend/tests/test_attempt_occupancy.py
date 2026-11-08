@@ -21,7 +21,7 @@ from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt, record_child_identity
 from tests.preview_fixtures import _admit, _claim_of, _claim_with_backend, _dead_pid
 from tests.preview_fixtures import previewable as previewable
-from tests.response_fixtures import HOST, _claim, _queued_jobs, clock_after
+from tests.response_fixtures import HOST, claimed_job, clock_after
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 
@@ -113,10 +113,7 @@ def test_the_watchdog_releases_every_preview_admission_counts(
 
 
 def _lapsed_response_attempt(responses, backdate_attempt):
-    client, engine, _, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        claimed = _claim(db)
+    engine, claimed = claimed_job(responses)
     backdate_attempt(ResponseJobAttempt, claimed.attempt_id, ADMITTED_AGO)
     return engine, claimed
 

@@ -12,10 +12,9 @@ from app.workers import response_watchdog
 from app.workers.response_control import (
     AttemptRefused,
     ResponseAttemptGuard,
-    finalize_attempt,
     record_child_identity,
 )
-from tests.response_fixtures import HOST, _claim, _queued_jobs, clock_after
+from tests.response_fixtures import HOST, _claim, _queued_jobs, clock_after, finalize_proven
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -64,17 +63,7 @@ def test_a_child_stopped_by_the_runtime_requeues_its_job(responses):
     with pytest.raises(AttemptRefused) as refused:
         guard.check_active()
 
+    state = finalize_proven(engine, claimed, refused.value.code, "response-supervisor")
     with Session(engine) as db:
-        state = finalize_attempt(
-            db,
-            job_id=claimed.job_id,
-            attempt_id=claimed.attempt_id,
-            token=claimed.token,
-            code=refused.value.code,
-            exit_confirmed=True,
-            backend_confirmed=True,
-            actor_name="response-supervisor",
-        )
-        db.commit()
         job = db.get_one(ResponseJob, claimed.job_id)
     assert (state, job.failure_code) == ("queued", None)

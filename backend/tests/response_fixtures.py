@@ -8,7 +8,7 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -23,7 +23,7 @@ from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import response_child, response_runtime
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import claim_next_attempt
+from app.workers.response_control import claim_next_attempt, finalize_attempt
 from tests.migration_fixtures import _alembic
 
 
@@ -34,6 +34,30 @@ IN_PROCESS_WALL_SECONDS = 600
 def clock_after(seconds: float):
     """Return a wall clock running ``seconds`` ahead, so a watchdog sees leases and deadlines lapse."""
     return lambda: utc_now() + timedelta(seconds=seconds)
+
+
+APPLICATION_CLOCK_SKEW = timedelta(hours=1)
+
+
+class _SkewedDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.now(tz) + APPLICATION_CLOCK_SKEW
+
+
+def skewed_application_clock(patch: pytest.MonkeyPatch) -> None:
+    """Run the application host's clock an hour ahead, wherever response code reads it."""
+    from app.core import clock
+    from app.services import response_jobs
+
+    patch.setattr(clock, "datetime", _SkewedDatetime)
+    patch.setattr(response_jobs, "datetime", _SkewedDatetime, raising=False)
+
+
+def database_clock(engine) -> datetime:
+    """Read the database wall clock through its own session."""
+    with Session(engine) as db:
+        return db.scalar(select(func.clock_timestamp()))
 
 
 _ATTEMPT_INSTANTS = (
@@ -194,6 +218,31 @@ def _queued_jobs(client, engine, catalogue, *, runs):
 
 def _claim(db, **overrides):
     return claim_next_attempt(db, host=HOST, supervisor_pid=4242, supervisor_start_ticks=1, **overrides)
+
+
+def claimed_job(responses, **bounds):
+    """Queue one job and claim its attempt; return the engine and the claim."""
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        return engine, _claim(db, **bounds)
+
+
+def finalize_proven(engine, claimed, code, actor_name="test"):
+    """Finalise an attempt whose child exit and backend absence are both proven."""
+    with Session(engine) as db:
+        state = finalize_attempt(
+            db,
+            job_id=claimed.job_id,
+            attempt_id=claimed.attempt_id,
+            token=claimed.token,
+            code=code,
+            exit_confirmed=True,
+            backend_confirmed=True,
+            actor_name=actor_name,
+        )
+        db.commit()
+    return state
 
 
 def run_claimed(claimed, *, database_url, storage_root, stop=None) -> dict:

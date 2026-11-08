@@ -1,6 +1,5 @@
 """All-or-nothing recompute admission and explicit cancellation of response jobs."""
 
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
@@ -10,8 +9,15 @@ from sqlalchemy.orm import Session
 from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT, canonical_digest
 from app.core.commands import versioned_etag
-from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseJobState
+from app.core.clock import database_clock
+from app.core.response_job_status import (
+    RESPONSE_JOB,
+    RESPONSE_JOB_TERMINAL,
+    ResponseJobActor,
+    ResponseJobState,
+)
 from app.core.run_status import ARCHIVED_RUN_STATUS
+from app.core.state_machine import move_locked
 from app.models.domain import (
     AuditAction,
     ExperimentReferenceRun,
@@ -367,20 +373,27 @@ def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandRes
         raise PreconditionFailedError(current_record_revision=job.control_revision, etag=etag)
     if RESPONSE_JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
         return CommandResult(200, JOB_ETAG_KIND, job.id, job.control_revision, None)
-    now = datetime.now(timezone.utc)
     before = {"state": job.state, "cancel_requested_at": None}
-    job.cancel_requested_at = now
     if job.state == ResponseJobState.QUEUED:
-        job.state = ResponseJobState.CANCELLED
-        job.finished_at = now
-    job.control_revision += 1
+        move_locked(
+            job,
+            RESPONSE_JOB,
+            ResponseJob.state,
+            target=ResponseJobState.CANCELLED,
+            actor=ResponseJobActor.COMMAND,
+        )
+    else:
+        job.cancel_requested_at = database_clock()
+        job.control_revision += 1
+    db.flush()
+    requested_at = job.cancel_requested_at
     attempt = db.execute(
         select(ResponseJobAttempt)
         .where(ResponseJobAttempt.job_id == job.id, ResponseJobAttempt.released_at.is_(None))
         .with_for_update()
     ).scalar_one_or_none()
     if attempt is not None and attempt.cancel_requested_at is None:
-        attempt.cancel_requested_at = now
+        attempt.cancel_requested_at = requested_at
     db.flush()
     stage_required_audit(
         db,
@@ -391,7 +404,7 @@ def cancel_job(db: Session, context: CommandContext, job_id: UUID) -> CommandRes
         before=before,
         after={
             "state": job.state,
-            "cancel_requested_at": now.isoformat(),
+            "cancel_requested_at": requested_at.isoformat(),
             "control_revision": str(job.control_revision),
             "receipt_id": str(context.receipt_id),
         },
