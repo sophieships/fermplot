@@ -36,7 +36,7 @@ PINS = sorted([
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
-VALIDATION_PINS = {"runs-37", "runs-41", "runs-50"}
+VALIDATION_PINS = {"runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70"}
 
 
 @pytest.mark.conformance_sweep
