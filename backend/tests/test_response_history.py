@@ -22,7 +22,7 @@ from app.models.domain import (
     ScientificStorageBudget,
 )
 from app.schemas.response_history import ResponseHistoryEntry
-from app.services import prepared_study, response_history, retained_execution
+from app.services import prepared_study, response_history, response_jobs, retained_execution
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
@@ -299,14 +299,17 @@ def test_resolver_only_refresh_preserves_science_and_history_is_bounded_and_read
 
 
 @pytest.mark.integration
-def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(history_fixture):
+def test_newer_success_wins_out_of_order_and_completion_keeps_frozen_pins(history_fixture, monkeypatch):
     fixture = history_fixture
     assert _transition(fixture.client, fixture.experiment_id, {"action": "start"}).status_code == 200
     _admit(fixture)
     with Session(fixture.engine) as db:
         older = _claim(db)
     assert older is not None
-    _admit(fixture, manual=True)
+    with monkeypatch.context() as unseen:
+        # Durable rows admitted before recompute skipped live pairs can still race.
+        unseen.setattr(response_jobs, "matching_response_jobs", lambda *_: {})
+        _admit(fixture, manual=True)
     newer_outcome, newer = _execute(fixture)
     assert newer_outcome == {"outcome": "published", "pointer_advanced": True}
     assert _execute(fixture, older)[0] == {"outcome": "published", "pointer_advanced": False}

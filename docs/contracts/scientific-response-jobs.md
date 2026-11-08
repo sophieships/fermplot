@@ -775,3 +775,15 @@ other. The API returns `failure_code` as that closed set. `docs/ops/response-run
 gives each code's meaning and whether it retries. A contained child that reports a code
 outside the set is recorded as `internal_error`, and finalising an attempt with one is
 refused before anything is written.
+
+## Recompute skips a pair with a live job (2026-11-07)
+
+Decided for #1858. This amends "Recompute admission" and the refresh amendment's
+"Existing explicit recompute retains its original selection semantics". Recompute applies
+refresh's live-job rule: under the workspace control lock, a selected pair whose matching
+dependency job is `queued` or `running` is not queued again, whatever the command key. A
+pair whose matching job is terminal, or that has none, is queued, so recompute still
+replaces succeeded, failed and cancelled work. Only queued pairs count against queue
+capacity. The 202 receipt is unchanged and does not list skipped pairs, as refresh's does
+not; the batch it names records how many jobs it queued, `0` when every selected pair is
+live.
