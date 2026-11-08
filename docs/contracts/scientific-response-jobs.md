@@ -824,7 +824,6 @@ keeps the whole budget however large the imports grow. `RESPONSE_ADDRESS_SPACE_B
 `ARTIFACT_ADDRESS_SPACE_BYTES` and `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES` set those
 budgets; their defaults are unchanged. Where the process has no `/proc` the budget alone is
 the cap.
-||||||| 2a802aae6
 
 ## Only a claim changes the attempt count (2026-11-07)
 
@@ -832,4 +831,21 @@ Decided for #1869. This amends "Declared job moves and closed failure codes". Th
 `queued` to `running`, raises a job's attempt count by exactly one, and the job guard
 trigger refuses any other update that changes it, so a requeue, cancellation or failure
 keeps the count the claim set.
-||||||| d2e6428f2
+
+## Remaining wall time on the database clock (2026-11-08)
+
+Decided for #1893. This completes "Attempt claims on the database clock" for the timers
+that enforce those deadlines. The response, materialization and preview supervisors read
+the database clock once, right after the claim and before the child is started, and turn
+the claim's `wall_deadline_at` (a preview's `deadline_at`) into a remaining duration. The
+supervisor's own deadline, and the SQL deadline of a response or materialization attempt,
+are `monotonic()` instants counted from that reading. No host wall clock enters either.
+
+The descriptor a child reads from stdin carries that deadline as a `CLOCK_MONOTONIC`
+instant (`wall_deadline_monotonic` for a job or materialization child,
+`deadline_monotonic` for a preview child). The child arms its `alarm` or `setitimer`
+timer, and its guard, from the time left until that instant, so the child's startup is
+spent from the attempt's budget as before. A child's SQL deadline stays as far before its
+wall deadline as the claim set it. A host whose clock runs ahead of the database no longer
+refuses a fresh attempt at once, and one running behind no longer lets a child outlive the
+database's deadline.
