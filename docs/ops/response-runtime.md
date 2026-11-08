@@ -60,6 +60,9 @@ opened on the recorded PID with matching start ticks, terminated with SIGTERM th
 or a PID that no longer exists or now belongs to a different process. It also requires
 confirmed absence of the registered backend; successful signal delivery alone is
 insufficient. If either proof fails, the exact backend identity and slot remain for recovery.
+A retryable failure whose proof failed keeps its job `running`; the watchdog retries the
+proof every pass, and `make stuck-states` lists the attempt as `past_deadline` once its
+lease or deadline ended one pass ago ([Stuck states](stuck-states.md)).
 The original SQL
 deadline is enforced while a science backend is registered: the guard refuses at its next
 checkpoint, and both the supervisor and the watchdog cancel and then terminate the backend
@@ -116,7 +119,7 @@ docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose
 ```
 
 `make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'` runs the same
-report from an operator checkout ([Stuck states](retained-storage.md#stuck-states)). They
+report from an operator checkout ([Stuck states](stuck-states.md)). They
 are its `contained_attempt` rows. Each listed attempt still holds its workspace slot, and an artifact or preview
 attempt its preparation admission. Do not edit the rows by hand.
 

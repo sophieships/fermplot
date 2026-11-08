@@ -713,3 +713,14 @@ purge deletes it as it deletes any family that is no longer live.
 
 A session lifetime shorter than the refresh lifetime is accepted and ends every session at
 that age; each bound applies on its own, and the shorter one decides.
+
+## An unproven retry stays running and is reported (2026-11-07)
+
+This amends contained execution. A retryable failure whose child exit or backend absence
+cannot be proven leaves the attempt finished and unreleased, and its job `running` with
+its slot occupied: requeueing it would let a replacement run beside a child that may
+still hold a science backend. It gets no deadline that fails the job. The watchdog
+retries the proof on every pass and requeues the job once release commits. Once the
+attempt's lease or deadline ended more than one watchdog pass ago,
+`python -m app.db.stuck_states` lists it as a `contained_attempt` row with `stuck`
+`past_deadline`.

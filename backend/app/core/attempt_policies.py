@@ -10,8 +10,11 @@ Nothing classifies a failure by exception class (#661).
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import timedelta
 from types import MappingProxyType
 from typing import Mapping
+
+from app.core.env import env_float
 
 MAX_BACKOFF_SECONDS = 300
 DEFAULT_MAX_ATTEMPTS = 5
@@ -238,3 +241,19 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
 def policy_for(code: str | None) -> RetryPolicy:
     """Return the declared policy for one stable failure code."""
     return FAILURE_POLICIES.get(code or "", DEFAULT_POLICY)
+
+
+TERMINATE_GRACE_SECONDS = 5.0
+KILL_WAIT_SECONDS = 10.0
+
+
+def watchdog_interval() -> float:
+    """Read the seconds between response watchdog passes from the environment."""
+    return env_float(
+        "RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
+    )
+
+
+def watchdog_pass() -> timedelta:
+    """Return the longest a watchdog pass takes to reach and contain one attempt."""
+    return timedelta(seconds=watchdog_interval() + TERMINATE_GRACE_SECONDS + KILL_WAIT_SECONDS)

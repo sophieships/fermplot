@@ -34,6 +34,7 @@ PAIR_LIMIT_PER_COMMAND = 6144
 PREPARATION_MINUTE_LIMITS = {"principal": 60, "workspace": 300}
 PREPARATION_CONCURRENT_LIMITS = {"principal": 2, "workspace": 8}
 _MINUTE = timedelta(seconds=60)
+EXPIRY_SWEEP_AGE = _MINUTE
 
 
 class AdmissionRefused(Exception):
@@ -222,7 +223,7 @@ def expire_preparations(db: Session, *, now: datetime | None = None) -> int:
     admission. A materialization attempt is durable control state that is never deleted and
     references its admission, so an admission any attempt consumed is retained with it.
     """
-    stale = ScientificPreparationAdmission.expires_at < (now or utc_now()) - _MINUTE
+    stale = ScientificPreparationAdmission.expires_at < (now or utc_now()) - EXPIRY_SWEEP_AGE
     db.execute(
         delete(ScientificPreviewAttempt).where(
             ~occupies_slot(ScientificPreviewAttempt),
