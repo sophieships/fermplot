@@ -9,9 +9,9 @@ export function pollingFailureMessage(error: unknown): string {
     if (error.status === 403)
       return 'You cannot read this status. Check your workspace access, then retry.';
     if (error.status === 404) return 'This status is no longer available in this workspace.';
-    if (error.status === 429) return 'Too many status requests. Checks will resume more slowly.';
+    if (error.status === 429) return 'Too many status requests.';
   }
-  return 'Status checks are temporarily unavailable. We will retry automatically.';
+  return 'Status checks are unavailable.';
 }
 
 export function pollingFailureDelay(failures: number): number {

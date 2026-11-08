@@ -398,7 +398,8 @@ describe('FileUpload durable ingestion progress', () => {
       await vi.advanceTimersByTimeAsync(3600000);
     });
     expect(ingestionMocks.get).toHaveBeenCalledTimes(10);
-    expect(screen.getByText('Status unavailable')).toBeInTheDocument();
+    expect(screen.getByText(/^Status checks are unavailable\. Any displayed progress/))
+      .toBeInTheDocument();
 
     let finishRead: (value: ReturnType<typeof job>) => void = () => undefined;
     ingestionMocks.get.mockImplementation(() => new Promise((resolve) => (finishRead = resolve)));
