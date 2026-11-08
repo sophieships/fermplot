@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager, suppress
-from datetime import datetime, timezone
+from time import monotonic
 from uuid import UUID
 
 import anyio
@@ -16,6 +16,7 @@ from app.core.authorization import (
     get_authorization_context,
     require_workspace_scientist,
 )
+from app.core.clock import database_now
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
@@ -108,29 +109,30 @@ async def post_preview(
     db: Session = Depends(get_db),
 ):
     """Evaluate an unsaved specification for one run without saving or publishing anything."""
-    preview_id, token, deadline = await anyio.to_thread.run_sync(
+    preview_id, token, stop = await anyio.to_thread.run_sync(
         lambda: _admit(db, actor, experiment_id, body)
     )
-    reason = await _await_outcome(request, db, preview_id, token, deadline)
+    reason = await _await_outcome(request, db, preview_id, token, stop)
     if reason != "prepared":
         raise preview_refusal(reason)
     return await anyio.to_thread.run_sync(
-        lambda: _release(db, actor, preview_id, token, deadline)
+        lambda: _release(db, actor, preview_id, token, stop)
     )
 
 
 def _admit(db: Session, actor: Principal, experiment_id: UUID, body: ResponsePreviewRequest):
     with _bounded(db, lock_timeout_ms=ADMIT_LOCK_TIMEOUT_MS):
         preview = admit_preview(db, actor, experiment_id, body)
-        identity = (preview.id, preview.token, preview.deadline_at)
+        remaining = (preview.deadline_at - database_now(db)).total_seconds()
+        identity = (preview.id, preview.token, monotonic() + max(remaining, 0))
         db.commit()
     return identity
 
 
 def _release(
-    db: Session, actor: Principal, preview_id: UUID, token: UUID, deadline: datetime
+    db: Session, actor: Principal, preview_id: UUID, token: UUID, stop: float
 ) -> ResponsePreview:
-    remaining_ms = int((deadline - datetime.now(timezone.utc)).total_seconds() * 1000)
+    remaining_ms = int((stop - monotonic()) * 1000)
     if remaining_ms <= 0:
         raise preview_refusal("preview_deadline_exceeded")
     with _bounded(db, timeout_ms=min(TRANSACTION_MS, remaining_ms)):
@@ -159,7 +161,7 @@ async def _await_outcome(
     db: Session,
     preview_id: UUID,
     token: UUID,
-    deadline: datetime,
+    stop: float,
 ) -> str:
     """Wait for the contained consumer inside the original deadline, cancelling on disconnect.
 
@@ -179,7 +181,7 @@ async def _await_outcome(
             raise
         if reason is not None:
             return reason
-        if datetime.now(timezone.utc) >= deadline:
+        if monotonic() >= stop:
             await anyio.to_thread.run_sync(lambda: _cancel(db, preview_id, token))
             return "preview_runtime_unavailable"
         await anyio.sleep(POLL_SECONDS)
