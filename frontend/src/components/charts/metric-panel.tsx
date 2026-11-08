@@ -13,7 +13,6 @@ import type { ECharts } from 'echarts/core';
 import * as echarts from 'echarts/core';
 import { CanvasRenderer } from 'echarts/renderers';
 import type { EChartsInstance } from 'echarts-for-react';
-import ReactEChartsCore from 'echarts-for-react/lib/core';
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   DropdownMenu,
@@ -41,6 +40,7 @@ import {
   panelSlotColor,
   type YAxisScale,
 } from './metric-panel-option';
+import { EChart } from './echart';
 
 echarts.use([
   TooltipComponent,
@@ -357,7 +357,7 @@ export function MetricPanel({
           onPointerMoveCapture={trackCursor}
           onPointerLeave={() => cursorRef.current?.(null)}
         >
-          <ReactEChartsCore
+          <EChart
             echarts={echarts}
             option={option}
             notMerge={true}

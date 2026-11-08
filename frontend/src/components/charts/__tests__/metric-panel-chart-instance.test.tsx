@@ -10,24 +10,7 @@ vi.mock('echarts/core', async () => {
 });
 
 import { MetricPanel, type MetricPanelProps } from '../metric-panel';
-
-function chart(overrides: Partial<MetricPanelProps['chart']> = {}): MetricPanelProps['chart'] {
-  return {
-    metricName: 'Titer',
-    unit: 'g/L',
-    flaggedPoints: [],
-    events: [],
-    productionBand: null,
-    xDomain: [0, 48],
-    xMode: 'relative',
-    clockOriginMs: null,
-    series: [
-      { key: 'a', name: 'Run A', slot: 0, points: [[0, 1], [12, 2]], gapSpans: [], flaggedPoints: [] },
-      { key: 'b', name: 'Run B', slot: 1, points: [[0, 2], [12, 3]], gapSpans: [], flaggedPoints: [] },
-    ],
-    ...overrides,
-  };
-}
+import { twoRunTiterChart as chart } from './fixtures/metric-panel-chart';
 
 function panel(props: Partial<MetricPanelProps> = {}) {
   return (
