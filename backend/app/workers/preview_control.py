@@ -14,7 +14,7 @@ from uuid import UUID
 from sqlalchemy import Connection, Engine, select
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_now, utc_now
+from app.core.clock import database_now
 from app.models.domain import ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewClaim, ResponsePreview
 from app.services.attempt_state import lapse, live
@@ -59,7 +59,7 @@ def claim_next_preview(
     if preview is None:
         db.rollback()
         return None
-    preview.claimed_at = utc_now()
+    preview.claimed_at = database_now(db)
     preview.service_instance_id = host.service_instance_id
     preview.host_boot_id = host.boot_id
     preview.pid_namespace_inode = host.pid_namespace_inode
@@ -131,11 +131,11 @@ def finalize_preview(
     unfinished preparation admission all survive until ``exit_confirmed`` and
     ``backend_confirmed`` are both true.
     """
-    moment = utc_now()
     bound_control_session(db)
     preview = lock_unreleased_attempt(db, ScientificPreviewAttempt, preview_id, token)
     if preview is None:
         return None
+    moment = database_now(db)
     if preview.finished_at is None and payload is not None and preview.cancel_requested_at is None:
         preview.payload = payload.model_dump(mode="json")
         preview.payload_bytes = len(payload.model_dump_json().encode())

@@ -1,15 +1,14 @@
 """Admission, nested visibility and fenced release of contained response previews."""
 
 import json
-from datetime import datetime
 from uuid import UUID, uuid4
 
 from pydantic import ValidationError
-from sqlalchemy import or_, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
-from app.core.clock import database_now, utc_now
+from app.core.clock import database_now
 from app.core.authorization import (
     active_workspace,
     assert_command_credential_current,
@@ -190,23 +189,23 @@ def admit_preview(
     return preview
 
 
-def cancel_preview(db: Session, preview_id: UUID, token: UUID, *, now: datetime | None = None):
+def cancel_preview(db: Session, preview_id: UUID, token: UUID):
     """Mark an unreleased preview cancelled so its child stops and publishes nothing.
 
     A released preview is left alone: its identity is closed and only its ephemeral
     payload may still be cleared. A preview no consumer claimed started nothing, so its
     admission finishes here; a claimed one keeps it until the consumer proves its exit.
     """
-    moment = now or utc_now()
+    identity = (ScientificPreviewAttempt.id == preview_id, ScientificPreviewAttempt.token == token)
+    db.execute(select(ScientificPreviewAttempt.id).where(*identity).with_for_update())
     cancelled = db.execute(
         update(ScientificPreviewAttempt)
         .where(
-            ScientificPreviewAttempt.id == preview_id,
-            ScientificPreviewAttempt.token == token,
+            *identity,
             ScientificPreviewAttempt.cancel_requested_at.is_(None),
             ScientificPreviewAttempt.released_at.is_(None),
         )
-        .values(cancel_requested_at=moment)
+        .values(cancel_requested_at=func.clock_timestamp())
         .returning(ScientificPreviewAttempt.admission_id, ScientificPreviewAttempt.claimed_at)
         .execution_options(synchronize_session=False)
     ).one_or_none()

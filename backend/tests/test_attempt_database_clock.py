@@ -5,9 +5,7 @@ from datetime import timedelta
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.models.domain import ArtifactMaterializationAttempt, ResponseJobAttempt
-from app.workers import artifact_control
 from app.workers.artifact_control import claim_next_request
 from tests.artifact_fixtures import HOST as ARTIFACT_HOST
 from tests.artifact_fixtures import _async_refresh, _created_artifact, _timeseries_spec
@@ -22,12 +20,7 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
 
-SKEW = timedelta(hours=1)
 BOUNDS = dict(lease_seconds=60, sql_deadline_seconds=120, wall_deadline_seconds=180)
-
-
-def _skewed():
-    return utc_now() + SKEW
 
 
 def _assert_on_database_clock(attempt, before, after):
@@ -58,7 +51,7 @@ def test_an_artifact_claim_ignores_a_skewed_application_clock(series_study, monk
     _async_refresh(series_study, _created_artifact(series_study, _timeseries_spec(series_study)))
     before = database_clock(engine)
     with monkeypatch.context() as patch, Session(engine) as db:
-        patch.setattr(artifact_control, "utc_now", _skewed)
+        skewed_application_clock(patch)
         claim = claim_next_request(
             db, host=ARTIFACT_HOST, supervisor_pid=4243, supervisor_start_ticks=7, **BOUNDS
         )

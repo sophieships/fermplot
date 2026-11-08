@@ -2,7 +2,7 @@
 
 from contextlib import contextmanager, suppress
 from functools import partial
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from threading import Event, Thread
 from time import monotonic
 from uuid import UUID, uuid4
@@ -55,7 +55,11 @@ from tests.artifact_fixtures import (
     series_study as series_study,
 )
 from tests.preview_fixtures import _dead_pid
-from tests.response_fixtures import clock_after, runtime_supervisor_settings
+from tests.response_fixtures import (
+    clock_after,
+    runtime_supervisor_settings,
+    skewed_application_clock,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -931,10 +935,7 @@ def test_an_attempt_whose_request_failed_is_a_lost_lease_not_a_cancellation(seri
 
 def test_a_heartbeat_renews_the_lease_from_database_time(series_study, monkeypatch):
     claim = _claimed_refresh(series_study)
-    monkeypatch.setattr(
-        "app.workers.artifact_control.utc_now",
-        lambda: datetime(2099, 1, 1, tzinfo=timezone.utc),
-    )
+    skewed_application_clock(monkeypatch)
 
     assert ARTIFACT_CONSUMER.heartbeat(series_study.engine, claim, 120) is None
     with Session(series_study.engine) as db:
