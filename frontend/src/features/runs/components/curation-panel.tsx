@@ -559,8 +559,11 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     <TableCell className="font-medium">
                       {humanizeCode(action.action_type)}
                     </TableCell>
-                    <TableCell>
+                    <TableCell className="space-x-1">
                       <StatusMetaBadge meta={processStatusMeta(action.status)} />
+                      {action.status === 'applied' && action.replay_outcome === 'orphaned' && (
+                        <StatusMetaBadge meta={processStatusMeta('orphaned')} />
+                      )}
                     </TableCell>
                     <TableCell>{action.actor}</TableCell>
                     <TableCell>{action.affected_count}</TableCell>
