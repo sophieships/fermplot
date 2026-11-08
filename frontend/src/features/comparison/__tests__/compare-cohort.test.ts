@@ -13,7 +13,7 @@ import {
   cohortXDomain,
   panelUnit,
 } from '../lib/compare-cohort';
-import { aggregateSamples, finalTieCount } from '../lib/compare-summary';
+import { aggregateSamples, columnTieCount } from '../lib/compare-summary';
 
 const RUN_A = 'run-a';
 const RUN_B = 'run-b';
@@ -254,7 +254,7 @@ describe('cohortPanels — clock-time final value', () => {
       { time_hours: 10.0000000278, value: 2, ts_utc: '2026-08-18T02:00:00.000200Z' },
     ]);
 
-    expect(finalTieCount(samples)).toBe(1);
+    expect(columnTieCount(samples, LAST)).toBe(1);
     expect(aggregateSamples(samples, LAST)).toBe(2);
   });
 
@@ -264,7 +264,7 @@ describe('cohortPanels — clock-time final value', () => {
       { time_hours: 10, value: 2, ts_utc: '2026-08-18T02:00:00.000100Z' },
     ]);
 
-    expect(finalTieCount(samples)).toBe(2);
+    expect(columnTieCount(samples, LAST)).toBe(2);
     expect(aggregateSamples(samples, LAST)).toBeNull();
   });
 });

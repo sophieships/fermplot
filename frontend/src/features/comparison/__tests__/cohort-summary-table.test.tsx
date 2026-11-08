@@ -10,11 +10,12 @@ function sample(
   hours: number,
   value: number,
   rowIndex: number,
-  quality: CohortSample['quality'] = 'good'
+  quality: CohortSample['quality'] = 'good',
+  chartHours = hours
 ): CohortSample {
   return cohortSample({
     observationOrigin: fixtureOrigin(rowIndex),
-    hours,
+    hours: chartHours,
     timeHours: hours,
     value,
     quality,
@@ -91,5 +92,38 @@ describe('cohort summary final value', () => {
     const cell = summaryCell(TIED, { metricCode: 'titer', aggregation: 'max' }, 'Max Titer');
 
     expect(cell).toHaveTextContent(/^2(\.0+)?$/);
+  });
+});
+
+const AT_5: CompareColumn = { metricCode: 'titer', aggregation: 'at_t', atHours: 5 };
+const EPOCH_HOURS = Date.parse('2026-01-01T00:00:00Z') / 3_600_000;
+
+describe('cohort summary value at t', () => {
+  it.each([
+    ['inoculation', 0],
+    ['induction', -3],
+  ])('takes the reading nearest t hours after %s', (_anchor, offset) => {
+    const samples = [
+      sample(offset, 1.0, 0),
+      sample(4.5 + offset, 2.0, 1),
+      sample(5.4, 3.0, 2),
+      sample(9, 4.0, 3),
+    ];
+
+    expect(summaryCell(samples, AT_5, 'Titer at 5 h')).toHaveTextContent(/^3(\.0+)?$/);
+  });
+
+  it('measures t from the run origin under clock alignment, not from the epoch', () => {
+    const samples = [0, 5, 24].map((hours, index) =>
+      sample(hours, index + 1, index, 'good', EPOCH_HOURS + hours)
+    );
+
+    expect(summaryCell(samples, AT_5, 'Titer at 5 h')).toHaveTextContent(/^2(\.0+)?$/);
+  });
+
+  it('withholds the value when two readings are equally near t', () => {
+    const cell = summaryCell([sample(4, 10, 0), sample(6, 20, 1)], AT_5, 'Titer at 5 h');
+
+    expect(cell).toHaveTextContent(/^2 tied$/);
   });
 });
