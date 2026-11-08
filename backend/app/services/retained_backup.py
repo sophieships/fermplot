@@ -5,7 +5,7 @@ whose snapshot is exported to ``pg_dump``. The snapshot's scope is admitted agai
 bounds before anything is materialised, files are enumerated from it, copied in bounded
 blocks with digests verified and the inventory streamed, and the bundle is published by one
 atomic rename only after every directory is durable and the dump succeeded. Unknown charges
-are recorded verbatim; a backup certifies nothing as garbage (docs/ops/retained-storage.md).
+are recorded verbatim; a backup certifies nothing as garbage (docs/ops/retained-backup.md).
 """
 
 from __future__ import annotations

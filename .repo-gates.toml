@@ -117,7 +117,6 @@ version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 "backend/tests/test_workspace_write_scoping.py" = 32031
 "docs/contracts/workspace-read-scopes.json" = 29124
 "docs/ops/deploy-production.md" = 55000
-"docs/ops/retained-storage.md" = 23665
 "docs/ops/scientific-data-rollout-20260905.md" = 25167
 "docs/performance/bounded-run-data.md" = 34032
 "docs/performance/same-dataset-baseline.md" = 28030
