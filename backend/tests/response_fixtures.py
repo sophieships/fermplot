@@ -6,7 +6,7 @@ from unittest import mock
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
 from app.core.clock import utc_now
@@ -31,6 +31,30 @@ HOST = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026531836, service_ins
 def clock_after(seconds: float):
     """Return a wall clock running ``seconds`` ahead, so a watchdog sees leases and deadlines lapse."""
     return lambda: utc_now() + timedelta(seconds=seconds)
+
+
+APPLICATION_CLOCK_SKEW = timedelta(hours=1)
+
+
+class _SkewedDatetime(datetime):
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.now(tz) + APPLICATION_CLOCK_SKEW
+
+
+def skewed_application_clock(patch: pytest.MonkeyPatch) -> None:
+    """Run the application host's clock an hour ahead, wherever response code reads it."""
+    from app.core import clock
+    from app.services import response_jobs
+
+    patch.setattr(clock, "datetime", _SkewedDatetime)
+    patch.setattr(response_jobs, "datetime", _SkewedDatetime, raising=False)
+
+
+def database_clock(engine) -> datetime:
+    """Read the database wall clock through its own session."""
+    with Session(engine) as db:
+        return db.scalar(select(func.clock_timestamp()))
 
 
 @pytest.fixture

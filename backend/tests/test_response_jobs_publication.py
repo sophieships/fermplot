@@ -24,6 +24,8 @@ from tests.response_fixtures import (
     _recompute,
     _spec,
     _versions,
+    database_clock,
+    skewed_application_clock,
 )
 from tests.response_fixtures import (
     responses as responses,
@@ -100,13 +102,17 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
             original_credential_check(db, actor)
 
         monkeypatch.setattr(response_control, "assert_deferred_credential_current", cross_deadline)
-    outcome = run_attempt(
-        claimed,
-        database_url=guarded_database.database_url,
-        storage_root=tmp_path,
-        max_retained_bytes=8 * 1024**2,
-        stop=Event(),
-    )
+    before = database_clock(engine)
+    with monkeypatch.context() as patch:
+        skewed_application_clock(patch)
+        outcome = run_attempt(
+            claimed,
+            database_url=guarded_database.database_url,
+            storage_root=tmp_path,
+            max_retained_bytes=8 * 1024**2,
+            stop=Event(),
+        )
+    after = database_clock(engine)
     if expire_before_final_fence:
         assert outcome == {
             "outcome": "failed",
@@ -141,6 +147,7 @@ def test_real_retained_execution_publishes_job_pointer_and_history_atomically(
         attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
         assert attempt.terminal_reason == PUBLISHED and attempt.finished_at is not None
         assert attempt.released_at is None and attempt.exit_confirmed_at is None
+        assert before <= pointer.published_at == attempt.finished_at <= job.finished_at <= after
         audits = (
             db.query(AuditLog).filter(AuditLog.target_id.in_([str(job.id), str(run_id)])).count()
         )

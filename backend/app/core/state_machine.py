@@ -131,6 +131,39 @@ def transition(
     return Transition(before={column.key: source}, after=dict(row._mapping))
 
 
+def move_locked(
+    row: object,
+    machine: StateMachine,
+    column: InstrumentedAttribute,
+    *,
+    target: str,
+    actor: str,
+    values: Mapping[str, Any] = MappingProxyType({}),
+) -> None:
+    """Make one declared move on a row its caller already holds locked.
+
+    Sets ``column`` to ``target`` and writes ``values``, then the move's own columns, so
+    the next flush writes exactly what the declaration lists.
+
+    Raises:
+        MoveRefused: The move is not declared, or ``actor`` may not make it.
+        ValueError: ``values`` lacks a column the move's caller chooses.
+    """
+    source = getattr(row, column.key)
+    move = machine.move(source, target)
+    if move is None or actor not in move.actors:
+        raise MoveRefused(machine, source, target)
+    if missing := move.chosen - values.keys():
+        raise ValueError(f"{machine.name} {source} -> {target} needs {sorted(missing)}")
+    entity = column.class_
+    for name, value in {
+        **values,
+        column.key: target,
+        **{name: compute(entity) for name, compute in move.sets.items()},
+    }.items():
+        setattr(row, name, value)
+
+
 @dataclass(frozen=True)
 class GuardedColumn:
     """A column whose ORM writes one machine judges."""
