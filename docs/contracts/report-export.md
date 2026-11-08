@@ -145,3 +145,10 @@ Decided under ADR-0010. This extends "A failed request's finish after its own lo
 finalization. A finalizer that fails its request reads the database clock again after the
 request lock and stamps the request's `finished_at` from that reading; the attempt keeps
 the instant read after the attempt lock.
+
+## An unreadable renderer line fails the attempt (2026-11-08)
+
+Decided for #1942. A renderer line that starts with `{` but is not JSON, or is JSON without
+a string `outcome`, is a render failure: the supervisor logs the refused line, up to 512
+bytes, with the reason, stops reading, ends the render tree and finalizes the attempt with
+the permanent code `render_failed`. The worker goes on to its next claim.
