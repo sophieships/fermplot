@@ -8,14 +8,13 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import ArtifactMaterializationRequest, AuditLog
-from app.workers.artifact_child import run_attempt
 from app.workers.artifact_control import claim_next_request, finalize_attempt
 from tests.artifact_fixtures import (
     HOST,
     _async_refresh,
     _created_artifact,
-    _database_url,
     _timeseries_spec,
+    materialize,
 )
 from tests.artifact_fixtures import series_study as series_study
 
@@ -37,9 +36,7 @@ def _finalized_request(series_study, *, cancel: bool, code: str | None = None):
     if code is None:
         stop = Event()
         stop.set()
-        code = run_attempt(claim, database_url=_database_url(series_study.engine), stop=stop)[
-            "code"
-        ]
+        code = materialize(claim, series_study.engine, stop)["code"]
     with Session(series_study.engine) as db:
         state = finalize_attempt(
             db,

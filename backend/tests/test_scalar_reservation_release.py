@@ -5,7 +5,6 @@ import os
 import sys
 import time
 from datetime import timedelta
-from threading import Event
 
 import pytest
 from sqlalchemy import func, select
@@ -22,7 +21,7 @@ from app.services import retained_input_files
 from app.services.retained_scalar_reconcile import reconcile_scalar_reservations
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
-from tests.response_fixtures import _claim
+from tests.response_fixtures import _claim, run_claimed
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 from tests.test_response_history import _admit, _execute
 from tests.test_response_history import history_fixture as history_fixture
@@ -169,10 +168,7 @@ def test_the_reconciler_keeps_the_charge_of_an_attempt_that_was_never_released(
     _admit(fixture)
     with Session(fixture.engine) as db:
         claimed = _claim(db)
-    response_child.run_attempt(
-        claimed, database_url=fixture.database_url, storage_root=fixture.root,
-        max_retained_bytes=8 * 1024**2, stop=Event(),
-    )
+    run_claimed(claimed, database_url=fixture.database_url, storage_root=fixture.root)
     leaked = _ledger(fixture)
 
     results = _reconcile_now(fixture)

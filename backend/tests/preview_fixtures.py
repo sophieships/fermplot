@@ -200,6 +200,7 @@ def _consume(fixture, storage_root, *, exit_confirmed=True):
         database_url=url,
         storage_root=storage_root,
         stop=threading.Event(),
+        deadline_monotonic=monotonic() + FAMILY_POLICIES["preview"].wall_deadline_seconds,
     )
     prepared = report.outcome == "prepared"
     with Session(fixture.engine) as db:
