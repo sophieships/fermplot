@@ -5,6 +5,8 @@ import userEvent from '@testing-library/user-event';
 import { ThemeProvider } from 'next-themes';
 import type { ReactElement, ReactNode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import RunDetailPage from '@/app/(dashboard)/runs/[id]/page';
+import RunsView from '@/features/runs/runs-view';
 import type { RequestConfig } from '@/lib/api/types';
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -175,7 +177,6 @@ describe('RunsView — Compare navigation', () => {
 
   it('opens a comparison containing the runs selected from the loaded list', async () => {
     const user = userEvent.setup();
-    const { default: RunsView } = await import('@/features/runs/runs-view');
     renderWithProviders(<RunsView />);
 
     await user.click(await screen.findByRole('checkbox', { name: 'Select Run A' }));
@@ -237,7 +238,6 @@ describe('Run detail Compare button', () => {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });
-    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);
 
     const page = await screen.findByTestId('run-detail-page');
@@ -268,7 +268,6 @@ describe('Run detail Compare button', () => {
   });
 
   it('navigates to comparison page with run ID when Compare is clicked', async () => {
-    const RunDetailPage = (await import('@/app/(dashboard)/runs/[id]/page')).default;
     renderWithProviders(<RunDetailPage />);
 
     await waitFor(() => screen.getByTestId('compare-run-button'));
