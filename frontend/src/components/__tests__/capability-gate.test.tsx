@@ -2,18 +2,16 @@ import { render, screen } from '@testing-library/react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { CapabilityGate } from '../capability-gate';
 
-const capabilities = vi.hoisted(() => ({ error: null as Error | null, loading: false, enabled: new Set<string>() }));
+const capabilities = vi.hoisted(() => ({ loading: false, enabled: new Set<string>() }));
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     isLoading: capabilities.loading,
-    error: capabilities.error,
     enabled: (capability: string) => capabilities.enabled.has(capability),
   }),
 }));
 
 beforeEach(() => {
   capabilities.loading = false;
-  capabilities.error = null;
   capabilities.enabled = new Set();
 });
 
@@ -53,22 +51,9 @@ it('shows neither the page nor the notice before the projection has answered', (
   expect(container.querySelector('[data-slot="skeleton"]')).not.toBeNull();
 });
 
-it('withdraws an enabled page when discovery errors', () => {
-  capabilities.enabled = new Set(['artifacts']);
-  const page = <CapabilityGate capability="artifacts"><p>Private artifacts</p></CapabilityGate>;
-  const view = render(page);
-  expect(screen.getByText('Private artifacts')).toBeInTheDocument();
-  capabilities.error = new Error('Discovery unavailable');
-  view.rerender(<CapabilityGate capability="artifacts"><p>Private artifacts</p></CapabilityGate>);
-  expect(screen.queryByText('Private artifacts')).toBeNull();
-  expect(screen.getByTestId('capability-unavailable')).toBeInTheDocument();
-});
-
-
-it.each(['loading', 'error', 'off'] as const)('closes Reports while discovery is %s', (state) => {
+it.each(['loading', 'off'] as const)('closes Reports while discovery is %s', (state) => {
   capabilities.enabled = new Set(state === 'off' ? [] : ['reports']);
   capabilities.loading = state === 'loading';
-  capabilities.error = state === 'error' ? new Error('Unavailable') : null;
   const view = render(<CapabilityGate capability="reports"><p>Private report edition</p></CapabilityGate>);
   expect(screen.queryByText('Private report edition')).toBeNull();
   if (state === 'loading') expect(view.container.querySelector('[data-slot="skeleton"]')).not.toBeNull();

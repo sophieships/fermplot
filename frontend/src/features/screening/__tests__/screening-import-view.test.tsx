@@ -38,7 +38,7 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({
 vi.mock('@/hooks/use-session-capabilities', () => ({
   useSessionCapabilities: () => ({
     can: (operation: SessionOperation) => permitted.current.has(operation),
-    retains: () => false,
+    retains: (operation: SessionOperation) => permitted.current.has(operation),
     writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
     refresh: vi.fn(),
   }),
