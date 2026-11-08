@@ -5,13 +5,14 @@ import sys
 import tempfile
 import zipfile
 from contextlib import ExitStack
+from datetime import timedelta
 from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import OperationalError
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -122,6 +123,29 @@ def guarded_database(requires_postgres):
     """Expose only the validated owner/app URL pair to PostgreSQL tests."""
     assert _INTEGRATION_CONFIG is not None
     return _INTEGRATION_CONFIG
+
+
+@pytest.fixture
+def backdate_row(guarded_database):
+    """Return a function that moves the named timestamp columns of one row ``age`` back.
+
+    The guards make claim and deadline columns immutable or forward-only, so the owner
+    role lifts them for this one update.
+    """
+    owner = create_engine(guarded_database.migration_database_url)
+
+    def backdate(table: str, row_id: UUID, age: timedelta, *columns: str) -> None:
+        assignments = ", ".join(f"{column} = {column} - :age" for column in columns)
+        with owner.begin() as connection:
+            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
+            connection.execute(
+                text(f"UPDATE {table} SET {assignments} WHERE id = :id"),
+                {"age": age, "id": row_id},
+            )
+            connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
+
+    yield backdate
+    owner.dispose()
 
 
 @pytest.fixture
