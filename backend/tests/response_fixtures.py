@@ -42,31 +42,16 @@ _ATTEMPT_INSTANTS = (
 
 
 @pytest.fixture
-def backdate_attempt(guarded_database):
-    """Return a function that moves one attempt's claim, lease and deadlines ``age`` back.
-
-    The attempt guards make those columns immutable or forward-only, so the owner role
-    lifts them for this one update.
-    """
-    owner = create_engine(guarded_database.migration_database_url)
+def backdate_attempt(backdate_row):
+    """Return a function that moves one attempt's claim, lease and deadlines ``age`` back."""
 
     def backdate(model, attempt_id: UUID, age: timedelta) -> None:
-        table = model.__tablename__
-        moved = ", ".join(
-            f"{column} = {column} - :age"
-            for column in _ATTEMPT_INSTANTS
-            if column in model.__table__.c
+        backdate_row(
+            model.__tablename__, attempt_id, age,
+            *(column for column in _ATTEMPT_INSTANTS if column in model.__table__.c),
         )
-        with owner.begin() as connection:
-            connection.execute(text(f"ALTER TABLE {table} DISABLE TRIGGER USER"))
-            connection.execute(
-                text(f"UPDATE {table} SET {moved} WHERE id = :id"),
-                {"age": age, "id": attempt_id},
-            )
-            connection.execute(text(f"ALTER TABLE {table} ENABLE TRIGGER USER"))
 
-    yield backdate
-    owner.dispose()
+    return backdate
 
 
 @pytest.fixture

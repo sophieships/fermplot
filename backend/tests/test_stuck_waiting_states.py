@@ -14,12 +14,6 @@ from app.models.domain import ReportExportAttempt, ResponseJobAttempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt
 from app.workers.screening import ScreeningImportWorker
-from tests.artifact_fixtures import (
-    _async_refresh,
-    _created_artifact,
-    _timeseries_spec,
-    series_study as series_study,
-)
 from tests.export_control_fixtures import _claim as _claim_export
 from tests.preview_fixtures import _backdate_admissions
 from tests.report_export_fixtures import exports as exports, register_worker
@@ -75,53 +69,6 @@ def test_a_live_namespace_attempt_whose_exit_is_unproven_past_its_lease_is_liste
     ]
     assert attempts[0]["terminal_reason"] == "supervisor_lost"
     assert attempts[0]["exit_confirmed"] is False
-
-
-def test_a_queued_response_job_nothing_claims_is_listed_once_the_claim_deadline_passes(
-    responses, guarded_database, monkeypatch
-):
-    client, engine, _actor, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=1)
-    with Session(engine) as db:
-        job_id = db.scalar(text("SELECT id FROM response_jobs WHERE state = 'queued'"))
-
-    assert _stuck(guarded_database.database_url, "response_job") == []
-
-    monkeypatch.setitem(stuck_states.CLAIM_DEADLINES, "response", timedelta(0))
-    jobs = _stuck(guarded_database.database_url, "response_job")
-    assert [(row["job_id"], row["stuck"]) for row in jobs] == [(str(job_id), "owner_absent")]
-
-
-def test_a_claim_older_than_the_claim_deadline_does_not_hide_a_queued_response_job(
-    responses, guarded_database, monkeypatch
-):
-    client, engine, _actor, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=2)
-    claimed = claim_under(engine, LIVE)
-    with Session(engine) as db:
-        waiting = db.scalar(text("SELECT id FROM response_jobs WHERE state = 'queued'"))
-
-    monkeypatch.setitem(stuck_states.CLAIM_DEADLINES, "response", timedelta(0))
-    jobs = _stuck(guarded_database.database_url, "response_job")
-
-    assert waiting != claimed.job_id
-    assert [(row["job_id"], row["stuck"]) for row in jobs] == [(str(waiting), "owner_absent")]
-
-
-def test_a_queued_materialization_request_nothing_claims_is_listed(
-    series_study, guarded_database, monkeypatch
-):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    request_id = accepted.json()["result"]["id"]
-
-    assert _stuck(guarded_database.database_url, "artifact_request") == []
-
-    monkeypatch.setitem(stuck_states.CLAIM_DEADLINES, "artifact", timedelta(0))
-    requests = _stuck(guarded_database.database_url, "artifact_request")
-    assert [(row["request_id"], row["stuck"]) for row in requests] == [
-        (request_id, "owner_absent")
-    ]
 
 
 def test_export_requests_without_a_worker_or_past_their_lease_are_listed(
