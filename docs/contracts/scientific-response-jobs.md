@@ -897,3 +897,16 @@ network namespaces. The descriptor carries an instant rather than a remaining du
 that a child's startup, which includes its scientific imports, is spent from the
 attempt's budget. A containment change that gives a child its own time namespace must
 hand it the remaining duration instead and count the child's startup separately.
+
+## A queued row carries no cancel marker (2026-11-08)
+
+Decided for #1924 under ADR-0010. This amends "Declared job moves and closed failure
+codes" and extends it to materialization requests. A `queued` response job or
+materialization request never has `cancel_requested_at` set: a CHECK on each table,
+`chk_response_jobs_queued_uncancelled` and `chk_artifact_requests_queued_uncancelled`
+(revision `queued_cancel_20261108_01`), refuses one. No claim and no `make stuck-states`
+finder selects such a row, so it would wait forever. Cancelling a queued row finishes it
+as `cancelled` in the same command, and finalising an unpublished attempt of a row
+whose cancellation was requested ends the row as `cancelled`, never `queued`, even when
+the attempt's failure would retry. The revision adds each CHECK over the stored rows, so
+a stored row that breaks it stops the upgrade.

@@ -694,6 +694,10 @@ class ArtifactMaterializationRequest(Base):
             name="chk_artifact_requests_outcome",
         ),
         CheckConstraint(
+            "state <> 'queued' OR cancel_requested_at IS NULL",
+            name="chk_artifact_requests_queued_uncancelled",
+        ),
+        CheckConstraint(
             vocabulary_check("kind", ArtifactKind)
             + " AND request_digest ~ '^[0-9a-f]{64}$'"
             " AND attempt_count BETWEEN 0 AND 3 AND control_revision > 0",
