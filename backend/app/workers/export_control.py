@@ -532,7 +532,7 @@ def finalize_attempt(
         else:
             request.state = "failed"
             request.failure_code = code
-            request.finished_at = moment
+            request.finished_at = database_now(db)
         request.control_revision += 1
     db.flush()
     return request.state

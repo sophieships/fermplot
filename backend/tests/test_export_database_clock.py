@@ -90,27 +90,43 @@ def test_a_lapsed_lease_is_not_kept_by_an_application_clock_ahead(exports, monke
         assert db.get_one(ReportExportRequest, claim.request_id).state == "queued"
 
 
-def _expire_lost(engine) -> None:
+def _expire_lost(engine, _claim) -> None:
     with Session(engine) as db:
         assert expire_lost_attempts(db) == 1
 
 
-def test_a_failed_request_finishes_no_earlier_than_its_own_lock(exports):
+def _finalize(engine, claim) -> None:
+    with Session(engine) as db:
+        assert finalize_attempt(
+            db,
+            request_id=claim.request_id,
+            attempt_id=claim.attempt_id,
+            token=claim.token,
+            code="render_failed",
+            exit_confirmed=True,
+        ) == "failed"
+        db.commit()
+
+
+@pytest.mark.parametrize(("close", "spent"), [(_expire_lost, 2), (_finalize, 0)])
+def test_a_failed_request_finishes_no_earlier_than_its_own_lock(exports, close, spent):
     _queue(exports)
     with Session(exports.engine) as db:
-        for _ in range(2):
+        for _ in range(spent):
             _lapse_lease(db, _claim(db).attempt_id)
             assert expire_lost_attempts(db) == 1
         claim = _claim(db)
-        _lapse_lease(db, claim.attempt_id)
+        if close is _expire_lost:
+            _lapse_lease(db, claim.attempt_id)
+        db.commit()
     with Session(exports.engine) as holder:
         holder.get_one(ReportExportRequest, claim.request_id, with_for_update=True)
-        expiry = threading.Thread(target=_expire_lost, args=(exports.engine,))
-        expiry.start()
+        closer = threading.Thread(target=close, args=(exports.engine, claim))
+        closer.start()
         wait_for_blocked_session(holder)
         released = _database_clock(holder)
         holder.commit()
-    expiry.join(30)
+    closer.join(30)
     with Session(exports.engine) as db:
         request = db.get_one(ReportExportRequest, claim.request_id)
         attempt = db.get_one(ReportExportAttempt, claim.attempt_id)
