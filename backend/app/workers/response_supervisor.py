@@ -117,7 +117,9 @@ class ResponseSupervisor:
         self._child_module = child_module or consumer.child_module
         self._sql_deadline_seconds = sql_deadline_seconds
         self._wall_deadline_seconds = wall_deadline_seconds
-        self._work_address_space_bytes = work_address_space_bytes or consumer.work_address_space_bytes
+        self._work_address_space_bytes = (
+            work_address_space_bytes or consumer.work_address_space_bytes
+        )
         self._now = now
         self._start_ticks = process_start_ticks(os.getpid())
         if self._start_ticks is None:
