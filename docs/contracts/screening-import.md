@@ -204,3 +204,17 @@ Decided for #1344. This amends "The file". A mapped cell is read with the numeri
 is still no observation. A non-blank missing-value marker (`NA`, `N/A`, `NaN`, `null`) is
 refused as `value_missing`, before the censoring check, so `N/A` is no longer reported as
 `value_censored_undeclared`. `1_000` and `1,5` are `value_not_numeric`.
+
+## A running batch holds its open attempt (2026-11-08)
+
+Decided for #1939. This amends "Publication". A batch is `running` only while it holds
+an unreleased attempt for its current admission receipt. No writer can break this: the
+claim inserts the attempt and moves the batch in one transaction, and the publication,
+the refusal and the lease reaper each release the attempt and move the batch out of
+`running` in one transaction, so a worker lost between steps or a failed move leaves
+both rows as they were. Deferred constraint triggers
+(`fermplot_guard_screening_running_attempt`, 0074) refuse at commit a transaction that
+moves a batch into `running`, or releases, deletes or re-points its open attempt, without
+leaving that attempt in place. A batch stored before the guard that breaks the rule stays
+valid and may leave `running`; `make stuck-states` lists it as `owner_absent`, matching
+the attempt on the batch's current receipt.
