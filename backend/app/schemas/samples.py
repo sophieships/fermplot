@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.quality import MeasurementQuality
+from app.schemas.common import RecordStamp
 from app.schemas.series import ObservationOrigin, SeriesDescriptor
 
 # The database refuses non-finite measurement numbers; rejecting them here turns
@@ -33,8 +34,8 @@ class SampleRead(BaseModel):
     run_event_id: Optional[UUID] = None
     phase_label: Optional[str] = None
     sample_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: datetime
-    updated_at: datetime
+    created_at: RecordStamp
+    updated_at: RecordStamp
 
 
 class SampleCreateRequest(BaseModel):
@@ -113,8 +114,8 @@ class AssayResultRead(BaseModel):
     quality: MeasurementQuality
     validation_flags: Optional[list[dict[str, Any]]] = None
     result_metadata: Optional[dict[str, Any]] = Field(default=None, alias="metadata")
-    created_at: datetime
-    updated_at: datetime
+    created_at: RecordStamp
+    updated_at: RecordStamp
 
     @model_validator(mode="after")
     def _validate_canonical_pair(self) -> "AssayResultRead":

@@ -1,15 +1,11 @@
 """Golden-contract coverage for sample, assay and persisted analysis operations."""
 
-from copy import deepcopy
-from datetime import datetime
 from uuid import uuid4
 
 import pytest
 from hypothesis import given
-from jsonschema import Draft202012Validator, FormatChecker
 
 from tests.contract_conformance._harness import (
-    DOCUMENT,
     assert_nul_refused,
     authorized_headers,
     cases,
@@ -73,25 +69,6 @@ def _known_error(case, response):
     return False
 
 
-def _naive_sample_dates(case, response):
-    if response.status_code != 200 or operation_key(case.operation) not in {
-        "GET /api/runs/{run_id}/samples", "GET /api/samples/{sample_id}",
-    }:
-        return False
-    payload = deepcopy(response.json())
-    rows = payload.get("samples", [payload])
-    changed = False
-    for row in rows:
-        for field in ("created_at", "updated_at"):
-            value = row[field]
-            if datetime.fromisoformat(value).tzinfo is None:
-                row[field] = value + "Z"
-                changed = True
-    definition = DOCUMENT["paths"][case.operation.path]["get"]["responses"]["200"]
-    schema = {"components": DOCUMENT["components"], **definition["content"]["application/json"]["schema"]}
-    return changed and Draft202012Validator(schema, format_checker=FormatChecker()).is_valid(payload)
-
-
 def _not_found(case, response, identifiers):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
@@ -141,7 +118,7 @@ KNOWN = (
     ("undeclared-status", _invalid_utf8),
     ("server-error", _sample_time_source_length),
     ("undeclared-status", _sample_time_source_length),
-    ("body-schema", _known_error), ("body-schema", _naive_sample_dates),
+    ("body-schema", _known_error),
     ("undeclared-status", _duplicate_sample),
 )
 
@@ -249,8 +226,6 @@ PIN_REASONS = {
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
     "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
     "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
-    'sample-list-dates': "contract-conformance body-schema: #1628",
-    'sample-dates': "contract-conformance body-schema: #1628",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
     'sample-cursor-error': "contract-conformance body-schema: #1627",
     'assay-quality-error': "contract-conformance body-schema: #1621",
