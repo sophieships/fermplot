@@ -22,7 +22,7 @@ def database_clock() -> ColumnElement[datetime]:
 
 def database_now(db: Session) -> datetime:
     """Read the database wall clock at this instant, after any lock wait so far."""
-    return db.execute(select(func.clock_timestamp())).scalar_one()
+    return db.scalar(select(func.clock_timestamp()))
 
 
 def transaction_now(db: Session) -> datetime:
