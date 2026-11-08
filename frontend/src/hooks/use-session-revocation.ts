@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { isAPIError } from '@/lib/api/errors';
@@ -14,22 +14,27 @@ const SESSION_CODES = new Set([
   'Principal deactivated',
 ]);
 
-export function useSessionRevocation(): boolean {
+export type Revocation = 'session' | 'workspace';
+
+export function useSessionRevocation(): { revoked: Revocation | null; settle: () => void } {
   const client = useQueryClient();
-  const [revoked, setRevoked] = useState(false);
+  const [revoked, setRevoked] = useState<Revocation | null>(null);
+  const settle = useCallback(() => setRevoked(null), []);
   useEffect(() => {
     function inspect(error: unknown) {
       if (!isAPIError(error)) return;
       const detail = problemDetail(error.body, RefusalDetailSchema);
       if (detail === null) return;
       const code = typeof detail === 'string' ? detail : detail.code;
-      if (
-        (error.status === 401 && SESSION_CODES.has(code)) ||
-        (error.status === 404 && code === 'workspace_not_found')
-      ) {
-        setRevoked(true);
-        client.clear();
-      }
+      const revocation =
+        error.status === 401 && SESSION_CODES.has(code)
+          ? 'session'
+          : error.status === 404 && code === 'workspace_not_found'
+            ? 'workspace'
+            : null;
+      if (revocation === null) return;
+      setRevoked((current) => (current === 'session' ? current : revocation));
+      client.clear();
     }
     const queries = client.getQueryCache().subscribe((event) => {
       if (event.type === 'updated' && event.action.type === 'error') inspect(event.query.state.error);
@@ -42,5 +47,5 @@ export function useSessionRevocation(): boolean {
       mutations();
     };
   }, [client]);
-  return revoked;
+  return { revoked, settle };
 }

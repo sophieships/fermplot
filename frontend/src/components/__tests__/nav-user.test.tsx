@@ -60,6 +60,7 @@ function currentUser(overrides: Partial<ReturnType<typeof useCurrentUser>> = {})
     hasRole: () => false,
     selectDevPersona: vi.fn(),
     selectWorkspace: vi.fn(),
+    recoverLostWorkspace: vi.fn(),
     signIn: vi.fn(),
     signOut: vi.fn().mockResolvedValue(undefined),
     retry: vi.fn(),

@@ -10,6 +10,7 @@ import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/query-client', () => ({ getQueryClient: vi.fn() }));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
 
 function PrivateView() {
   const query = useQuery({ queryKey: ['private'], queryFn: async () => 'Private run name', staleTime: Infinity });
@@ -21,7 +22,6 @@ it.each([
   [401, 'Invalid session token', 'query'],
   [401, 'Missing session token', 'query'],
   [401, 'Principal deactivated', 'query'],
-  [404, { code: 'workspace_not_found' }, 'query'],
 ])('clears cached results and removes painted private rows on %s %j', async (status, detail, source) => {
   const client = createTestQueryClient();
   vi.mocked(getQueryClient).mockReturnValue(client);

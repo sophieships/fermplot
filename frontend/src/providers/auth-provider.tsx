@@ -42,6 +42,7 @@ interface CurrentUser {
   hasRole: (role: UserRole) => boolean;
   selectDevPersona: (personaKey: DevPersonaKey) => Promise<void>;
   selectWorkspace: (workspaceId: string) => Promise<void>;
+  recoverLostWorkspace: () => Promise<void>;
   signIn: (principal: Principal) => void;
   signOut: () => Promise<void>;
   retry: () => void;
@@ -378,6 +379,44 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     router.replace('/login');
   }, [principal, queryClient, router]);
 
+  const recoverLostWorkspace = useCallback(async () => {
+    if (!principal || transitionInProgressRef.current) return;
+    transitionInProgressRef.current = true;
+    const controller = new AbortController();
+    scopeTransitionControllerRef.current = controller;
+    forgetRememberedWorkspace(principal.id);
+    apiClient.setActiveWorkspace(null);
+    setIsSwitching(true);
+    setError(null);
+    try {
+      await clearWorkspaceState(principal.active_workspace?.id, controller.signal);
+      const nextPrincipal = await authAPI.me(null, { signal: controller.signal });
+      throwIfTransitionAborted(controller.signal);
+      if (nextPrincipal.workspaces.length === 0) {
+        applyPrincipal(nextPrincipal);
+        await signOut();
+        return;
+      }
+      await activatePrincipal(nextPrincipal);
+    } catch (recoveryError) {
+      if (controller.signal.aborted) return;
+      if (isAPIError(recoveryError) && recoveryError.status === 401) {
+        setPrincipal(null);
+        if (sessionAuthEnabled()) router.replace('/login');
+        return;
+      }
+      setError(
+        recoveryError instanceof Error ? recoveryError : new Error('Unable to load identity')
+      );
+    } finally {
+      if (scopeTransitionControllerRef.current === controller) {
+        scopeTransitionControllerRef.current = null;
+        transitionInProgressRef.current = false;
+        setIsSwitching(false);
+      }
+    }
+  }, [activatePrincipal, applyPrincipal, clearWorkspaceState, principal, router, signOut]);
+
   const selectWorkspace = useCallback(
     async (workspaceId: string) => {
       if (!principal || transitionInProgressRef.current) return;
@@ -496,6 +535,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       },
       selectDevPersona,
       selectWorkspace,
+      recoverLostWorkspace,
       signIn,
       signOut,
       retry,
@@ -507,6 +547,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       isSwitching,
       selectDevPersona,
       selectWorkspace,
+      recoverLostWorkspace,
       signIn,
       signOut,
       retry,
