@@ -16,7 +16,7 @@ from tests.response_fixtures import (
 )
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 def _stored(engine, claimed):

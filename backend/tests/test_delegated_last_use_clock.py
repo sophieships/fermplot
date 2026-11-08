@@ -10,7 +10,7 @@ from tests.delegated_fixtures import _bearer, _mint
 from tests.delegated_fixtures import delegated as delegated
 from tests.response_fixtures import database_clock, skewed_application_clock
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 
 def _last_used(engine):

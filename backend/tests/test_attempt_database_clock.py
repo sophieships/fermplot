@@ -18,7 +18,7 @@ from tests.response_fixtures import (
 )
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 BOUNDS = dict(lease_seconds=60, sql_deadline_seconds=120, wall_deadline_seconds=180)
 

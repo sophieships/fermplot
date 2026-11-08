@@ -20,7 +20,7 @@ from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import HOST, _queued_jobs
 from tests.response_fixtures import responses as responses
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 AHEAD = timedelta(hours=1)
 WALL_SECONDS = 180
