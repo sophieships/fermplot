@@ -797,3 +797,13 @@ instant, and a preview takes its `deadline_at` and `created_at` from its admissi
 expiry sweep deletes an admission whose `expires_at` is more than a minute behind
 `statement_timestamp()`. An early release writes `finished_at` from the database clock
 too, because the table requires `finished_at >= admitted_at`.
+
+## Attempt claims on the database clock (2026-11-07)
+
+Decided for #1888 under ADR-0010 rule 6. A response job claim reads the database clock
+once, after the workspace control row lock and the job row lock. A materialization
+claim takes the `admitted_at` of the admission it creates, which is read after the
+request row lock, the principal's advisory lock and the workspace control row lock. The
+attempt's `claimed_at` and `heartbeat_at` are that instant, and its `sql_deadline_at`,
+`wall_deadline_at` and `lease_expires_at` are measured from it. Heartbeats already renew
+the lease from `clock_timestamp()`.

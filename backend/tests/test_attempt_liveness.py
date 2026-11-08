@@ -6,14 +6,13 @@ from threading import Event
 import pytest
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
     ResponseJob,
     ResponseJobAttempt,
 )
-from app.workers import artifact_control, response_control, response_supervisor, response_watchdog
+from app.workers import response_supervisor, response_watchdog
 from app.workers.artifact_control import claim_next_request
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.response_control import AttemptRefused, ResponseAttemptGuard
@@ -23,6 +22,7 @@ from tests.artifact_fixtures import _async_refresh, _created_artifact, _timeseri
 from tests.artifact_fixtures import series_study as series_study
 from tests.response_containment_fixtures import _attempt, _job, scripted_child
 from tests.response_fixtures import HOST, _claim, _queued_jobs
+from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 
 pytestmark = pytest.mark.integration
@@ -44,30 +44,23 @@ RECOVERED = pytest.mark.parametrize(
 )
 
 
-def _backdate(monkeypatch, module) -> None:
-    claimed_at = utc_now() - CLAIMED_AGO
-    monkeypatch.setattr(module, "utc_now", lambda: claimed_at)
-
-
-def _lapsed_response_attempt(responses, monkeypatch, order):
+def _lapsed_response_attempt(responses, backdate_attempt, order):
     client, engine, _, catalogue = responses
     _queued_jobs(client, engine, catalogue, runs=1)
-    _backdate(monkeypatch, response_control)
     with Session(engine) as db:
         claimed = _claim(db, **BOUNDS[order])
-    monkeypatch.undo()
+    backdate_attempt(ResponseJobAttempt, claimed.attempt_id, CLAIMED_AGO)
     return engine, claimed
 
 
-def _lapsed_artifact_attempt(series_study, monkeypatch, order):
+def _lapsed_artifact_attempt(series_study, backdate_attempt, order):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     _async_refresh(series_study, artifact_id)
-    _backdate(monkeypatch, artifact_control)
     with Session(series_study.engine) as db:
         claim = claim_next_request(
             db, host=ARTIFACT_HOST, supervisor_pid=4243, supervisor_start_ticks=7, **BOUNDS[order]
         )
-    monkeypatch.undo()
+    backdate_attempt(ArtifactMaterializationAttempt, claim.attempt_id, CLAIMED_AGO)
     return series_study.engine, claim
 
 
@@ -76,16 +69,20 @@ def _orphaned(monkeypatch) -> None:
 
 
 @pytest.mark.parametrize("order", BOUNDS)
-def test_a_response_heartbeat_names_the_bound_that_ran_out_first(responses, monkeypatch, order):
-    engine, claimed = _lapsed_response_attempt(responses, monkeypatch, order)
+def test_a_response_heartbeat_names_the_bound_that_ran_out_first(
+    responses, backdate_attempt, order
+):
+    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
     consumer = response_consumer(storage_root=None, max_retained_bytes=1)
 
     assert consumer.heartbeat(engine, claimed, 120) == NAMED[order]
 
 
 @pytest.mark.parametrize("order", BOUNDS)
-def test_the_publication_fence_names_the_bound_that_ran_out_first(responses, monkeypatch, order):
-    engine, claimed = _lapsed_response_attempt(responses, monkeypatch, order)
+def test_the_publication_fence_names_the_bound_that_ran_out_first(
+    responses, backdate_attempt, order
+):
+    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
     guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=1e12)
 
     with Session(engine) as db, pytest.raises(AttemptRefused) as refused:
@@ -95,9 +92,9 @@ def test_the_publication_fence_names_the_bound_that_ran_out_first(responses, mon
 
 @RECOVERED
 def test_the_watchdog_names_the_bound_that_ran_out_first(
-    responses, monkeypatch, order, reason, state
+    responses, backdate_attempt, monkeypatch, order, reason, state
 ):
-    engine, claimed = _lapsed_response_attempt(responses, monkeypatch, order)
+    engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
     _orphaned(monkeypatch)
 
     assert response_watchdog.ResponseWatchdog(engine, host=HOST).run_once() == 1
@@ -109,18 +106,18 @@ def test_the_watchdog_names_the_bound_that_ran_out_first(
 
 @pytest.mark.parametrize("order", BOUNDS)
 def test_an_artifact_heartbeat_names_the_bound_that_ran_out_first(
-    series_study, monkeypatch, order
+    series_study, backdate_attempt, order
 ):
-    engine, claim = _lapsed_artifact_attempt(series_study, monkeypatch, order)
+    engine, claim = _lapsed_artifact_attempt(series_study, backdate_attempt, order)
 
     assert ARTIFACT_CONSUMER.heartbeat(engine, claim, 120) == NAMED[order]
 
 
 @RECOVERED
 def test_the_watchdog_names_an_artifact_attempts_first_lapse(
-    series_study, monkeypatch, order, reason, state
+    series_study, backdate_attempt, monkeypatch, order, reason, state
 ):
-    engine, claim = _lapsed_artifact_attempt(series_study, monkeypatch, order)
+    engine, claim = _lapsed_artifact_attempt(series_study, backdate_attempt, order)
     _orphaned(monkeypatch)
 
     assert response_watchdog.ResponseWatchdog(engine, host=ARTIFACT_HOST).run_once() == 1
