@@ -15,7 +15,7 @@ CORE_MARK = "pytest.mark.core"
 SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
 CONFORMANCE = BACKEND / "tests" / "contract_conformance"
-CONFORMANCE_SELECTION_CAP = 4
+CONFORMANCE_SELECTION_CAP = 6
 
 
 def script_tests(paths: list[str]) -> list[str]:

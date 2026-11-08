@@ -41,6 +41,19 @@ def test_the_routes_a_pull_request_retypes_run_the_pins_that_xpassed(graph):
     assert {CONFORMANCE + "test_runs.py", CONFORMANCE + "test_mappings_ingestion.py"} <= set(selected)
 
 
+def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(graph):
+    _, selected, _, notes = test_changed.gate_plan(["backend/app/api/endpoints/upload.py"], graph, {})
+
+    assert _conformance(selected) == [
+        CONFORMANCE + "test_curation.py",
+        CONFORMANCE + "test_mappings_ingestion.py",
+        CONFORMANCE + "test_runs.py",
+        CONFORMANCE + "test_screening_upload.py",
+        CONFORMANCE + "test_users_access.py",
+    ]
+    assert not any("conformance" in note for note in notes)
+
+
 def test_a_module_every_route_imports_leaves_conformance_to_main_and_says_why(graph):
     _, selected, _, notes = test_changed.gate_plan(["backend/app/api/command_routes.py"], graph, {})
 
