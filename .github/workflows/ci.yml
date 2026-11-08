@@ -229,6 +229,10 @@ jobs:
         working-directory: .
         run: python3 scripts/check-worker-compose.py
 
+      - name: Committed merge-conflict markers
+        working-directory: .
+        run: scripts/check-conflict-markers.sh
+
       # --- Sphinx documentation (main only) -----------------------------------------
       - name: Install Graphviz (hosted runners only; preinstalled on self-hosted)
         if: github.event_name != 'pull_request' && runner.environment == 'github-hosted'

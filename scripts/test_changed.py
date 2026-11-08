@@ -177,7 +177,7 @@ def gate_plan(
     frontend: dict[str, set[str]],
 ) -> tuple[list[str], list[str], list[str], list[str]]:
     """Return (lanes, selected backend tests, frontend tests, notes) for the bounded gate."""
-    lanes = ["ci-compose", "ci-backend-docstyle", "ci-backend-docs-validate"]
+    lanes = ["ci-compose", "ci-conflict-markers", "ci-backend-docstyle", "ci-backend-docs-validate"]
     notes: list[str] = []
     if any(path.startswith(DEPENDENCY_FILES) for path in paths):
         lanes.append("ci-security")
