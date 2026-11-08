@@ -1,14 +1,14 @@
-"""A response job fails only with a declared failure code."""
+"""A response job fails, and its attempt ends, only with a declared reason."""
 
 import pytest
 from sqlalchemy import update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from app.core.response_job_status import ResponseFailureCode
+from app.core.response_job_status import RESPONSE_ATTEMPT_REASONS, ResponseFailureCode
 from app.db.database import engine
 from app.models.domain import ResponseJob, ResponseJobAttempt
-from app.workers.response_control import finalize_attempt
+from app.workers.response_control import finalize_attempt, finish_attempt
 from tests.response_fixtures import _claim, _queued_jobs
 from tests.response_fixtures import response_job_probe as response_job_probe
 from tests.response_fixtures import responses as responses
@@ -67,3 +67,38 @@ def test_finalizing_with_an_undeclared_code_leaves_the_attempt_and_job_alone(res
         db.rollback()
         assert db.get(ResponseJob, claimed.job_id).state == "running"
         assert db.get(ResponseJobAttempt, claimed.attempt_id).finished_at is None
+
+
+
+def test_the_database_refuses_an_undeclared_attempt_reason(responses):
+    client, job_engine, _actor, catalogue = responses
+    _queued_jobs(client, job_engine, catalogue, runs=1)
+    with Session(job_engine) as db:
+        claimed = _claim(db)
+
+    with pytest.raises(IntegrityError) as refused, Session(job_engine) as db:
+        finish_attempt(db, claimed.attempt_id, claimed.token, reason="rendered")
+        db.commit()
+
+    assert refused.value.orig.diag.constraint_name == "chk_response_job_attempts_reason"
+
+
+def test_every_declared_attempt_reason_is_stored(responses):
+    client, job_engine, _actor, catalogue = responses
+    _queued_jobs(client, job_engine, catalogue, runs=len(RESPONSE_ATTEMPT_REASONS))
+    attempts = {}
+    with Session(job_engine) as db:
+        for reason in RESPONSE_ATTEMPT_REASONS:
+            claimed = _claim(db)
+            finalize_attempt(
+                db, job_id=claimed.job_id, attempt_id=claimed.attempt_id,
+                token=claimed.token, code=reason, exit_confirmed=True,
+                backend_confirmed=True, actor_name="test",
+            )
+            db.commit()
+            attempts[reason] = claimed.attempt_id
+
+        assert {
+            reason: db.get(ResponseJobAttempt, attempt_id).terminal_reason
+            for reason, attempt_id in attempts.items()
+        } == {reason: reason for reason in RESPONSE_ATTEMPT_REASONS}

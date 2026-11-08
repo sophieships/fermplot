@@ -61,6 +61,9 @@ RESPONSE_TRANSIENT_FAILURES = frozenset({
     ResponseFailureCode.CATALOGUE_CHANGED,
 })
 
+RESPONSE_ATTEMPT_PUBLISHED = "published"
+RESPONSE_ATTEMPT_REASONS = (RESPONSE_ATTEMPT_PUBLISHED, *ResponseFailureCode)
+
 RESPONSE_JOB_TERMINAL = Predicate(
     frozenset({ResponseJobState.SUCCEEDED, ResponseJobState.FAILED, ResponseJobState.CANCELLED})
 )
@@ -83,8 +86,6 @@ RESPONSE_JOB = StateMachine(
     moves=(
         Move(ResponseJobState.QUEUED, ResponseJobState.RUNNING, _WORKER, _CLAIM),
         Move(ResponseJobState.QUEUED, ResponseJobState.CANCELLED, _COMMAND, _CANCEL),
-        # The database has allowed this move since revision 0023; no writer makes it.
-        Move(ResponseJobState.QUEUED, ResponseJobState.FAILED, frozenset(), _FINISH),
         Move(ResponseJobState.RUNNING, ResponseJobState.QUEUED, _WORKER, _ADVANCE),
         Move(ResponseJobState.RUNNING, ResponseJobState.SUCCEEDED, _PUBLICATION, _FINISH),
         Move(ResponseJobState.RUNNING, ResponseJobState.FAILED, _WORKER, _FINISH),

@@ -1,5 +1,6 @@
 """Catalogue, identity, observation and ingestion models sharing the FermPlot metadata registry."""
 
+from collections.abc import Iterable
 from enum import StrEnum
 from fractions import Fraction
 
@@ -45,8 +46,8 @@ def no_infinity_check(column: str, *, nullable: bool) -> str:
     return f"{column} IS NULL OR ({bounded})" if nullable else bounded
 
 
-def vocabulary_check(column: str, values: type[StrEnum]) -> str:
-    """Build the CHECK expression restricting ``column`` to one string enum's members."""
+def vocabulary_check(column: str, values: Iterable[str]) -> str:
+    """Build the CHECK expression restricting ``column`` to a closed set of strings."""
     return "%s IN (%s)" % (column, ", ".join(f"'{value}'" for value in values))
 
 

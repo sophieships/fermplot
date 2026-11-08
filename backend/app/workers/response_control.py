@@ -22,6 +22,7 @@ from app.core.clock import utc_now
 from app.core.authorization import assert_deferred_credential_current
 from app.core.capabilities import configured_capabilities, require_capability_enabled
 from app.core.response_job_status import (
+    RESPONSE_ATTEMPT_PUBLISHED,
     RESPONSE_TRANSIENT_FAILURES,
     ResponseFailureCode,
     ResponseJobState,
@@ -58,7 +59,7 @@ from app.workers.process_identity import ChildHandle, HostIdentity, process_star
 from app.workers.response_run import response_run_state
 
 _POLICY = FAMILY_POLICIES["response"]
-PUBLISHED = "published"
+PUBLISHED = RESPONSE_ATTEMPT_PUBLISHED
 BACKEND_TERMINATE_WAIT_MS = 1_000
 
 

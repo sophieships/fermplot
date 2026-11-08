@@ -25,7 +25,12 @@ from sqlalchemy.dialects.postgresql import (
 from sqlalchemy.sql import text
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
-from app.core.response_job_status import RESPONSE_JOB, ResponseFailureCode, ResponseJobState
+from app.core.response_job_status import (
+    RESPONSE_ATTEMPT_REASONS,
+    RESPONSE_JOB,
+    ResponseFailureCode,
+    ResponseJobState,
+)
 from app.core.state_machine import guard_state_column
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -896,7 +901,7 @@ class ResponseJobAttempt(Base):
         backend_start: Start time of that backend.
         backend_application_name: Application name that backend carries.
         finished_at: When the attempt stopped doing work.
-        terminal_reason: Closed reason the attempt ended.
+        terminal_reason: ``published`` or the ``ResponseFailureCode`` the attempt ended with.
         exit_confirmed_at: When the child's exit was verified through its pidfd.
         released_at: When the slot was released.
     """
@@ -930,6 +935,10 @@ class ResponseJobAttempt(Base):
             "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL)) "
             "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL)",
             name="chk_response_job_attempts_terminal",
+        ),
+        CheckConstraint(
+            vocabulary_check("terminal_reason", RESPONSE_ATTEMPT_REASONS),
+            name="chk_response_job_attempts_reason",
         ),
         ForeignKeyConstraint(
             ["job_id", "workspace_id"],
