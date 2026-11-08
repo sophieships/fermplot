@@ -138,3 +138,10 @@ monitor and the framed reader; the host's wall clock never times an export.
 Decided for #1916. This amends "Clock of leases, deadlines and heartbeats". Lease
 recovery reads the database clock again after each request lock and stamps a failed
 request's `finished_at` from that reading, so it never predates the request's own lock.
+
+## Finalization's failed finish after the request lock (2026-11-08)
+
+Decided under ADR-0010. This extends "A failed request's finish after its own lock" to
+finalization. A finalizer that fails its request reads the database clock again after the
+request lock and stamps the request's `finished_at` from that reading; the attempt keeps
+the instant read after the attempt lock.
