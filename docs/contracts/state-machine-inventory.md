@@ -48,7 +48,7 @@ A machine with neither is under "Left implicit".
 | Curation action | reverser CHECK and one-applied-reversal index (0053), `fermplot_guard_curation_reverser_pair` (0061) | a reverser on an action that is not `reversed`, a `reversed` action with no reverser at commit, a second applied reversal |
 | Access request | vocabulary and approval-key CHECKs, one pending request per email (0055) | a second pending request; the decision is a compare-and-set |
 | Analysis run | vocabulary CHECK (0059) | any status but `completed`: every writer records a finished run, so it is not a machine |
-| Invite and reset links | nothing stored; each link carries `typ`, `exp` and a password fingerprint (`core/tokens.py`) | use after the password changes or the link expires |
+| Invite and reset links | link and reset generations on the account (0058, 0065): a CHECK and `fermplot_guard_user_link_generations` refuse a generation that moves back; each link carries `typ`, `exp`, its generation and a password fingerprint, checked by `link_is_current` (`services/users.py`) | use after the password changes, after its account issues a newer link of its kind or retires its links, or after it expires |
 
 ## Left implicit
 

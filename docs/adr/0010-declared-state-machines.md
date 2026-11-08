@@ -259,5 +259,7 @@ This records two more departures from rule 5 and which clock each rule reads.
   wall time on the database clock"). The export supervisor measures it once after the
   manifest load and keeps it as the monotonic deadline of its guardian, render monitor
   and reader (`docs/contracts/report-export.md`, "Clock of leases, deadlines and
-  heartbeats"). Materialization, preview and storage-reservation stamps still come from
-  the application clock (#1907); no deadline reads them.
+  heartbeats"). Materialization, preview, storage-reservation, credential last-use and
+  screening preview-expiry stamps come from the database clock too. The application clock
+  is left on stamps nothing compares (archive and decision times, corpus timings) and on
+  the expiry inside a signed invite or reset link, which has no row to stamp.
