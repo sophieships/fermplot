@@ -6,6 +6,7 @@ whatever the receiver is named: a ``Session``, a ``Connection``, a ``SessionTran
 from ``begin()`` or a raw driver connection. A ``commit`` that takes arguments, such as
 the MCP draft journal's, is not one. A savepoint release is not one either: a commit on
 a local name bound to ``<expr>.begin_nested()`` in the same function ends no transaction.
+A ``with <expr>.begin():`` item commits when the block exits and counts as one commit.
 Alembic lives in ``backend/alembic`` and is not scanned.
 
 Commits inside the runner functions in ``RUNNERS`` are the sanctioned ones. Every other
@@ -63,17 +64,34 @@ def _own_nodes(scope: ast.AST) -> list[ast.AST]:
     return found
 
 
-def _commits(scope: ast.AST) -> int:
-    savepoints = _savepoint_names(scope)
-    return sum(
-        1
-        for node in _own_nodes(scope)
-        if isinstance(node, ast.Call)
+def _is_commit_call(node: ast.AST, savepoints: set[str]) -> bool:
+    return (
+        isinstance(node, ast.Call)
         and isinstance(node.func, ast.Attribute)
         and node.func.attr == "commit"
         and not node.args
         and not node.keywords
         and not (isinstance(node.func.value, ast.Name) and node.func.value.id in savepoints)
+    )
+
+
+def _is_begin_block(node: ast.AST) -> bool:
+    return (
+        isinstance(node, ast.withitem)
+        and isinstance(node.context_expr, ast.Call)
+        and isinstance(node.context_expr.func, ast.Attribute)
+        and node.context_expr.func.attr == "begin"
+        and not node.context_expr.args
+        and not node.context_expr.keywords
+    )
+
+
+def _commits(scope: ast.AST) -> int:
+    savepoints = _savepoint_names(scope)
+    return sum(
+        1
+        for node in _own_nodes(scope)
+        if _is_commit_call(node, savepoints) or _is_begin_block(node)
     )
 
 

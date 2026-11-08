@@ -8,7 +8,9 @@ backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/endpoints/screening_imports.py::post_preview
 backend/app/api/upload_files.py::cleanup_upload_file
+backend/app/core/delegated_credentials.py::record_last_use
 backend/app/core/mail.py::send_email
+backend/app/db/adopt_canonical_units.py::main
 backend/app/db/backfill_corpus_timestamps.py::backfill_workspace_corpus_timestamps
 backend/app/db/bootstrap_admin.py::bootstrap_admin
 backend/app/db/corpus/loader.py::_adopt_retained_source
@@ -39,6 +41,8 @@ backend/app/services/analysis_results.py::AnalysisService._persist
 backend/app/services/attempt_lease.py::AttemptProgress.record
 backend/app/services/derived_metrics.py::DerivedMetricService.materialize_analysis_run
 backend/app/services/derived_metrics.py::DerivedMetricService.recompute_run
+backend/app/services/retained_execution.py::_scientific_snapshot
+backend/app/services/retained_storage.py::storage_transaction
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/workers/artifact_control.py::claim_next_request
 backend/app/workers/artifact_control.py::heartbeat_attempt

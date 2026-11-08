@@ -155,5 +155,35 @@ def test_a_commit_in_a_lambda_counts_for_the_enclosing_function(tmp_path, capsys
     assert "backend/app/services/things.py::register" in capsys.readouterr().err
 
 
+BEGIN_BLOCKS = """
+def mark(engine):
+    with engine.begin() as connection:
+        connection.execute("select 1")
+
+def apply(engine):
+    with Session(engine) as db, db.begin():
+        db.execute("select 1")
+"""
+
+
+def test_an_unlisted_begin_block_fails(tmp_path, capsys):
+    root = _tree(tmp_path, {"backend/app/services/things.py": BEGIN_BLOCKS}, "")
+
+    assert _check(root) == 1
+    err = capsys.readouterr().err
+    assert "backend/app/services/things.py::mark" in err
+    assert "backend/app/services/things.py::apply" in err
+
+
+def test_a_listed_begin_block_passes(tmp_path):
+    root = _tree(
+        tmp_path,
+        {"backend/app/services/things.py": BEGIN_BLOCKS},
+        "backend/app/services/things.py::apply\nbackend/app/services/things.py::mark\n",
+    )
+
+    assert _check(root) == 0
+
+
 def test_the_repository_passes():
     assert _check(REPO_ROOT) == 0
