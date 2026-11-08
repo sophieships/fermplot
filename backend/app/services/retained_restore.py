@@ -12,7 +12,6 @@ updated, relabelled or removed (docs/ops/retained-storage.md).
 from __future__ import annotations
 
 import re
-from datetime import datetime, timezone
 from pathlib import Path
 from uuid import UUID
 
@@ -20,6 +19,7 @@ from sqlalchemy import func, select
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.db.client_dsn import client_dbname
 from app.models.domain import (
     AuditAction,
@@ -320,7 +320,7 @@ def bind_destination_capacity(
             minimum_free_bytes=plan.minimum_free_bytes,
             reserved_bytes=restored_reserve,
             measurement_digest=plan_digest,
-            configured_at=datetime.now(timezone.utc),
+            configured_at=utc_now(),
         )
     )
     db.flush()

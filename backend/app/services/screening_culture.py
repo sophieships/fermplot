@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.commands import versioned_etag
 from app.core.run_status import RunStatus
 from app.models.domain import (
@@ -67,7 +67,7 @@ def create_screening_data_source(
         origin_provenance="relative_frame" if relative_frame else None,
         source_name=f"screening:{batch.id}",
         checksum=batch.file_sha256,
-        ingested_at=datetime.now(timezone.utc),
+        ingested_at=utc_now(),
         source_metadata={
             "screening_batch_id": str(batch.id),
             "mode": batch.mode,

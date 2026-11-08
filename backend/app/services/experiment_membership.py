@@ -1,12 +1,12 @@
 """Atomic home execution binding with retained planned units and interval evidence."""
 
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import func, or_
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import workspace_not_found
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
 from app.core.study_limits import PLANNING_LIMITS
@@ -186,7 +186,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
         _batch_error("/bindings", "duplicate_placement")
     before, after = {}, {}
     change_id = uuid4()
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     for run, _ in changes:
         before[str(run.id)] = {
             "experiment_id": _json_value(run.experiment_id),
@@ -272,7 +272,7 @@ def unassign_execution(
             .one()
         )
         unit.current_run_id = None
-        interval.unbound_at = datetime.now(timezone.utc)
+        interval.unbound_at = utc_now()
         interval.unbound_change_id = change_id
         db.flush()
     run.experiment_id = None

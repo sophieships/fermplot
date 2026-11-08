@@ -1,11 +1,11 @@
 """Labeled reference intervals that preserve execution ownership and scientific data."""
 
-from datetime import datetime, timezone
 from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.study_limits import PLANNING_LIMITS
 from app.models.domain import ExperimentReferenceRun
 from app.services.command_receipts import CommandContext, CommandResult
@@ -48,7 +48,7 @@ def edit_reference(
                 "label": reference.label,
                 "position": reference.position,
             }
-            reference.removed_at = datetime.now(timezone.utc)
+            reference.removed_at = utc_now()
             reference.removed_change_id = change_id
             after["reference"] = {
                 **before["reference"],

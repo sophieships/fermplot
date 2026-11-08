@@ -1,13 +1,13 @@
 """Atomic response definition authoring with immutable spec versions."""
 
 from collections.abc import Collection
-from datetime import datetime, timezone
 from decimal import Decimal
 from uuid import UUID, uuid4
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest
 from app.core.study_limits import RESPONSE_DEFINITIONS
 from app.models.domain import (
@@ -207,7 +207,7 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
             "primary_response_required" if not primaries else "multiple_primary_responses",
         )
     change_id = uuid4()
-    now = datetime.now(timezone.utc)
+    now = utc_now()
     # The partial label and primary indexes are immediate; temporarily retiring the rows
     # being rewritten lets one batch swap labels or move the primary flag atomically.
     for row, *_ in changes:

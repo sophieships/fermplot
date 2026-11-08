@@ -17,7 +17,7 @@ import stat
 import sys
 from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from pathlib import Path
 from uuid import UUID
 
@@ -25,6 +25,7 @@ from sqlalchemy import func, select, text
 from sqlalchemy.engine import URL
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.digests import ASCII_COMPACT, Sha256Stream, canonical_bytes
 from app.db.client_dsn import client_dbname
 from app.models.domain import (
@@ -453,7 +454,7 @@ def publish_bundle(
         "schema_version": BUNDLE_SCHEMA_VERSION,
         "backup_id": str(backup_id),
         "started_at": started_at.isoformat(),
-        "completed_at": datetime.now(timezone.utc).isoformat(),
+        "completed_at": utc_now().isoformat(),
         "window_seconds": window_seconds,
         "exclusion_held": exclusion_held,
         "storage_root": str(storage_root),

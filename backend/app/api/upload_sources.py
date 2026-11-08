@@ -1,7 +1,6 @@
 """The run, data source and audit rows an upload writes, and the lookups that guard them."""
 
 import uuid
-from datetime import datetime, timezone as tz
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -9,6 +8,7 @@ from sqlalchemy import exists, or_
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import parse_id_or_not_found, workspace_not_found
 from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED
 from app.core.run_status import RunStatus
@@ -98,7 +98,7 @@ def _new_source(
         interpretation_options=interpretation.options,
         source_name=safe_name,
         checksum=checksum,
-        ingested_at=datetime.now(tz.utc),
+        ingested_at=utc_now(),
     )
 
 

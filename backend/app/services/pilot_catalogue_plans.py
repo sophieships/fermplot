@@ -9,12 +9,12 @@ written under an earlier plan schema stays stored and audited but reads as inact
 
 import json
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from uuid import uuid4
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.models.domain import (
     ActivePilotCataloguePlan,
     AuditAction,
@@ -147,7 +147,7 @@ def activate_registration(
     }
     active.registration_id = registration.id
     active.control_revision += 1
-    active.changed_at = datetime.now(timezone.utc)
+    active.changed_at = utc_now()
     db.flush()
     stage_required_audit(
         db,

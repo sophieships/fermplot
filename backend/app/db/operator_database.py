@@ -7,7 +7,6 @@ import json
 import math
 import os
 import subprocess
-from datetime import UTC, datetime
 from pathlib import Path
 from urllib.parse import unquote
 
@@ -16,6 +15,7 @@ from psycopg import sql
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import ArgumentError
 
+from app.core.clock import utc_now
 from app.db.client_dsn import OperatorDatabaseError, client_dbname
 from app.db.operator_read import bounded_read_cursor
 from app.db.worker_diagnostics import collect_worker_diagnostics
@@ -133,7 +133,7 @@ def performance_baseline(
 
     return {
         "report_version": 1,
-        "captured_at_utc": datetime.now(UTC).isoformat(),
+        "captured_at_utc": utc_now().isoformat(),
         "database": database,
         "connections": connections,
         "dataset": dataset,
@@ -524,7 +524,7 @@ def _backup_command(parsed) -> list[str]:
 
 def _default_backup_path(database_url: str) -> Path:
     database = unquote(_parse_url(database_url).database)
-    timestamp = datetime.now(UTC).strftime("%Y%m%dT%H%M%SZ")
+    timestamp = utc_now().strftime("%Y%m%dT%H%M%SZ")
     return DEFAULT_BACKUP_DIR / f"{database}-{timestamp}.dump"
 
 

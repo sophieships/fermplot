@@ -7,9 +7,10 @@ lost response can be recovered by repeating the same command with the same key.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import datetime
 from typing import Any, Literal
 
+from app.core.clock import utc_now
 from app.core.digests import ASCII_SPACED, canonical_bytes
 
 DraftStatus = Literal["submitted", "committed", "refused"]
@@ -69,7 +70,7 @@ class CommandJournal:
             key=key,
             template_key=template_key,
             bindings=bindings,
-            submitted_at=datetime.now(UTC),
+            submitted_at=utc_now(),
         )
         self._entries[key] = entry
         return entry

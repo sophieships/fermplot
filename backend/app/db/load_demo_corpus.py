@@ -22,6 +22,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.db.corpus.loader import (
     CorpusLoadSummary,
     MetricCatalogNotReadyError,
@@ -280,7 +281,7 @@ def load_demo_corpus(
                 corpus_name=inventory.corpus_name,
                 corpus_fingerprint=inventory.corpus_fingerprint,
                 actor=actor,
-                today=today or date.today(),
+                today=today or utc_now().date(),
                 dry_run=dry_run,
                 retire_user_content=retire_user_content,
             )

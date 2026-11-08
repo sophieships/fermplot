@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.authorization import active_workspace
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
@@ -704,7 +705,7 @@ def prepare_artifact(db: Session, actor: Principal, spec: ArtifactSpec) -> Prepa
             [_edge_identity(edge) for edge in ordered]
         ),
         payload_hash=payload_digest(canonical_payload),
-        captured_at=datetime.now(timezone.utc),
+        captured_at=utc_now(),
         **manifest,
     )
 

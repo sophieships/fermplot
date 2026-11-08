@@ -10,7 +10,7 @@ import json
 import logging
 import shutil
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 from uuid import UUID, uuid4
@@ -18,6 +18,7 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.digests import (
     ASCII_COMPACT,
     ASCII_SPACED,
@@ -605,7 +606,7 @@ def _complete_item(item: CorpusLoadItem, run: Run, disposition: str) -> None:
     item.run_id = run.id
     item.status = "completed"
     item.disposition = disposition
-    item.completed_at = datetime.now(timezone.utc)
+    item.completed_at = utc_now()
 
 
 def _entry_artifacts(base_dir: Path, entry: dict[str, Any]) -> tuple[Path, Path | None]:
@@ -746,7 +747,7 @@ def _record_failed_item(db: Session, ledger_id, key: str, exc: Exception) -> Non
 def _restart_item(item: CorpusLoadItem, status: str, error_message: str | None) -> None:
     item.status = status
     item.attempt_count = (item.attempt_count or 0) + 1
-    item.started_at = datetime.now(timezone.utc)
+    item.started_at = utc_now()
     item.error_message = error_message
     item.disposition = None
     item.run_id = None
@@ -817,7 +818,7 @@ def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
     )
     if completed == expected:
         ledger.status = "completed"
-        ledger.completed_at = datetime.now(timezone.utc)
+        ledger.completed_at = utc_now()
     elif failed:
         ledger.status = "failed"
     else:
@@ -862,7 +863,7 @@ def _load_entry(
         source_type="csv_upload",
         source_name=entry["run_name"],
         checksum=entry["csv_sha256"],
-        ingested_at=datetime.now(timezone.utc),
+        ingested_at=utc_now(),
         source_metadata={"synthetic": True, "manifest": entry},
     )
     # The composite workspace foreign keys are not ORM relationships, so the

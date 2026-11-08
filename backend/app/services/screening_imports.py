@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import datetime, timedelta, timezone
+from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID, uuid4
@@ -18,7 +18,7 @@ from fastapi import HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.clock import database_now
+from app.core.clock import database_now, utc_now
 from app.core.digests import sha256_hex
 from app.core.authorization import workspace_not_found
 from app.core.commands import versioned_etag
@@ -688,7 +688,7 @@ def admit_commit(db: Session, context: CommandContext, batch_id: UUID) -> Comman
     for name, value in initiating_authority_fields(context.actor).items():
         setattr(batch, name, value)
     batch.receipt_id = context.receipt_id
-    batch.committed_at = datetime.now(timezone.utc)
+    batch.committed_at = utc_now()
     batch.expected_record_revision = experiment.record_revision
     batch.expected_context_revision = experiment.context_revision
     batch.control_revision += 1

@@ -6,10 +6,11 @@ These helpers flush; the endpoint owns the transaction and error mapping.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import UTC, datetime
+from datetime import datetime
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import utc_now
 from app.core.digests import short_fingerprint
 from app.core.tokens import (
     InvalidToken,
@@ -44,7 +45,7 @@ def issue_password_reset(user: User) -> IssuedReset:
         link_generation=user.reset_generation,
         ttl=ttl,
     )
-    return IssuedReset(token=token, expires_at=datetime.now(UTC) + ttl)
+    return IssuedReset(token=token, expires_at=utc_now() + ttl)
 
 
 def reissue_password_reset(db: Session, user: User) -> IssuedReset | None:
