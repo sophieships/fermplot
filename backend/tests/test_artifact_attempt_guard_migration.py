@@ -17,7 +17,7 @@ from tests.migration_fixtures import migrated_engine as migrated_engine
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-PREVIOUS_REVISION = "experiment_guard_20261107_01"
+PREVIOUS_REVISION = "corpus_limited_20261107_01"
 REVISION = "artifact_attempt_20261107_01"
 
 _INSERT_RECEIPT = text(

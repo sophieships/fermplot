@@ -7,7 +7,7 @@ trigger and the index covers unreleased rows only, so every stored row stays val
 request that already holds two unreleased attempts blocks the upgrade.
 
 Revision ID: artifact_attempt_20261107_01
-Revises: experiment_guard_20261107_01
+Revises: corpus_limited_20261107_01
 Create Date: 2026-11-07
 """
 
@@ -15,7 +15,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "artifact_attempt_20261107_01"
-down_revision = "experiment_guard_20261107_01"
+down_revision = "corpus_limited_20261107_01"
 branch_labels = None
 depends_on = None
 
