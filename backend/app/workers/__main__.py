@@ -18,6 +18,7 @@ from app.workers.ingestion import IngestionWorker
 from app.workers.screening import ScreeningImportWorker
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
+from app.workers.thread_death import exit_on_thread_death
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +29,7 @@ def main() -> int:
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
+    exit_on_thread_death()
     stopping = threading.Event()
 
     def request_stop(signum: int, _frame: object) -> None:
@@ -79,19 +81,6 @@ def main() -> int:
         name="reservation-sweep",
     )
     sweep_thread.start()
-    screening_exit_reported = False
-
-    def should_stop() -> bool:
-        nonlocal screening_exit_reported
-        if (
-            not stopping.is_set()
-            and not screening_thread.is_alive()
-            and not screening_exit_reported
-        ):
-            logger.error("Screening import worker stopped unexpectedly")
-            screening_exit_reported = True
-        return stopping.is_set()
-
     try:
         worker = IngestionWorker(
             db,
@@ -100,7 +89,7 @@ def main() -> int:
         )
         logger.info("Ingestion worker started")
         worker.run_until_stopped(
-            should_stop,
+            stopping.is_set,
             poll_seconds=poll_seconds,
             actor="ingestion-worker",
         )

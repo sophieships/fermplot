@@ -183,6 +183,7 @@ def test_main_runs_the_worker_on_the_worker_engine(
         sweeps.append((bind, stopping.wait(5)))
 
     monkeypatch.setattr(worker_main.reservation_sweep, "run_until_stopped", _stub_sweep)
+    monkeypatch.setattr(threading, "excepthook", threading.excepthook)
 
     assert worker_main.main() == 0
     assert fake_engine.disposed is True

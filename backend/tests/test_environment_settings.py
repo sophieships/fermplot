@@ -106,6 +106,7 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     threads = MagicMock()
     monkeypatch.setattr(workers.signal, "signal", MagicMock())
     monkeypatch.setattr(workers.threading, "Thread", threads)
+    monkeypatch.setattr(workers.threading, "excepthook", workers.threading.excepthook)
     monkeypatch.setattr(workers, "create_worker_engine", MagicMock())
     monkeypatch.setattr(workers, "sessionmaker", MagicMock())
     monkeypatch.setattr(workers, "ScreeningImportWorker", MagicMock())

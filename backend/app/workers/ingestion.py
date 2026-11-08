@@ -70,9 +70,9 @@ from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.unit_resolution import UNIT_NOTICE_REASONS
 from app.workers.failure_envelope import FailureEnvelope, capture_failure_envelope
 from app.workers.ingestion_result import complete_ingestion_artifacts
+from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 logger = logging.getLogger(__name__)
-WORKER_FATAL_EXIT_CODE = 70
 
 # One sentence per reason a normalized row was left uncurated, keyed by the `reason` the
 # normalize step records (`UNIT_NOTICE_REASONS`).
