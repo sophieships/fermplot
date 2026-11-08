@@ -54,9 +54,15 @@ EXPERIMENT_ACTIONS: Mapping[str, tuple[Move, ...]] = MappingProxyType({
     "restore": tuple(
         Move(ExperimentStatus.ARCHIVED, target, _ADMIN, _RESTORE) for target in _ARCHIVABLE
     ),
-    "classify_legacy": tuple(
-        Move(ExperimentStatus.LEGACY, target, _ADMIN, _CLASSIFY)
-        for target in (*_ARCHIVABLE, ExperimentStatus.ARCHIVED)
+    "classify_legacy": (
+        *(Move(ExperimentStatus.LEGACY, target, _ADMIN, _CLASSIFY) for target in _ARCHIVABLE),
+        Move(
+            ExperimentStatus.LEGACY,
+            ExperimentStatus.ARCHIVED,
+            _ADMIN,
+            _CLASSIFY,
+            chosen=frozenset({"archived_from_status"}),
+        ),
     ),
 })
 

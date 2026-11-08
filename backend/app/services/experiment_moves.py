@@ -229,7 +229,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
             after[parent_id].setdefault("bindings", {})[str(run.id)] = value
         parent = parents[destination_id]
         if transition_allowed(parent, "start"):
-            started_before, started_after = apply_transition(parent, {"action": "start"}, now)
+            started_before, started_after = apply_transition(db, parent, {"action": "start"})
             before[destination_id].update(started_before)
             after[destination_id].update(started_after)
     for unit in new_units:

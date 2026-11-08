@@ -186,3 +186,13 @@ The frontend's lifecycle table is pinned to `EXPERIMENT_ACTIONS`. A backend test
 each action's source states to `docs/contracts/fixtures/golden/experiment-actions.json`
 (`make golden-openapi` regenerates it), and a frontend test checks that the frontend offers
 each action from exactly those states for every status in the golden OpenAPI snapshot.
+
+## Lifecycle times are the database clock (2026-11-07)
+
+Decided for issue #1874 under ADR-0010 rule 2. Each lifecycle move, including the start
+that binding and move-in make, is one `transition()` on `EXPERIMENT_STATUS`. So
+`started_at`, `completed_at` and `archived_at` are the database clock of the move's
+transaction, the clock its change and audit rows use, not the API process's clock. Each
+move's declaration names every column it writes; classifying a legacy study as `archived`
+declares `archived_from_status` as a column its caller chooses. The change and audit rows
+record the same fields as before.

@@ -152,3 +152,35 @@ def test_reopen_and_restore_keep_the_last_completion_and_archive_times(planning)
     assert restored["archived_at"] == archived["archived_at"] is not None
     assert restored["completed_at"] == completed["completed_at"]
     assert restored["archived_from_status"] is None
+
+
+def _latest_change(engine, experiment_id):
+    with Session(engine) as db:
+        return (
+            db.query(ExperimentChange)
+            .filter(ExperimentChange.experiment_id == UUID(experiment_id))
+            .order_by(ExperimentChange.record_revision.desc())
+            .first()
+        )
+
+
+def test_each_lifecycle_time_is_the_database_clock_of_its_move(planning):
+    client, engine, actor = planning
+    _planning_role(engine, actor, "admin")
+    study = _create(client).json()["result"]["id"]
+    run_id = _execution_rows(engine)[0]
+    binding = _binding_command(
+        client, study, {"bindings": [{"run_id": run_id, "unit": {"sample_role": "control"}}]}
+    )
+    assert binding.status_code == 200, binding.text
+    clocks = {"started_at": _latest_change(engine, study).created_at}
+    for field, body in (
+        ("completed_at", {"action": "complete", "conclusion": "Done",
+                          "acknowledge_incomplete": True, "reason": "Responses unavailable"}),
+        ("archived_at", {"action": "archive", "reason": "Paused"}),
+    ):
+        assert _transition(client, study, body).status_code == 200
+        clocks[field] = _latest_change(engine, study).created_at
+    with Session(engine) as db:
+        row = db.get(Experiment, UUID(study))
+        assert {field: getattr(row, field) for field in clocks} == clocks

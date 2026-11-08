@@ -221,7 +221,7 @@ def bind_executions(db: Session, context: CommandContext, experiment_id: UUID) -
             for row in new_units
         }
     if changes and transition_allowed(experiment, "start"):
-        started_before, started_after = apply_transition(experiment, {"action": "start"}, now)
+        started_before, started_after = apply_transition(db, experiment, {"action": "start"})
         before_snapshot.update(started_before)
         after_snapshot.update(started_after)
     return publish_experiment_change(
