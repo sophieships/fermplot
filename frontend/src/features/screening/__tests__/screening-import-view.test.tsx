@@ -621,7 +621,7 @@ it.each([
   renderWithProviders(<QueryClientProvider client={client}><ScreeningImportView experimentId={ids.experiment} /></QueryClientProvider>);
   const message = unavailable ? 'This import is unavailable in this workspace.'
     : 'The current import state could not be verified. Retry to read its current status.';
-  expect(await screen.findByText(message, {}, { timeout: 3000 })).toBeVisible();
+  expect(await screen.findByText(message)).toBeVisible();
   expect(screen.queryByTestId('batch-state-text')).toBeNull();
   vi.mocked(screeningImportsAPI.batch).mockResolvedValue(batch({ state: 'queued' }));
   await userEvent.click(screen.getByRole('button', { name: 'Retry' }));

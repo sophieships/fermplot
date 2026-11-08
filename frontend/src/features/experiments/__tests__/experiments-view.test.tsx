@@ -282,7 +282,7 @@ describe('Experiment library', () => {
     renderWithProviders(<ExperimentsView />);
 
     expect(
-      await screen.findByText('Could not load experiments: connection reset', {}, { timeout: 3000 })
+      await screen.findByText('Could not load experiments: connection reset')
     ).toBeVisible();
     serveExperiments([experiment(1)]);
 
@@ -320,7 +320,7 @@ it('keeps search usable after a failed filter request', async () => {
   await screen.findByRole('link', { name: 'Experiment 1' });
   listExperiments.mockRejectedValue(new Error('offline'));
   await user.type(screen.getByRole('searchbox'), 'new query');
-  await screen.findByText(/Could not load experiments: offline/, {}, { timeout: 3000 });
+  await screen.findByText(/Could not load experiments: offline/);
   serveExperiments([experiment(1)]);
   await user.clear(screen.getByRole('searchbox'));
   expect(await screen.findByRole('link', { name: 'Experiment 1' })).toBeVisible();

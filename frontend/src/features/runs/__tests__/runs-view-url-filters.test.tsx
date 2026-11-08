@@ -706,10 +706,8 @@ describe('RunsView in a workspace with more experiments than one names page', ()
 
     renderWithProviders(<RunsView />);
 
-    await waitFor(
-      () =>
-        expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train'),
-      { timeout: 3000 }
+    await waitFor(() =>
+      expect(screen.getByTestId('filter-chip-experiment')).toHaveTextContent('Older seed train')
     );
     expect(experimentsAPI.get).toHaveBeenCalledTimes(2);
   });
