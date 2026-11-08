@@ -1,6 +1,6 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { groupByExperiment } from '../lib/grouping';
@@ -39,6 +39,11 @@ vi.mock('@/lib/api/endpoints/units', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/units')>);
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+// next/dynamic would transform the table inside the first test's timeout.
+beforeAll(async () => {
+  await import('@/features/runs/components/runs-table');
+});
 
 beforeEach(() => {
   navigation.pathname = '/runs';

@@ -45,6 +45,7 @@ vi.mock('echarts/core', async (importOriginal) => {
   };
 });
 
+import { pngWithProvenance } from '../chart-export-provenance';
 import { exportMetricPanelChart, type ExportMetricPanelInput } from '../export-run-chart';
 
 const panel: ExportMetricPanelInput['chart'] = {
@@ -192,8 +193,7 @@ describe('exportMetricPanelChart', () => {
   });
 });
 
-it('embeds displayed revision provenance without changing PNG image chunks', async () => {
-  const { pngWithProvenance } = await import('../chart-export-provenance');
+it('embeds displayed revision provenance without changing PNG image chunks', () => {
   const png =
     'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLbtAAAAABJRU5ErkJggg==';
   const provenance = {

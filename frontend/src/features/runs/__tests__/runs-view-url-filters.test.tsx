@@ -93,6 +93,11 @@ const EMPTY_FACETS_RESPONSE = {
 
 // Radix's Select drives its trigger with the pointer-capture APIs happy-dom does not
 // implement, and the scale filter below is one.
+// next/dynamic would transform the table inside the first test's timeout.
+beforeAll(async () => {
+  await import('@/features/runs/components/runs-table');
+});
+
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
   Element.prototype.setPointerCapture = vi.fn();
