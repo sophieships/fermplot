@@ -8,11 +8,9 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FamilyPolicy
-from app.core.clock import utc_now
 from app.db import stuck_states
 from app.services.scientific_admission import admit_preparation
-from app.models.domain import ResponseJobAttempt
-from app.workers import export_control
+from app.models.domain import ReportExportAttempt, ResponseJobAttempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt
 from app.workers.screening import ScreeningImportWorker
@@ -127,7 +125,7 @@ def test_a_queued_materialization_request_nothing_claims_is_listed(
 
 
 def test_export_requests_without_a_worker_or_past_their_lease_are_listed(
-    exports, guarded_database, monkeypatch
+    exports, guarded_database, backdate_attempt
 ):
     register_worker(exports.engine)
     claimed = exports.request()
@@ -136,10 +134,10 @@ def test_export_requests_without_a_worker_or_past_their_lease_are_listed(
     assert waiting.status_code == 202, waiting.text
     assert _stuck(guarded_database.database_url, "report_export") == []
 
-    with monkeypatch.context() as patch:
-        patch.setattr(export_control, "utc_now", lambda: utc_now() - HOUR_AGO)
-        with Session(exports.engine) as db:
-            assert str(_claim_export(db).request_id) == claimed.json()["result"]["id"]
+    with Session(exports.engine) as db:
+        claim = _claim_export(db)
+    assert str(claim.request_id) == claimed.json()["result"]["id"]
+    backdate_attempt(ReportExportAttempt, claim.attempt_id, HOUR_AGO)
     with Session(exports.engine) as db:
         db.execute(text("DELETE FROM report_export_workers"))
         db.commit()
