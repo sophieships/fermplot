@@ -192,7 +192,7 @@ def test_the_request_names_exactly_one_run_and_one_closed_spec():
 
 def test_the_child_descriptor_carries_no_scientific_payload():
     descriptor = PreviewDescriptor(
-        claim=_claim(), storage_root="/srv/storage", address_space_bytes=1024**3
+        claim=_claim(), storage_root="/srv/storage", work_address_space_bytes=1024**3
     )
     assert set(descriptor.claim.model_dump()) == {
         "preview_id",
@@ -205,7 +205,7 @@ def test_the_child_descriptor_carries_no_scientific_payload():
     }
     with pytest.raises(ValidationError):
         PreviewDescriptor(
-            claim=_claim(), storage_root="/srv", address_space_bytes=1024, spec=SPEC
+            claim=_claim(), storage_root="/srv", work_address_space_bytes=1024, spec=SPEC
         )
 
 
@@ -422,14 +422,14 @@ def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
         lambda _seconds: pytest.fail("alarm cannot express a sub-second deadline"),
     )
     monkeypatch.setattr(preview_child.signal, "signal", lambda *_: None)
-    monkeypatch.setattr(preview_child.resource, "setrlimit", lambda *_: None)
+    monkeypatch.setattr(preview_child, "cap_address_space", lambda _bytes: None)
     monkeypatch.setattr(
         preview_child, "process_start_ticks", lambda _pid: 11
     )
     descriptor = PreviewDescriptor(
         claim=_claim(seconds=0.25, now=FROZEN_NOW),
         storage_root="/srv",
-        address_space_bytes=1024**3,
+        work_address_space_bytes=1024**3,
     )
     monkeypatch.setattr(
         preview_child.sys, "stdin", _script(descriptor.model_dump_json() + "\n")
@@ -914,7 +914,7 @@ def test_the_handshake_wait_is_taken_from_the_original_deadline(
     supervisor._now = lambda: FROZEN_NOW
     supervisor._handshake_seconds = 5.0
     supervisor._storage_root = "/srv"
-    supervisor._address_space_bytes = 1024**3
+    supervisor._work_address_space_bytes = 1024**3
     written = []
     process = SimpleNamespace(
         stdout=SimpleNamespace(fileno=lambda: 0),

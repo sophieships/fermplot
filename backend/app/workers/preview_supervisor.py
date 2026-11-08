@@ -54,7 +54,7 @@ KILL_WAIT_SECONDS = 5.0
 REFUSAL_POLL_SECONDS = 0.2
 READ_CHUNK_BYTES = 64 * 1024
 IDENTITY_LINE_BYTES = 512
-PREVIEW_ADDRESS_SPACE_BYTES = 1024**3
+PREVIEW_WORK_ADDRESS_SPACE_BYTES = 1024**3
 _REPORTS = TypeAdapter(PreviewChildReport)
 
 
@@ -82,7 +82,7 @@ class PreviewSupervisor:
         *,
         host: HostIdentity,
         storage_root: Path,
-        address_space_bytes: int = PREVIEW_ADDRESS_SPACE_BYTES,
+        work_address_space_bytes: int = PREVIEW_WORK_ADDRESS_SPACE_BYTES,
         python: str = sys.executable,
         child_module: str = CHILD_MODULE,
         handshake_seconds: float = HANDSHAKE_TIMEOUT_SECONDS,
@@ -91,7 +91,7 @@ class PreviewSupervisor:
         self._engine = engine
         self._host = host
         self._storage_root = storage_root
-        self._address_space_bytes = address_space_bytes
+        self._work_address_space_bytes = work_address_space_bytes
         self._python = python
         self._child_module = child_module
         self._handshake_seconds = handshake_seconds
@@ -165,7 +165,7 @@ class PreviewSupervisor:
         descriptor = PreviewDescriptor(
             claim=claim,
             storage_root=str(self._storage_root),
-            address_space_bytes=self._address_space_bytes,
+            work_address_space_bytes=self._work_address_space_bytes,
         )
         reader = FramedReader(process.stdout.fileno(), chunk_bytes=READ_CHUNK_BYTES)
         process.stdin.write(descriptor.model_dump_json().encode() + b"\n")

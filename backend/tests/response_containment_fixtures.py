@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob, ResponseJobAttempt
 from app.workers.process_identity import HostIdentity
-from app.workers.response_supervisor import CHILD_ADDRESS_SPACE_BYTES
+from app.workers.response_supervisor import CHILD_WORK_ADDRESS_SPACE_BYTES
 from tests.response_fixtures import _queued_jobs
 
 SUPERVISOR_SCRIPT = """
@@ -45,7 +45,7 @@ supervisor = ResponseSupervisor(
     engine,
     host=HostIdentity.local(UUID(os.environ["RESPONSE_SERVICE_INSTANCE_ID"])),
     consumer=response_consumer(Path(os.environ["UPLOAD_STORAGE_DIR"]), 1024),
-    address_space_bytes=int(os.environ["RESPONSE_ADDRESS_SPACE_BYTES"]),
+    work_address_space_bytes=int(os.environ["RESPONSE_ADDRESS_SPACE_BYTES"]),
     lease_seconds=int(os.environ["RESPONSE_ATTEMPT_LEASE_SECONDS"]),
     heartbeat_seconds=float(os.environ["RESPONSE_HEARTBEAT_SECONDS"]),
     child_module=os.environ.get("RESPONSE_CHILD_MODULE", "tests.containment_child"),
@@ -70,7 +70,7 @@ def contained(responses, guarded_database, monkeypatch, tmp_path):
     monkeypatch.setenv("RESPONSE_HEARTBEAT_SECONDS", "0.5")
     monkeypatch.setenv("RESPONSE_WALL_DEADLINE_SECONDS", "600")
     monkeypatch.setenv("RESPONSE_SQL_DEADLINE_SECONDS", "300")
-    monkeypatch.setenv("RESPONSE_ADDRESS_SPACE_BYTES", str(CHILD_ADDRESS_SPACE_BYTES))
+    monkeypatch.setenv("RESPONSE_ADDRESS_SPACE_BYTES", str(CHILD_WORK_ADDRESS_SPACE_BYTES))
     return client, engine, actor, experiment_id, host
 
 

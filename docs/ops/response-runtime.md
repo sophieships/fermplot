@@ -28,13 +28,20 @@ image. It never starts on macOS.
   does not report in time is refused and never receives GO.
 - Memory budget: each contained child caps its own address space with `RLIMIT_AS` before
   it reports its identity, so the cap covers scripted work as well as production work.
-  A job child defaults to 512 MiB, the coordinator memory of the background scalar row,
+  The cap is the child's `VmSize` once its imports have loaded, read from
+  `/proc/self/status` immediately before `setrlimit`, plus a work budget. The imports
+  alone map more than the job budget, and they grow with the code, so a fixed cap would
+  leave the work only whatever the imports had not yet used. The work budget is what
+  the work itself may map: memory, thread stacks, and shared libraries it loads later.
+  A job child's budget is 512 MiB, the coordinator memory of the background scalar row,
   which is ample for evidence that streams through a 4 MiB chunk buffer; a preview child
-  defaults to 1 GiB. A child that exceeds its cap fails closed: the allocation raises,
-  the attempt ends with a closed failure code, and the slot is released once its exit is
-  proven. Raise `RESPONSE_ADDRESS_SPACE_BYTES` or `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES`
-  only with evidence of what needed the memory; a child wanting more is usually
-  accumulating something it should be streaming.
+  and an artifact child each get 1 GiB. A child that exceeds its cap fails closed: the
+  allocation raises, the attempt ends with a closed failure code, and the slot is
+  released once its exit is proven. Raise `RESPONSE_ADDRESS_SPACE_BYTES`,
+  `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES` or `ARTIFACT_ADDRESS_SPACE_BYTES` (each a work
+  budget in bytes) only with evidence of what needed the memory; a child wanting more is
+  usually accumulating something it should be streaming. Without `/proc` (macOS
+  development) the budget alone is the cap.
 
 Settings (`.env.example`): `RESPONSE_SUPERVISOR_POLL_SECONDS`,
 `RESPONSE_ATTEMPT_LEASE_SECONDS`, `RESPONSE_HEARTBEAT_SECONDS`,

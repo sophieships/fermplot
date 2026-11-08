@@ -91,7 +91,7 @@ class PreviewDescriptor(ClosedStrict):
 
     claim: PreviewClaim
     storage_root: str
-    address_space_bytes: int = Field(gt=0)
+    work_address_space_bytes: int = Field(gt=0)
 
 
 class PreviewChildIdentity(ClosedStrict):

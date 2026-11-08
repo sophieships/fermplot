@@ -814,3 +814,14 @@ Decided for #1888. The expiry sweep deletes the expired previews that hold no sl
 the expired admissions that no preview row and no materialization attempt names. A
 preview released between the two statements keeps its row and its admission until the
 next sweep, instead of failing the admission delete on its foreign key.
+
+## A child's address-space cap is a budget above its imports (2026-11-07)
+
+Decided for #1864. This amends the containment rule that a child caps its address space
+before reporting its kernel identity. The cap each job, artifact and preview child sets is
+its own `VmSize` at that moment plus a stated work budget, not a fixed total, so the work
+keeps the whole budget however large the imports grow. `RESPONSE_ADDRESS_SPACE_BYTES`,
+`ARTIFACT_ADDRESS_SPACE_BYTES` and `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES` set those
+budgets; their defaults are unchanged. Where the process has no `/proc` the budget alone is
+the cap.
+||||||| 2a802aae6

@@ -12,10 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
-import math
 import os
-import resource
-import signal
 import sys
 import threading
 from collections.abc import Callable
@@ -42,14 +39,14 @@ from app.workers.artifact_control import (
     publish_materialization,
     reauthorize,
 )
-from app.workers.process_identity import process_start_ticks
+from app.workers.child_handshake import await_go
 from app.workers.response_control import AttemptRefused, control_engine
 
 logger = logging.getLogger(__name__)
 EXIT_BEFORE_GO = 3
-# The preview consumer's 1 GiB address-space ceiling: an artifact payload is capped at
+# The preview consumer's 1 GiB work budget: an artifact payload is capped at
 # 5 MiB, so a child needing more than this is accumulating something it should not.
-CHILD_ADDRESS_SPACE_BYTES = 1024**3
+CHILD_WORK_ADDRESS_SPACE_BYTES = 1024**3
 
 
 def _failure(code: str) -> dict:
@@ -117,19 +114,8 @@ def main(run: Callable[..., dict] = run_attempt) -> int:
     )
     descriptor = json.loads(sys.stdin.readline())
     claim = ArtifactClaim(**_decoded(descriptor["claim"]))
-    remaining = (claim.wall_deadline_at - datetime.now(timezone.utc)).total_seconds()
-    if remaining <= 0:
-        return EXIT_BEFORE_GO
-    address_space = int(descriptor["address_space_bytes"])
-    resource.setrlimit(resource.RLIMIT_AS, (address_space, address_space))
-    signal.alarm(max(1, math.ceil(remaining)))
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    sys.stdout.write(
-        json.dumps({"pid": os.getpid(), "start_ticks": process_start_ticks(os.getpid())}) + "\n"
-    )
-    sys.stdout.flush()
-    if sys.stdin.readline().strip() != "GO":
+    stop = await_go(claim.wall_deadline_at, int(descriptor["work_address_space_bytes"]))
+    if stop is None:
         return EXIT_BEFORE_GO
     outcome = run(claim, database_url=os.environ["DATABASE_URL"], stop=stop)
     sys.stdout.write(json.dumps(outcome) + "\n")
