@@ -64,6 +64,10 @@ class TestFullPipelineFlow:
             patch.object(pipeline, "_step_normalize"),
             patch.object(pipeline, "_step_validate"),
             patch.object(pipeline, "_step_curate"),
+            patch(
+                "app.services.ingestion_pipeline.database_now",
+                return_value=datetime.now(timezone.utc),
+            ),
             # The time frame reads measurements this double does not hold.
             patch(
                 "app.services.ingestion_pipeline.publish_run_time_frame",
