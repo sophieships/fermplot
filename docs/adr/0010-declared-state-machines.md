@@ -217,16 +217,47 @@ it leaves implicit.
   lease past. An attempt whose child exit cannot be proven stays unreleased and listed,
   and its job is not failed. `docs/ops/stuck-states.md` names each machine's checks.
 
-### Machines left implicit
+`docs/contracts/state-machine-inventory.md` lists the machines this delivery leaves
+implicit, with what enforces each and why it has no declaration.
 
-| Machine | What enforces it | Why it has no declaration | Tracking |
-|---|---|---|---|
-| Screening batch and attempt | vocabulary CHECK; a trigger freezes `published` | screening takes bug fixes only; `make stuck-states` lists a stuck batch | #1486 |
-| Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
-| Preparation admission | time CHECK, `occupies_slot`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
-| Workspace | vocabulary CHECK | no API changes its state | none |
-| Membership, user account, initiating authority | application code | the auth spec owns them; a member can still be added to an archived workspace | #1372 |
-| Metric mapping | pairing CHECK (0056) | its state is the pairing of `unit_resolution` and `unit_id` | none |
-| Retired definitions | application code | writers retire and restore inside one batch to swap names under partial indexes (`services/experiment_design.py`) | none |
-| MCP drafts | nothing; the adapter keeps them in memory (`mcp/journal.py`) | not stored; the server's receipt is the durable record | none |
-| Frontend state rules | a test pins each to the snapshot | see "Frontend vocabularies and job polling" | none |
+## Release exceptions and clocks (2026-11-08)
+
+This records two more departures from rule 5 and which clock each rule reads.
+`docs/contracts/state-machine-inventory.md` places every machine in
+`docs/evidence/2026-11-06-implicit-state-machines.md`.
+
+- **An export retries before its exit is proven in the database.** `expire_lost_attempts`
+  and `finalize_attempt` (`workers/export_control.py`) finish a lost or transiently failed
+  export attempt and requeue its request while `exit_confirmed_at` is empty. Exit proof
+  belongs to the guardian, which has no database credentials: it ends the render session
+  when its coordinator dies and removes the attempt directory
+  (`docs/contracts/report-export.md`, "Coordinator-loss cleanup"). An export attempt
+  holds no slot and no reservation, so nothing stays counted while its exit is unproven;
+  the claim token refuses the lapsed owner's attachment; and a worker runs one attempt at
+  a time. The empty `exit_confirmed_at` records what was not proven, and
+  `make stuck-states` does not list it.
+- **A response child abandons its own unsealed reservation.** When a scalar attempt fails
+  before its publication commits, `workers/response_child.py` abandons its storage
+  reservation in its `finally` block, before the supervisor releases the attempt.
+  `release_scientific_reserve` takes the locks `store_scientific_chunk` holds, so it
+  cannot interleave with a chunk write, and any later write finds the reservation
+  inactive and is refused. A reservation with an unsettled chunk install is left active
+  for `reconcile_scalar_reservations`, which abandons it only after the attempt's release
+  is older than its cutoff. A child that dies before its `finally` runs leaves the
+  reservation to that sweep, which is the order rule 5 gives.
+- **Clocks.** `core/clock.py` names one function per use. `database_clock()` is
+  `statement_timestamp()` in SQL: lease and deadline predicates and the columns a
+  declared move sets (`RESPONSE_JOB`'s finish and cancel stamps). `database_now(db)`
+  reads `clock_timestamp()` after the writer's locks, or the writer's SQL calls it, for a
+  stamp that must not predate them: claims, heartbeats, finish and release of response, export and ingestion
+  attempts. `transaction_now(db)` is `now()`, one instant for every check and stamp in a
+  transaction (delegated credential issue and revocation). `utc_now()` is the application
+  clock and is never compared with a deadline. A response, materialization or preview
+  supervisor reads the database clock once after its claim, counts the remaining wall
+  time from it as a `monotonic()` deadline, and hands its child that deadline as a
+  `CLOCK_MONOTONIC` instant (`docs/contracts/scientific-response-jobs.md`, "Remaining
+  wall time on the database clock"). The export supervisor measures it once after the
+  manifest load and keeps it as the monotonic deadline of its guardian, render monitor
+  and reader (`docs/contracts/report-export.md`, "Clock of leases, deadlines and
+  heartbeats"). Materialization, preview and storage-reservation stamps still come from
+  the application clock (#1907); no deadline reads them.
