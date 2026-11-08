@@ -101,3 +101,18 @@ A new timestamp column with a database default is `TIMESTAMP(timezone=True)` wit
 `server_default=sa.text("CURRENT_TIMESTAMP")` in its Alembic revision. Existing columns
 that use `now()` keep it, because merged revisions are frozen
 ([migration policy](../pre-v0-1-migration-policy.md)).
+
+## Clock reads (2026-11-08)
+
+Every clock read in `backend/app` goes through `app/core/clock.py`, which names one
+function per instant (ADR-0010, "Release exceptions and clocks"): `utc_now()` is the
+application clock; `statement_time()`, `clock_time()` and `transaction_time()` are SQL
+`statement_timestamp()`, `clock_timestamp()` and `now()`; `database_now(db)` and
+`transaction_now(db)` read the last two as values. A time compared with a database stamp
+or a deadline, whether in a SQL predicate, a CHECK, Python or a later reader, comes from a
+database clock, read after the writer's locks when it is a stamp. `utc_now()` stamps only
+what nothing compares, and the expiry inside a signed link. `backend/ruff-clock.toml`, run
+by `make ci-backend-docstyle`, refuses `datetime.now`, `utcnow`, `today`, `date.today` and
+SQLAlchemy's `func.now`, `current_timestamp`, `localtimestamp`, `statement_timestamp`,
+`clock_timestamp` and `transaction_timestamp` anywhere else in `backend/app`. SQL written
+as text is outside the lint, and reads only the database clock.
