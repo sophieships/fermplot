@@ -304,3 +304,13 @@ Decided 2026-11-07 for #1820. A committed action is `reversed` exactly when it n
 reverser. A deferred constraint trigger refuses, at commit, a `reversed` action with no
 `reversed_by_action_id`, so a remap reversal may still mark its action `reversed` before
 the reprocess and record the reverser after it, within one transaction.
+
+## Orphaned action state amendment (2026-11-07)
+
+Decided 2026-11-07 for #1840. An orphan keeps its `applied` status. "Replay on reprocess"
+replays every non-reversed action, so a later reprocess whose file holds the target again
+replays the orphan and puts the correction back on its row; a terminal status would drop
+that correction for good. The curation history reports each action's `replay_outcome`,
+read from its latest `curation_replayed` or `curation_orphaned` audit event: `replayed`,
+`orphaned`, or null when no reprocess has replayed it. The history shows an orphan as
+applied and orphaned.
