@@ -33,7 +33,7 @@ from tests.factories.users import (
     outlive_family,
 )
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.core, pytest.mark.integration]
 
 RUNS = "/api/runs"
 EXPIRED_ACCESS = (401, "Invalid session token")
