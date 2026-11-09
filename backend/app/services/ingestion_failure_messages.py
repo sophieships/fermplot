@@ -2,8 +2,8 @@
 
 Everything a client is shown about a failed ingestion is built here. Exception
 text is not: it carries server paths, SQL statements and bound parameters, and it
-reaches clients through both `GET /ingestions/{job_id}` and the `upload_metadata`
-that `GET /data/{file_id}` returns whole.
+reaches clients through both `GET /ingestions/{job_id}` and the warning a duplicate
+upload of a failed file returns.
 """
 
 from __future__ import annotations

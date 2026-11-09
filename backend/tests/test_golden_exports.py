@@ -1,6 +1,6 @@
-"""Run export bundle members and upload series data match committed golden files.
+"""Run export bundle members match committed golden files.
 
-Both outputs come from the value-fidelity ``timestamped.csv`` corpus ingested through
+The bundle comes from the value-fidelity ``timestamped.csv`` corpus ingested through
 the upload endpoint. Before comparison, values that differ between two databases built
 from the same migrations are replaced, each by an ordinal of first appearance so that
 repeated references stay visibly equal:
@@ -18,7 +18,6 @@ wall-clock times.
 from __future__ import annotations
 
 import io
-import json
 import re
 import zipfile
 from pathlib import Path
@@ -82,13 +81,3 @@ def test_run_export_bundle_members_match_the_golden_files(
     normalize = _Ordinals()
     for member in sorted(archive.namelist()):
         golden(GOLDEN_DIR / "run-export" / member, normalize(archive.read(member).decode()), TARGET)
-
-
-def test_upload_series_data_matches_the_golden_file(
-    requires_postgres, client, monkeypatch, golden
-):
-    accepted = ingest_file(client, CORPUS, setenv=monkeypatch.setenv)
-
-    payload = _get(client, f"/api/data/{accepted['file_id']}").json()
-    document = json.dumps(payload, sort_keys=True, indent=2, ensure_ascii=False) + "\n"
-    golden(GOLDEN_DIR / "series-data.json", _Ordinals()(document), TARGET)

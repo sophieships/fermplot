@@ -8,29 +8,14 @@ import pytest
 from fastapi import HTTPException
 from pydantic import ValidationError
 
-from app.api.endpoints.data import get_file_data, get_normalized_data
+from app.api.endpoints.data import get_normalized_data
 from app.schemas.bioprocess import (
-    BioprocessDataResponse,
     FileUploadResponse,
     NormalizedMeasurementPoint,
-    TimeSeriesData,
 )
 from tests.db_doubles import FakeQuery
 
 NON_FINITE = [float("inf"), float("-inf"), float("nan")]
-
-
-def curated_row(time_hours, value_numeric):
-    """Build a curated glucose measurement row with its metric type."""
-    return (
-        SimpleNamespace(
-            quality="good",
-            time_hours=time_hours,
-            value_numeric=value_numeric,
-            measurement_metadata={},
-        ),
-        SimpleNamespace(code="glucose", name="Glucose"),
-    )
 
 
 def normalized_row(time_hours, value_numeric):
@@ -66,46 +51,6 @@ def normalized_db(rows):
     db = MagicMock()
     db.query.side_effect = [FakeQuery([SimpleNamespace(id="run-1")]), FakeQuery(rows)]
     return db
-
-
-def test_get_file_data_filters_by_quality(http_request, principal_factory):
-    file_record = SimpleNamespace(
-        id="file-1",
-        filename="example.csv",
-        upload_metadata={},
-    )
-    rows = [
-        (
-            SimpleNamespace(
-                quality=quality,
-                time_hours=time,
-                value_numeric=value,
-                measurement_metadata={
-                    "variable_name": "legacy_glucose",
-                    "variable_display_name": "Glucose",
-                    "unit_symbol": "g/L",
-                },
-            ),
-            SimpleNamespace(code="glucose", name="Glucose"),
-        )
-        for quality, time, value in (("good", 0.0, 1.0), ("bad", 1.0, 9.0), ("good", 2.0, 3.0))
-    ]
-
-    db = MagicMock()
-    db.query.side_effect = [FakeQuery([file_record]), FakeQuery(rows)]
-
-    result = get_file_data(
-        request=http_request(path="/api/data/file-1?quality=good"),
-        file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
-        quality="good",
-        actor=principal_factory("viewer"),
-        db=db,
-    )
-
-    assert result.unified_time == [0.0, 2.0]
-    assert len(result.variables) == 1
-    assert result.variables[0].times == [0.0, 2.0]
-    assert result.variables[0].values == [1.0, 3.0]
 
 
 @pytest.mark.parametrize(
@@ -219,31 +164,6 @@ def test_get_normalized_data_rejects_invalid_quality_filter(http_request, princi
     assert exc.value.status_code == 422
 
 
-def test_get_file_data_treats_stored_nan_as_no_reading(http_request, principal_factory):
-    file_record = SimpleNamespace(filename="example.csv", upload_metadata={})
-    rows = [
-        curated_row(0.0, 1.0),
-        curated_row(1.0, float("nan")),
-        curated_row(float("nan"), 4.0),
-        curated_row(2.0, 3.0),
-    ]
-    db = MagicMock()
-    db.query.side_effect = [FakeQuery([file_record]), FakeQuery(rows)]
-
-    result = get_file_data(
-        request=http_request(path="/api/data/file-1"),
-        file_id="7a1c0d4e-2b3f-4c5d-8e6f-901a2b3c4d5e",
-        quality=None,
-        actor=principal_factory("viewer"),
-        db=db,
-    )
-
-    assert result.unified_time == [0.0, 2.0]
-    assert [(v.variable_name, v.times, v.values) for v in result.variables] == [
-        ("glucose", [0.0, 2.0], [1.0, 3.0])
-    ]
-
-
 def test_get_normalized_data_returns_stored_nan_value_as_null(http_request, principal_factory):
     db = normalized_db(
         [
@@ -290,17 +210,6 @@ def test_upload_response_rejects_non_finite_time_range(bad):
         )
 
 
-@pytest.mark.parametrize("field", ["times", "values"])
-@pytest.mark.parametrize("bad", NON_FINITE)
-def test_time_series_rejects_non_finite_point(field, bad):
-    points = {"times": [0.0, 1.0], "values": [0.5, 0.6]}
-    points[field] = [0.0, bad]
-    with pytest.raises(ValidationError, match="finite"):
-        TimeSeriesData(
-            variable_name="glucose", variable_display_name="Glucose", unit="g/L", **points
-        )
-
-
 @pytest.mark.parametrize("field", ["time_hours", "value_numeric"])
 @pytest.mark.parametrize("bad", NON_FINITE)
 def test_normalized_point_rejects_non_finite_number(field, bad):
@@ -316,16 +225,4 @@ def test_normalized_point_rejects_non_finite_number(field, bad):
             variable_display_name="Glucose",
             unit_resolution="resolved",
             **numbers,
-        )
-
-
-@pytest.mark.parametrize("bad", NON_FINITE)
-def test_bioprocess_response_rejects_non_finite_unified_time(bad):
-    with pytest.raises(ValidationError, match="finite"):
-        BioprocessDataResponse(
-            file_id="file-1",
-            filename="example.csv",
-            unified_time=[0.0, bad],
-            variables=[],
-            metadata={},
         )

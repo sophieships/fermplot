@@ -73,16 +73,6 @@ class FileUploadAcceptedResponse(BaseModel):
     interpretation: SourceInterpretationResponse
 
 
-class TimeSeriesData(BaseModel):
-    """Time series data for a single variable."""
-
-    variable_name: str
-    variable_display_name: str
-    unit: Optional[str]
-    times: list[FiniteFloat]
-    values: list[Optional[FiniteFloat]]
-
-
 class ValidationFlagResponse(BaseModel):
     """Structured validation flag returned by normalized-data endpoints."""
 
@@ -129,13 +119,3 @@ class NormalizedMeasurementsResponse(BaseModel):
     run_id: str
     total: int
     measurements: list[NormalizedMeasurementPoint]
-
-
-class BioprocessDataResponse(BaseModel):
-    """Response containing unified time grid and series data."""
-
-    file_id: str
-    filename: str
-    unified_time: list[FiniteFloat]
-    variables: list[TimeSeriesData]
-    metadata: dict[str, Any]

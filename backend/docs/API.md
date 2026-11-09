@@ -194,11 +194,10 @@ same run is a duplicate (`is_duplicate: true`); the same ZIP with different opti
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
 `null` when it fits both or neither. The upload form uses it to preselect the kind.
 
-`GET /api/data/{file_id}` returns the file's variables as sparse `times`/`values` arrays
-plus a `unified_time` array; it has no frontend client. `GET /api/data/normalized` lists
-one run's normalized measurements with quality, validation flags and metric-version
-lineage, narrowed by `quality`, `measurement_type_id` and the inclusive `start_hours` and
-`end_hours` when given; the Quality tab reads one metric's rows from it.
+`GET /api/data/normalized` lists one run's normalized measurements with quality, validation
+flags and metric-version lineage, narrowed by `quality`, `measurement_type_id` and the
+inclusive `start_hours` and `end_hours` when given; the Quality tab reads one metric's rows
+from it.
 
 ### Ingestion
 
@@ -569,6 +568,6 @@ downloads, limits and contained rendering.
 ```bash
 curl -X POST http://localhost:8100/api/upload -H "X-API-Key: <key>" \
   -F "file=@backend/sample-data/synthetic_data_01.csv"
-export FILE_ID=<file_id from the response>
-curl -H "X-API-Key: <key>" "http://localhost:8100/api/data/$FILE_ID"
+export RUN_ID=<run_id from the response>
+curl -H "X-API-Key: <key>" "http://localhost:8100/api/runs/$RUN_ID/data?series_representation=acquisition-v1"
 ```

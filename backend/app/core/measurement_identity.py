@@ -16,7 +16,6 @@ class MeasurementMetricIdentity:
     variable_name: str | None
     variable_display_name: str | None
     unit: str | None
-    used_metadata_fallback: bool
 
 
 def split_measurement_type_row(row):
@@ -41,7 +40,6 @@ def measurement_metric_identity(row) -> MeasurementMetricIdentity:
             variable_name=None,
             variable_display_name=None,
             unit=None,
-            used_metadata_fallback=False,
         )
 
     display_name = (
@@ -53,7 +51,6 @@ def measurement_metric_identity(row) -> MeasurementMetricIdentity:
         variable_name=variable_name,
         variable_display_name=display_name,
         unit=metadata.get("unit_symbol"),
-        used_metadata_fallback=not metric_code,
     )
 
 

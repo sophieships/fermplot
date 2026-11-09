@@ -163,7 +163,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/curation/metric-mappings/{mapping_id}/remap",
         "GET /api/data-sources/{data_source_id}/metric-mappings",
         "GET /api/data/normalized",
-        "GET /api/data/{file_id}",
         "GET /api/docs/schema",
         "GET /api/docs/schema/tables",
         "GET /api/experiments/facets",

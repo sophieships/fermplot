@@ -1584,8 +1584,8 @@ class IngestionWorker:
         `restore_demoted_ingestion_artifacts` and `_publish_terminal_result`.
 
         The cause written here comes from the failure code, never from the
-        exception: `GET /data/{file_id}` returns `upload_metadata` whole, and
-        exception text carries server paths, SQL and bound parameters (#650).
+        exception: a duplicate upload of a failed file returns it as a warning,
+        and exception text carries server paths, SQL and bound parameters (#650).
         """
         get = getattr(self._db, "get", None)
         if not callable(get):

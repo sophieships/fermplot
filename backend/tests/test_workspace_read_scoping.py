@@ -291,7 +291,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             ),
             "/api/runs/{run}/events": ("total", 1),
             "/api/runs/{run}/phases": ("total", 1),
-            "/api/data/{file}": ("variables", 1),
             "/api/data/normalized?run_id={run}": ("total", 1),
             "/api/runs/{run}/ingestions": ("jobs", 1),
             "/api/ingestions": ("jobs", 1),
@@ -347,7 +346,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         scoped_run_data = client.get(
             f"/api/runs/{ids['sandbox_run']}/data?series_representation=acquisition-v1"
         ).json()
-        scoped_file_data = client.get(f"/api/data/{ids['sandbox_file']}").json()
         scoped_comparison = client.post(
             "/api/runs/compare",
             json={"series_representation": "acquisition-v1", "run_ids": [ids["sandbox_run"]]},
@@ -356,14 +354,12 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert scoped_run_data["variables"] == []
         assert scoped_run_data["eligibility_exclusions"][0]["run_id"] == ids["sandbox_run"]
         assert scoped_run_data["eligibility_exclusions"][0]["count"] == 1
-        assert scoped_file_data["variables"][0]["values"] == [1.5]
         assert scoped_comparison.status_code == 200
         assert scoped_comparison.json()["series"] == []
         assert scoped_comparison.json()["eligibility_exclusions"][0]["count"] == 1
         assert scoped_derived["metrics"][0]["stale"] is False
 
         hidden_requests = {
-            f"/api/data/{ids['company_file']}",
             f"/api/data/normalized?run_id={ids['company_run']}",
             f"/api/runs/{ids['company_run']}/ingestions",
             f"/api/ingestions/{ids['company_job']}",
@@ -392,10 +388,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
 
         unknown_id = uuid4()
         hidden_unknown_pairs = [
-            (
-                f"/api/data/{ids['company_file']}",
-                f"/api/data/{unknown_id}",
-            ),
             (
                 f"/api/ingestions/{ids['company_job']}",
                 f"/api/ingestions/{unknown_id}",
@@ -464,7 +456,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         assert quarantine_run.status_code == 404
 
         quarantine_requests = {
-            f"/api/data/{ids['quarantine_file']}",
             f"/api/data/normalized?run_id={ids['quarantine_run']}",
             f"/api/runs/{ids['quarantine_run']}/ingestions",
             f"/api/ingestions/{ids['quarantine_job']}",
@@ -499,7 +490,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
         ("GET", "/api/ingestions/abc"),
         ("POST", "/api/ingestions/abc/retry"),
         ("POST", "/api/ingestions/abc/reprocess"),
-        ("GET", "/api/data/abc"),
         ("GET", "/api/data/normalized?run_id=abc"),
     ],
 )
