@@ -1,10 +1,12 @@
 """Delegated credential identities, resource scope and usage records for workspace authority."""
 
+import uuid
+from datetime import datetime
+
 from enum import StrEnum
 
 from sqlalchemy import (
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -13,6 +15,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 from app.models.core import vocabulary_check
@@ -113,30 +116,32 @@ class DelegatedCredential(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    user_id = Column(
+    user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    name = Column(String(120), nullable=False)
-    secret_hash = Column(String(64), nullable=False, unique=True)
-    fingerprint = Column(String(16), nullable=False)
-    role_ceiling = Column(String(50), nullable=False)
-    resource_mode = Column(String(16), nullable=False)
-    issued_at = Column(
+    name: Mapped[str] = mapped_column(String(120), nullable=False)
+    secret_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    fingerprint: Mapped[str] = mapped_column(String(16), nullable=False)
+    role_ceiling: Mapped[str] = mapped_column(String(50), nullable=False)
+    resource_mode: Mapped[str] = mapped_column(String(16), nullable=False)
+    issued_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    revoked_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    revoked_reason = Column(String(40), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class DelegatedCredentialScope(Base):
@@ -155,12 +160,12 @@ class DelegatedCredentialScope(Base):
         ),
     )
 
-    credential_id = Column(
+    credential_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("delegated_credentials.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    scope = Column(String(32), primary_key=True)
+    scope: Mapped[str] = mapped_column(String(32), primary_key=True)
 
 
 class DelegatedCredentialRun(Base):
@@ -192,9 +197,9 @@ class DelegatedCredentialRun(Base):
         Index("idx_delegated_credential_runs_run", "run_id"),
     )
 
-    credential_id = Column(UUID(as_uuid=True), primary_key=True)
-    run_id = Column(UUID(as_uuid=True), primary_key=True)
-    workspace_id = Column(UUID(as_uuid=True), nullable=False)
+    credential_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
 
 
 class DelegatedCredentialUsage(Base):
@@ -212,9 +217,9 @@ class DelegatedCredentialUsage(Base):
 
     __tablename__ = "delegated_credential_usage"
 
-    credential_id = Column(
+    credential_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("delegated_credentials.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    last_used_at = Column(TIMESTAMP(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)

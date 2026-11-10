@@ -1,9 +1,12 @@
 """Retained storage accounting, upload destinations and immutable scientific input evidence."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -15,6 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.models.base import Base
@@ -42,12 +46,16 @@ class RetainedStorageCapacity(Base):
             "measurement_digest ~ '^[0-9a-f]{64}$'", name="chk_retained_capacity_measurement"
         ),
     )
-    id = Column(SmallInteger, primary_key=True, autoincrement=False)
-    volume_device = Column(BigInteger, nullable=False)
-    minimum_free_bytes = Column(BigInteger, nullable=False)
-    reserved_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
-    measurement_digest = Column(String(64), nullable=False)
-    configured_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    volume_device: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    minimum_free_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reserved_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    measurement_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    configured_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class ScientificStorageBudget(Base):
@@ -73,14 +81,20 @@ class ScientificStorageBudget(Base):
             "measurement_digest ~ '^[0-9a-f]{64}$'", name="chk_scientific_budget_measurement"
         ),
     )
-    workspace_id = Column(
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), primary_key=True
     )
-    retained_limit_bytes = Column(BigInteger, nullable=False)
-    accounted_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
-    reserved_bytes = Column(BigInteger, nullable=False, server_default=text("0"))
-    measurement_digest = Column(String(64), nullable=False)
-    configured_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+    retained_limit_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    accounted_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    reserved_bytes: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    measurement_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    configured_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class ScientificStorageReservation(Base):
@@ -121,18 +135,22 @@ class ScientificStorageReservation(Base):
             name="chk_scientific_reservation_state",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    request_id = Column(UUID(as_uuid=True), nullable=False)
-    attempt_id = Column(UUID(as_uuid=True), nullable=False)
-    purpose = Column(String(10), nullable=False)
-    byte_ceiling = Column(BigInteger, nullable=False)
-    remaining_bytes = Column(BigInteger, nullable=False)
-    state = Column(String(10), nullable=False, server_default=text("'active'"))
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    attempt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    purpose: Mapped[str] = mapped_column(String(10), nullable=False)
+    byte_ceiling: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    remaining_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class IngestionUploadDestination(Base):
@@ -225,29 +243,31 @@ class IngestionUploadDestination(Base):
         ),
     )
 
-    id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
     )
-    workspace_id = Column(
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    job_id = Column(UUID(as_uuid=True), nullable=False)
-    data_source_id = Column(UUID(as_uuid=True), nullable=False)
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    unit_id = Column(UUID(as_uuid=True), nullable=False)
-    receipt_id = Column(UUID(as_uuid=True), nullable=False)
-    expected_record_revision = Column(BigInteger, nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    created_at = Column(
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    unit_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    expected_record_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -285,16 +305,20 @@ class ScientificBlob(Base):
             ondelete="RESTRICT",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    sha256 = Column(String(64), nullable=False)
-    byte_length = Column(BigInteger, nullable=False)
-    storage_key = Column(String(512), nullable=False)
-    format_version = Column(SmallInteger, nullable=False)
-    creating_reservation_id = Column(UUID(as_uuid=True), nullable=False)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    byte_length: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    storage_key: Mapped[str] = mapped_column(String(512), nullable=False)
+    format_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    creating_reservation_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class ScientificInputManifest(Base):
@@ -346,23 +370,27 @@ class ScientificInputManifest(Base):
             ondelete="RESTRICT",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    acquisition_id = Column(UUID(as_uuid=True), nullable=True)
-    schema_version = Column(SmallInteger, nullable=False)
-    root_sha256 = Column(String(64), nullable=False)
-    context = Column(JSONB, nullable=False)
-    publishing_transaction_id = Column(
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    schema_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    root_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    context: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    publishing_transaction_id: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("txid_current()")
     )
-    observed_count = Column(BigInteger, nullable=False)
-    chunk_count = Column(Integer, nullable=False)
-    chunk_bytes = Column(BigInteger, nullable=False)
-    source_count = Column(Integer, nullable=False)
-    created_at = Column(TIMESTAMP(timezone=True), nullable=False, server_default=text("now()"))
+    observed_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    chunk_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    chunk_bytes: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    source_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=False, server_default=text("now()")
+    )
 
 
 class ScientificManifestChunk(Base):
@@ -398,15 +426,15 @@ class ScientificManifestChunk(Base):
             ondelete="RESTRICT",
         ),
     )
-    manifest_id = Column(UUID(as_uuid=True), primary_key=True)
-    workspace_id = Column(
+    manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    ordinal = Column(Integer, primary_key=True)
-    blob_id = Column(UUID(as_uuid=True), nullable=False)
-    record_count = Column(BigInteger, nullable=False)
-    kind = Column(String(12), nullable=False)
-    byte_length = Column(BigInteger, nullable=False)
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    blob_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    record_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    byte_length: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class ScientificManifestSource(Base):
@@ -459,15 +487,15 @@ class ScientificManifestSource(Base):
             ondelete="RESTRICT",
         ),
     )
-    manifest_id = Column(UUID(as_uuid=True), primary_key=True)
-    workspace_id = Column(
+    manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    data_source_id = Column(UUID(as_uuid=True), primary_key=True)
-    uploaded_file_id = Column(UUID(as_uuid=True), nullable=False)
-    original_storage_key = Column(Text, nullable=False)
-    storage_key = Column(Text, primary_key=True)
-    role = Column(String(20), nullable=False)
-    sha256 = Column(String(64), nullable=False)
-    byte_length = Column(BigInteger, nullable=False)
-    provenance_chunk_ordinal = Column(Integer, nullable=False)
+    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    uploaded_file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    original_storage_key: Mapped[str] = mapped_column(Text, nullable=False)
+    storage_key: Mapped[str] = mapped_column(Text, primary_key=True)
+    role: Mapped[str] = mapped_column(String(20), nullable=False)
+    sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    byte_length: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    provenance_chunk_ordinal: Mapped[int] = mapped_column(Integer, nullable=False)

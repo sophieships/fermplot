@@ -1,10 +1,13 @@
 """Immutable report publications with their pinned artifact evidence and citations."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -15,6 +18,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 from app.models.artifacts import ArtifactKind
@@ -126,40 +130,44 @@ class ReportPublication(Base):
         Index("idx_report_publications_workspace", "workspace_id", "published_at", "id"),
         Index("idx_report_publications_board", "board_id", "published_at"),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    board_id = Column(UUID(as_uuid=True), nullable=False)
-    board_revision = Column(BigInteger, nullable=False)
-    edition_number = Column(Integer, nullable=False)
-    title = Column(String(200), nullable=False)
-    mode = Column(String(10), nullable=False)
-    item_count = Column(Integer, nullable=False)
-    chart_panel_count = Column(Integer, nullable=False)
-    retained_point_count = Column(BigInteger, nullable=False)
-    catalogue_epoch = Column(BigInteger, nullable=False)
-    manifest = Column(JSONB, nullable=False)
-    manifest_bytes = Column(Integer, nullable=False)
-    manifest_hash = Column(String(64), nullable=False)
-    renderer_profile = Column(String(32), nullable=False)
-    acknowledged_narrative = Column(Boolean, nullable=False)
-    acknowledged_sources = Column(Boolean, nullable=False)
-    acknowledged_warnings = Column(Boolean, nullable=False)
-    acknowledged_pins = Column(Boolean, nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    receipt_id = Column(UUID(as_uuid=True), nullable=False)
-    published_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    publishing_transaction_id = Column(
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    board_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    edition_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    mode: Mapped[str] = mapped_column(String(10), nullable=False)
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    chart_panel_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    retained_point_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    manifest: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    manifest_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    manifest_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    renderer_profile: Mapped[str] = mapped_column(String(32), nullable=False)
+    acknowledged_narrative: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    acknowledged_sources: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    acknowledged_warnings: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    acknowledged_pins: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    published_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    publishing_transaction_id: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("txid_current()")
     )
-    created_at = Column(
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -246,25 +254,25 @@ class ReportPublicationItem(Base):
             ondelete="RESTRICT",
         ),
     )
-    publication_id = Column(UUID(as_uuid=True), primary_key=True)
-    ordinal = Column(Integer, primary_key=True)
-    workspace_id = Column(
+    publication_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    item_key = Column(String(64), nullable=False)
-    artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    version_id = Column(UUID(as_uuid=True), nullable=False)
-    materialization_id = Column(UUID(as_uuid=True), nullable=False)
-    input_manifest_id = Column(UUID(as_uuid=True), nullable=False)
-    kind = Column(String(24), nullable=False)
-    definition_hash = Column(String(64), nullable=False)
-    payload_hash = Column(String(64), nullable=False)
-    presentation_hash = Column(String(64), nullable=False)
-    input_vector_hash = Column(String(64), nullable=False)
-    payload_bytes = Column(Integer, nullable=False)
-    retained_point_count = Column(BigInteger, nullable=False)
-    caption = Column(String(500), nullable=True)
-    layout = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    item_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    materialization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    input_manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    definition_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    presentation_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_vector_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    payload_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    retained_point_count: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    caption: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    layout: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
 
 
 class ReportPublicationCitation(Base):
@@ -323,15 +331,15 @@ class ReportPublicationCitation(Base):
             ondelete="RESTRICT",
         ),
     )
-    publication_id = Column(UUID(as_uuid=True), primary_key=True)
-    narrative_item_key = Column(String(64), primary_key=True)
-    ordinal = Column(SmallInteger, primary_key=True)
-    workspace_id = Column(
+    publication_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    narrative_item_key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(SmallInteger, primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    evidence_item_key = Column(String(64), nullable=False)
-    cited_artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_version_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_materialization_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_payload_hash = Column(String(64), nullable=False)
-    label = Column(String(120), nullable=True)
+    evidence_item_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    cited_artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_materialization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    label: Mapped[str | None] = mapped_column(String(120), nullable=True)

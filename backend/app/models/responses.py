@@ -1,12 +1,16 @@
 """Response definitions, prepared results and fenced scientific execution control models."""
 
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
 from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -23,6 +27,7 @@ from sqlalchemy.dialects.postgresql import (
     UUID,
 )
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES
 from app.core.response_job_status import (
@@ -92,16 +97,18 @@ class PilotCatalogueRegistration(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    plan = Column(JSONB, nullable=False)
-    plan_digest = Column(String(64), nullable=False)
-    catalogue_digest = Column(String(64), nullable=False)
-    catalogue_epoch = Column(BigInteger, nullable=False)
-    reviewer = Column(String(255), nullable=False)
-    reviewed_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    operator_actor = Column(String(255), nullable=False)
-    audit_log_id = Column(BigInteger, nullable=False)
-    registered_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    plan: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    catalogue_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    reviewer: Mapped[str] = mapped_column(String(255), nullable=False)
+    reviewed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    operator_actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    audit_log_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    registered_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -128,14 +135,16 @@ class ActivePilotCataloguePlan(Base):
         ),
     )
 
-    id = Column(SmallInteger, primary_key=True, autoincrement=False)
-    registration_id = Column(
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    registration_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("pilot_catalogue_registrations.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    control_revision = Column(BigInteger, nullable=False, server_default=text("0"))
-    changed_at = Column(
+    control_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    changed_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -221,23 +230,25 @@ class ExperimentResponseDefinition(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    label = Column(String(120), nullable=False)
-    position = Column(Integer, nullable=False)
-    objective = Column(String(20), nullable=False)
-    target_value = Column(Numeric, nullable=True)
-    range_low = Column(Numeric, nullable=True)
-    range_high = Column(Numeric, nullable=True)
-    is_primary = Column(Boolean, nullable=False, server_default=text("false"))
-    retired_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    label: Mapped[str] = mapped_column(String(120), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    objective: Mapped[str] = mapped_column(String(20), nullable=False)
+    target_value: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
+    range_low: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
+    range_high: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
+    is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    retired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -315,27 +326,31 @@ class ExperimentResponseSpecVersion(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    response_id = Column(UUID(as_uuid=True), nullable=False)
-    version = Column(Integer, nullable=False)
-    spec = Column(JSONB, nullable=False)
-    spec_digest = Column(String(64), nullable=False)
-    method = Column(String(30), nullable=False)
-    metric_id = Column(
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    method: Mapped[str] = mapped_column(String(30), nullable=False)
+    metric_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    output_unit_id = Column(
+    output_unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"), nullable=True
     )
-    output_dimensionless = Column(Boolean, nullable=False, server_default=text("false"))
-    change_id = Column(UUID(as_uuid=True), nullable=False)
-    created_at = Column(
+    output_dimensionless: Mapped[bool] = mapped_column(
+        Boolean, nullable=False, server_default=text("false")
+    )
+    change_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -350,10 +365,10 @@ class ScientificWorkspaceControl(Base):
 
     __tablename__ = "scientific_workspace_control"
 
-    workspace_id = Column(
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), primary_key=True
     )
-    created_at = Column(
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -390,17 +405,19 @@ class ScientificPreparationAdmission(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    token = Column(UUID(as_uuid=True), nullable=False)
-    admitted_at = Column(
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    admitted_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ScientificPreviewAttempt(Base):
@@ -548,51 +565,59 @@ class ScientificPreviewAttempt(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    admission_id = Column(UUID(as_uuid=True), nullable=False)
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    admission_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    token = Column(UUID(as_uuid=True), nullable=False)
-    request = Column(JSONB, nullable=False)
-    request_digest = Column(String(64), nullable=False)
-    spec_digest = Column(String(64), nullable=False)
-    plan_registration_id = Column(
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    spec_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_registration_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("pilot_catalogue_registrations.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    created_at = Column(
+    deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    service_instance_id = Column(UUID(as_uuid=True), nullable=True)
-    host_boot_id = Column(UUID(as_uuid=True), nullable=True)
-    pid_namespace_inode = Column(BigInteger, nullable=True)
-    supervisor_pid = Column(Integer, nullable=True)
-    supervisor_start_ticks = Column(BigInteger, nullable=True)
-    child_pid = Column(Integer, nullable=True)
-    child_start_ticks = Column(BigInteger, nullable=True)
-    backend_pid = Column(Integer, nullable=True)
-    backend_start = Column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name = Column(String(64), nullable=True)
-    cancel_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason = Column(String(40), nullable=True)
-    payload = Column(JSONB(none_as_null=True), nullable=True)
-    payload_bytes = Column(Integer, nullable=True)
-    exit_confirmed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    released_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    service_instance_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    host_boot_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    pid_namespace_inode: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    supervisor_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    supervisor_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    payload: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    payload_bytes: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ResponseJobBatch(Base):
@@ -652,21 +677,27 @@ class ResponseJobBatch(Base):
         Index("idx_response_job_batches_experiment_created", "experiment_id", "created_at"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    receipt_id = Column(UUID(as_uuid=True), nullable=False)
-    run_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=False)
-    spec_version_ids = Column(ARRAY(UUID(as_uuid=True)), nullable=False)
-    job_count = Column(Integer, nullable=False)
-    admission_kind = Column(String(12), nullable=False, server_default=text("'recompute'"))
-    expected_record_revision = Column(BigInteger, nullable=False)
-    expected_context_revision = Column(BigInteger, nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    created_at = Column(
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_ids: Mapped[list[uuid.UUID]] = mapped_column(ARRAY(UUID(as_uuid=True)), nullable=False)
+    spec_version_ids: Mapped[list[uuid.UUID]] = mapped_column(
+        ARRAY(UUID(as_uuid=True)), nullable=False
+    )
+    job_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    admission_kind: Mapped[str] = mapped_column(
+        String(12), nullable=False, server_default=text("'recompute'")
+    )
+    expected_record_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    expected_context_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -829,47 +860,57 @@ class ResponseJob(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    batch_id = Column(UUID(as_uuid=True), nullable=False)
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    response_id = Column(UUID(as_uuid=True), nullable=False)
-    spec_version_id = Column(UUID(as_uuid=True), nullable=False)
-    request_hash = Column(String(64), nullable=False)
-    resolver_implementation_digest = Column(String(64), nullable=True)
-    run_data_revision = Column(BigInteger, nullable=True)
-    catalogue_epoch = Column(BigInteger, nullable=True)
-    dependency_digest = Column(String(64), nullable=True)
-    admission_order = Column(
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    batch_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    spec_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    request_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    resolver_implementation_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    run_data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    dependency_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    admission_order: Mapped[int] = mapped_column(
         BigInteger, nullable=False,
         server_default=text("nextval('response_job_admission_order_seq'::regclass)"),
     )
-    method = Column(String(30), nullable=False)
-    implementation_digest = Column(String(64), nullable=False)
-    plan_registration_id = Column(UUID(as_uuid=True), nullable=False)
-    plan_digest = Column(String(64), nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    state = Column(String(12), nullable=False, server_default=ResponseJobState.QUEUED.value)
-    failure_code = Column(String(40), nullable=True)
-    failure_detail = Column(JSONB, nullable=True)
-    attempt_count = Column(Integer, nullable=False, server_default=text("0"))
-    analysis_run_id = Column(UUID(as_uuid=True), nullable=True)
-    analysis_result_id = Column(UUID(as_uuid=True), nullable=True)
-    control_revision = Column(BigInteger, nullable=False, server_default=text("0"))
-    cancel_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(
+    method: Mapped[str] = mapped_column(String(30), nullable=False)
+    implementation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    plan_registration_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    state: Mapped[str] = mapped_column(
+        String(12), nullable=False, server_default=ResponseJobState.QUEUED.value
+    )
+    failure_code: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    failure_detail: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    analysis_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    control_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("0")
+    )
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ResponseJobAttempt(Base):
@@ -961,33 +1002,39 @@ class ResponseJobAttempt(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    job_id = Column(UUID(as_uuid=True), nullable=False)
-    attempt_number = Column(Integer, nullable=False)
-    token = Column(UUID(as_uuid=True), nullable=False)
-    service_instance_id = Column(UUID(as_uuid=True), nullable=False)
-    host_boot_id = Column(UUID(as_uuid=True), nullable=False)
-    pid_namespace_inode = Column(BigInteger, nullable=False)
-    supervisor_pid = Column(Integer, nullable=False)
-    supervisor_start_ticks = Column(BigInteger, nullable=False)
-    child_pid = Column(Integer, nullable=True)
-    child_start_ticks = Column(BigInteger, nullable=True)
-    claimed_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    sql_deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    wall_deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    cancel_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    backend_pid = Column(Integer, nullable=True)
-    backend_start = Column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name = Column(String(64), nullable=True)
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason = Column(String(40), nullable=True)
-    exit_confirmed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    released_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    service_instance_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    host_boot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    pid_namespace_inode: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    supervisor_pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    supervisor_start_ticks: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    claimed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    sql_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    wall_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    lease_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ExperimentResponseResult(Base):
@@ -1087,26 +1134,28 @@ class ExperimentResponseResult(Base):
         Index("idx_experiment_response_results_experiment", "experiment_id", "response_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    experiment_id = Column(UUID(as_uuid=True), nullable=False)
-    response_id = Column(UUID(as_uuid=True), nullable=False)
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    spec_version_id = Column(UUID(as_uuid=True), nullable=False)
-    spec_version = Column(Integer, nullable=False)
-    analysis_run_id = Column(UUID(as_uuid=True), nullable=False)
-    analysis_result_id = Column(UUID(as_uuid=True), nullable=False)
-    input_manifest_id = Column(UUID(as_uuid=True), nullable=False)
-    job_id = Column(UUID(as_uuid=True), nullable=False)
-    method = Column(String(30), nullable=False)
-    implementation_digest = Column(String(64), nullable=False)
-    run_data_revision = Column(BigInteger, nullable=False)
-    catalogue_epoch = Column(BigInteger, nullable=False)
-    plan_registration_id = Column(UUID(as_uuid=True), nullable=False)
-    plan_digest = Column(String(64), nullable=False)
-    published_at = Column(
+    experiment_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    response_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    spec_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    spec_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    analysis_run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    analysis_result_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    input_manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    method: Mapped[str] = mapped_column(String(30), nullable=False)
+    implementation_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    run_data_revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    catalogue_epoch: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    plan_registration_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    plan_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    published_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
