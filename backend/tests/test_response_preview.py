@@ -49,7 +49,6 @@ from app.workers.preview_control import (
     PreviewGuard,
     claim_next_preview,
     finalize_preview,
-    record_preview_child,
     storage_refusal_code,
 )
 from app.workers.process_identity import HostIdentity
@@ -57,7 +56,6 @@ from app.workers.response_control import AttemptRefused
 from app.workers.response_watchdog import ResponseWatchdog
 
 from tests.preview_fixtures import (
-    _claim_of,
     _admit,
     _age_admissions,
     _claim_with_backend,
@@ -543,22 +541,8 @@ def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable)
 
 
 @pytest.mark.integration
-def test_a_cancelled_preview_is_never_sent_go(previewable):
-
-    engine = previewable.engine
-    _admit(previewable)
-    with Session(engine) as db:
-        row = db.scalars(select(ScientificPreviewAttempt)).one()
-        cancel_preview(db, row.id, row.token)
-        db.commit()
-        claim = _claim_of(row)
-        assert record_preview_child(db, claim, child_pid=4242, child_start_ticks=7) is False
-        assert db.get(ScientificPreviewAttempt, row.id).child_pid is None
-
-
-@pytest.mark.integration
-def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
-    """Without this pass a claimed preview whose supervisor died stays occupied for ever."""
+def test_the_watchdog_ends_a_preview_whose_owner_is_gone(previewable):
+    """Without this pass a claimed preview whose owner died stays occupied for ever."""
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
@@ -566,12 +550,11 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
     with Session(engine) as db:
         _claim_with_backend(db, boot=boot, inode=inode)
         db.commit()
-    host = HostIdentity(boot, inode, uuid4())
     with Session(engine) as db:
         stranded = db.scalars(select(ScientificPreviewAttempt)).one()
         assert stranded.released_at is None and stranded.finished_at is None
     assert ResponseWatchdog(
-        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
+        engine, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
     ).run_once() == 1
     with Session(engine) as db:
         recovered = db.scalars(select(ScientificPreviewAttempt)).one()
@@ -592,7 +575,7 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
         db.commit()
     assert _rows(engine, ScientificPreviewAttempt) == 2
     assert _rows(engine, ScientificPreparationAdmission) == 2
-    ResponseWatchdog(engine, host=HostIdentity(uuid4(), 4026531836, uuid4())).run_once()
+    ResponseWatchdog(engine).run_once()
     assert _rows(engine, ScientificPreviewAttempt) == 1
     assert _rows(engine, ScientificPreparationAdmission) == 1
     with Session(engine) as db:

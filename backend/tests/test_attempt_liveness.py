@@ -20,7 +20,7 @@ from app.workers.response_control import AttemptRefused, ResponseAttemptGuard
 from tests.artifact_fixtures import HOST as ARTIFACT_HOST
 from tests.artifact_fixtures import _async_refresh, _created_artifact, _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study
-from tests.response_fixtures import HOST, _claim, _queued_jobs, response_job_loop
+from tests.response_fixtures import _claim, _queued_jobs, response_job_loop
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 
@@ -36,7 +36,7 @@ NAMED = {"lease_first": "lease_expired", "deadline_first": "deadline_exceeded", 
 RECOVERED = pytest.mark.parametrize(
     "order,reason,state",
     [
-        ("lease_first", "supervisor_lost", "queued"),
+        ("lease_first", "lease_expired", "queued"),
         ("deadline_first", "deadline_exceeded", "failed"),
         ("tie", "deadline_exceeded", "failed"),
     ],
@@ -63,10 +63,6 @@ def _lapsed_artifact_attempt(series_study, backdate_attempt, order):
     return series_study.engine, claim
 
 
-def _orphaned(monkeypatch) -> None:
-    monkeypatch.setattr(response_watchdog, "supervisor_alive", lambda *_: False)
-
-
 @pytest.mark.parametrize("order", BOUNDS)
 def test_a_response_heartbeat_names_the_bound_that_ran_out_first(
     responses, backdate_attempt, order
@@ -89,12 +85,11 @@ def test_the_publication_fence_names_the_bound_that_ran_out_first(
 
 @RECOVERED
 def test_the_watchdog_names_the_bound_that_ran_out_first(
-    responses, backdate_attempt, monkeypatch, order, reason, state
+    responses, backdate_attempt, order, reason, state
 ):
     engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
-    _orphaned(monkeypatch)
 
-    assert response_watchdog.ResponseWatchdog(engine, host=HOST).run_once() == 1
+    assert response_watchdog.ResponseWatchdog(engine).run_once() == 1
 
     with Session(engine) as db:
         assert db.get_one(ResponseJobAttempt, claimed.attempt_id).terminal_reason == reason
@@ -112,12 +107,11 @@ def test_an_artifact_heartbeat_names_the_bound_that_ran_out_first(
 
 @RECOVERED
 def test_the_watchdog_names_an_artifact_attempts_first_lapse(
-    series_study, backdate_attempt, monkeypatch, order, reason, state
+    series_study, backdate_attempt, order, reason, state
 ):
     engine, claim = _lapsed_artifact_attempt(series_study, backdate_attempt, order)
-    _orphaned(monkeypatch)
 
-    assert response_watchdog.ResponseWatchdog(engine, host=ARTIFACT_HOST).run_once() == 1
+    assert response_watchdog.ResponseWatchdog(engine).run_once() == 1
 
     with Session(engine) as db:
         attempt = db.get_one(ArtifactMaterializationAttempt, claim.attempt_id)

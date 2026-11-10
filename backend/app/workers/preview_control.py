@@ -26,7 +26,6 @@ from app.workers.attempt_updates import (
     close_attempt,
     lock_unreleased_attempt,
     register_attempt_backend,
-    update_unfinished_attempt,
 )
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
@@ -76,27 +75,6 @@ def claim_next_preview(
     )
     db.commit()
     return claim
-
-
-def record_preview_child(
-    db: Session, claim: PreviewClaim, *, child_pid: int, child_start_ticks: int
-) -> bool:
-    """Persist the verified child identity, or refuse when the preview is already refused.
-
-    A cancelled preview matches nothing here, so the supervisor never sends GO to a child
-    whose caller has already disconnected or whose deadline has passed.
-    """
-    bound_control_session(db)
-    matched = update_unfinished_attempt(
-        db,
-        ScientificPreviewAttempt,
-        claim.preview_id,
-        claim.token,
-        {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
-        ScientificPreviewAttempt.cancel_requested_at.is_(None),
-    )
-    db.commit()
-    return matched
 
 
 def preview_refused(db: Session, claim: PreviewClaim) -> str | None:

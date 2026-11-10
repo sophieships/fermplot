@@ -1,9 +1,6 @@
 """Pure contracts of response authoring, admission, plan coverage and process identity."""
 
 import json
-import os
-import signal
-import sys
 import threading
 from datetime import datetime, timedelta, timezone
 from time import monotonic
@@ -168,20 +165,9 @@ def test_stat_parser_survives_spaces_and_parentheses_in_the_command_name():
     assert process_identity.parse_start_ticks(stat) == 987654
 
 
-def test_containment_prerequisites_are_refused_outside_linux():
-    if not sys.platform.startswith("linux"):
-        with pytest.raises(process_identity.ProcessContainmentUnavailable, match="linux"):
-            process_identity.require_linux_pidfd()
-    elif hasattr(os, "pidfd_open") and hasattr(signal, "pidfd_send_signal"):
-        process_identity.require_linux_pidfd()
-    else:
-        with pytest.raises(process_identity.ProcessContainmentUnavailable, match="pidfd"):
-            process_identity.require_linux_pidfd()
-
-
 def test_watchdog_reason_prefers_recorded_terminal_then_cancel_then_deadline():
     now = datetime.now(timezone.utc)
-    watchdog = ResponseWatchdog(None, host=None)
+    watchdog = ResponseWatchdog(None)
     reason = watchdog._reason
     attempt = SimpleNamespace(finished_at=None, terminal_reason=None, cancel_requested_at=None,
                               wall_deadline_at=now + timedelta(seconds=5),

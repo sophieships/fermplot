@@ -776,7 +776,6 @@ def test_the_watchdog_releases_an_orphaned_attempt_and_ends_its_backend(series_s
 
         watchdog = ResponseWatchdog(
             control_engine(_database_url(series_study.engine), "fermplot-artifact-watchdog"),
-            host=HOST,
             now=clock_after(61),
         )
         assert watchdog.run_once() >= 1

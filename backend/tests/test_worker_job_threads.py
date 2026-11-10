@@ -3,7 +3,6 @@
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
-import os
 from threading import Event, Thread
 from time import monotonic
 from uuid import UUID
@@ -94,18 +93,13 @@ def test_a_worker_that_dies_after_its_claim_leaves_a_job_the_reaper_frees_for_an
     backdate_attempt(
         ResponseJobAttempt, claimed.attempt_id, timedelta(seconds=claimed.lease_seconds + 1)
     )
-    with Session(engine) as db:
-        # A child recorded in another PID namespace: the number names an unrelated process here.
-        attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
-        attempt.child_pid, attempt.child_start_ticks = os.getpid(), 1
-        db.commit()
     owned = ResponseWatchdog(
-        engine, host=None, running=lambda attempt_id: attempt_id == claimed.attempt_id
+        engine, running=lambda attempt_id: attempt_id == claimed.attempt_id
     )
     assert owned.run_once() == 0
     assert _attempts(engine)[0].released_at is None
 
-    assert ResponseWatchdog(engine, host=None).run_once() == 1
+    assert ResponseWatchdog(engine).run_once() == 1
     assert _job(engine).state == "queued"
     retained_allowance(engine, tmp_path)
     assert response_job_loop(engine, tmp_path).run_once()
@@ -162,7 +156,7 @@ def test_another_workers_reaper_leaves_a_cancelled_job_inside_its_lease_to_its_o
         )
         assert cancelled.status_code == 200, cancelled.text
 
-        assert ResponseWatchdog(engine, host=None).run_once() == 0
+        assert ResponseWatchdog(engine).run_once() == 0
         (attempt,) = _attempts(engine)
         assert attempt.exit_confirmed_at is None and attempt.released_at is None
     finally:

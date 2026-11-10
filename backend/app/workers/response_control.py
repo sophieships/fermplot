@@ -58,7 +58,7 @@ from app.workers.attempt_updates import (
     register_attempt_backend,
     update_unfinished_attempt,
 )
-from app.workers.process_identity import ChildHandle, HostIdentity, process_start_ticks
+from app.workers.process_identity import HostIdentity
 from app.workers.response_run import response_run_state
 
 _POLICY = FAMILY_POLICIES["response"]
@@ -246,22 +246,6 @@ def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1
-
-
-def record_child_identity(
-    db: Session, claimed: ClaimedAttempt, *, child_pid: int, child_start_ticks: int
-) -> bool:
-    """Persist the verified child identity before the child is allowed to start."""
-    bound_control_session(db)
-    matched = update_unfinished_attempt(
-        db,
-        ResponseJobAttempt,
-        claimed.attempt_id,
-        claimed.token,
-        {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
-    )
-    db.commit()
-    return matched
 
 
 def finish_attempt(
@@ -634,16 +618,3 @@ def publish_job_outcome(
     if not finish_attempt(db, attempt.id, guard.claimed.token, reason=PUBLISHED, now=moment):
         raise AttemptRefused(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
     return advanced
-
-
-def supervisor_alive(pid: int, start_ticks: int) -> bool:
-    """Return whether the claiming supervisor is still running; a zombie has exited."""
-    if process_start_ticks(pid) != start_ticks:
-        return False
-    handle = ChildHandle.open(pid, start_ticks)
-    if handle is None:
-        return False
-    try:
-        return not handle.wait_exit(0)
-    finally:
-        handle.close()

@@ -501,7 +501,6 @@ def start_job_threads(
     }
     reaper = ResponseWatchdog(
         engines["job-reaper"],
-        host=None,
         running=lambda attempt_id: any(loop.current == attempt_id for loop, _ in loops.values()),
     )
     threads = [
