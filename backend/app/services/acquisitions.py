@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any, Literal
 from uuid import UUID, uuid4
 
@@ -76,27 +75,18 @@ def ensure_source_segment(
     declared_native_origin: dict[str, Any] | None = None,
     column_position: int | None = None,
     time_column_position: int | None = None,
-    technical_replicate_label: str | None = None,
-    placement: dict[str, Any] | None = None,
-    acquired_ts_utc: datetime | None = None,
     channel_descriptor: dict[str, Any] | None = None,
 ) -> AcquisitionSourceSegment:
     """Reuse a source channel or assign it to a new or explicitly declared acquisition.
 
     An explicit association declares that both segments use the same native coordinates;
-    this function never translates, concatenates or rebases the observations. A replicate
-    label and a plate placement are part of the created acquisition's identity, and the
-    database refuses to change either afterwards, so they are supplied here or never. A
-    well an assay read is a placement plus the replicate label that distinguishes wells
-    of one sample; a well a culture grew in is a placement and nothing else.
-    ``acquired_ts_utc`` is when the source says the stream was read, which is the
-    acquisition's own time and never the sample's collection time.
+    this function never translates, concatenates or rebases the observations.
     ``channel_descriptor`` is the readable identity a hashed channel token stands for;
     a token that already names a channel with another descriptor is refused.
 
     Raises:
         ChannelTokenCollision: When the stored segment's descriptor differs.
-        ValueError: When the channel, frame, mapping or placement is inconsistent.
+        ValueError: When the channel, frame or mapping is inconsistent.
     """
     if not channel_key or len(channel_key) > 255:
         raise ValueError("An acquisition channel needs a parser token of at most 255 characters")
@@ -111,19 +101,6 @@ def ensure_source_segment(
         raise ValueError("Acquisition channel and coordinate frame disagree")
     if (acquisition_id is None) != (declared_native_origin is None):
         raise ValueError("An explicit acquisition mapping requires its declared native origin")
-    if placement is not None and (placement["kind"] == "assay_well") != (
-        technical_replicate_label is not None
-    ):
-        raise ValueError(
-            "An assay-well placement needs a technical replicate label and a culture well "
-            "cannot carry one"
-        )
-    if acquisition_id is not None and (
-        placement is not None
-        or technical_replicate_label is not None
-        or acquired_ts_utc is not None
-    ):
-        raise ValueError("An existing acquisition already carries its own identity")
 
     existing = db.scalar(select(AcquisitionSourceSegment).where(
         AcquisitionSourceSegment.data_source_id == source.id,
@@ -154,9 +131,6 @@ def ensure_source_segment(
             id=uuid4(), workspace_id=source.workspace_id, run_id=source.run_id,
             source_kind=source.source_kind, native_origin=native_origin,
             identity_status="recorded",
-            technical_replicate_label=technical_replicate_label,
-            placement=placement,
-            acquired_ts_utc=acquired_ts_utc,
         )
         db.add(acquisition)
         db.flush()

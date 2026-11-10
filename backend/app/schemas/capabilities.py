@@ -8,9 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.schemas.common import Digest
 
-CapabilityName = Literal[
-    "planning", "responses", "artifacts", "reports", "agent_access", "screening"
-]
+CapabilityName = Literal["planning", "responses", "artifacts", "reports", "agent_access"]
 
 
 class CapabilityState(BaseModel):

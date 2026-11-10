@@ -96,10 +96,7 @@ def test_idle_timeout_clears_a_full_size_parse():
     )
 
 
-@pytest.mark.parametrize("unexpected_exit", [False, True])
-def test_main_runs_the_worker_on_the_worker_engine(
-    monkeypatch: pytest.MonkeyPatch, unexpected_exit
-):
+def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPatch):
     class _StubEngine:
         def __init__(self):
             self.disposed = False
@@ -109,8 +106,6 @@ def test_main_runs_the_worker_on_the_worker_engine(
 
     fake_engine = _StubEngine()
     built: dict[str, object] = {}
-    screening_started = threading.Event()
-    screening_finished = threading.Event()
 
     class _StubWorker:
         def __init__(self, db, *, lease_seconds, heartbeat_session_factory):
@@ -119,12 +114,6 @@ def test_main_runs_the_worker_on_the_worker_engine(
             built["heartbeat_session_factory"] = heartbeat_session_factory
 
         def run_until_stopped(self, should_stop, *, poll_seconds, actor):
-            assert screening_started.wait(5)
-            if unexpected_exit:
-                built["thread"].join(timeout=5)
-                assert not built["thread"].is_alive()
-            else:
-                assert not screening_finished.is_set()
             assert should_stop() is False
             assert should_stop() is False
             built["poll_seconds"] = poll_seconds
@@ -135,9 +124,6 @@ def test_main_runs_the_worker_on_the_worker_engine(
             self.closed = False
 
         def close(self):
-            if self is built["screening_db"]:
-                assert not built["thread"].is_alive()
-                assert screening_finished.is_set()
             self.closed = True
 
     sessions: list[_StubSession] = []
@@ -156,21 +142,7 @@ def test_main_runs_the_worker_on_the_worker_engine(
 
     monkeypatch.setattr(worker_main, "create_worker_engine", lambda: fake_engine)
     monkeypatch.setattr(worker_main, "sessionmaker", fake_sessionmaker)
-    class _StubScreeningWorker:
-        def __init__(self, db):
-            built["screening_db"] = db
-
-        def run_until_stopped(self, stopping, *, poll_seconds):
-            built["screening_poll_seconds"] = poll_seconds
-            built["thread"] = threading.current_thread()
-            screening_started.set()
-            if not unexpected_exit:
-                assert stopping.wait(5)
-                assert not built["screening_db"].closed
-            screening_finished.set()
-
     monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
-    monkeypatch.setattr(worker_main, "ScreeningImportWorker", _StubScreeningWorker)
     purges_stopped: list[bool] = []
 
     def _stub_purge(session_factory, stopping, *, interval_seconds):
@@ -191,71 +163,8 @@ def test_main_runs_the_worker_on_the_worker_engine(
     assert built["autocommit"] is False
     assert built["db"] is sessions[0]
     assert built["db"].closed is True
-    assert built["screening_db"] is sessions[1]
-    assert sessions[1].closed is True
-    assert built["screening_poll_seconds"] == built["poll_seconds"]
-    assert built["heartbeat_session_factory"]() is sessions[2]
+    assert built["heartbeat_session_factory"]() is sessions[1]
     assert built["actor"] == "ingestion-worker"
-    assert screening_finished.is_set()
-    assert not built["thread"].is_alive()
     assert purges_stopped == [True]
     assert sweeps == [(fake_engine, True)]
-    sessions[2].close()
-
-
-@pytest.mark.parametrize("enabled", [False, True])
-def test_screening_runner_idles_until_its_capability_is_enabled(monkeypatch, enabled):
-    from unittest.mock import Mock
-
-    from sqlalchemy.orm import Session
-
-    from app.workers import screening
-
-    stopping = threading.Event()
-
-    def configured():
-        stopping.set()
-        return {"screening": enabled}
-
-    with sqlalchemy.create_engine("sqlite://").connect() as connection, Session(connection) as db:
-        worker = screening.ScreeningImportWorker(db)
-        worker.reap_expired_leases = Mock(return_value=0)
-        worker.run_once = Mock(return_value=None)
-        monkeypatch.setattr(screening, "configured_capabilities", configured)
-        worker.run_until_stopped(stopping, poll_seconds=0)
-        assert worker.reap_expired_leases.call_count == int(enabled)
-        assert worker.run_once.call_count == int(enabled)
-
-
-def test_screening_runner_retries_configuration_read_failures(monkeypatch):
-    from unittest.mock import Mock
-
-    from sqlalchemy import text
-    from sqlalchemy.orm import Session
-
-    from app.workers import screening
-
-    stopping = threading.Event()
-    reads = 0
-    with sqlalchemy.create_engine("sqlite://").connect() as connection, Session(connection) as db:
-        db.execute(text("CREATE TABLE attempts (id INTEGER)"))
-        db.commit()
-        worker = screening.ScreeningImportWorker(db)
-        worker.reap_expired_leases = Mock(return_value=0)
-        worker.run_once = Mock(return_value=None)
-
-        def configured():
-            nonlocal reads
-            reads += 1
-            if reads == 1:
-                db.execute(text("INSERT INTO attempts VALUES (1)"))
-                raise RuntimeError("configuration unavailable")
-            stopping.set()
-            return {"screening": True}
-
-        monkeypatch.setattr(screening, "configured_capabilities", configured)
-        worker.run_until_stopped(stopping, poll_seconds=0)
-        assert reads == 2
-        assert db.scalar(text("SELECT count(*) FROM attempts")) == 0
-        assert worker.reap_expired_leases.call_count == 1
-        assert worker.run_once.call_count == 1
+    sessions[1].close()

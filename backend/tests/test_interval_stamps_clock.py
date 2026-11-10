@@ -1,16 +1,11 @@
 """Interval ends and attempt releases are stamped on the database clock, not the host's."""
 
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    ExperimentReferenceRun,
-    ExperimentUnitBinding,
-    ScreeningImportAttempt,
-    ScreeningImportBatch,
-)
+from app.models.domain import ExperimentReferenceRun, ExperimentUnitBinding
 from tests.planning_fixtures import (
     _binding_command,
     _create,
@@ -24,8 +19,6 @@ from tests.response_fixtures import (
     database_clock,
     skewed_application_clock,
 )
-from tests.screening_fixtures import _commit, _publish, single_well_preview
-from tests.screening_fixtures import screening as screening
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -119,20 +112,3 @@ def test_a_reference_removed_on_a_lagging_host_is_stamped_on_the_database_clock(
     with Session(engine) as db:
         removed = db.query(ExperimentReferenceRun).one()
     assert removed.added_at <= before <= removed.removed_at <= database_clock(engine)
-
-
-def test_a_publication_on_a_lagging_host_releases_its_attempt_on_the_database_clock(
-    screening, monkeypatch
-):
-    client, engine, _ = screening
-    body = single_well_preview(screening)
-    assert _commit(client, body).status_code == 202
-    before = _lagging(monkeypatch, engine)
-
-    assert _publish(engine).state == "published"
-
-    with Session(engine) as db:
-        batch = db.get_one(ScreeningImportBatch, UUID(body["batch_id"]))
-        attempt = db.query(ScreeningImportAttempt).filter_by(batch_id=batch.id).one()
-    assert before <= attempt.claimed_at <= attempt.released_at <= database_clock(engine)
-    assert attempt.released_at == batch.published_at

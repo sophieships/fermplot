@@ -6,7 +6,6 @@ from app.core.ambr.history import classify_value
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import ValueCondition
 from app.services.assay_csv import AssayCSVError, parse_assay_csv
-from tests.test_screening_csv import CULTURE_HEADER, codes, parse
 
 MISSING = "missing"
 NON_FINITE = "non_finite"
@@ -60,30 +59,12 @@ def _assay(cell, write_csv):
     return row.value
 
 
-SCREENING_CODES = {
-    "value_missing": MISSING,
-    "value_nonfinite": NON_FINITE,
-    "value_not_numeric": NOT_NUMERIC,
-}
-
-
-def _screening(cell):
-    manifest = parse(CULTURE_HEADER + f"P1,A1,S-1,{_quoted(cell)}\n")
-    if manifest.rows:
-        return manifest.rows[0].observations[0].value
-    if codes(manifest) == ["row_without_observation"]:
-        return MISSING
-    assert manifest.problems[0].value == cell.strip()
-    return SCREENING_CODES[manifest.problems[0].code]
-
-
 @pytest.mark.parametrize(("cell", "expected"), CELLS)
 def test_every_parser_reads_the_cell_the_same_way(cell, expected, write_csv):
     assert {
         "time_series": _time_series(cell, write_csv),
         "assay": _assay(cell, write_csv),
-        "screening": _screening(cell),
-    } == dict.fromkeys(("time_series", "assay", "screening"), expected)
+    } == dict.fromkeys(("time_series", "assay"), expected)
 
 
 @pytest.mark.parametrize(

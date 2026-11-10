@@ -30,10 +30,6 @@
     "responses": {
       "enabled": false,
       "operations": []
-    },
-    "screening": {
-      "enabled": false,
-      "operations": []
     }
   },
   "context_required": false,
@@ -57,15 +53,9 @@
     "responses.active_jobs": 2,
     "responses.queued_jobs": 500,
     "responses.recompute_pairs": 6144,
-    "responses.responses": 12,
-    "screening.culture_positions": 500,
-    "screening.file_bytes": 16777216,
-    "screening.mapped_metrics": 12,
-    "screening.preview_ttl_hours": 24,
-    "screening.reported_problems": 100,
-    "screening.rows": 500
+    "responses.responses": 12
   },
-  "schema_digest": "318ad3e720c8db22846a3ce2cb6846a8a14e747a1445dca7b5f191a88017abbb",
+  "schema_digest": "9c5c1182ee20155bfeb6b24784cd906d35550626703d9a99210f6e13c6a0d55e",
   "schema_version": 1,
   "workspace_id": "bbbbbbbb-1111-4222-8333-444444444444"
 }

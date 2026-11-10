@@ -136,7 +136,6 @@ convention = "google"
 "app/services/retained_backup.py" = ["TID251"]
 "app/services/retained_execution.py" = ["TID251"]
 "app/services/run_export.py" = ["TID251"]
-"app/services/screening_csv.py" = ["TID251"]
 "app/workers/artifact_child.py" = ["TID251"]
 "app/workers/response_child.py" = ["TID251"]
 "app/workers/response_supervisor.py" = ["TID251"]

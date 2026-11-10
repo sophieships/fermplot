@@ -113,7 +113,6 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
         "uploaded_file": 0,
         "response_job": 0,
         "artifact_request": 0,
-        "screening_batch": 0,
         "preparation_admission": 0,
     }
     assert _snapshot(engine) == before
