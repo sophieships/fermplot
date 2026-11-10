@@ -49,8 +49,10 @@ needs fixing.
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
 - `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
-  pull request that loosens it unless it carries the `ratchet-loosen` label; only Sophie
-  applies it.
+  pull request that loosens it unless it carries the `ratchet-loosen` label. The
+  orchestrating session applies the label after reading the diff, never a sub-agent, and
+  the pull request body says what is loosened and why. A label does not rerun CI; push
+  afterwards.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
