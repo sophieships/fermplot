@@ -415,13 +415,6 @@ its process ends. Ownership stays safe throughout, because the fence stops any
 attempt that lost its lease from publishing; liveness in that case is not the
 reaper's to restore.
 
-Before this rule was uniform, an attempt parked ahead of its first measurement
-insert — in intake or parse — held no job-row lock. An expired lease got it
-reaped and reassigned while it still held `audit_chain_head FOR UPDATE` from its
-own `started` audit event, so the successor blocked at its first audit write for
-a whole `statement_timeout`, stalling the single-threaded worker loop and burning
-the successor's attempt as a transient failure.
-
 ### Lifecycle rules in the schema
 
 `ingestion_jobs` now enforces, against direct SQL as well as through the ORM
