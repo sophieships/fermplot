@@ -104,12 +104,6 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
         wall_deadline_seconds=600,
     ),
     "preview": FamilyPolicy(max_attempts=1, wall_deadline_seconds=10),
-    "export": FamilyPolicy(
-        max_attempts=3,
-        lease_seconds=30,
-        heartbeat_seconds=5.0,
-        wall_deadline_seconds=120,
-    ),
 })
 
 

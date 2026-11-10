@@ -50,15 +50,6 @@ backend/app/workers/artifact_control.py::publish_materialization
 backend/app/workers/artifact_control.py::record_child_identity
 backend/app/workers/artifact_supervisor.py::_stop_backend
 backend/app/workers/attempt_updates.py::_record_backend
-backend/app/workers/export_control.py::attach_output
-backend/app/workers/export_control.py::claim_next_request
-backend/app/workers/export_control.py::expire_lost_attempts
-backend/app/workers/export_control.py::heartbeat_attempt
-backend/app/workers/export_control.py::heartbeat_worker
-backend/app/workers/export_control.py::record_child_identity
-backend/app/workers/export_control.py::register_worker
-backend/app/workers/export_control.py::retire_worker
-backend/app/workers/export_supervisor.py::ExportSupervisor._finalize
 backend/app/workers/ingestion.py::IngestionWorker.heartbeat
 backend/app/workers/preview_control.py::claim_next_preview
 backend/app/workers/preview_control.py::record_preview_child

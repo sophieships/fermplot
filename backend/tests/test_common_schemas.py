@@ -15,7 +15,6 @@ from app.schemas.experiment_responses import JobCommandReceiptRead, ResponseUpse
 from app.schemas.experiments import CommandReceiptRead, ExperimentPatch
 from app.schemas.metric_mappings import MetricMappingUpdate
 from app.schemas.metrics import MetricUpdate
-from app.schemas.report_exports import ReportExportReceiptRead
 from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
 from app.schemas.retained_inputs import RetainedProvenance
@@ -100,7 +99,6 @@ def test_retained_schema_version_still_rejects_boolean_and_float_versions():
         (ArtifactReceiptRead, "artifact", {"record_revision": "0"}, True),
         (BoardReceiptRead, "board", {"record_revision": "0"}, True),
         (ReportPublicationReceiptRead, "report_publication", {"record_revision": "0"}, True),
-        (ReportExportReceiptRead, "report_export", {"record_revision": "0"}, True),
     ],
 )
 def test_named_receipts_keep_result_types_and_lane_configuration(model, kind, result_fields, closed):

@@ -1,4 +1,4 @@
-"""Golden-contract requests for boards, report publications and their exports."""
+"""Golden-contract requests for boards and report publications."""
 
 from uuid import UUID, uuid4
 
@@ -20,13 +20,11 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
-from tests.report_export_fixtures import register_worker
 from tests.report_publication_fixtures import ACKNOWLEDGED, BOARD, _document, _place, _publish
 from tests.report_publication_fixtures import study as study  # noqa: F401
-from tests.test_report_exports_api import _attach_file
 
 pytestmark = pytest.mark.integration
-OPERATIONS = [op for tag in ("boards", "reports", "report-exports") for op in operations(tag=tag)]
+OPERATIONS = [op for tag in ("boards", "reports") for op in operations(tag=tag)]
 
 
 @pytest.fixture(autouse=True)
@@ -38,34 +36,23 @@ def preparation_budget(monkeypatch):
 
 @pytest.fixture
 def report_world(study, authed_client, operation):
-    """Publish real artifact evidence and store an export for the read operations."""
+    """Publish real artifact evidence for the read operations."""
     client = authed_client(study)
-    publication_id = export_id = None
+    publication_id = None
     if "report-" in operation.path:
         items = _document(study)
         _place(study, items)
         publication = _publish(study, items)
         assert publication.status_code == 201, publication.text
         publication_id = publication.json()["result"]["id"]
-    if "{export_id}" in operation.path:
-        register_worker(study.engine)
-        exported = client.post(
-            f"/api/report-publications/{publication_id}/exports",
-            json={"format": "pdf"},
-            headers={**authorized_headers(study.actor), "Idempotency-Key": str(uuid4()),
-                     "If-Match": f'"report_publication:{publication_id}:1"'},
-        )
-        assert exported.status_code == 202, exported.text
-        export_id = exported.json()["result"]["id"]
-        _attach_file(study, UUID(export_id), b"%PDF-1.7 contract fixture")
-    return study, client, publication_id, export_id
+    return study, client, publication_id
 
 
 @pytest.mark.conformance_sweep
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_boards_reports(operation, report_world, ids):
-    study, client, publication_id, export_id = report_world
-    identifiers = ids(study, board_id=BOARD, publication_id=publication_id, export_id=export_id)
+    study, client, publication_id = report_world
+    identifiers = ids(study, board_id=BOARD, publication_id=publication_id)
     headers = authorized_headers(study.actor)
 
     def known_missing(case, response):
@@ -89,7 +76,7 @@ def test_boards_reports(operation, report_world, ids):
     known = (
         ("undeclared-status", lambda case, response:
             operation.definition.raw["operationId"] in {
-                "publish_board", "create_report_export", "create_board", "update_board"}
+                "publish_board", "create_board", "update_board"}
             and isinstance(case.body, bytes) and body_is_invalid(case)
             and response.status_code == 400
             and response.json() == {"detail": "There was an error parsing the body"}),
@@ -97,14 +84,9 @@ def test_boards_reports(operation, report_world, ids):
         ("body-schema", known_validation),
         ("body-schema", lambda case, response:
             operation.definition.raw["operationId"] in {
-                "list_boards", "list_report_publications", "list_report_exports"}
+                "list_boards", "list_report_publications"}
             and "cursor" in (case.query or {}) and response.status_code == 422
             and response.json() == {"detail": {"code": "invalid_cursor"}}),
-        ("undeclared-status", lambda case, response:
-            operation.definition.raw["operationId"] == "create_report_export"
-            and response.status_code == 202
-            and response.json().get("operation") == "report_exports.create"
-            and response.json().get("result", {}).get("kind") == "report_export"),
     )
 
     def prepare(case, client):
@@ -124,8 +106,6 @@ def test_boards_reports(operation, report_world, ids):
             detail = client.get(target, headers=headers)
             if detail.status_code == 200:
                 case.headers["If-Match"] = detail.headers["ETag"]
-        if operation.path.endswith("/exports"):
-            register_worker(study.engine)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -160,13 +140,13 @@ PIN_CASES = [
 ] + [
     (op, "cursor") for op in OPERATIONS
     if op.definition.raw["operationId"] in {
-        "list_boards", "list_report_publications", "list_report_exports"}
-] + [(op, "queued") for op in OPERATIONS if op.definition.raw["operationId"] == "create_report_export"] + [
+        "list_boards", "list_report_publications"}
+] + [
     (op, "nul-title") for op in OPERATIONS
     if op.definition.raw["operationId"] in {"create_board", "update_board"}
 ] + [
     (op, "malformed-json") for op in OPERATIONS
-    if op.definition.raw["operationId"] in {"publish_board", "create_report_export"}
+    if op.definition.raw["operationId"] == "publish_board"
 ] + [
     (op, "malformed-json") for op in OPERATIONS
     if op.definition.raw["operationId"] in {"create_board", "update_board"}
@@ -178,13 +158,13 @@ PIN_CASES = [
                  marks=pytest.mark.xfail(strict=True, reason=f"#{issue}: contract-conformance "
                  f"{'body-schema' if kind in {'invalid-body', 'cursor'} else 'undeclared-status'}") if issue else ())
     for (op, kind), issue in zip(PIN_CASES, (
-        1602, 1602, 1602, 1602, 1603, 1603, 1604, 1605, 1605,
-        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, 1598, 1607, None, None, 1561, 1561, 1561, 1561,
+        1602, 1602, 1602, 1602, 1604,
+        1602, 1602, 1602, 1606, 1606, 1606, 1598, 1598, None, None, 1561, 1561, 1561,
     ), strict=True)
 ])
 def test_pin_boards_reports(operation, kind, report_world):
-    study, client, publication_id, export_id = report_world
-    paths = {"board_id": str(BOARD), "publication_id": publication_id, "export_id": export_id}
+    study, client, publication_id = report_world
+    paths = {"board_id": str(BOARD), "publication_id": publication_id}
     paths = {parameter.name: paths[parameter.name] for parameter in operation.path_parameters}
     headers = {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}
     if "board_id" in paths:
@@ -198,9 +178,6 @@ def test_pin_boards_reports(operation, kind, report_world):
             body["acknowledgements"] = ACKNOWLEDGED
             body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4()),
                               "version_id": str(uuid4()), "materialization_id": str(uuid4())}]
-        elif operation.path.endswith("/exports"):
-            register_worker(study.engine)
-            body = {"format": "pdf"}
         if kind == "missing-artifact" and not operation.path.endswith("/publish"):
             body["items"] = [{"item_key": "missing", "artifact_id": str(uuid4())}]
         if kind == "invalid-body":

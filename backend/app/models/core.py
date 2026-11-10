@@ -87,7 +87,6 @@ class TargetType(StrEnum):
     METRIC_MAPPING = "metric_mapping"
     PILOT_CATALOGUE_PLAN = "pilot_catalogue_plan"
     PROCESS_PHASE = "process_phase"
-    REPORT_EXPORT = "report_export"
     REPORT_PUBLICATION = "report_publication"
     RESPONSE_JOB = "response_job"
     RETAINED_STORAGE = "retained_storage"
