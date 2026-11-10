@@ -132,15 +132,13 @@ class Experiment(Base):
             ["owner_membership_id", "workspace_id"],
             ["workspace_memberships.id", "workspace_memberships.workspace_id"],
             name="experiments_owner_membership_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("owner_membership_id",)},
+            ondelete="SET NULL (owner_membership_id)",
         ),
         ForeignKeyConstraint(
             ["predecessor_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
             name="experiments_predecessor_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("predecessor_id",)},
+            ondelete="SET NULL (predecessor_id)",
         ),
     )
 
@@ -275,8 +273,7 @@ class Run(Base):
             ["experiment_id", "workspace_id"],
             ["experiments.id", "experiments.workspace_id"],
             name="runs_experiment_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("experiment_id",)},
+            ondelete="SET NULL (experiment_id)",
         ),
     )
 
@@ -902,8 +899,7 @@ class ExperimentDesignUnit(Base):
             ["current_run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
             name="experiment_design_units_current_run_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("current_run_id",)},
+            ondelete="SET NULL (current_run_id)",
         ),
         Index(
             "uq_experiment_design_units_current_run",

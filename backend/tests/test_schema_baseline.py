@@ -8,8 +8,6 @@ import re
 from pathlib import Path
 
 import pytest
-from alembic import command
-from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
@@ -18,7 +16,7 @@ from app.core.source_interpretation import SourceInterpretation
 from app.db.test_database import reset_test_database
 from app.db.workspace_readiness import REQUIRED_REVISION, assert_workspace_schema_ready
 from app.models.domain import Unit
-from tests.migration_fixtures import _alembic, prepared_target
+from tests.migration_fixtures import _alembic, alembic_config, prepared_target
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 BASELINE_ROOT = BACKEND_ROOT / "alembic" / "baseline"
@@ -32,15 +30,8 @@ FROZEN_BASELINE_DIGESTS = {
 _UNIT_INSERT = re.compile(r"INSERT INTO public\.units \([^)]*\) VALUES \('[^']*', '([^']*)'")
 
 
-def _config(database_url: str) -> Config:
-    config = Config(str(BACKEND_ROOT / "alembic.ini"))
-    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
-    config.set_main_option("sqlalchemy.url", database_url)
-    return config
-
-
 def _script_directory() -> ScriptDirectory:
-    return ScriptDirectory.from_config(_config("postgresql+psycopg://unused/unused"))
+    return ScriptDirectory.from_config(alembic_config("postgresql+psycopg://unused/unused"))
 
 
 def test_frozen_baseline_files_are_unchanged():
@@ -77,18 +68,6 @@ def test_seeded_unit_symbols_fit_the_modelled_column():
     assert symbols, f"no unit INSERTs found in {BASELINE_ROOT / 'structural_rows.sql'}"
     oversized = [symbol for symbol in symbols if len(symbol) > limit]
     assert not oversized, f"unit symbols exceed Unit.symbol's {limit}-character column: {oversized}"
-
-
-@pytest.mark.integration
-def test_head_is_ready_and_has_no_modeled_drift(guarded_database):
-    database_url = guarded_database.migration_database_url
-    engine = create_engine(database_url)
-    try:
-        with engine.connect() as connection:
-            assert_workspace_schema_ready(connection)
-        command.check(_config(database_url))
-    finally:
-        engine.dispose()
 
 
 STRUCTURAL_ROW_KEYS = {

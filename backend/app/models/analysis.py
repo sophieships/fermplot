@@ -82,15 +82,13 @@ class AnalysisRun(Base):
             ["uploaded_file_id", "workspace_id"],
             ["uploaded_files.id", "uploaded_files.workspace_id"],
             name="analysis_runs_uploaded_file_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
+            ondelete="SET NULL (uploaded_file_id)",
         ),
         ForeignKeyConstraint(
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
             name="analysis_runs_run_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("run_id",)},
+            ondelete="SET NULL (run_id)",
         ),
     )
 
