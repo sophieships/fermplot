@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant_sql
 from app.core.quality import DEFAULT_QUALITY_FILTER, missing_reading_sql
+from app.db.results import affected_rows
 from app.models.domain import (
     DataSource,
     DataSourceOriginProvenance,
@@ -198,7 +199,7 @@ def _has_relative_lineage(source_ids: list):
 def _execute_all(session: Session, statements) -> int:
     """Run set-based statements in order and total the rows they touched."""
     return sum(
-        session.execute(statement.execution_options(synchronize_session=False)).rowcount
+        affected_rows(session.execute(statement.execution_options(synchronize_session=False)))
         for statement in statements
     )
 
@@ -422,7 +423,7 @@ def synchronize_derived_run_origin(
         raise ValueError(f"Run {run.id} has no origin after timestamp synchronization")
     rows_rebased = rebase_timestamp_measurements(session, run, origin) if advanced else 0
     if previous is None:
-        rows_rebased += session.execute(
+        rows_rebased += affected_rows(session.execute(
             update(Sample)
             .where(
                 Sample.run_id == run.id,
@@ -430,7 +431,7 @@ def synchronize_derived_run_origin(
                 Sample.sample_time_hours.is_(None),
             )
             .values(sample_time_hours=elapsed_hours_sql(Sample.sample_ts_utc, origin))
-        ).rowcount
+        ))
     return RunOriginResult(origin, previous != origin, rows_rebased)
 
 

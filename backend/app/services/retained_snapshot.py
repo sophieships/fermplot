@@ -272,7 +272,7 @@ def select_acquisition(
 ):
     """Count actual eligible identities without loading an unbounded identity list."""
     candidates = select(base.c.acquisition_id).where(reason.is_(None)).distinct().subquery()
-    count = db.scalar(select(func.count()).select_from(candidates))
+    count = db.execute(select(func.count()).select_from(candidates)).scalar_one()
     selector = spec.input.acquisition_selection
     if selector.policy == "explicit_per_run:v1":
         binding = next((item for item in selector.bindings if item.run_id == run_id), None)

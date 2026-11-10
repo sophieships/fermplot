@@ -35,7 +35,7 @@ def load_bounded_catalogue(
     models = (MeasurementType, Unit, UnitAlias)
     total = 0
     for model in models:
-        total += db.scalar(
+        total += db.execute(
             select(
                 func.coalesce(
                     func.sum(
@@ -46,7 +46,7 @@ def load_bounded_catalogue(
                     0,
                 )
             )
-        )
+        ).scalar_one()
         if total > limit_bytes:
             raise CatalogueTooLarge(f"catalogue exceeds {limit_bytes} serialized bytes")
     metrics, units, aliases = [

@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import statement_time
 from app.core.ingestion_status import INGESTION_JOB, IngestionJobStatus
 from app.core.state_machine import transition
+from app.db.results import affected_rows
 from app.models.domain import IngestionJob
 
 # Seconds, not the worker engine's half hour: a fenced write that waits longer than
@@ -108,7 +109,7 @@ class AttemptProgress:
         db = self._session_factory()
         try:
             bound_lease_session(db)
-            updated = db.execute(
+            updated = affected_rows(db.execute(
                 update(IngestionJob)
                 .where(
                     IngestionJob.id == self._lease.job_id,
@@ -121,7 +122,7 @@ class AttemptProgress:
                     started_at=job.started_at,
                     updated_at=statement_time(),
                 )
-            ).rowcount
+            ))
             db.commit()
         finally:
             db.close()

@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import ColumnElement, Connection, Engine, select, text, update
 from sqlalchemy.orm import Session
 
+from app.db.results import affected_rows
 from app.services.attempt_state import AttemptModel, ContainedAttempt
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
@@ -33,7 +34,7 @@ def update_unfinished_attempt(
         .values(**values)
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount == 1
+    return affected_rows(result) == 1
 
 
 def lock_unreleased_attempt[Attempt](

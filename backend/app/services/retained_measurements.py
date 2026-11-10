@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Sequence
+from typing import Any, Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy import (
@@ -796,7 +796,7 @@ def _run_data_statement(
 
 
 def _read_series_identity(
-    row: dict,
+    row: Mapping[Any, Any],
     acquisitions: dict[str, AcquisitionRead],
     *,
     ineligibility_reason: str | None = None,
@@ -923,7 +923,9 @@ def count_discovered_series(
     )
     return DiscoveredSeriesCounts(
         discovered_series=discovered,
-        eligible_observations=db.scalar(select(func.count()).select_from(capped)),
+        eligible_observations=db.execute(
+            select(func.count()).select_from(capped)
+        ).scalar_one(),
         observation_ceiling=observation_ceiling,
         series_ceiling=series_ceiling,
         retained_point_bound=None if discovered > series_ceiling else int(retained_bound),
