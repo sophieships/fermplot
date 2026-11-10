@@ -23,6 +23,7 @@ from app.models.domain import (
     ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
 )
 
+from app.services.acquisitions import ensure_source_segment
 from app.services.audit_context import AuditContext
 from app.services.ingestion_pipeline import IngestionPipeline
 from tests.migration_fixtures import _psycopg_url
@@ -139,15 +140,20 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
     return ids
 
 
-def _generation_rows(ids, *, job, source, workspace, run, count, curated_job=None):
+def _generation_rows(
+    ids, *, job, source, workspace, run, count, curated_job=None, segment=None
+):
+    lineage = {} if segment is None else {
+        "acquisition_id": segment.acquisition_id, "acquisition_source_segment_id": segment.id,
+    }
     raw = [MeasurementRaw(
         id=uuid4(), job_id=job, data_source_id=source, row_index=i + 1, column_name="value",
-        value_numeric=i,
+        value_numeric=i, **lineage,
     ) for i in range(count)]
     normalized = [MeasurementNormalized(
         id=uuid4(), raw_measurement_id=row.id, job_id=job, data_source_id=source,
         measurement_type_id=ids["measurement_type"], time_hours=i, value_numeric=i,
-        unit_resolution="resolved",
+        unit_resolution="resolved", **lineage,
     ) for i, row in enumerate(raw)]
     curated = [Measurement(
         id=uuid4(), workspace_id=workspace, run_id=run, ingestion_job_id=curated_job,
@@ -163,9 +169,13 @@ def test_curate_more_observations_than_bind_parameters(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
     with Session(engine) as db:
+        segment = ensure_source_segment(
+            db, db.get(DataSource, ids["source_a"]), channel_key="value",
+            channel_kind="parser_column", coordinate_frame="source_relative",
+        )
         raw, normalized, _ = _generation_rows(
             ids, job=ids["job_a"], source=ids["source_a"], workspace=ids["workspace_a"],
-            run=ids["run_a"], count=65_536,
+            run=ids["run_a"], count=65_536, segment=segment,
         )
         insert_models_in_batches(db, raw)
         insert_models_in_batches(db, normalized)
