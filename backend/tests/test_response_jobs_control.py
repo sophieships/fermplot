@@ -2,7 +2,8 @@
 
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from time import sleep
+from threading import Event
+from time import monotonic, sleep
 from uuid import uuid4
 
 import pytest
@@ -21,6 +22,7 @@ from app.services.audit_context import AuditContext
 from app.services.command_receipts import CommandContext, CommandRequest
 from app.services.response_jobs import cancel_job
 from app.services.scientific_admission import AdmissionRefused
+from app.workers import response_control, response_watchdog
 from app.workers.response_control import (
     AttemptRefused,
     ResponseAttemptGuard,
@@ -32,6 +34,8 @@ from app.workers.response_control import (
 from tests.response_fixtures import (
     _claim,
     _queued_jobs,
+    backend_alive,
+    clock_after,
     job_loop_settings,
 )
 from tests.response_fixtures import (
@@ -378,3 +382,108 @@ def test_preparation_admission_serialises_one_principal_across_workspaces(
             db.rollback()
 
         barrier.step("second", "refused", refused)
+
+
+def test_watchdog_reloads_a_backend_registered_between_discovery_and_recovery(
+    responses, monkeypatch
+):
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60)
+    guard = ResponseAttemptGuard(
+        engine,
+        claimed,
+        stop=Event(),
+        wall_deadline_monotonic=monotonic() + 600,
+        sql_deadline_monotonic=monotonic() + 300,
+    )
+    lapsed_clock = clock_after(61)
+    clock_reads = []
+    identity = {}
+    with engine.connect() as connection:
+
+        def register_after_discovery():
+            clock_reads.append(1)
+            if len(clock_reads) == 2:
+                with Session(engine) as db:
+                    assert db.get(ResponseJobAttempt, claimed.attempt_id).backend_pid is None
+                guard.register_backend(connection)
+                with Session(engine) as db:
+                    registered = db.get(ResponseJobAttempt, claimed.attempt_id)
+                    identity.update(
+                        pid=registered.backend_pid,
+                        started=registered.backend_start,
+                        name=registered.backend_application_name,
+                    )
+            return lapsed_clock()
+
+        original_finalize = response_watchdog.finalize_attempt
+
+        def prove_absence(db, **kwargs):
+            assert identity["pid"] is not None
+            assert not backend_alive(engine, **identity)
+            return original_finalize(db, **kwargs)
+
+        monkeypatch.setattr(response_watchdog, "finalize_attempt", prove_absence)
+        watchdog = response_watchdog.ResponseWatchdog(engine, now=register_after_discovery)
+        assert watchdog.run_once() == 1
+        with Session(engine) as db:
+            final = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert final.terminal_reason == "lease_expired"
+            assert final.released_at is not None and final.backend_pid is None
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT 1"))
+
+
+def test_failed_containment_proofs_preserve_backend_identity_and_occupancy(responses, monkeypatch):
+    client, engine, _, catalogue = responses
+    _queued_jobs(client, engine, catalogue, runs=2)
+    monkeypatch.setattr(response_control, "ACTIVE_LIMIT_PER_WORKSPACE", 1)
+    with Session(engine) as db:
+        claimed = _claim(db, lease_seconds=60)
+    guard = ResponseAttemptGuard(engine, claimed, stop=Event(), wall_deadline_monotonic=1e12)
+    with engine.connect() as connection:
+        guard.register_backend(connection)
+        with Session(engine) as db:
+            attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
+            identity = (
+                attempt.backend_pid,
+                attempt.backend_start,
+                attempt.backend_application_name,
+            )
+        for exited, backend_confirmed in ((False, True), (True, False)):
+            with Session(engine) as db:
+                assert (
+                    finalize_attempt(
+                        db,
+                        job_id=claimed.job_id,
+                        attempt_id=claimed.attempt_id,
+                        token=claimed.token,
+                        code="lease_expired",
+                        exit_confirmed=exited,
+                        backend_confirmed=backend_confirmed,
+                        actor_name="test",
+                    )
+                    == "running"
+                )
+                db.commit()
+                held = db.get(ResponseJobAttempt, claimed.attempt_id)
+                assert held.finished_at is not None and held.released_at is None
+                assert (
+                    held.backend_pid,
+                    held.backend_start,
+                    held.backend_application_name,
+                ) == identity
+                assert _claim(db) is None
+        assert backend_alive(engine, *identity)
+        assert response_watchdog.ResponseWatchdog(engine, now=clock_after(61)).run_once() == 1
+        with Session(engine) as db:
+            released = db.get(ResponseJobAttempt, claimed.attempt_id)
+            assert released.terminal_reason == "lease_expired"
+            assert released.backend_pid is None and released.released_at is not None
+            assert db.get(ResponseJob, claimed.job_id).state == "queued"
+            assert _claim(db) is not None
+        assert not backend_alive(engine, *identity)
+        with pytest.raises(DBAPIError):
+            connection.execute(text("SELECT 1"))
