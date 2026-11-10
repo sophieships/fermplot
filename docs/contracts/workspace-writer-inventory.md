@@ -166,8 +166,8 @@ job rules, and a publication never increments a run's data revision.
 
 ## Measurement writers
 
-The ingestion worker owns the transaction that writes raw, normalized and curated rows,
-through `IngestionPipeline` (`app/services/ingestion_pipeline.py`); the corpus loader and
+The ingestion worker owns the transaction that writes raw, normalized, curated and channel
+rows, through `IngestionPipeline` (`app/services/ingestion_pipeline.py`); the corpus loader and
 `db/reprocess_uploads.py` call the same pipeline. Curation commands change curated rows
 in place through `app/services/correction_service.py`. ADR-0004, ADR-0005 and
 `docs/contracts/measurement-rw.md` hold the storage rules.

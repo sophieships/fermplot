@@ -25,7 +25,8 @@ Current state lives in tables. Every command appends an audit row (append-only, 
 and, on the workspace runner, a receipt.
 
 A reprocess replaces a whole generation. A new ingestion job writes new raw, normalized
-and curated rows; in the same transaction `_replace_canonical_generation`
+and curated rows, and the same points once more as channel rows (`measurement_channels`),
+which no reader uses yet (#1990); in the same transaction `_replace_canonical_generation`
 (`services/ingestion_pipeline.py`) deletes the source's rows written by every other job
 and moves those jobs to `superseded`. A source therefore holds one generation of rows, and
 readers need no filter to find it. A time-series reprocess then replays the source's
@@ -36,11 +37,12 @@ Three writers change a generation's rows in place, and only these:
 - Curation, through its own command and recorded action, which keeps the state before for
   reversal. It changes `quality` and metadata, and `edit_value`
   (`services/correction_service.py`) replaces the curated value itself. Curation never
-  changes a raw or normalized row.
+  changes a raw, normalized or channel row.
 - A new run origin restates `time_hours` and fills a projected `ts_utc` on all three
-  layers (`services/run_temporal_boundaries.py`).
+  layers, and restates the channel rows to match (`services/run_temporal_boundaries.py`).
 - Unit-evidence restamping rewrites `norm_metadata` on normalized rows
-  (`restamp_superseded_evidence`, `services/scientific_readiness.py`).
+  (`restamp_superseded_evidence`, `services/scientific_readiness.py`) and copies the
+  evidence onto a channel row once every point of the channel carries it.
 
 Two defaults travel with the rule:
 

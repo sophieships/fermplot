@@ -25,6 +25,7 @@ from app.models.domain import (
     Experiment,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
     MetricMapping,
@@ -179,6 +180,9 @@ def reset_workspace(
         db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
         db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
+        db.execute(
+            delete(MeasurementChannel).where(MeasurementChannel.workspace_id == workspace.id)
+        )
         db.execute(delete(Experiment).where(Experiment.workspace_id == workspace.id))
         db.execute(
             delete(CommandReceipt).where(

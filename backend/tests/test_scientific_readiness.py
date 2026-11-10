@@ -10,7 +10,7 @@ from sqlalchemy import select, insert, text
 
 from app.db.database import SessionLocal
 from app.db.scientific_readiness import write_inventory
-from app.models.domain import AssayResult, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Unit, UnitAlias
+from app.models.domain import AssayResult, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementChannel, MeasurementNormalized, MeasurementType, MetricMapping, Run, Unit, UnitAlias
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
@@ -357,8 +357,18 @@ def superseded(requires_postgres, monkeypatch, tmp_path, client):
                 **normalized.norm_metadata[EVIDENCE_KEY],
                 "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
             }}
+        for channel in db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)):
+            channel.unit_evidence = {
+                **channel.unit_evidence, "catalogue_fingerprint": SUPERSEDED_GLOBAL_DIGEST,
+            }
         db.commit()
         return run_id, db.get(Run, run_id).workspace_id, normalized_ids
+
+
+def _channel_evidence(db, run_id):
+    return [channel.unit_evidence for channel in db.scalars(
+        select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+    )]
 
 
 def _restamp(workspace_id, plan, *, apply):
@@ -389,6 +399,10 @@ def test_superseded_evidence_that_still_holds_is_restamped_after_a_dry_run(super
     with SessionLocal() as db:
         assert db.get(Run, run_id).data_revision == before + 1
         assert workspace_has_stale_catalogue(db, workspace_id) is False
+        assert _channel_evidence(db, run_id) == [
+            db.get(MeasurementNormalized, normalized_ids[0]).norm_metadata[EVIDENCE_KEY]
+        ]
+        assert _channel_evidence(db, run_id)[0]["catalogue_fingerprint"] != SUPERSEDED_GLOBAL_DIGEST
         assert [db.get(MeasurementNormalized, row).value_numeric for row in normalized_ids] == [1.0, 2.0]
         reason = measurement_ineligibility_reason(
             Measurement, MeasurementNormalized, unit_fingerprints=unit_evidence_fingerprints(db),
@@ -451,6 +465,23 @@ def test_superseded_evidence_stays_stale_when_its_unit_chain_changed(superseded)
             db.get(MeasurementNormalized, row).norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"]
             for row in normalized_ids
         } == {SUPERSEDED_GLOBAL_DIGEST}
+        assert [row["catalogue_fingerprint"] for row in _channel_evidence(db, run_id)] == [
+            SUPERSEDED_GLOBAL_DIGEST
+        ]
+
+
+def test_a_channel_keeps_its_evidence_until_every_point_is_restamped(superseded):
+    run_id, workspace_id, normalized_ids = superseded
+    with SessionLocal() as db:
+        db.get(MeasurementNormalized, normalized_ids[1]).original_value = 3000.0
+        db.commit()
+        plan = _glucose_plan(db)
+    report = _restamp(workspace_id, plan, apply=True)
+    assert (report["restamped"], report["still_stale"]) == (1, {"unit_evidence_changed": 1})
+    with SessionLocal() as db:
+        assert [row["catalogue_fingerprint"] for row in _channel_evidence(db, run_id)] == [
+            SUPERSEDED_GLOBAL_DIGEST
+        ]
 
 
 def test_stale_total_leaves_out_archived_workspaces(superseded):
