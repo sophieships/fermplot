@@ -7,7 +7,8 @@
   "frontend.import_cycles": 3,
   "backend.vulture_findings": 716,
   "frontend.knip_findings": 146,
-  "repo.over_cap_files": 155
+  "repo.over_cap_files": 155,
+  "backend.type_errors": 2063.0
  },
  "detail": {},
  "split_groups": {},

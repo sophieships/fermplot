@@ -10,6 +10,9 @@ backend/alembic/baseline/schema.sql linguist-generated
 # make metrics-baseline
 scripts/metrics-baseline.json linguist-generated
 
+# make types-baseline
+backend/ty-baseline.json linguist-generated
+
 # make mcp-guide
 docs/contracts/mcp/agent-guide.md linguist-generated
 docs/contracts/mcp/tools.json linguist-generated

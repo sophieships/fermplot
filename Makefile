@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -19,7 +19,9 @@ help:
 	@echo "  make ci-fast               The no-services subset of ci (skips integration, containment, security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
-	@echo "  make ci-backend-docstyle   Run backend ruff checks"
+	@echo "  make ci-backend-docstyle   Run backend ruff checks and the type check"
+	@echo "  make ci-backend-types      Type-check backend/app against backend/ty-baseline.json"
+	@echo "  make types-baseline        Rewrite backend/ty-baseline.json after fixing type errors"
 	@echo "  make ci-backend-docs-validate Validate model docstrings"
 	@echo "  make ci-compose            Validate dev/prod/proto workers, profiles and DB budget"
 	@echo "  make ci-frontend           Run frontend build-arg guard, lint/typecheck/tests/build"
@@ -170,10 +172,23 @@ test-unit:
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 RATE_LIMIT_DATA=2/minute uv run pytest $(UNIT_PYTEST_ARGS) $(TEST_PATHS) -m "not integration and not performance" || [ $$? -eq 5 ]
 
 # ruff from the locked `lint` group, not `uvx`, so the enforced version cannot drift from uv.lock.
+TY_CHECK := cd backend && UV_NO_SYNC=1 uv run ty check --baseline ty-baseline.json
 ci-backend-docstyle:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run ruff check app/ tests/ scripts/ alembic/
 	cd backend && UV_NO_SYNC=1 uv run ruff check --config ruff-clock.toml app/
+	$(TY_CHECK)
+	python3 scripts/check_type_baseline.py
+
+ci-backend-types:
+	$(BACKEND_SYNC)
+	$(TY_CHECK)
+	python3 scripts/check_type_baseline.py
+
+types-baseline:
+	$(BACKEND_SYNC)
+	$(TY_CHECK) --update-baseline
+	$(REPO_GATES) metrics record backend.type_errors=$$(python3 scripts/check_type_baseline.py --count)
 
 ci-backend-docs-validate:
 	$(BACKEND_SYNC)
