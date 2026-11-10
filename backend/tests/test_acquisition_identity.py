@@ -51,7 +51,7 @@ def observations(guarded_database):
             for source in sources[:2]
         ]
         jobs, raw_rows, normalized_rows, curated_rows = [], [], [], []
-        for source, segment in zip(sources, segments, strict=True):
+        for source, segment in zip(sources[:2], segments, strict=True):
             job = IngestionJob(
                 id=uuid4(), data_source_id=source.id, status="completed",
                 completed_at=datetime.now(timezone.utc),
