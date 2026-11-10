@@ -7,7 +7,9 @@ concept; the synonyms listed under a term are not used in code, copy or document
 
 The owner of private product data: runs, studies, artifacts, boards and their evidence.
 A person or service acts in one workspace at a time. Catalogue entries, roles and settings are not
-owned by a workspace; they are **platform** data, global to every workspace.
+owned by a workspace; they are **platform** data, global to every workspace. A
+deployment serves one organisation, and its workspaces are that organisation's teams
+(ADR-0011).
 Not: tenant, organization, project.
 
 ## Principal, membership and role
@@ -51,9 +53,9 @@ authored; the value condition is observed.
 
 ## Generation
 
-All the observations one ingestion of one source produced. Observations never change in
-place: reprocessing a source produces a new generation that **supersedes** the old one,
-and readers see the current generation only.
+All the observations one ingestion of one source produced. Reprocessing a source produces
+a new generation that **supersedes** the old one: the old generation's rows are deleted
+in the same transaction, so readers see the current generation only.
 Not: version, batch, import.
 
 ## Source

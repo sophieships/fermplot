@@ -1,7 +1,7 @@
 # ADR-0008: Frontend reads are client-first TanStack Query with key factories
 
-Date: 2026-10-24. Status: decided; the runs feature was converted in PR #1485, with the
-lint rule scoped to `src/features/runs`.
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the runs feature was
+converted in PR #1485. The lint rule covers `src/features/runs` and `src/features/reports`.
 
 ## Context
 
@@ -21,10 +21,10 @@ revision. Writes minted and kept idempotency keys in five different ways across 
 
 ## Decision
 
-- Every read is a TanStack Query whose key comes from a per-resource factory (`runKeys` in
-  `src/features/runs/lib/query-keys.ts` is the shape) and whose response is validated by a
-  schema in `lib/validation`. The revision that governs the data is a key segment
-  (ADR-0001).
+- Every read is a TanStack Query whose response is validated by a schema in
+  `lib/validation`. A key that carries `data_revision` comes from its resource's factory
+  (`runKeys` in `src/features/runs/lib/query-keys.ts` is the shape), so the revision is a
+  key segment in one place (ADR-0001). Other keys may be literal arrays.
 - The run record is a query keyed by run id, fetched by conditional GET on the cached ETag
   with `staleTime: 0` and refetch on focus. A newer `data_revision` installs itself in the
   cache, removes every run-data entry keyed by an older revision, and is broadcast to other
@@ -33,8 +33,9 @@ revision. Writes minted and kept idempotency keys in five different ways across 
   while the outcome is uncertain, and invalidates the keys the command names. Feature hooks
   such as `useRunCommand` wrap it with the feature's own wording for a refused write.
   Components do not call endpoint modules for writes.
-- An ESLint rule refuses a literal `queryKey` array in `src/features/runs`. It widens to
-  each feature as its factory lands.
+- An ESLint rule (`keyFactoryRule` in `frontend/eslint.config.mjs`) refuses a literal
+  `queryKey` array in `src/features/runs` and `src/features/reports`. It is not widened to
+  features whose keys carry no `data_revision`.
 - The Server Component of a page renders only the shell around the client view. The
   server never holds a workspace identity.
 
