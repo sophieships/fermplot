@@ -1,11 +1,14 @@
 """Immutable artifact definitions, evidence dependencies and materialization control models."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -16,6 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES
 from app.core.payload_limits import SCIENTIFIC_PAYLOAD_BYTES as ARTIFACT_PAYLOAD_BYTES
@@ -216,28 +220,36 @@ class Artifact(Base):
             postgresql_where=text("state = 'active'"),
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind = Column(String(24), nullable=False)
-    title = Column(String(200), nullable=False)
-    state = Column(String(10), nullable=False, server_default=text("'active'"))
-    record_revision = Column(BigInteger, nullable=False, server_default=text("1"))
-    version_count = Column(Integer, nullable=False, server_default=text("0"))
-    head_version_id = Column(UUID(as_uuid=True), nullable=True)
-    head_materialization_id = Column(UUID(as_uuid=True), nullable=True)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    created_at = Column(
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
+    record_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1")
+    )
+    version_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    head_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    head_materialization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    archived_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ArtifactVersion(Base):
@@ -295,25 +307,29 @@ class ArtifactVersion(Base):
             ondelete="RESTRICT",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    kind = Column(String(24), nullable=False)
-    version_number = Column(Integer, nullable=False)
-    title = Column(String(200), nullable=False)
-    spec_schema_version = Column(SmallInteger, nullable=False)
-    spec = Column(JSONB, nullable=False)
-    definition_hash = Column(String(64), nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    created_at = Column(
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    version_number: Mapped[int] = mapped_column(Integer, nullable=False)
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    spec_schema_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    spec: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    definition_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -370,23 +386,25 @@ class ArtifactInputManifest(Base):
             name="chk_artifact_input_manifests_counters",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    manifest_kind = Column(String(32), nullable=False)
-    schema_version = Column(SmallInteger, nullable=False)
-    root_sha256 = Column(String(64), nullable=False)
-    selection = Column(JSONB, nullable=False)
-    catalog_fingerprint = Column(String(64), nullable=True)
-    catalogue_epoch = Column(BigInteger, nullable=True)
-    edge_count = Column(Integer, nullable=False)
-    discovered_series_count = Column(Integer, nullable=True)
-    original_point_count = Column(BigInteger, nullable=True)
-    retained_point_count = Column(BigInteger, nullable=True)
-    reduction_algorithm = Column(String(16), nullable=True)
-    reduction_version = Column(SmallInteger, nullable=True)
-    created_at = Column(
+    manifest_kind: Mapped[str] = mapped_column(String(32), nullable=False)
+    schema_version: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    root_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    selection: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    catalog_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    edge_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    discovered_series_count: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    original_point_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    retained_point_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    reduction_algorithm: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    reduction_version: Mapped[int | None] = mapped_column(SmallInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -460,27 +478,29 @@ class ArtifactMaterialization(Base):
         ),
         Index("idx_artifact_mat_version", "version_id", "created_at", "id"),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    version_id = Column(UUID(as_uuid=True), nullable=False)
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    input_manifest_id = Column(UUID(as_uuid=True), nullable=False)
-    payload = Column(JSONB, nullable=False)
-    payload_bytes = Column(Integer, nullable=False)
-    payload_hash = Column(String(64), nullable=False)
-    presentation_hash = Column(String(64), nullable=False)
-    input_vector_hash = Column(String(64), nullable=False)
-    dedup_key = Column(String(64), nullable=False)
-    warnings = Column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
-    renderer_profile = Column(String(32), nullable=False)
-    renderer_build = Column(String(64), nullable=False)
-    captured_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    publishing_transaction_id = Column(
+    input_manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    payload: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    payload_bytes: Mapped[int] = mapped_column(Integer, nullable=False)
+    payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    presentation_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    input_vector_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    dedup_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    warnings: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'[]'::jsonb"))
+    renderer_profile: Mapped[str] = mapped_column(String(32), nullable=False)
+    renderer_build: Mapped[str] = mapped_column(String(64), nullable=False)
+    captured_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    publishing_transaction_id: Mapped[int] = mapped_column(
         BigInteger, nullable=False, server_default=text("txid_current()")
     )
-    created_at = Column(
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -618,27 +638,29 @@ class ArtifactDependency(Base):
             postgresql_nulls_not_distinct=True,
         ),
     )
-    manifest_id = Column(UUID(as_uuid=True), primary_key=True)
-    ordinal = Column(Integer, primary_key=True)
-    workspace_id = Column(
+    manifest_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    ordinal: Mapped[int] = mapped_column(Integer, primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    edge_kind = Column(String(20), nullable=False)
-    run_id = Column(UUID(as_uuid=True), nullable=True)
-    acquisition_id = Column(UUID(as_uuid=True), nullable=True)
-    data_source_id = Column(UUID(as_uuid=True), nullable=True)
-    source_sha256 = Column(String(64), nullable=True)
-    experiment_id = Column(UUID(as_uuid=True), nullable=True)
-    response_id = Column(UUID(as_uuid=True), nullable=True)
-    spec_version_id = Column(UUID(as_uuid=True), nullable=True)
-    analysis_run_id = Column(UUID(as_uuid=True), nullable=True)
-    analysis_result_id = Column(UUID(as_uuid=True), nullable=True)
-    scientific_input_manifest_id = Column(UUID(as_uuid=True), nullable=True)
-    materialization_id = Column(UUID(as_uuid=True), nullable=True)
-    data_revision = Column(BigInteger, nullable=True)
-    context_revision = Column(BigInteger, nullable=True)
-    catalogue_epoch = Column(BigInteger, nullable=True)
-    digest = Column(String(64), nullable=True)
+    edge_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    data_source_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    source_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    experiment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    response_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    spec_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    analysis_run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    scientific_input_manifest_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    materialization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    data_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    context_revision: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    catalogue_epoch: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class ArtifactMaterializationRequest(Base):
@@ -753,34 +775,46 @@ class ArtifactMaterializationRequest(Base):
             postgresql_where=text("state IN ('queued','running')"),
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    target_version_id = Column(UUID(as_uuid=True), nullable=False)
-    expected_head_materialization_id = Column(UUID(as_uuid=True), nullable=True)
-    kind = Column(String(24), nullable=False)
-    request_digest = Column(String(64), nullable=False)
-    intent = Column(JSONB, nullable=False)
-    receipt_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    state = Column(String(12), nullable=False, server_default=text("'queued'"))
-    failure_code = Column(String(48), nullable=True)
-    attempt_count = Column(SmallInteger, nullable=False, server_default=text("0"))
-    materialization_id = Column(UUID(as_uuid=True), nullable=True)
-    control_revision = Column(BigInteger, nullable=False, server_default=text("1"))
-    cancel_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    target_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    expected_head_materialization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
+    intent: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    state: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'queued'"))
+    failure_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(
+        SmallInteger, nullable=False, server_default=text("0")
+    )
+    materialization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    control_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1")
+    )
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class ArtifactMaterializationAttempt(Base):
@@ -873,31 +907,37 @@ class ArtifactMaterializationAttempt(Base):
             postgresql_where=text("released_at IS NULL"),
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    request_id = Column(UUID(as_uuid=True), nullable=False)
-    admission_id = Column(UUID(as_uuid=True), nullable=False)
-    attempt_number = Column(SmallInteger, nullable=False)
-    token = Column(UUID(as_uuid=True), nullable=False)
-    service_instance_id = Column(UUID(as_uuid=True), nullable=False)
-    host_boot_id = Column(UUID(as_uuid=True), nullable=False)
-    pid_namespace_inode = Column(BigInteger, nullable=False)
-    supervisor_pid = Column(Integer, nullable=False)
-    supervisor_start_ticks = Column(BigInteger, nullable=False)
-    child_pid = Column(Integer, nullable=True)
-    child_start_ticks = Column(BigInteger, nullable=True)
-    claimed_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    sql_deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    wall_deadline_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=False)
-    cancel_requested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    backend_pid = Column(Integer, nullable=True)
-    backend_start = Column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name = Column(String(64), nullable=True)
-    finished_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason = Column(String(40), nullable=True)
-    exit_confirmed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    released_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    admission_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    attempt_number: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    service_instance_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    host_boot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    pid_namespace_inode: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    supervisor_pid: Mapped[int] = mapped_column(Integer, nullable=False)
+    supervisor_start_ticks: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    claimed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    sql_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    wall_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    lease_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    cancel_requested_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

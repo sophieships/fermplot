@@ -1,11 +1,14 @@
 """Board arrangements, evidence bindings and citations over immutable artifact materializations."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from enum import StrEnum
 
 from sqlalchemy import (
     BigInteger,
     CheckConstraint,
-    Column,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -16,6 +19,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 from app.models.artifacts import _ARTIFACT_AUTHORITY
@@ -117,30 +121,36 @@ class Board(Base):
             postgresql_where=text("state = 'active'"),
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    title = Column(String(200), nullable=False)
-    mode = Column(String(10), nullable=False)
-    state = Column(String(10), nullable=False, server_default=text("'active'"))
-    record_revision = Column(BigInteger, nullable=False, server_default=text("1"))
-    item_count = Column(Integer, nullable=False, server_default=text("0"))
-    template_key = Column(String(64), nullable=True)
-    template_version = Column(Integer, nullable=True)
-    template_hash = Column(String(64), nullable=True)
-    template_bindings = Column(JSONB(none_as_null=True), nullable=True)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    created_at = Column(
+    title: Mapped[str] = mapped_column(String(200), nullable=False)
+    mode: Mapped[str] = mapped_column(String(10), nullable=False)
+    state: Mapped[str] = mapped_column(String(10), nullable=False, server_default=text("'active'"))
+    record_revision: Mapped[int] = mapped_column(
+        BigInteger, nullable=False, server_default=text("1")
+    )
+    item_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default=text("0"))
+    template_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    template_bindings: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    archived_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    archived_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class BoardItem(Base):
@@ -249,33 +259,39 @@ class BoardItem(Base):
         ),
         Index("idx_board_items_board_position", "board_id", "position"),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    board_id = Column(UUID(as_uuid=True), nullable=False)
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    item_key = Column(String(64), nullable=False)
-    position = Column(Integer, nullable=False)
-    artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    kind = Column(String(24), nullable=False)
-    binding = Column(String(8), nullable=False)
-    pinned_version_id = Column(UUID(as_uuid=True), nullable=True)
-    pinned_materialization_id = Column(UUID(as_uuid=True), nullable=True)
-    caption = Column(String(500), nullable=True)
-    layout = Column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
-    origin = Column(String(10), nullable=False)
-    template_key = Column(String(64), nullable=True)
-    template_version = Column(Integer, nullable=True)
-    template_hash = Column(String(64), nullable=True)
-    template_slot = Column(String(64), nullable=True)
-    principal_id = Column(UUID(as_uuid=True), nullable=False)
-    principal_type = Column(String(10), nullable=False)
-    actor_name = Column(String(255), nullable=False)
-    credential_kind = Column(String(12), nullable=False)
-    session_id = Column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    api_key_fingerprint = Column(String(64), nullable=True)
-    created_at = Column(
+    item_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    position: Mapped[int] = mapped_column(Integer, nullable=False)
+    artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    binding: Mapped[str] = mapped_column(String(8), nullable=False)
+    pinned_version_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    pinned_materialization_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    caption: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    layout: Mapped[Any] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+    origin: Mapped[str] = mapped_column(String(10), nullable=False)
+    template_key: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    template_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    template_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    template_slot: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
+    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
+    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    credential_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -343,19 +359,21 @@ class BoardCitation(Base):
             ondelete="RESTRICT",
         ),
     )
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    board_id = Column(UUID(as_uuid=True), nullable=False)
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    board_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    item_id = Column(UUID(as_uuid=True), nullable=False)
-    narrative_kind = Column(String(24), nullable=False)
-    ordinal = Column(SmallInteger, nullable=False)
-    evidence_item_key = Column(String(64), nullable=False)
-    cited_artifact_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_version_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_materialization_id = Column(UUID(as_uuid=True), nullable=False)
-    cited_payload_hash = Column(String(64), nullable=False)
-    created_at = Column(
+    item_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    narrative_kind: Mapped[str] = mapped_column(String(24), nullable=False)
+    ordinal: Mapped[int] = mapped_column(SmallInteger, nullable=False)
+    evidence_item_key: Mapped[str] = mapped_column(String(64), nullable=False)
+    cited_artifact_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_version_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_materialization_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    cited_payload_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )

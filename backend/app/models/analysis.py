@@ -1,11 +1,14 @@
 """Analysis executions, their results and the derived metrics materialized from them."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from enum import StrEnum
 
 from sqlalchemy import (
     Boolean,
     CheckConstraint,
-    Column,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
@@ -15,7 +18,7 @@ from sqlalchemy import (
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
-from sqlalchemy.orm import relationship
+from sqlalchemy.orm import Mapped, mapped_column, relationship
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -91,34 +94,36 @@ class AnalysisRun(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    uploaded_file_id = Column(
+    uploaded_file_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
     )
-    run_id = Column(UUID(as_uuid=True), nullable=True)
-    input_manifest_id = Column(UUID(as_uuid=True), nullable=True)
-    analysis_type = Column(String(50), nullable=False)
-    method_version = Column(String(100), nullable=False)
-    parameters = Column(JSONB, nullable=True)
-    input_query = Column(JSONB, nullable=True)
-    input_measurement_ids = Column(JSONB, nullable=True)
-    quality_filter = Column(JSONB, nullable=True)
-    selected_variables = Column(JSONB, nullable=True)
-    warnings = Column(JSONB, nullable=True)
-    status = Column(String(20), nullable=False, server_default="completed")
-    created_at = Column(
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    input_manifest_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    analysis_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    method_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    parameters: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    input_query: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    input_measurement_ids: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    quality_filter: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    selected_variables: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    warnings: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="completed")
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    created_by = Column(String(255), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     results = relationship(
         "AnalysisResult",
@@ -151,21 +156,23 @@ class AnalysisResult(Base):
         Index("idx_analysis_results_type", "result_type"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    analysis_run_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    analysis_run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("analysis_runs.id", ondelete="CASCADE"), nullable=False
     )
-    result_type = Column(String(50), nullable=False)
-    measurement_type_id = Column(
+    result_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="SET NULL"), nullable=True
     )
-    variable_code = Column(String(100), nullable=True)
-    variable_display_name = Column(String(255), nullable=True)
-    scalar_outputs = Column(JSONB, nullable=True)
-    series_outputs = Column(JSONB, nullable=True)
-    window_outputs = Column(JSONB, nullable=True)
-    warnings = Column(JSONB, nullable=True)
-    created_at = Column(
+    variable_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    variable_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    scalar_outputs: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    series_outputs: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    window_outputs: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    warnings: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -221,30 +228,34 @@ class DerivedMetric(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
-    analysis_run_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    analysis_run_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("analysis_runs.id", ondelete="SET NULL"), nullable=True
     )
-    analysis_result_id = Column(
+    analysis_result_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("analysis_results.id", ondelete="SET NULL"), nullable=True
     )
-    result_type = Column(String(50), nullable=False)
-    measurement_type_id = Column(
+    result_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id", ondelete="SET NULL"), nullable=True
     )
-    variable_code = Column(String(100), nullable=True)
-    variable_display_name = Column(String(255), nullable=True)
-    method_version = Column(String(100), nullable=False)
-    version = Column(Integer, nullable=False)
-    lineage_hash = Column(String(64), nullable=False)
-    value_numeric = Column(Float, nullable=True)
-    value_json = Column(JSONB, nullable=True)
-    quality_filter = Column(JSONB, nullable=True)
-    input_measurement_ids = Column(JSONB, nullable=True)
-    stale = Column(Boolean, nullable=False, server_default="false")
-    created_by = Column(String(255), nullable=True)
-    created_at = Column(
+    variable_code: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    variable_display_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    method_version: Mapped[str] = mapped_column(String(100), nullable=False)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    lineage_hash: Mapped[str] = mapped_column(String(64), nullable=False)
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    quality_filter: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    input_measurement_ids: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    stale: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,

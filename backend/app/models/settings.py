@@ -1,8 +1,12 @@
 """System settings model for application configuration."""
 
-from sqlalchemy import Column, String, Text
+from datetime import datetime
+from typing import Any
+
+from sqlalchemy import String, Text
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.models.base import Base
 
@@ -19,10 +23,10 @@ class SystemSetting(Base):
 
     __tablename__ = "system_settings"
 
-    key = Column(String(100), primary_key=True)
-    value = Column(JSONB, nullable=False)
-    description = Column(Text, nullable=True)
-    updated_at = Column(
+    key: Mapped[str] = mapped_column(String(100), primary_key=True)
+    value: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=False,

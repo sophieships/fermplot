@@ -1,10 +1,13 @@
 """Channel-array measurement storage: one row per channel per generation."""
 
+import uuid
+from datetime import datetime
+from typing import Any
+
 from collections.abc import Sequence
 
 from sqlalchemy import (
     CheckConstraint,
-    Column,
     Float,
     ForeignKey,
     ForeignKeyConstraint,
@@ -17,6 +20,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB, TIMESTAMP, UUID
 from sqlalchemy.sql import text
+from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.quality import QUALITY_VALUES
 from app.models.base import Base
@@ -207,45 +211,55 @@ class MeasurementChannel(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    data_source_id = Column(UUID(as_uuid=True), nullable=False)
-    ingestion_job_id = Column(UUID(as_uuid=True), nullable=False)
-    acquisition_id = Column(UUID(as_uuid=True), nullable=False)
-    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=False)
-    chunk_no = Column(Integer, nullable=False, server_default="0")
-    column_name = Column(String(255), nullable=False)
-    measurement_type_id = Column(
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    ingestion_job_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    acquisition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    acquisition_source_segment_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), nullable=False
+    )
+    chunk_no: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    column_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
-    measurement_type_version = Column(Integer, nullable=True)
-    variable_name = Column(Text, nullable=True)
-    variable_display_name = Column(Text, nullable=True)
-    unit_symbol = Column(Text, nullable=True)
-    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    source_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    unit_resolution = Column(String(20), nullable=False)
-    unit_evidence = Column(JSONB(none_as_null=True), nullable=True)
-    unit_review = Column(JSONB(none_as_null=True), nullable=True)
-    time_source = Column(String(20), nullable=True)
-    timezone = Column(String(64), nullable=True)
-    time_hours = Column(ARRAY(Float), nullable=False)
-    value = Column(ARRAY(Float), nullable=False)
-    row_index = Column(ARRAY(Integer), nullable=False)
-    ts_utc = Column(ARRAY(TIMESTAMP(timezone=True)), nullable=True)
-    quality = Column(ARRAY(SmallInteger), nullable=True)
-    value_condition = Column(ARRAY(SmallInteger), nullable=True)
-    flag_detail = Column(JSONB(none_as_null=True), nullable=True)
-    point_count = Column(Integer, nullable=False)
-    first_time_hours = Column(Float, nullable=False)
-    last_time_hours = Column(Float, nullable=False)
-    min_value = Column(Float, nullable=True)
-    max_value = Column(Float, nullable=True)
-    last_value = Column(Float, nullable=True)
-    created_at = Column(
+    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    variable_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    variable_display_name: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unit_symbol: Mapped[str | None] = mapped_column(Text, nullable=True)
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    source_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    unit_resolution: Mapped[str] = mapped_column(String(20), nullable=False)
+    unit_evidence: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    unit_review: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    time_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    time_hours: Mapped[list[float]] = mapped_column(ARRAY(Float), nullable=False)
+    value: Mapped[list[float]] = mapped_column(ARRAY(Float), nullable=False)
+    row_index: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False)
+    ts_utc: Mapped[list[datetime] | None] = mapped_column(
+        ARRAY(TIMESTAMP(timezone=True)), nullable=True
+    )
+    quality: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger), nullable=True)
+    value_condition: Mapped[list[int] | None] = mapped_column(ARRAY(SmallInteger), nullable=True)
+    flag_detail: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    point_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    first_time_hours: Mapped[float] = mapped_column(Float, nullable=False)
+    last_time_hours: Mapped[float] = mapped_column(Float, nullable=False)
+    min_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    max_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    last_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
