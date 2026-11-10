@@ -1,4 +1,4 @@
-"""Run the ingestion worker, the session purge and the reservation sweep."""
+"""Run the ingestion worker, the session purge, the reservation sweep and the job threads."""
 
 from __future__ import annotations
 
@@ -15,6 +15,7 @@ from app.services import reservation_sweep
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import IngestionWorker
+from app.workers.job_threads import require_lease_outlasts_publication, start_job_threads
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
 from app.workers.thread_death import exit_on_thread_death
@@ -23,16 +24,17 @@ logger = logging.getLogger(__name__)
 
 
 def main() -> int:
-    """Process durable imports until SIGTERM or SIGINT requests shutdown."""
+    """Process durable imports and scientific jobs until SIGTERM or SIGINT requests shutdown."""
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s %(message)s",
     )
     exit_on_thread_death()
+    require_lease_outlasts_publication()
     stopping = threading.Event()
 
     def request_stop(signum: int, _frame: object) -> None:
-        logger.info("Signal %s received; stopping after the current ingestion", signum)
+        logger.info("Signal %s received; stopping after the current ingestion and jobs", signum)
         stopping.set()
 
     signal.signal(signal.SIGTERM, request_stop)
@@ -71,6 +73,7 @@ def main() -> int:
         name="reservation-sweep",
     )
     sweep_thread.start()
+    job_threads, job_engines = start_job_threads(stopping)
     try:
         worker = IngestionWorker(
             db,
@@ -88,6 +91,10 @@ def main() -> int:
         stopping.set()
         purge_thread.join()
         sweep_thread.join()
+        for thread in job_threads:
+            thread.join()
+        for job_engine in job_engines:
+            job_engine.dispose()
         db.close()
         engine.dispose()
     return 0

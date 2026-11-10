@@ -1,10 +1,14 @@
-"""Independent watchdog that recovers work whose supervisor stopped or refused it.
+"""Watchdog that recovers work whose owner stopped or refused it.
 
-It acts only on durable scalar attempts, contained previews and artifact materialization
-attempts claimed on this host and PID namespace, signals a child only through a pidfd
-verified against the recorded start ticks, cancels then terminates the registered
-scientific backend by PID, start time and application name, and releases a slot only after
-the child's exit is proven. Work claimed on another host is left alone.
+It acts on durable scalar attempts, previews and artifact materialization attempts,
+cancels then terminates the registered scientific backend by PID, start time and
+application name, and releases a slot once the owner can no longer run the work.
+
+Given a host, it is the contained runtime's watchdog: it acts only on attempts claimed on
+that host and PID namespace, signals a child only through a pidfd verified against the
+recorded start ticks, and releases a slot only after the child's exit is proven. Without
+a host it is the worker's reaper: it acts on attempts claimed anywhere and leaves alone
+only those a job loop of its own process is running.
 """
 
 from __future__ import annotations
@@ -14,6 +18,7 @@ import signal
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
+from uuid import UUID
 
 from sqlalchemy import Engine, and_, or_, select
 from sqlalchemy.exc import DBAPIError
@@ -61,11 +66,28 @@ class ResponseWatchdog:
     """Terminate and release refused or orphaned attempts with verified process identity."""
 
     def __init__(
-        self, engine: Engine, *, host: HostIdentity, now: Callable[[], datetime] | None = None
+        self,
+        engine: Engine,
+        *,
+        host: HostIdentity | None,
+        now: Callable[[], datetime] | None = None,
+        running: Callable[[UUID], bool] = lambda _attempt_id: False,
     ) -> None:
         self._engine = engine
         self._host = host
         self._now = now
+        self._running = running
+
+    def _owner_alive(self, attempt) -> bool:
+        if self._host is None:
+            return self._running(attempt.id)
+        return supervisor_alive(attempt.supervisor_pid, attempt.supervisor_start_ticks)
+
+    def _lost(self, reason: str) -> str:
+        """Call a lapsed lease ``supervisor_lost`` where host evidence proved the owner gone."""
+        if self._host is not None and reason == ResponseFailureCode.LEASE_EXPIRED:
+            return ResponseFailureCode.SUPERVISOR_LOST
+        return reason
 
     def _clock(self, db: Session) -> datetime:
         return self._now() if self._now is not None else database_now(db)
@@ -101,7 +123,7 @@ class ResponseWatchdog:
             logger.exception("Preparation expiry failed; retrying on the next pass")
 
     def _recoverable(self, model, order_by) -> list:
-        """Read the local unreleased attempts of ``model`` that are refused, lapsed or finished."""
+        """Read the unreleased attempts of ``model`` in scope that are refused, lapsed or done."""
         with Session(self._engine) as db:
             now = self._clock(db)
             selected = [
@@ -111,14 +133,17 @@ class ResponseWatchdog:
             ]
             if model is not ScientificPreviewAttempt:
                 selected.append(and_(model.sql_deadline_at <= now, model.backend_pid.is_not(None)))
-            attempts = db.execute(
-                select(model)
-                .where(
-                    awaiting_release(model),
+            local = (
+                ()
+                if self._host is None
+                else (
                     model.host_boot_id == self._host.boot_id,
                     model.pid_namespace_inode == self._host.pid_namespace_inode,
-                    or_(*selected),
                 )
+            )
+            attempts = db.execute(
+                select(model)
+                .where(awaiting_release(model), *local, or_(*selected))
                 .order_by(order_by)
             ).scalars().all()
             db.expunge_all()
@@ -155,15 +180,12 @@ class ResponseWatchdog:
                 terminate=attempt.sql_deadline_at + timedelta(seconds=TERMINATE_GRACE_SECONDS)
                 <= now,
             )
-        supervisor_gone = not supervisor_alive(
-            attempt.supervisor_pid, attempt.supervisor_start_ticks
-        )
+        supervisor_gone = not self._owner_alive(attempt)
         exited = True
         if attempt.child_pid is None:
             if not supervisor_gone:
                 return False
-            if reason == "lease_expired":
-                reason = "supervisor_lost"
+            reason = self._lost(reason)
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
@@ -179,8 +201,8 @@ class ResponseWatchdog:
                         "Materialization child %s survived termination; slot retained",
                         attempt.child_pid,
                     )
-            elif reason == "lease_expired":
-                reason = "supervisor_lost"
+            else:
+                reason = self._lost(reason)
         backend_confirmed = self._stop_artifact_backend(attempt, terminate=True)
         with Session(self._engine) as db:
             state = finalize_artifact_attempt(
@@ -240,9 +262,7 @@ class ResponseWatchdog:
         return "preview_deadline_exceeded"
 
     def _recover_preview(self, preview: ScientificPreviewAttempt) -> bool:
-        supervisor_gone = not supervisor_alive(
-            preview.supervisor_pid, preview.supervisor_start_ticks
-        )
+        supervisor_gone = not self._owner_alive(preview)
         exited = True
         if preview.child_pid is not None:
             handle = ChildHandle.open(preview.child_pid, preview.child_start_ticks)
@@ -315,15 +335,12 @@ class ResponseWatchdog:
                 terminate=attempt.sql_deadline_at + timedelta(seconds=TERMINATE_GRACE_SECONDS)
                 <= now,
             )
-        supervisor_gone = not supervisor_alive(
-            attempt.supervisor_pid, attempt.supervisor_start_ticks
-        )
+        supervisor_gone = not self._owner_alive(attempt)
         exited = True
         if attempt.child_pid is None:
             if not supervisor_gone:
                 return False
-            if reason == ResponseFailureCode.LEASE_EXPIRED:
-                reason = ResponseFailureCode.SUPERVISOR_LOST
+            reason = self._lost(reason)
         else:
             handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
             if handle is not None:
@@ -336,8 +353,8 @@ class ResponseWatchdog:
                 handle.close()
                 if not exited:
                     logger.error("Child %s survived termination; slot retained", attempt.child_pid)
-            if supervisor_gone and reason == ResponseFailureCode.LEASE_EXPIRED:
-                reason = ResponseFailureCode.SUPERVISOR_LOST
+            if supervisor_gone:
+                reason = self._lost(reason)
         backend_confirmed = self._stop_backend(attempt, terminate=True)
         with Session(self._engine) as db:
             state = finalize_attempt(

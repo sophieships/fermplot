@@ -24,13 +24,16 @@ from app.core.attempt_policies import FAMILY_POLICIES, watchdog_interval
 from app.core.env import env_float, env_int
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
+from app.workers.job_threads import (
+    lease_and_heartbeat_seconds,
+    require_lease_outlasts_publication,
+)
 from app.workers.preview_supervisor import (
     HANDSHAKE_TIMEOUT_SECONDS,
     PREVIEW_WORK_ADDRESS_SPACE_BYTES,
     PreviewSupervisor,
 )
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
-from app.workers.response_child import PUBLICATION_BUDGET_MS
 from app.workers.response_control import control_engine
 from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
@@ -74,39 +77,12 @@ def _host() -> HostIdentity:
     return HostIdentity.local(UUID(os.environ[SERVICE_INSTANCE_VARIABLE]))
 
 
-def _lease_and_heartbeat_seconds() -> tuple[int, float]:
-    policy = FAMILY_POLICIES["response"]
-    lease = env_int(
-        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0, blank="default"
-    )
-    heartbeat = env_float(
-        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0, blank="default"
-    )
-    return lease, heartbeat
-
-
-def require_lease_outlasts_publication() -> None:
-    """Refuse a lease that lapses while a publication holds the attempt row past one heartbeat.
-
-    Raises:
-        RuntimeError: When the lease is not longer than the publication lock bound plus
-            one heartbeat interval.
-    """
-    lease, heartbeat = _lease_and_heartbeat_seconds()
-    publication = PUBLICATION_BUDGET_MS / 1000
-    if not lease > publication + heartbeat:
-        raise RuntimeError(
-            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the {publication:g} s"
-            f" publication lock bound plus RESPONSE_HEARTBEAT_SECONDS {heartbeat:g}"
-        )
-
-
 def build_supervisor() -> tuple[ResponseSupervisor, float, object]:
     """Construct the supervisor from the environment; returns it with poll seconds and engine."""
     _configure_logging()
     engine = control_engine(os.environ["DATABASE_URL"], "fermplot-response-supervisor")
     policy = FAMILY_POLICIES["response"]
-    lease_seconds, heartbeat_seconds = _lease_and_heartbeat_seconds()
+    lease_seconds, heartbeat_seconds = lease_and_heartbeat_seconds()
     consumer = response_consumer(
         _storage_root(),
         env_int(

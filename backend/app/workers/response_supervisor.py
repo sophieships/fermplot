@@ -97,6 +97,7 @@ class ResponseSupervisor:
         sql_deadline_seconds: int = FAMILY_POLICIES["response"].sql_deadline_seconds,
         wall_deadline_seconds: int = FAMILY_POLICIES["response"].wall_deadline_seconds,
         work_address_space_bytes: int | None = None,
+        start_ticks: int | None = None,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -111,7 +112,9 @@ class ResponseSupervisor:
             work_address_space_bytes or consumer.work_address_space_bytes
         )
         self._stopping = threading.Event()
-        self._start_ticks = process_start_ticks(os.getpid())
+        self._start_ticks = (
+            start_ticks if start_ticks is not None else process_start_ticks(os.getpid())
+        )
         if self._start_ticks is None:
             raise RuntimeError("supervisor process identity is unavailable")
 

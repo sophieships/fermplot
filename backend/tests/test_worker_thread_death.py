@@ -10,7 +10,7 @@ from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 pytestmark = [pytest.mark.core]
 
 INGESTION_PROCESS = """
-import sys, time
+import sys, threading, time
 from types import SimpleNamespace
 from sqlalchemy import create_engine
 from app.workers import __main__ as worker
@@ -36,6 +36,13 @@ worker.reservation_sweep = SimpleNamespace(
     sweep_settings=worker.reservation_sweep.sweep_settings,
     run_until_stopped=boom if sys.argv[1] == "sweep" else idle,
 )
+
+def start_job_threads(stopping):
+    thread = threading.Thread(target=boom if sys.argv[1] == "jobs" else idle, args=(None, stopping))
+    thread.start()
+    return [thread], []
+
+worker.start_job_threads = start_job_threads
 worker.main()
 """
 
@@ -45,7 +52,7 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.mark.parametrize("thread", ["purge", "sweep"])
+@pytest.mark.parametrize("thread", ["purge", "sweep", "jobs"])
 def test_a_dead_ingestion_worker_thread_ends_the_process(thread):
     child = _run(INGESTION_PROCESS, thread)
     assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr

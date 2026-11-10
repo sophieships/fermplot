@@ -582,7 +582,7 @@ response job or current response pointer. A refresh never bumps `Run.data_revisi
 | --- | --- | --- |
 | `app/workers/artifact_control.py` | `artifact_materialization_requests` state, counters and outcome, `artifact_materialization_attempts`, and on publication the manifest, edges, materialization, artifact heads and audit row | Every write names the attempt token, so a superseded owner matches zero rows; publication reconstructs the initiating credential from the request and then actually authorizes it against live workspace membership before a row is inserted |
 | `app/workers/artifact_child.py` | Nothing directly; it prepares in a read-only scientific snapshot and calls the control publication | The reconstructed identity is authorized before preparation and again inside the publication transaction |
-| `app/workers/artifact_supervisor.py` | Claim, child identity, heartbeat and the terminal attempt row | A third typed consumer on the response runtime, with its own claim fences, heartbeat and 1 GiB address-space cap |
+| `app/workers/artifact_supervisor.py` | Claim, child identity, heartbeat and the terminal attempt row | A typed consumer run by the worker's artifact job thread, with its own claim fences and heartbeat |
 
 The request's foreign key to its command receipt is deferred, because the receipt is
 written by the command machinery after the handler that inserts the request returns, in

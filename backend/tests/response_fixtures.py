@@ -3,7 +3,8 @@
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from threading import Event
-from time import monotonic
+from functools import partial
+from time import monotonic, sleep
 from unittest import mock
 from uuid import UUID, uuid4
 
@@ -17,13 +18,28 @@ from app.core.response_job_status import RESPONSE_JOB_TERMINAL, ResponseFailureC
 from app.db.database import engine as app_engine
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
-from app.models.domain import MeasurementType, Run, Unit, UnitAlias
+from app.models.domain import (
+    MeasurementType,
+    RetainedStorageCapacity,
+    Run,
+    ScientificStorageBudget,
+    Unit,
+    UnitAlias,
+)
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers import response_child, response_runtime
+from app.workers.job_threads import AttemptLoop
 from app.workers.process_identity import HostIdentity
-from app.workers.response_control import claim_next_attempt, finalize_attempt
+from app.workers.response_control import (
+    AttemptRefused,
+    ResponseAttemptGuard,
+    claim_next_attempt,
+    control_engine,
+    finalize_attempt,
+)
+from app.workers.response_supervisor import response_consumer
 from tests.migration_fixtures import _alembic
 
 
@@ -251,6 +267,58 @@ def run_claimed(claimed, *, database_url, storage_root, stop=None) -> dict:
         max_retained_bytes=8 * 1024**2, stop=stop or Event(),
         wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
     )
+
+
+def retained_allowance(engine, storage_root) -> None:
+    """Configure the volume under ``storage_root`` and a sandbox budget so publication can reserve."""
+    with Session(engine) as db:
+        db.add(RetainedStorageCapacity(
+            id=1, volume_device=storage_root.stat().st_dev, minimum_free_bytes=0,
+            reserved_bytes=0, measurement_digest="a" * 64,
+        ))
+        db.add(ScientificStorageBudget(
+            workspace_id=DEVELOPMENT_SANDBOX_ID, retained_limit_bytes=64 * 1024**2,
+            accounted_bytes=0, reserved_bytes=0, measurement_digest="a" * 64,
+        ))
+        db.commit()
+
+
+def response_job_loop(engine, storage_root, body=None, **settings) -> AttemptLoop:
+    """Return the worker's response job loop on ``engine``, running ``body`` or the real job."""
+    url = engine.url.render_as_string(hide_password=False)
+    return AttemptLoop(
+        engine,
+        host=HOST,
+        start_ticks=0,
+        consumer=response_consumer(storage_root, 8 * 1024**2),
+        body=body or partial(
+            response_child.run_attempt, database_url=url, storage_root=storage_root,
+            max_retained_bytes=8 * 1024**2,
+        ),
+        **settings,
+    )
+
+
+def computing_job(engine, started: Event):
+    """Return a job body that computes until its attempt guard refuses, as a long job would."""
+    url = engine.url.render_as_string(hide_password=False)
+
+    def body(claimed, *, stop, wall_deadline_monotonic) -> dict:
+        control = control_engine(url, f"fermplot-response-control:{claimed.attempt_id}")
+        guard = ResponseAttemptGuard(
+            control, claimed, stop=stop, wall_deadline_monotonic=wall_deadline_monotonic
+        )
+        started.set()
+        try:
+            while True:
+                guard.check_active()
+                sleep(0.01)
+        except AttemptRefused as refused:
+            return {"outcome": "failed", "code": refused.code, "transient": False}
+        finally:
+            control.dispose()
+
+    return body
 
 
 def claim_under(engine, host: HostIdentity):
