@@ -5,8 +5,9 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any
 
-from sqlalchemy import ColumnElement, event, inspect, update
+from sqlalchemy import ColumnElement, event, update
 from sqlalchemy.orm import InstrumentedAttribute, Session
+from sqlalchemy.orm.attributes import PASSIVE_NO_INITIALIZE, get_history
 
 from app.kernel.refusals import Refusal, RefusalKind
 
@@ -198,7 +199,7 @@ def guard_state_column(column: InstrumentedAttribute, machine: StateMachine) -> 
     _GUARDED[machine.name] = GuardedColumn(machine, column)
 
     def check(target: object, value: object, _old: object, _initiator: object) -> None:
-        history = inspect(target).attrs[column.key].history
+        history = get_history(target, column.key, PASSIVE_NO_INITIALIZE)
         loaded = history.deleted or history.unchanged
         if not loaded or loaded[0] == value:
             return

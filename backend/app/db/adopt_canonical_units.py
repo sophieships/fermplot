@@ -185,6 +185,7 @@ def adopt_canonical_units(
         for change in changes:
             metric = metrics[change["code"]]
             target = targets[metric.id][1]
+            assert target is not None, "a plan only changes a metric to a unit it names"
             before = metric_snapshot(metric)
             stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
             metric.default_unit_id = target.id
