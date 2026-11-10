@@ -124,7 +124,6 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
 | `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |
-| `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
 
 ## Errors
 
@@ -367,7 +366,7 @@ of one row carries its `run_id` and a `label` (the run name or the analysis type
 ### Settings, audit, docs
 
 `GET /api/settings`, `GET`/`PUT /api/settings/{key}`, `GET /api/settings/timezone/default`.
-`GET /api/audit-logs` and `GET /api/audit-logs/verify` (platform admin; hash-chain check),
+`GET /api/audit-logs` (platform admin),
 `GET /api/workspace-audit-logs` (workspace-scoped). `GET /api/docs/schema`,
 `/api/docs/schema/tables`.
 

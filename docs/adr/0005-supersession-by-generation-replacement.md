@@ -20,7 +20,7 @@ unit evidence in place.
 
 ## Decision
 
-Current state lives in tables. Every command appends an audit row (hash-chained, ADR-0009)
+Current state lives in tables. Every command appends an audit row (append-only, ADR-0009)
 and, on the workspace runner, a receipt. Observations change only by replacing a whole
 generation: a new ingestion job writes new raw, normalized and curated rows, and the read
 side selects the generation that is not superseded. Nothing updates a measurement value in

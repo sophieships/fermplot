@@ -119,7 +119,7 @@ Not: mutation, request id, transaction.
 
 ## Audit ledger
 
-The append-only, hash-chained record of every command that changed data, with what
+The append-only record of every command that changed data, with what
 changed before and after.
 The ledger is evidence; it is not consulted to answer a product read.
 

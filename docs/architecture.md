@@ -243,9 +243,8 @@ A scientist's curation changes the quality mark and metadata of a curated row th
 own command, never the value.
 
 Every command that changes data appends one row to the audit ledger with the changed
-fields before and after. The ledger is **hash-chained**: each row stores a hash of the row
-before it, so a row that is altered or removed breaks the chain and the break is
-detectable. The ledger is evidence. No product read joins it.
+fields before and after. The ledger is **append-only by privilege**: the application
+role cannot update or delete its rows. The ledger is evidence. No product read joins it.
 
 Facts that change without a new generation, such as unit evidence, go in their own table
 keyed by (ingestion job, acquisition, metric), not in a JSON column on the rows.
