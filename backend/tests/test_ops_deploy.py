@@ -38,6 +38,7 @@ case "$command" in
                 if [ -s "$state/current" ]; then echo "$(cat "$state/current") (head)"; fi ;;
             upgrade)
                 if [ -e "$state/crash-upgrade" ]; then rm "$state/crash-upgrade"; exit 1; fi
+                cp "$state/running" "$state/running-at-upgrade"
                 if [ ! -e "$state/upgrade-stalls" ]; then cp "$state/head" "$state/current"; fi ;;
         esac ;;
     stop)
@@ -54,8 +55,14 @@ case "$command" in
         for service in "$@"; do grep -x "$service" "$state/running" || true; done ;;
     up)
         echo "up $*" >> "$state/calls"
-        if [ -e "$state/crash-up" ]; then rm "$state/crash-up"; exit 1; fi
-        printf '%s\n' backend db frontend nginx worker > "$state/running" ;;
+        if [ "$1" = "--no-start" ]; then
+            grep -x -e backend -e db -e frontend -e nginx -e worker "$state/running" \
+                > "$state/running.next" || true
+            mv "$state/running.next" "$state/running"
+        else
+            if [ -e "$state/crash-up" ]; then rm "$state/crash-up"; exit 1; fi
+            printf '%s\n' backend db frontend nginx worker > "$state/running"
+        fi ;;
 esac
 """
 
@@ -129,6 +136,7 @@ def test_pending_revision_drains_writers_then_migrates_once_before_restart(host:
         "run alembic heads",
         "run alembic current",
         "stop backend worker",
+        "up --no-start --no-recreate --remove-orphans",
         "ps --status running --services backend worker",
         UPGRADE,
         "run alembic current",
@@ -136,6 +144,18 @@ def test_pending_revision_drains_writers_then_migrates_once_before_restart(host:
     ]
     assert "alembic current: rev_02" in completed.stdout
     assert _current(host) == "rev_02"
+    assert _running(host) == STACK
+
+
+def test_a_service_the_release_dropped_is_stopped_before_the_migration(host: Path):
+    _set_revisions(host, head="rev_02", current="rev_01")
+    (host / "state" / "running").write_text("\n".join([*STACK, "retired"]) + "\n")
+
+    completed = _deploy(host)
+
+    assert completed.returncode == 0, completed.stderr
+    at_upgrade = (host / "state" / "running-at-upgrade").read_text().split()
+    assert sorted(at_upgrade) == ["db", "frontend", "nginx"]
     assert _running(host) == STACK
 
 

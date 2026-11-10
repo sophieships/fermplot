@@ -699,7 +699,8 @@ then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
 deploys with the same `scripts/ops/deploy.sh`: when the image's head differs from
-`alembic current` it stops every writer, migrates once and checks the stamp before
+`alembic current` it stops every writer, removes the containers of any service the
+release dropped from the compose files, migrates once and checks the stamp before
 restarting. Before that deploy:
 
 1. Take a backup (i). It is the only reversal of a migration.

@@ -33,6 +33,8 @@ echo "Image head: $head; alembic current: ${current:-none}"
 if [ "$head" != "$current" ]; then
     echo "Draining writers: ${WRITERS[*]}"
     compose stop "${WRITERS[@]}"
+    # A service this release dropped from the compose files is a writer the list cannot name.
+    compose up --no-start --no-recreate --remove-orphans
     running="$(compose ps --status running --services "${WRITERS[@]}")"
     if [ -n "$running" ]; then
         echo "Refusing to migrate while running: $running" >&2
