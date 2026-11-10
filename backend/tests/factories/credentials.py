@@ -336,12 +336,12 @@ def rejecting_inserts(guarded_database, table: str) -> Iterator[None]:
 
 
 @contextmanager
-def audit_head_held(guarded_database) -> Iterator[None]:
-    """Hold the audit chain head every audit writer locks, as its owner role."""
+def audit_appends_held(guarded_database) -> Iterator[None]:
+    """Block every audit append with a SHARE lock on audit_logs, as its owner role."""
     owner = create_engine(guarded_database.migration_database_url)
     try:
         with owner.connect() as blocker:
-            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
             try:
                 yield
             finally:

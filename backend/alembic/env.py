@@ -33,17 +33,16 @@ if db_url:
 
 target_metadata = Base.metadata
 
-# Hidden from `alembic check`: the audit partitions and chain head exist only in SQL,
-# and idx_runs_workspace_seed's reflected CASE expression never matches its declaration.
-_SQL_ONLY_TABLES = frozenset({"audit_chain_head"})
+# Hidden from `alembic check`: the audit partitions exist only in SQL, and
+# idx_runs_workspace_seed's reflected CASE expression never matches its declaration.
 _UNCOMPARABLE_INDEXES = frozenset({"idx_runs_workspace_seed"})
 
 
 def _include_modeled_object(object_, name, type_, reflected, compare_to):
-    """Exclude the objects autogenerate cannot compare (see the sets above)."""
+    """Exclude the objects autogenerate cannot compare (see above)."""
     table_name = getattr(getattr(object_, "table", None), "name", None)
     return not (
-        (type_ == "table" and (name in _SQL_ONLY_TABLES or name.startswith("audit_logs")))
+        (type_ == "table" and name.startswith("audit_logs"))
         or (table_name is not None and table_name.startswith("audit_logs"))
         or (type_ == "index" and name in _UNCOMPARABLE_INDEXES)
     )

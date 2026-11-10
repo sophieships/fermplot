@@ -140,7 +140,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/artifacts/{artifact_id}/archive",
         "POST /api/boards/{board_id}/archive",
         "GET /api/audit-logs",
-        "GET /api/audit-logs/verify",
         "GET /api/auth/demo",
         "GET /api/auth/invite",
         "GET /api/auth/me",

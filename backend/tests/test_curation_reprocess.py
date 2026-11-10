@@ -12,10 +12,8 @@ from uuid import UUID, uuid4
 import pytest
 from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
-from starlette.requests import Request
 
 from app.api.endpoints import upload as upload_endpoint
-from app.api.endpoints.audit import verify_audit_logs
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
 from app.models.domain import (
@@ -33,7 +31,6 @@ from app.models.domain import (
 )
 from app.services.curation_replay import resolve_current_measurement_targets
 from app.services.curation_target_identity import measurement_target_identities
-from app.schemas.auth import Principal
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
@@ -232,23 +229,8 @@ def _remap_column(source_id: str | UUID, reason: str) -> CurationAction:
     return _run_queued(job_id)
 
 
-def _audit_request() -> Request:
-    return Request(
-        {
-            "type": "http",
-            "method": "GET",
-            "path": "/api/audit-logs/verify",
-            "headers": [],
-            "query_string": b"",
-            "client": ("127.0.0.1", 1),
-            "server": ("testserver", 80),
-            "scheme": "http",
-        }
-    )
-
-
 @pytest.mark.integration
-def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_valid(
+def test_reprocess_replays_then_reverses_current_rows(
     requires_postgres,
     client,
     monkeypatch,
@@ -353,18 +335,6 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
         db.commit()
         db.refresh(replayed_invalid)
         db.refresh(replayed_edit)
-        verification = verify_audit_logs(
-            request=_audit_request(),
-            from_id=None,
-            limit=10000,
-            actor=Principal(
-                id=uuid4(),
-                display_name="audit-verifier",
-                principal_type="service",
-                roles=["admin"],
-            ),
-            db=db,
-        )
 
         assert replayed_invalid.id not in old_measurement_ids
         assert replayed_edit.id not in old_measurement_ids
@@ -380,7 +350,6 @@ def test_reprocess_replays_then_reverses_current_rows_and_keeps_audit_chain_vali
             "orphaned_action_ids": [],
         }
         assert {event.target_id for event in replay_events} == set(action_ids)
-        assert verification.valid is True
 
 
 @pytest.mark.integration

@@ -2991,13 +2991,6 @@
             "title": "Event Time",
             "type": "string"
           },
-          "hash_version": {
-            "default": 2,
-            "maximum": 2.0,
-            "minimum": 2.0,
-            "title": "Hash Version",
-            "type": "integer"
-          },
           "id": {
             "minimum": 1.0,
             "title": "Id",
@@ -3014,18 +3007,6 @@
             ],
             "title": "Ip Address"
           },
-          "prev_hash": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Prev Hash"
-          },
           "request_id": {
             "anyOf": [
               {
@@ -3036,11 +3017,6 @@
               }
             ],
             "title": "Request Id"
-          },
-          "row_hash": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Row Hash",
-            "type": "string"
           },
           "target_id": {
             "anyOf": [
@@ -3086,8 +3062,7 @@
           "event_time",
           "actor",
           "action",
-          "target_type",
-          "row_hash"
+          "target_type"
         ],
         "title": "AuditLogEntry",
         "type": "object"
@@ -3118,92 +3093,6 @@
           "has_more"
         ],
         "title": "AuditLogListResponse",
-        "type": "object"
-      },
-      "AuditLogVerifyResponse": {
-        "description": "Audit hash-chain verification result.",
-        "properties": {
-          "actual_hash": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Actual Hash"
-          },
-          "broken_at_id": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Broken At Id"
-          },
-          "checked": {
-            "anyOf": [
-              {
-                "minimum": 0.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Checked"
-          },
-          "expected_hash": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Expected Hash"
-          },
-          "first_id": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "First Id"
-          },
-          "last_id": {
-            "anyOf": [
-              {
-                "minimum": 1.0,
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Id"
-          },
-          "valid": {
-            "title": "Valid",
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "valid"
-        ],
-        "title": "AuditLogVerifyResponse",
         "type": "object"
       },
       "BlockSummary": {
@@ -29643,101 +29532,6 @@
         ]
       }
     },
-    "/api/audit-logs/verify": {
-      "get": {
-        "description": "Verify the immutable audit hash chain over a bounded row range.",
-        "operationId": "verify_audit_logs_api_audit_logs_verify_get",
-        "parameters": [
-          {
-            "in": "query",
-            "name": "from_id",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "minimum": 1,
-                  "type": "integer"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "From Id"
-            }
-          },
-          {
-            "in": "query",
-            "name": "limit",
-            "required": false,
-            "schema": {
-              "default": 1000,
-              "maximum": 10000,
-              "minimum": 1,
-              "title": "Limit",
-              "type": "integer"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AuditLogVerifyResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Verify Audit Logs",
-        "tags": [
-          "audit"
-        ]
-      }
-    },
     "/api/auth/accept-invite": {
       "post": {
         "description": "Set the password an invite allows and start a session with it.\n\nRaises:\n    HTTPException: 400 ``invalid_invite`` for a token the account can no\n        longer honour; 422 ``password_policy`` when the chosen password is\n        below the floor; 503 when session sign-in is not configured or the\n        identity store fails.\n    AuthServiceBusy: 503 ``auth_service_busy`` when the account stayed locked too long.",
@@ -47182,7 +46976,7 @@
     },
     "/api/workspace-audit-logs": {
       "get": {
-        "description": "List active-workspace audit rows without chain-proof claims.",
+        "description": "List the active workspace's audit rows.",
         "operationId": "get_workspace_audit_logs_api_workspace_audit_logs_get",
         "parameters": [
           {

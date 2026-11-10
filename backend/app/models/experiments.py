@@ -767,7 +767,7 @@ class ExperimentChange(Base):
         record_revision: Experiment record revision after the change.
         context_revision: Experiment context revision after the change.
         digest: SHA-256 of the canonical operation, snapshots and revisions.
-        audit_log_id: Audit chain row written in the same transaction.
+        audit_log_id: Audit row written in the same transaction.
         created_at: Database time of the change.
     """
 

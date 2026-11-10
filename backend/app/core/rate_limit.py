@@ -83,7 +83,6 @@ ACCESS_REQUEST_LIMIT = os.getenv("RATE_LIMIT_ACCESS_REQUEST", "5/minute")
 # Each forgot-password request may send a mail; a free budget floods one inbox.
 PASSWORD_RESET_LIMIT = os.getenv("RATE_LIMIT_PASSWORD_RESET", "5/minute")
 QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
-VERIFY_LIMIT = os.getenv("RATE_LIMIT_VERIFY", "2/minute")
 
 for name, value in [
     ("RATE_LIMIT_UPLOAD", UPLOAD_LIMIT),
@@ -94,7 +93,6 @@ for name, value in [
     ("RATE_LIMIT_ACCESS_REQUEST", ACCESS_REQUEST_LIMIT),
     ("RATE_LIMIT_PASSWORD_RESET", PASSWORD_RESET_LIMIT),
     ("RATE_LIMIT_QUERY", QUERY_LIMIT),
-    ("RATE_LIMIT_VERIFY", VERIFY_LIMIT),
 ]:
     try:
         _validate_rate_limit(value)

@@ -79,23 +79,6 @@ REQUIRED_TRIGGER_BINDINGS = frozenset(
             "trg_derived_metrics_workspace",
             "fermplot_check_derived_metric_workspace",
         ),
-        (
-            "public",
-            "audit_logs",
-            "trg_audit_log_hash_chain",
-            "audit_log_hash_chain",
-        ),
-    }
-)
-REQUIRED_AUDIT_FUNCTION_SIGNATURES = frozenset(
-    {
-        (
-            "audit_log_compute_hash_v2",
-            "timestamp with time zone, character varying, character varying, "
-            "character varying, character varying, jsonb, jsonb, character varying, "
-            "character varying, character varying, uuid, character varying",
-            "character varying",
-        ),
     }
 )
 
@@ -194,33 +177,6 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
             "Application database has incomplete workspace trigger bindings"
         )
 
-    audit_function_signatures = set(
-        connection.execute(
-            text(
-                """
-                SELECT
-                    procedure.proname,
-                    pg_catalog.oidvectortypes(procedure.proargtypes),
-                    pg_catalog.format_type(procedure.prorettype, NULL)
-                FROM pg_proc AS procedure
-                JOIN pg_namespace AS namespace
-                  ON namespace.oid = procedure.pronamespace
-                WHERE namespace.nspname = 'public'
-                  AND procedure.proname = ANY(:function_names)
-                """
-            ),
-            {
-                "function_names": sorted(
-                    signature[0] for signature in REQUIRED_AUDIT_FUNCTION_SIGNATURES
-                )
-            },
-        ).all()
-    )
-    if not REQUIRED_AUDIT_FUNCTION_SIGNATURES.issubset(audit_function_signatures):
-        raise WorkspaceReadinessError(
-            "Application database has incomplete audit hash functions"
-        )
-
     audit_columns = _rows_by_name(
         connection.execute(
             text(
@@ -229,12 +185,12 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
                 FROM information_schema.columns
                 WHERE table_schema = 'public'
                   AND table_name = 'audit_logs'
-                  AND column_name IN ('workspace_id', 'hash_version')
+                  AND column_name = 'workspace_id'
                 """
             )
         ).all()
     )
-    if audit_columns != {"workspace_id": "YES", "hash_version": "NO"}:
+    if audit_columns != {"workspace_id": "YES"}:
         raise WorkspaceReadinessError(
             "Application database has incomplete workspace audit columns"
         )

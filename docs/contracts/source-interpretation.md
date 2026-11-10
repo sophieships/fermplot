@@ -62,7 +62,7 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   physical anchor is supplied; the absence is represented, not filled in.
 - Changing a run's origin is an atomic, audited rebase: the new origin and every
   derived relative time it affects are rewritten in one transaction, recorded in
-  the audit chain, and accompanied by **exactly one** `runs.data_revision`
+  the audit log, and accompanied by **exactly one** `runs.data_revision`
   increment for that run, under the transaction-owner rules of
   `docs/contracts/workspace-writer-inventory.md`. A rebase that partially
   applies, or that increments the revision once per file or per batch, violates

@@ -44,7 +44,7 @@ Paths in the tables are relative to `backend/`.
 | `app/services/derived_metrics.py` | Materialized derived metrics | Derive from run plus analysis lineage |
 | `app/services/delegated_credentials.py` | Delegated credential creation, revocation and their audit rows | Require the active workspace, refuse a ceiling above the issuer's live role, and hide a run the workspace cannot see |
 | `app/workers/export_control.py` | Export attempts, terminal request state, immutable output bytes and audit; global worker heartbeats | Preserve the request workspace through composite keys; restore live requester authority before manifest load and attachment; fence every attempt write by token and expiry |
-| `app/services/audit.py` | Append-only audit rows | Write hash-v2 rows with nullable global/workspace scope |
+| `app/services/audit.py` | Append-only audit rows | Write rows with nullable global/workspace scope |
 | `app/db/seeds/runner.py` | Global metric catalog | Remains platform-admin/operator-only; it never receives a workspace |
 
 ## Scripts and Operator Commands
@@ -99,7 +99,7 @@ recorded through `app/services/audit.py` under `TargetType.RUN` with the owning
 `workspace_id`, and the pair has positive plus cross-workspace negative coverage
 in `backend/tests/test_workspace_write_scoping.py`.
 
-Archiving is deliberately a soft delete recorded in the audit chain rather than a
+Archiving is deliberately a soft delete recorded in the audit log rather than a
 hard delete or a curation-ledger action. `measurements.run_id` is
 `ON DELETE RESTRICT`, so any run that carries measurements — every ingested run —
 refuses the delete outright. A measurement-free run would delete, and would cascade
@@ -111,7 +111,7 @@ the identity `uq_runs_workspace_corpus_run_key` exists to hold is lost. The cura
 home for the same reason: `chk_curation_actions_action_type` constrains
 `CurationAction.action_type` to seven measurement, mapping, and reversal actions,
 none of them run-level, so a run entry would need a schema change and would add
-nothing the hash-chained audit rows already provide.
+nothing the audit rows already provide.
 
 ## Identity writers amendment (2026-08-22)
 
@@ -903,7 +903,7 @@ rule. Each passes no serializer and serializes on its own lock inside the handle
 setting update locks its `system_settings` row `FOR UPDATE` before reading the value it
 replaces, so the audit row's `before` is the value it overwrote; a unit edit takes
 `lock_rate_catalogue_write` first. Both stage their audit row with `strict=True`, so an
-audit failure or an `audit_chain_head` timeout rolls the change back whatever
+audit failure rolls the change back whatever
 `AUDIT_STRICT` says, and both build the response before the commit. Unit rate validation
 checks the command deadline between relations and answers `409 command_busy` when it has
 passed. A request that changes nothing issues no `UPDATE`, writes no audit row and, for a
@@ -985,8 +985,7 @@ Inside the command, approval loads the request, claims it, creates the password-
 user, its workspace and memberships, any platform-admin grant and any default
 retained-storage budget, mints the invite, and stages its identity audit rows with
 `strict=True`: account creation, the decision and the invite. Decline claims the request
-and stages the decision row with `strict=True`. An audit failure or an
-`audit_chain_head` timeout therefore rolls the decision back whatever `AUDIT_STRICT`
+and stages the decision row with `strict=True`. An audit failure therefore rolls the decision back whatever `AUDIT_STRICT`
 says. The serialized response, the profile read and the invite URL are built after the
 commit, outside the budget, and the invite email is queued after the commit. A failed
 email commits its own `notification` audit row afterwards, apart from the decision.
@@ -1021,7 +1020,7 @@ CSV metric creation do not take it and still rely on the unique `code` and
 
 Each command stages its change, its `MetricRevision` (update, delete, review and quality
 rules) and one global audit row with no `workspace_id`, written with `strict=True`, so an
-audit failure or an `audit_chain_head` timeout rolls the change back whatever
+audit failure rolls the change back whatever
 `AUDIT_STRICT` says. The handler never commits or rolls back. It builds the response,
 including the active sub-metrics, before the commit, so a committed write never answers
 `500` or `503`; a lock or statement timeout raised while the response is built answers
@@ -1040,7 +1039,7 @@ in this section, like the settings and unit writers above, run under the platfor
 command rule instead of inside the workspace boundary. In place of the boundary they
 hold the live platform-admin grant and the caller's credential to commit, serialize on
 the `metric_catalog` lock, commit once under the command budget and record every change
-in the hash-chained global audit log.
+in the global audit log.
 
 ## Plain uploads take the client key (2026-10-28)
 
@@ -1083,7 +1082,7 @@ revoked session or key answers `401 credential_revoked`, a removed grant
 grant and the development persona under `AUTH_MODE=disabled` may write.
 
 The handler stages the domain rows and one identity audit row with `strict=True`, so an
-audit failure or an `audit_chain_head` timeout rolls the write back whatever
+audit failure rolls the write back whatever
 `AUDIT_STRICT` says. The `PATCH` audit `before` is read from the row after it is locked.
 The response, the log values and the invite email are built inside the transaction;
 only the email delivery is queued after the commit, and no statement runs after it. A
@@ -1143,7 +1142,7 @@ Rows written:
 - `access_requests`: one pending row per request for an address with no account and no
   pending request.
 - `audit_logs`: one identity row, `invite_accepted` or `password_reset`, staged last
-  with `strict=True`, so an audit failure or an `audit_chain_head` timeout rolls the
+  with `strict=True`, so an audit failure rolls the
   replacement back. Session lifecycle and the sign-in rehash write no audit row.
 
 A refresh refused for reuse, an exceeded session cap or an unsafe demo account commits

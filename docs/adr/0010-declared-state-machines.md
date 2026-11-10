@@ -88,7 +88,7 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
 - **A universal move function that sets the state and writes its own audit row.** The
   guarded tables move other columns with the state (revision, attempt count, finish time,
   failure code) and fence on owner and token. A second audit row per command breaks
-  ADR-0009's one row and takes the chain-head lock before the command's other locks.
+  ADR-0009's one row.
 - **Releasing what a holder held in the transaction that ends it.** Finalizing locks the
   job and the attempt before the reservation, the reverse of publication's order.
 - **Fencing a runtime instance by its heartbeat and `pg_terminate_backend`.** A stopped

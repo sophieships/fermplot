@@ -116,19 +116,16 @@ Serialize the scoped idempotency key first. Lock only required rows in this orde
 8. Artifact/board IDs sorted.
 9. Job/control row.
 10. Catalogue epoch or equivalent publication fence.
-11. Required audit chain, after all domain locks.
 
 The credential-before-membership order preserves compatibility with existing
 password/session writers. Use shared authority locks where possible; do not serialize
-ordinary commands behind an exclusive workspace lock. No new command takes further
-domain locks after acquiring the audit chain. Catalogue mutation locks its records
+ordinary commands behind an exclusive workspace lock. Catalogue mutation locks its records
 before advancing the epoch; publication does not acquire catalogue-record locks after
 its epoch fence. Upload into a planned slot takes Experiment locks before Run/science
 locks. Cancellation/reapers never hold a job row while awaiting domain locks.
 
 Validate intersecting operations against existing writers before enablement. New
-commands require a measured whole-command deadline and bounded busy outcome, including
-contention on ingestion's global audit lock. A timeout rolls back domain changes,
+commands require a measured whole-command deadline and bounded busy outcome. A timeout rolls back domain changes,
 history, audit and receipt together, leaving the same key safe to retry. A live
 worker's heartbeat or crash recovery is not proof of bounded progress.
 

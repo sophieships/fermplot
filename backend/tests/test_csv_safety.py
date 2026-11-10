@@ -60,9 +60,6 @@ def _audit_log(**overrides):
         "ip_address": None,
         "user_agent": None,
         "workspace_id": uuid4(),
-        "hash_version": 2,
-        "row_hash": "hash",
-        "prev_hash": None,
     }
     values.update(overrides)
     return SimpleNamespace(**values)
