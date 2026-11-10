@@ -39,7 +39,7 @@ def test_an_event_window_matches_the_event_type_trimmed_and_lower_cased(
                 event_type=event_type,
                 event_ts_utc=origin + timedelta(hours=11),
             )
-            for event_id, event_type in zip(event_ids, stored_types)
+            for event_id, event_type in zip(event_ids, stored_types, strict=True)
         )
         db.commit()
     payload = fixture.spec.model_dump(mode="json")

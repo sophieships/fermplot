@@ -1000,8 +1000,10 @@ def test_an_unmapped_storage_refusal_is_an_internal_error_with_its_code_logged(
     assert response.json()["detail"] == {"code": "preview_internal_error"}
     child_records = [r for r in caplog.records if r.name == preview_child.__name__]
     assert [record.getMessage() for record in child_records] == [
-        f"Preview {_only_preview_id(previewable)} refused by retained storage:"
-        " retained_accounting_mismatch"
+        (
+            f"Preview {_only_preview_id(previewable)} refused by retained storage:"
+            " retained_accounting_mismatch"
+        )
     ]
 
 

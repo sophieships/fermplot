@@ -10,6 +10,7 @@ profiles differ from normal through a physical cause.
 from __future__ import annotations
 
 from functools import lru_cache
+from itertools import pairwise
 
 import pytest
 
@@ -158,7 +159,7 @@ def test_viability_falls_and_never_recovers_meaningfully():
     assert viability[0] > 95.0
     assert viability[-1] < viability[0]
     # No visible resurrection: the trace is monotone within measurement-scale tolerance.
-    assert max(later - earlier for earlier, later in zip(viability, viability[1:])) < 0.05
+    assert max(later - earlier for earlier, later in pairwise(viability)) < 0.05
 
 
 def test_more_feed_raises_titer_until_the_osmolality_penalty():

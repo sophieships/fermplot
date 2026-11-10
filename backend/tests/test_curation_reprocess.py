@@ -7,6 +7,7 @@ import io
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from threading import Event
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -606,7 +607,7 @@ def test_replay_twice_after_partial_flush_is_idempotent(
         db.commit()
 
     class DoubleReplayPipeline(IngestionPipeline):
-        states: list[list[tuple[str, str, float | None]]] = []
+        states: ClassVar[list[list[tuple[str, str, float | None]]]] = []
 
         def _replay_curation_actions(self, job, data_source, actions, ctx):
             for _ in range(2):

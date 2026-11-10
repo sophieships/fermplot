@@ -1142,7 +1142,7 @@ def test_table_typed_sort_exact_values_nulls_and_uuid_ties(kind):
     study = _table_study(4)
     values = ["100000000000000000000000000001", "2", "2", None]
     rows = []
-    for row, value in zip(study.rows, values):
+    for row, value in zip(study.rows, values, strict=True):
         condition = row.unit.conditions[0].model_copy(update={"value_numeric": value})
         unit = row.unit.model_copy(update={"conditions": [condition] if value else [],
                                           "block_label": value}) if value else None

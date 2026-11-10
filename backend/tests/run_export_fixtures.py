@@ -2,6 +2,7 @@
 
 from itertools import islice
 from types import SimpleNamespace
+from typing import ClassVar
 from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from app.schemas.series import AcquisitionRead
@@ -53,7 +54,7 @@ class FakeQuery:
 class FakeExportDB:
     """DB double that dispatches export queries by their selected entities."""
 
-    DISPATCH = {
+    DISPATCH: ClassVar[dict] = {
         (
             "Measurement",
             "MeasurementType",

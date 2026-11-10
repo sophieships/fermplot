@@ -665,7 +665,10 @@ def _keyset_rows(query, *keys):
             yield row[0] if single else row[: -len(keys)]
         if len(rows) < ROW_BATCH:
             return
-        cursor = [cast(value, key.type) for key, value in zip(keys, rows[-1][-len(keys):])]
+        cursor = [
+            cast(value, key.type)
+            for key, value in zip(keys, rows[-1][-len(keys):], strict=True)
+        ]
 
 
 def _assay_projection():

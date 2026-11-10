@@ -75,7 +75,7 @@ def fetch_sub_metrics(db: Session, parent_metric_id: UUID) -> list[SubMetricResp
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Database temporarily unavailable. Please try again.",
-        )
+        ) from e
 
     return [
         SubMetricResponse(
@@ -96,7 +96,7 @@ def build_metric_response(db: Session, metric: MeasurementType) -> MetricRespons
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to load metric '{metric.code}'. Please contact support.",
-        )
+        ) from e
     response.sub_metrics = fetch_sub_metrics(db, metric.id)
     return response
 

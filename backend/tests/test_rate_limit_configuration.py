@@ -60,7 +60,7 @@ def test_data_budget_configuration_is_read_at_import_and_rejects_invalid_values(
         ("2/fortnight", None),
     ):
         selected = environment if override is None else {**environment, "RATE_LIMIT_DATA": override}
-        result = subprocess.run(command, env=selected, capture_output=True, text=True)
+        result = subprocess.run(command, env=selected, capture_output=True, check=False, text=True)
         if expected is None:
             assert result.returncode != 0 and "Invalid RATE_LIMIT_DATA" in result.stderr
         else:

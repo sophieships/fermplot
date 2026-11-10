@@ -7,6 +7,7 @@ import csv
 import html
 import json
 from collections import defaultdict
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -230,7 +231,7 @@ def _check_cumulative_feeds(run_name: str, series: Series, failed: list[dict[str
         if "Delivered" not in metric:
             continue
         values = [value for _, value in points]
-        for previous, current in zip(values, values[1:]):
+        for previous, current in pairwise(values):
             if current + 0.05 < previous:
                 failed.append(
                     {
@@ -374,14 +375,20 @@ def _normalized_family_svg(entries: list[dict[str, Any]], corpus: dict[str, Seri
     width = 1240
     height = 980
     svg = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
-        f'viewBox="0 0 {width} {height}">',
+        (
+            f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+            f'viewBox="0 0 {width} {height}">'
+        ),
         f'<rect x="0" y="0" width="{width}" height="{height}" fill="#ffffff"/>',
-        '<text x="32" y="42" font-size="24" font-weight="800" fill="#0f172a">'
-        "Normalized Process-Family QA</text>",
-        '<text x="32" y="68" font-size="13" fill="#475569">'
-        "Each panel normalizes time and value within a process family so shape, phase behavior, "
-        "and byproduct signatures are easier to judge.</text>",
+        (
+            '<text x="32" y="42" font-size="24" font-weight="800" fill="#0f172a">'
+            "Normalized Process-Family QA</text>"
+        ),
+        (
+            '<text x="32" y="68" font-size="13" fill="#475569">'
+            "Each panel normalizes time and value within a process family so shape, "
+            "phase behavior, and byproduct signatures are easier to judge.</text>"
+        ),
     ]
     grouped = _entries_by_family(entries)
     for idx, family in enumerate(FAMILY_ORDER):

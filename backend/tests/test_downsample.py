@@ -179,7 +179,7 @@ def test_aggressive_cap_on_large_series():
     assert original_count == 100_000
     assert len(kept_times) <= 10
     assert kept_times == sorted(kept_times)
-    for time_point, value in zip(kept_times, kept_values):
+    for time_point, value in zip(kept_times, kept_values, strict=True):
         assert values[int(time_point)] == value
 
 
@@ -214,8 +214,8 @@ def test_every_returned_point_is_a_real_sample():
 
     kept_times, kept_values, _ = downsample_series(times, values, 40)
 
-    original = dict(zip(times, values))
-    for time_point, value in zip(kept_times, kept_values):
+    original = dict(zip(times, values, strict=True))
+    for time_point, value in zip(kept_times, kept_values, strict=True):
         assert original[time_point] == value
 
 

@@ -4,6 +4,7 @@ import json
 import uuid
 
 import pytest
+from pydantic import ValidationError
 
 from app.db.adapt_demo_studies import (
     COMPARISON_NAMES,
@@ -553,7 +554,7 @@ def test_load_sidecar_validates_the_generated_document(tmp_path):
     path.write_text(
         '{"schema_version": 2, "corpus_name": "x", "generator_revision": "x", "studies": []}'
     )
-    with pytest.raises(Exception):
+    with pytest.raises(ValidationError):
         load_sidecar(path)
 
 

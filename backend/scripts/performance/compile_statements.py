@@ -149,10 +149,14 @@ def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int
             "app.services.retained_measurements._run_data_statement",
         ),
         notes=(
-            "no metric, quality, time-window or phase filter, matching the recorded"
-            " requests; the run-id placeholder count is the compiled request's arity",
-            "the retained rows and the per-series aggregates arrive as one statement"
-            " over the `filtered_measurements` CTE (#613)",
+            (
+                "no metric, quality, time-window or phase filter, matching the recorded"
+                " requests; the run-id placeholder count is the compiled request's arity"
+            ),
+            (
+                "the retained rows and the per-series aggregates arrive as one statement"
+                " over the `filtered_measurements` CTE (#613)"
+            ),
         ),
         sql=sql,
         parameters=parameters,
@@ -228,11 +232,15 @@ def run_list_statement(
             "app.services.run_discovery.run_sort_criteria",
         ),
         notes=(
-            f"compiled with no discovery filter and the default sort ({sort} {order}),"
-            " matching the recorded request",
-            "the endpoint also issues `count(*)` over the same filtered query for the"
-            " `total` field, and a grouped measurement scan only for the page's runs"
-            " that carry no absolute span",
+            (
+                f"compiled with no discovery filter and the default sort ({sort} {order}),"
+                " matching the recorded request"
+            ),
+            (
+                "the endpoint also issues `count(*)` over the same filtered query for the"
+                " `total` field, and a grouped measurement scan only for the page's runs"
+                " that carry no absolute span"
+            ),
         ),
         sql=sql,
         parameters=parameters,

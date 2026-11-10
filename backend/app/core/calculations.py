@@ -69,7 +69,9 @@ class BioprocessCalculator:
                 "error": "Insufficient data points",
             }
 
-        valid_pairs = [(t, b) for t, b in zip(time, biomass) if b is not None and b > 0]
+        valid_pairs = [
+            (t, b) for t, b in zip(time, biomass, strict=True) if b is not None and b > 0
+        ]
         if len(valid_pairs) < 3:
             return {
                 "growth_rate": None,
@@ -79,7 +81,7 @@ class BioprocessCalculator:
                 "error": "Insufficient valid data points",
             }
 
-        t, x = zip(*valid_pairs)
+        t, x = zip(*valid_pairs, strict=True)
         t = np.array(t)
         x = np.array(x)
         log_x = np.log(x)
@@ -131,8 +133,12 @@ class BioprocessCalculator:
         substrate_time: list[float],
     ) -> dict:
         """Calculate yield coefficient from initial/final product and substrate values."""
-        valid_product = [(t, p) for t, p in zip(product_time, product) if p is not None]
-        valid_substrate = [(t, s) for t, s in zip(substrate_time, substrate) if s is not None]
+        valid_product = [
+            (t, p) for t, p in zip(product_time, product, strict=True) if p is not None
+        ]
+        valid_substrate = [
+            (t, s) for t, s in zip(substrate_time, substrate, strict=True) if s is not None
+        ]
 
         if not valid_product or not valid_substrate:
             return {"yield": None, "error": "No valid data"}
@@ -163,7 +169,7 @@ class BioprocessCalculator:
     @staticmethod
     def calculate_productivity(product: list[float], time: list[float]) -> dict:
         """Calculate average product formation rate over observed endpoints."""
-        valid_product = [(t, p) for t, p in zip(time, product) if p is not None]
+        valid_product = [(t, p) for t, p in zip(time, product, strict=True) if p is not None]
 
         if len(valid_product) < 2:
             return {
@@ -195,12 +201,12 @@ class BioprocessCalculator:
     @staticmethod
     def detect_peaks(time: list[float], values: list[float]) -> dict:
         """Detect peaks in sparse time-series data using scipy.signal.find_peaks."""
-        valid_pairs = [(t, v) for t, v in zip(time, values) if v is not None]
+        valid_pairs = [(t, v) for t, v in zip(time, values, strict=True) if v is not None]
 
         if len(valid_pairs) < 3:
             return {"peak_indices": [], "peak_times": [], "peak_values": []}
 
-        t, v = zip(*valid_pairs)
+        t, v = zip(*valid_pairs, strict=True)
         v_array = np.array(v)
 
         peaks, properties = find_peaks(

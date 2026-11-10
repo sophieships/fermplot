@@ -111,7 +111,7 @@ def adopt_canonical_units(
         before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
         workspace_id = None
         recovered_units = Counter()
-        for result, workspace_id in rows:
+        for result, workspace_id in rows:  # noqa: B007 - read after the loop; a run has one workspace
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
             reported_hash.update(canonical_bytes([

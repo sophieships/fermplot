@@ -148,19 +148,25 @@ def test_an_existing_root_unit_is_reused(guarded_database):
     ("statement", "refusal"),
     [
         (
-            "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
-            "conversion_factor_numerator, conversion_factor_denominator) "
-            "SELECT 'pH', 'pH', 'dimensionless', id, 1, 1 FROM units WHERE symbol = '1'",
+            (
+                "INSERT INTO units (symbol, name, unit_type, base_unit_id, "
+                "conversion_factor_numerator, conversion_factor_denominator) "
+                "SELECT 'pH', 'pH', 'dimensionless', id, 1, 1 FROM units WHERE symbol = '1'"
+            ),
             "Existing unit 'pH'",
         ),
         (
-            "INSERT INTO unit_aliases (unit_id, alias) SELECT id, 'OD' FROM units "
-            "WHERE symbol = '1'",
+            (
+                "INSERT INTO unit_aliases (unit_id, alias) SELECT id, 'OD' FROM units "
+                "WHERE symbol = '1'"
+            ),
             "Alias 'OD' already names another unit",
         ),
         (
-            "INSERT INTO unit_aliases (unit_id, alias) SELECT id, 'AU' FROM units "
-            "WHERE symbol = 'AU/mL'",
+            (
+                "INSERT INTO unit_aliases (unit_id, alias) SELECT id, 'AU' FROM units "
+                "WHERE symbol = 'AU/mL'"
+            ),
             "Alias 'AU' already names unit",
         ),
     ],

@@ -134,7 +134,7 @@ def reconcile_scalar_reservations(
                 if leftovers:
                     remove_row_less_leftovers(
                         bind, leftovers, storage_root,
-                        lambda db: assert_retained_paths_unpinned(
+                        lambda db, leftovers=leftovers: assert_retained_paths_unpinned(
                             db, storage_root=storage_root, paths=leftovers
                         ),
                     )

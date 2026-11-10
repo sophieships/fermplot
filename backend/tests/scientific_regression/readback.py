@@ -611,7 +611,7 @@ def readback(fixture, case, publications, actual) -> dict:
                 if key not in refusals
             },
         }
-        for key, code in refusals.items():
+        for key in refusals:
             cell = cells[versions[key]["id"]]
             assert cell == PreparedCell(
                 response_id=UUID(versions[key]["id"]),

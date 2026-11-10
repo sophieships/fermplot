@@ -82,7 +82,7 @@ def test_integer_setting_policy(monkeypatch, name, read, outcomes, index, raw):
     ("POOL_MAX_OVERFLOW", "max_overflow", 20),
     ("POOL_TIMEOUT", "pool_timeout", 30),
 ])
-@pytest.mark.parametrize("raw,expected", zip(INTEGER_INPUTS, (None, "must be an integer", "must be an integer", 2, 0, -1, "must be an integer", "must be an integer")))
+@pytest.mark.parametrize("raw,expected", zip(INTEGER_INPUTS, (None, "must be an integer", "must be an integer", 2, 0, -1, "must be an integer", "must be an integer"), strict=True))
 def test_pool_setting_policy(monkeypatch, name, key, default, raw, expected):
     def read():
         with load_database_module(monkeypatch, **({name: raw} if raw is not None else {})) as (_, _, captured):
@@ -188,7 +188,7 @@ def test_response_runtime_setting_policy(monkeypatch, tmp_path, name, builder, t
 @pytest.mark.parametrize("raw,expected", zip(FLOAT_INPUTS, (
     60.0, 60.0, "must be a number", 2.0, "must be positive", "must be positive",
     "must be a number", 1.5, "nan", math.inf, "must be positive", 0.25,
-)))
+), strict=True))
 def test_adapter_timeout_policy(monkeypatch, raw, expected):
     environment = {
         "FERMPLOT_API_ORIGIN": "https://api.example.test",

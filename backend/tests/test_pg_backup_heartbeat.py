@@ -71,8 +71,10 @@ def test_a_verified_backup_publishes_one_heartbeat(tmp_path: Path):
     assert returncode == 0
     heartbeats = [call for call in calls if call.startswith("cloudwatch put-metric-data")]
     assert heartbeats == [
-        "cloudwatch put-metric-data --region us-east-1 --namespace fermplot/capacity"
-        " --metric-name backup_succeeded --dimensions Prefix=alpha --value 1 --unit Count"
+        (
+            "cloudwatch put-metric-data --region us-east-1 --namespace fermplot/capacity"
+            " --metric-name backup_succeeded --dimensions Prefix=alpha --value 1 --unit Count"
+        )
     ]
 
 

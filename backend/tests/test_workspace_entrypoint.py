@@ -121,26 +121,36 @@ def test_entrypoint_seeds_metric_catalog_outside_development(
         (
             "minimal",
             [
-                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
-                "--workspace development-sandbox --actor local-docker-startup"
+                (
+                    "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                    "--workspace development-sandbox --actor local-docker-startup"
+                )
             ],
         ),
         (
             "demo",
             [
-                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
-                "--workspace development-sandbox --actor local-docker-startup",
-                "-m scripts.synth_data.demo_data bootstrap --profile company-preview "
-                "--workspace fictional-company-history --actor local-docker-startup",
+                (
+                    "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                    "--workspace development-sandbox --actor local-docker-startup"
+                ),
+                (
+                    "-m scripts.synth_data.demo_data bootstrap --profile company-preview "
+                    "--workspace fictional-company-history --actor local-docker-startup"
+                ),
             ],
         ),
         (
             "scale",
             [
-                "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
-                "--workspace development-sandbox --actor local-docker-startup",
-                "-m scripts.synth_data.demo_data bootstrap --profile company-full "
-                "--workspace fictional-company-history --actor local-docker-startup",
+                (
+                    "-m scripts.synth_data.demo_data bootstrap --profile sandbox "
+                    "--workspace development-sandbox --actor local-docker-startup"
+                ),
+                (
+                    "-m scripts.synth_data.demo_data bootstrap --profile company-full "
+                    "--workspace fictional-company-history --actor local-docker-startup"
+                ),
             ],
         ),
     ],
