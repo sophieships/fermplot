@@ -55,6 +55,12 @@ def _ingest(client, api_key, path: Path, run_id: str | None = None) -> dict:
     return detail
 
 
+def _ingest_text(client, api_key, name: str, content: str) -> dict:
+    detail = ingest(client, api_key, name, content, create_run(name))
+    assert detail["status"] == "completed", detail
+    return detail
+
+
 def _parity(job_id) -> tuple[dict, dict]:
     with SessionLocal() as db:
         return channel_parity(db, UUID(str(job_id)))
@@ -199,6 +205,14 @@ def test_channel_times_follow_every_change_of_run_origin(client, api_key):
     for job in (late, relative):
         stored, rows = _parity(job["id"])
         assert stored == rows
+    settled = _parity(late["id"])[0]
+    with SessionLocal() as db:
+        declare_run_origin(
+            db, db.get(Run, UUID(run_id)),
+            start - timedelta(days=1, seconds=7.25) + timedelta(microseconds=1),
+        )
+        db.commit()
+    assert _parity(late["id"])[0] == _parity(late["id"])[1] == settled
     projected = _channels(relative["data_source_id"])
     assert {(channel.time_source, channel.ts_utc) for channel in projected} == {
         ("projected", None)
@@ -228,3 +242,18 @@ def test_a_channel_above_the_chunk_size_is_split_between_source_rows(
         assert row_indexes == sorted(set(row_indexes))
         assert all(len(points) == 2 for _, points in chunks[:-1])
     assert max(len(chunks) for chunks in by_segment.values()) > 1
+
+
+def test_a_value_no_conversion_is_defined_on_does_not_split_its_channel(client, api_key):
+    detail = _ingest_text(
+        client, api_key, "gaps.csv", "Time (h),Glucose (mg/L)\n0,1000\n1,NaN\n2,\n4,1200\n"
+    )
+
+    stored, rows = _parity(detail["id"])
+
+    assert _points(stored) == _points(rows)
+    (channel,) = _channels(detail["data_source_id"])
+    with SessionLocal() as db:
+        assert db.get(Unit, channel.unit_id).symbol == "g/L"
+    assert channel.value[0] == 1.0
+

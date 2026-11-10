@@ -32,8 +32,9 @@ PROJECTED_TIME_SOURCE = "projected"
 
 _SOURCES = bindparam("sources", type_=ARRAY(PG_UUID(as_uuid=True)))
 
-# The divisor is float8 because elapsed_hours_sql binds 3600.0 as one; dividing the
-# numeric epoch by a numeric 3600 rounds differently from the curated rows.
+# A point moves exactly when its curated row does (_out_of_frame). The divisor is float8
+# because elapsed_hours_sql binds 3600.0 as one; dividing the numeric epoch by a numeric
+# 3600 rounds differently from the curated rows.
 _REBASE_CHANNELS = text(
     """
     UPDATE measurement_channels AS c
@@ -47,11 +48,13 @@ _REBASE_CHANNELS = text(
         FROM measurement_channels AS c
         CROSS JOIN LATERAL (
             SELECT u.n, u.value, u.row_index, u.condition,
-                   CASE WHEN u.ts IS NULL THEN u.hours
-                        ELSE extract(epoch FROM u.ts - :origin) / CAST(3600.0 AS float8)
+                   CASE WHEN abs(u.hours - f.hours) > 1e-9 THEN f.hours ELSE u.hours
                    END AS hours
             FROM unnest(c.ts_utc, c.time_hours, c.value, c.row_index, c.value_condition)
                 WITH ORDINALITY AS u(ts, hours, value, row_index, condition, n)
+            CROSS JOIN LATERAL (
+                SELECT extract(epoch FROM u.ts - :origin) / CAST(3600.0 AS float8) AS hours
+            ) AS f
         ) AS p
         WHERE c.data_source_id = ANY(:sources) AND c.ts_utc IS NOT NULL
         GROUP BY c.id
