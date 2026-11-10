@@ -12,8 +12,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SERVER_CONNECTIONS = 100
 RESERVED_CONNECTIONS = 20
-# Unpooled: watchdog, supervisor, and the child's control plus science connections.
-RESPONSE_RUNTIME_CONNECTIONS = 4
+# Unpooled, on top of the worker's pool: each of the three job threads holds its loop, its
+# heartbeat and its body's control and science connections at once, plus the reaper's one.
+WORKER_JOB_CONNECTIONS = 13
 # The parent, not `uploads`: the retained-file exclusion locks are created beside
 # `uploads`, so a service mounting only `uploads` holds locks nothing else can see.
 STORAGE_PARENT = "/app/storage"
@@ -31,8 +32,6 @@ def _render_compose(
   backend:
     env_file: !reset []
   worker:
-    env_file: !reset []
-  response-runtime:
     env_file: !reset []
   db:
     env_file: !reset []
@@ -86,7 +85,7 @@ def _backend_services(config: dict[str, object]) -> dict[str, dict[str, object]]
     services = config.get("services")
     if not isinstance(services, dict):
         raise AssertionError("rendered compose has no services")
-    selected = {name: services[name] for name in ("backend", "worker", "response-runtime")}
+    selected = {name: services[name] for name in ("backend", "worker")}
     for name, service in selected.items():
         if not isinstance(service, dict):
             raise AssertionError(f"{name} service must be an object")
@@ -125,7 +124,6 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     selected = _backend_services(config)
     backend = selected["backend"]
     worker = selected["worker"]
-    runtime = selected["response-runtime"]
 
     assert worker.get("image") == backend.get("image")
     assert worker.get("command") == ["python", "-m", "app.workers"]
@@ -133,14 +131,8 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     assert worker.get("depends_on", {}).get("backend", {}).get("condition") == (
         "service_healthy"
     )
-    assert runtime.get("image") == backend.get("image")
-    assert runtime.get("command") == ["python", "-m", "app.workers.response_runtime"]
-    assert runtime.get("restart") == "unless-stopped"
-    assert runtime.get("pid") == "service:response-pid-holder", (
-        "response-runtime must join the holder's PID namespace, or a recreate strands its attempts"
-    )
-    assert "@sha256:" in config["services"]["response-pid-holder"]["image"], (
-        "an unpinned PID namespace holder is recreated by a routine pull"
+    assert worker.get("stop_grace_period"), (
+        "without a grace period a stop kills a running job before it can requeue"
     )
 
     shared = verify_shared_storage(config)
@@ -165,13 +157,16 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
         if not config["networks"][name].get("internal")
     )
     assert not routed, f"the frontend reaches the internet and instance metadata via {routed}"
+    assert worker.get("mem_limit") and worker.get("memswap_limit") == worker.get("mem_limit"), (
+        "an unbounded worker lets one scientific job take the host's memory"
+    )
     api_env = _environment(backend)
     worker_env = _environment(worker)
     api_ceiling = int(api_env["POOL_SIZE"]) + int(api_env["POOL_MAX_OVERFLOW"])
     worker_ceiling = int(worker_env["POOL_SIZE"]) + int(
         worker_env["POOL_MAX_OVERFLOW"]
     )
-    projected = api_ceiling + worker_ceiling + RESPONSE_RUNTIME_CONNECTIONS
+    projected = api_ceiling + worker_ceiling + WORKER_JOB_CONNECTIONS
     available = SERVER_CONNECTIONS - RESERVED_CONNECTIONS
     assert projected <= available, (
         f"API + worker project {projected} connections but only {available} are "
@@ -180,7 +175,7 @@ def verify(config: dict[str, object], *, production: bool = True) -> str:
     return (
         "Production compose worker verified: "
         f"storage parent={shared}, API={api_ceiling}, worker={worker_ceiling}, "
-        f"response-runtime={RESPONSE_RUNTIME_CONNECTIONS}, "
+        f"worker jobs={WORKER_JOB_CONNECTIONS}, "
         f"projected={projected}, "
         f"server headroom={SERVER_CONNECTIONS - projected}."
     )
@@ -204,7 +199,7 @@ def main() -> int:
     for name, (overlays, env_file, environment) in environments.items():
         config = _render_compose(overlays, env_file, environment=environment)
         if name == "prototype":
-            for service in ("backend", "worker", "response-runtime", "frontend"):
+            for service in ("backend", "worker", "frontend"):
                 rendered = config["services"][service]
                 image = "frontend" if service == "frontend" else "backend"
                 assert rendered["image"] == f"fermplot-{image}:compose-check"

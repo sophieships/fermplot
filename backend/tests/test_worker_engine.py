@@ -143,6 +143,7 @@ def test_main_runs_the_worker_on_the_worker_engine(monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(worker_main, "create_worker_engine", lambda: fake_engine)
     monkeypatch.setattr(worker_main, "sessionmaker", fake_sessionmaker)
     monkeypatch.setattr(worker_main, "IngestionWorker", _StubWorker)
+    monkeypatch.setattr(worker_main, "start_job_threads", lambda stopping: ([], []))
     purges_stopped: list[bool] = []
 
     def _stub_purge(session_factory, stopping, *, interval_seconds):

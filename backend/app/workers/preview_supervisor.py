@@ -84,6 +84,7 @@ class PreviewSupervisor:
         python: str = sys.executable,
         child_module: str = CHILD_MODULE,
         handshake_seconds: float = HANDSHAKE_TIMEOUT_SECONDS,
+        start_ticks: int | None = None,
     ) -> None:
         self._engine = engine
         self._host = host
@@ -92,7 +93,9 @@ class PreviewSupervisor:
         self._python = python
         self._child_module = child_module
         self._handshake_seconds = handshake_seconds
-        self._start_ticks = process_start_ticks(os.getpid())
+        self._start_ticks = (
+            start_ticks if start_ticks is not None else process_start_ticks(os.getpid())
+        )
         if self._start_ticks is None:
             raise RuntimeError("preview supervisor process identity is unavailable")
 

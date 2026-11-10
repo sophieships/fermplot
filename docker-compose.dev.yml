@@ -60,21 +60,6 @@ services:
       - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
     restart: unless-stopped
 
-  response-runtime:
-    image: fermplot-backend:dev
-    build:
-      target: development
-    depends_on:
-      backend:
-        condition: service_healthy
-    volumes:
-      - ./backend:/app
-      - fermplot_storage:/app/storage
-    environment:
-      - ENV=development
-      - DATABASE_URL=postgresql+psycopg://fermplot_app:fermplot_app@db:5432/fermplot
-    restart: unless-stopped
-
   frontend:
     image: fermplot-frontend:dev
     build:

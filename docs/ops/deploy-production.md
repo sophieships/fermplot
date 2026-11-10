@@ -43,8 +43,6 @@ and [bootstrapping an empty database](empty-database-bootstrap.md) have their ow
         |   fermplot-frontend (ghcr.io/sophieships/...-frontend)  |
         |   fermplot-backend  (ghcr.io/sophieships/...-backend)   |
         |   fermplot-worker   (same backend image)               |
-        |   fermplot-response-runtime (same backend image)       |
-        |   fermplot-response-pid-holder (pinned pause image)    |
         |   fermplot-db       (postgres:16-alpine)               |
         +---------------------------|----------------------------+
                                     | bind mounts
@@ -289,10 +287,9 @@ checks this on a workstation's Docker.
 
 The production stack runs one API process and one ingestion worker from the same
 backend image. The worker waits for the API health check, so the entrypoint has applied
-migrations and readiness checks before it claims jobs. The API, ingestion worker and
-response runtime bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
+migrations and readiness checks before it claims jobs. The API and worker bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
 uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
-the response runtime adds four unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
+the worker's job threads add thirteen unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
 image, storage mount, worker command,
 and connection budget, including the 20-connection operator and maintenance reserve.
 
@@ -702,7 +699,8 @@ then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
 Migration history is append-only from the frozen baseline `pre_user_20260827_01`
 (`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
 deploys with the same `scripts/ops/deploy.sh`: when the image's head differs from
-`alembic current` it stops every writer, migrates once and checks the stamp before
+`alembic current` it stops every writer, removes the containers of any service the
+release dropped from the compose files, migrates once and checks the stamp before
 restarting. Before that deploy:
 
 1. Take a backup (i). It is the only reversal of a migration.
@@ -849,7 +847,7 @@ Rehearse at least quarterly, and before any migration that is not trivially reve
 # on the box, with the stack stopped except the database
 cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  stop backend worker response-runtime frontend nginx
+  stop backend worker frontend nginx
 # copy the chosen dump up from the Mac (the box cannot fetch it):
 #   scp <dump>.sql.gz fermplot-alpha:/tmp/
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
@@ -902,14 +900,12 @@ Run after every deploy that changed compose, and whenever cost looks wrong:
 ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
 ```
 
-**Seven containers:**
+**Five containers:**
 
 | Container | Image |
 | --- | --- |
 | `fermplot-backend` | `ghcr.io/sophieships/fermplot-backend` |
 | `fermplot-worker` | `ghcr.io/sophieships/fermplot-backend` |
-| `fermplot-response-runtime` | `ghcr.io/sophieships/fermplot-backend` |
-| `fermplot-response-pid-holder` | `registry.k8s.io/pause:3.10`, pinned by digest |
 | `fermplot-frontend` | `ghcr.io/sophieships/fermplot-frontend` |
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |

@@ -10,7 +10,7 @@ import pytest
 
 DEPLOY_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "deploy.sh"
 UPGRADE = "run alembic upgrade head"
-STACK = ["backend", "db", "frontend", "nginx", "response-runtime", "worker"]
+STACK = ["backend", "db", "frontend", "nginx", "worker"]
 
 STUB_DOCKER = r"""#!/usr/bin/env bash
 set -euo pipefail
@@ -38,6 +38,7 @@ case "$command" in
                 if [ -s "$state/current" ]; then echo "$(cat "$state/current") (head)"; fi ;;
             upgrade)
                 if [ -e "$state/crash-upgrade" ]; then rm "$state/crash-upgrade"; exit 1; fi
+                cp "$state/running" "$state/running-at-upgrade"
                 if [ ! -e "$state/upgrade-stalls" ]; then cp "$state/head" "$state/current"; fi ;;
         esac ;;
     stop)
@@ -54,8 +55,14 @@ case "$command" in
         for service in "$@"; do grep -x "$service" "$state/running" || true; done ;;
     up)
         echo "up $*" >> "$state/calls"
-        if [ -e "$state/crash-up" ]; then rm "$state/crash-up"; exit 1; fi
-        printf '%s\n' backend db frontend nginx response-runtime worker > "$state/running" ;;
+        if [ "$1" = "--no-start" ]; then
+            grep -x -e backend -e db -e frontend -e nginx -e worker "$state/running" \
+                > "$state/running.next" || true
+            mv "$state/running.next" "$state/running"
+        else
+            if [ -e "$state/crash-up" ]; then rm "$state/crash-up"; exit 1; fi
+            printf '%s\n' backend db frontend nginx worker > "$state/running"
+        fi ;;
 esac
 """
 
@@ -115,7 +122,7 @@ def test_matching_head_deploys_with_a_single_up(host: Path):
     completed = _deploy(host)
 
     assert completed.returncode == 0, completed.stderr
-    assert _calls(host) == ["pull", "run alembic heads", "run alembic current", "up -d"]
+    assert _calls(host) == ["pull", "run alembic heads", "run alembic current", "up -d --remove-orphans"]
 
 
 def test_pending_revision_drains_writers_then_migrates_once_before_restart(host: Path):
@@ -128,14 +135,27 @@ def test_pending_revision_drains_writers_then_migrates_once_before_restart(host:
         "pull",
         "run alembic heads",
         "run alembic current",
-        "stop backend worker response-runtime",
-        "ps --status running --services backend worker response-runtime",
+        "stop backend worker",
+        "up --no-start --no-recreate --remove-orphans",
+        "ps --status running --services backend worker",
         UPGRADE,
         "run alembic current",
-        "up -d",
+        "up -d --remove-orphans",
     ]
     assert "alembic current: rev_02" in completed.stdout
     assert _current(host) == "rev_02"
+    assert _running(host) == STACK
+
+
+def test_a_service_the_release_dropped_is_stopped_before_the_migration(host: Path):
+    _set_revisions(host, head="rev_02", current="rev_01")
+    (host / "state" / "running").write_text("\n".join([*STACK, "retired"]) + "\n")
+
+    completed = _deploy(host)
+
+    assert completed.returncode == 0, completed.stderr
+    at_upgrade = (host / "state" / "running-at-upgrade").read_text().split()
+    assert sorted(at_upgrade) == ["db", "frontend", "nginx"]
     assert _running(host) == STACK
 
 
@@ -147,7 +167,7 @@ def test_writer_still_running_refuses_the_migration(host: Path):
     assert completed.returncode == 1
     assert "Refusing to migrate while running: worker" in completed.stderr
     assert UPGRADE not in _calls(host)
-    assert "up -d" not in _calls(host)
+    assert "up -d --remove-orphans" not in _calls(host)
     assert _current(host) == "rev_01"
 
 
@@ -159,7 +179,7 @@ def test_stamp_short_of_the_head_keeps_writers_stopped(host: Path):
 
     assert completed.returncode == 1
     assert "alembic current rev_01 is not the image head rev_02" in completed.stderr
-    assert "up -d" not in _calls(host)
+    assert "up -d --remove-orphans" not in _calls(host)
     assert _running(host) == ["db", "frontend", "nginx"]
 
 

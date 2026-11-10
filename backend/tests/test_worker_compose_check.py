@@ -18,7 +18,7 @@ SPEC.loader.exec_module(check_worker_compose)
 STORAGE_PARENT = check_worker_compose.STORAGE_PARENT
 UPLOADS = f"{STORAGE_PARENT}/uploads"
 SHARED_SOURCE = "/srv/fermplot/storage"
-BACKEND_SERVICES = ("backend", "worker", "response-runtime")
+BACKEND_SERVICES = ("backend", "worker")
 
 
 def _service(command: list[str]) -> dict[str, Any]:
@@ -40,16 +40,11 @@ def _service(command: list[str]) -> dict[str, Any]:
 def rendered() -> dict[str, Any]:
     worker = _service(["python", "-m", "app.workers"])
     worker["environment"] |= {"POOL_SIZE": "2", "POOL_MAX_OVERFLOW": "1"}
+    worker |= {"stop_grace_period": "1m15s", "mem_limit": "2147483648", "memswap_limit": "2147483648"}
     config = {
         "services": {
             "backend": _service(["python", "-m", "uvicorn", "app.main:app"]),
             "worker": worker,
-            "response-runtime": _service(["python", "-m", "app.workers.response_runtime"])
-            | {"pid": "service:response-pid-holder"},
-            "response-pid-holder": {
-                "image": "registry.k8s.io/pause:3.10@sha256:" + "0" * 64,
-                "restart": "unless-stopped",
-            },
             "frontend": {
                 "image": "ghcr.io/example/fermplot-frontend:pinned",
                 "restart": "unless-stopped",
@@ -73,13 +68,12 @@ def test_a_shared_storage_parent_passes_and_is_reported(rendered: dict[str, Any]
     assert check_worker_compose.verify_shared_storage(rendered) == SHARED_SOURCE
     summary = check_worker_compose.verify(rendered)
     assert f"storage parent={SHARED_SOURCE}" in summary
-    assert "API=10, worker=3, response-runtime=4, projected=17" in summary
-    assert "server headroom=83" in summary
+    assert "API=10, worker=3, worker jobs=13, projected=26" in summary
+    assert "server headroom=74" in summary
 
 
-@pytest.mark.parametrize("service", ["worker", "response-runtime"])
-def test_a_service_on_another_storage_parent_is_refused(rendered: dict[str, Any], service: str):
-    rendered["services"][service]["volumes"] = [
+def test_a_worker_on_another_storage_parent_is_refused(rendered: dict[str, Any]):
+    rendered["services"]["worker"]["volumes"] = [
         {"source": "/srv/fermplot/other", "target": STORAGE_PARENT}
     ]
     with pytest.raises(AssertionError, match="cannot exclude each other"):
@@ -115,22 +109,22 @@ def test_the_connection_budget_is_enforced(rendered: dict[str, Any]):
         check_worker_compose.verify(rendered)
 
 
-def test_the_runtime_command_must_be_the_response_runtime(rendered: dict[str, Any]):
-    rendered["services"]["response-runtime"]["command"] = ["python", "-m", "app.workers"]
-    with pytest.raises(AssertionError):
+def test_a_worker_without_a_stop_grace_period_is_refused(rendered: dict[str, Any]):
+    del rendered["services"]["worker"]["stop_grace_period"]
+    with pytest.raises(AssertionError, match="before it can requeue"):
         check_worker_compose.verify(rendered)
 
 
-def test_a_runtime_outside_the_holder_namespace_is_refused(rendered: dict[str, Any]):
-    del rendered["services"]["response-runtime"]["pid"]
-    with pytest.raises(AssertionError, match="holder's PID namespace"):
+@pytest.mark.parametrize("bound", ["mem_limit", "memswap_limit"])
+def test_a_production_worker_without_a_memory_bound_is_refused(rendered, bound):
+    del rendered["services"]["worker"][bound]
+    with pytest.raises(AssertionError, match="take the host's memory"):
         check_worker_compose.verify(rendered)
 
 
-def test_an_unpinned_namespace_holder_is_refused(rendered: dict[str, Any]):
-    rendered["services"]["response-pid-holder"]["image"] = "registry.k8s.io/pause:3.10"
-    with pytest.raises(AssertionError, match="unpinned PID namespace holder"):
-        check_worker_compose.verify(rendered)
+def test_development_does_not_require_a_worker_memory_bound(rendered):
+    del rendered["services"]["worker"]["mem_limit"]
+    assert "Development" in check_worker_compose.verify(rendered, production=False)
 
 
 def test_a_production_service_without_a_restart_policy_is_refused(rendered):

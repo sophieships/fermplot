@@ -71,28 +71,34 @@ the next heartbeat and the publication fence refuse. A terminal or already-cance
 returns a successful reference-only no-op without audit.
 
 Attempts are distinct rows: token, service instance, kernel boot id, PID namespace,
-supervisor PID and start ticks, child PID and start ticks, absolute SQL (300 s) and wall
+the worker's PID and start ticks, absolute SQL (300 s) and wall
 (600 s) deadlines from the claim, a renewable lease (120 s, heartbeat 20 s) and the
 registered scientific backend PID, start time and application name. At most three attempts;
 only `supervisor_lost`, `lease_expired`, `busy_contention` and `catalogue_changed` retry.
 Execution occupancy is the number of unreleased attempts (at most two per workspace, one
-per supervisor process); an attempt is released only after publication or a verified child
-exit. Clearing the backend registration is not exit evidence.
+per job thread); an attempt is released only once its job body has returned, or once its
+lease or deadline has lapsed and no job thread of the releasing worker is running it.
+Clearing the backend registration is not exit evidence.
 
 ## Contained execution
 
-The supervisor claims under the workspace control row, spawns the child, reads its
-identity, persists the verified PID and start ticks under the token fence and only then
-sends `GO`; EOF before `GO` ends the child without work. The child installs a non-renewable
-OS wall timer before reporting. The supervisor heartbeats on its own connection,
-terminates the child through its pidfd when the lease, deadline or a cancellation refuses
-work, and records the outcome. The independent watchdog, in the same PID namespace, acts
-only on attempts claimed on its host and namespace, verifies PID plus start ticks before
-any signal, cancels then terminates the registered backend by PID, start time and
-application name, and releases a slot only after the child's exit is proven. A different
-host or namespace is never a proof of death.
+A job thread in the worker (`workers/job_threads.py`) claims under the workspace control
+row, recording the worker's own identity, and calls the job body in the worker process. A
+watch thread heartbeats on its own connection and sets the body's stop event when the
+lease, a cancellation or a stopping worker refuses work; the body's guard refuses at its
+next checkpoint and the body returns its outcome. A body still running at its wall
+deadline plus 5 s ends the worker process with exit code 70; that timer is separate from
+the heartbeat, so a heartbeat blocked on its connection does not delay it. When the body
+returns, the thread cancels then terminates the registered backend by PID, start time and
+application name and finalises the attempt with its exit confirmed. The worker's reaper thread
+finalises an attempt from any host or namespace once its lease or deadline has lapsed,
+except those its own job threads are running. Until then a cancelled or finished attempt
+is left to the worker that claimed it, and a child PID recorded by another runtime is
+never probed. A lapsed lease means the owner stopped renewing, and the publication fence
+refuses any owner whose lease or deadline has lapsed, so a body that outlives its lapsed
+lease in another worker publishes nothing.
 
-Publication runs in the child: retained file exclusion → live authority, capacity, budget
+Publication runs in the job body: retained file exclusion → live authority, capacity, budget
 and reservation (retained-execution service) → Experiment (share) → sources, uploads and
 Run (service) → response (share), job and attempt (update), active plan (share) → catalogue
 fence, manifest graph, execution, result and RUN audit (service) → conditional pointer, job
@@ -105,7 +111,8 @@ computation stays history with a succeeded job.
 ## Containment and publication amendment (2026-09-05)
 
 Publication finishes an attempt without claiming process exit. Release requires both
-verified child exit and confirmed absence of the matching registered backend. Until both
+the job body's return (or its worker's loss) and confirmed absence of the matching
+registered backend. Until both
 are proven, its backend identity and physical occupancy remain available to recovery.
 Sending a cancellation or termination signal is not absence proof; termination waits for
 PostgreSQL to confirm exit. Finalisation locks Job before the exact Attempt (id and token),
@@ -297,22 +304,18 @@ eligibility, acquisition choice, window resolution, unit identity, source integr
 all five scalar methods are that one code path, so a preview and a retained scalar computed
 from the same spec and input snapshot agree by construction.
 
-Containment reuses the response runtime's Linux primitives. One dedicated preview
-consumer runs beside the durable supervisor, each with a declared process, connection and
-memory footprint. Each consumer runs one child synchronously before claiming its next
-attempt; the preview consumer never claims a durable job. The child arms its wall timer
-and caps its address space before reporting its kernel identity, and an EOF before `GO`
-ends it without work. The
-supervisor reads the child's report in bounded chunks, never a blocking readline. Before
-anything is stored the parent verifies the child's exit through its pidfd, rereads the
+A dedicated preview thread in the worker runs beside the durable job threads and runs one
+preview at a time before claiming its next; it never claims a durable job. Its watch polls
+for a refusal and sets the body's stop event, and the body's guard refuses at its wall
+deadline. Before anything is stored the thread has seen the body return, rereads the
 recorded backend triple and proves that backend absent.
 
 The admission slot is held until that physical proof exists, even after the logical
-deadline has passed. Occupancy requires a claimed preview that recorded a child process
-or a scientific backend; a request no consumer ever claimed started nothing and is
+deadline has passed. Occupancy requires a claimed preview that recorded a scientific
+backend; a request no consumer ever claimed started nothing and is
 deleted with its admission, so undispatched previews cannot exhaust a principal's
-preparation limit. The independent watchdog recovers a preview whose supervisor died,
-under the same identity proofs it applies to durable attempts.
+preparation limit. The reaper recovers a preview whose worker died once its deadline has
+passed.
 
 Occupancy is freed as soon as exit and backend absence are proven, which is before the
 caller has been handed anything, so delivery necessarily updates an already released
@@ -320,8 +323,8 @@ preview. That row admits exactly one further mutation: taking its payload. Nothi
 about it may change and a payload never returns, so a preview is delivered at most once.
 
 Caller disconnect sets a token-fenced cancellation, which is immutable once set and
-outranks every other release reason. Output is withheld unless the child's exit and the
-absence of its backend are both proven, and the payload is cleared on release whether or
+outranks every other release reason. Output is withheld unless the body has returned and
+the absence of its backend is proven, and the payload is cleared on release whether or
 not it is handed over, so a revoked, expired, replanned or unproven request can never
 receive private scientific output.
 
@@ -551,72 +554,45 @@ removed, and review evidence it wrote earlier no longer admits a row to a respon
 those rows return after their source is reprocessed under an adopting approval or with a
 unit declared on the column mapping.
 
-## Runtime recreate keeps the PID namespace (2026-11-06)
+## A worker restart and the reaper
 
-This amends contained execution. Each `response-runtime` container used to have its own
-PID namespace, so recreating it left every attempt it had claimed in a namespace no
-watchdog acts on, and their execution slots, preview admissions and artifact requests
-stayed held.
+An attempt is owned by the worker process whose job thread claimed it; nothing it runs
+outlives that process. When the worker exits, by a stop, exit code 70 or a kill, its
+attempts stop renewing their lease. The reaper of the next worker finalises each one once
+its lease or deadline has lapsed, after the registered scientific backend is confirmed
+absent by PID, start time and application name. A lapsed lease is recorded as
+`lease_expired` and retries; the recorded host and PID namespace are not consulted.
 
-`response-runtime` joins the PID namespace of `response-pid-holder`, a `pause` container
-pinned by image digest. Its PID 1 owns the namespace and reaps every process it inherits.
-Recreating the runtime keeps the namespace and its inode. A container that does not own
-its PID namespace is killed whole: when its main process exits, containerd sends SIGKILL
-to every process left in the container's cgroup (`runc kill --all`). The new runtime's
-watchdog is then in the namespace the attempts were claimed in, and releases them on the
-same evidence as any local attempt:
-
-- The recorded PID no longer exists, or carries different kernel start ticks, or its
-  pidfd reports exit after SIGTERM and SIGKILL. A zombie has exited: a supervisor whose
-  pidfd reports exit counts as gone.
-- The registered scientific backend is confirmed absent by PID, start time and
-  application name.
-
-This suffices because a PID plus its start ticks names one process for the life of a
-boot, and only one live namespace can carry a given inode. An inode can be reused after
-its namespace is freed, so a reused inode names a namespace whose processes all exited,
-and the PID and start-tick check still refuses any newer process.
-
-A runtime-held advisory lock was rejected as evidence. PostgreSQL ends a session, and its
-locks, when the backend is terminated or the server restarts while the client still
-runs. When a process dies, the kernel closes its files before it kills the rest of its
-PID namespace. Either way a new runtime could hold the lock while old children run.
-
-Limits. Recreating or restarting the holder (`docker compose down`, a daemon restart
-without live-restore, a change to its service) creates a new namespace, and attempts
-claimed in the old one stay unreleased unless the new namespace reuses the old inode. A different boot id is not evidence either:
-on a single host it means the old processes are gone, but it cannot be told apart from a
-different host. The rule that a different host or namespace is never a proof of death
-stands. `python -m app.db.stuck_states` lists such attempts without writing;
-releasing them needs the old namespace's absence proven on the host.
+Two owners never publish the same attempt. Publication runs in one transaction that locks
+the job and the attempt row, checks the token, the cancel marker and that the attempt is
+unfinished, and reads the lease and deadline against the database clock at the final
+fence. The reaper's finalisation locks the same rows in the same order and sets the
+attempt finished. Whichever commits first wins: an owner that finds the attempt finished
+or lapsed publishes nothing, and a published attempt keeps `published`.
 
 ## Missed heartbeat (2026-11-07)
 
 This amends contained execution. The heartbeat locks the attempt row under the 2,000 ms
-control lock timeout, and a child's publication holds that row from its fence to commit,
+control lock timeout, and a job's publication holds that row from its fence to commit,
 for up to its 60 s budget. A heartbeat that cannot take the row within its lock timeout
-is a missed beat: the supervisor logs it, keeps supervising and beats again one interval
-later. Only that lock timeout is a missed beat. Any other error in the supervisor ends
-it, after the supervisor has contained the child and finalised the attempt as
-`supervisor_lost`; an attempt that had already finished keeps its own terminal reason.
+is a missed beat: the job's watch logs it and beats again one interval later, as it does
+for any other database error in the heartbeat.
 
-A missed beat never renews the lease, so the lease still lapses when a supervisor stops
-renewing it, and the publication fence, the heartbeat and the watchdog all compare it with
+A missed beat never renews the lease, so the lease still lapses when a worker stops
+renewing it, and the publication fence, the heartbeat and the reaper all compare it with
 the database clock. With the default 120 s lease and 20 s heartbeat, each missed beat
 costs about 22 s, so four consecutive missed beats leave the lease live and the fifth
 beat, about 108 s after the last renewal, must renew it. A publication that holds the row
 for its whole 60 s budget misses at most three beats.
 
-## The watchdog leaves a live supervisor's attempt (2026-11-07)
+## The reaper leaves its own job threads' attempts
 
-This amends contained execution and the retry list. While the supervisor that claimed a
-response attempt is alive, the watchdog never signals that attempt's child and never
+While one of the worker's job threads runs an attempt, the worker's reaper never
 finalises it, whatever selected the attempt: an expired lease, a deadline, a cancellation
-or an unreleased finish. That supervisor terminates its own child and records the outcome.
-The watchdog finalises such an attempt only once its child has exited. This is the rule the
-artifact and preview paths already followed.
+or an unreleased finish. That thread stops its own body and records the outcome. The
+reaper still cancels and terminates a backend past its SQL deadline.
 
-A child that receives a stop signal reports `worker_stopped`, not `cancelled`. A
+A body stopped by its worker reports `worker_stopped`, not `cancelled`. A
 cancellation is recorded on the job and attempt, and a job with a cancellation request
 becomes `cancelled` whatever code its attempt reports, so the signal alone never means a
 user cancelled. `worker_stopped` retries like `supervisor_lost` and `lease_expired`, within
@@ -627,9 +603,8 @@ the same three attempts.
 This amends contained execution. When an attempt's lease and its wall deadline have both
 run out, the one that ran out first names the failure: `lease_expired`, which retries, or
 `deadline_exceeded`, which is terminal. A lease and deadline that run out at the same
-instant are `deadline_exceeded`. A watchdog that finds the supervisor gone still records a
-lease lapse as `supervisor_lost`. The heartbeat, the publication fence, the supervisor and
-the watchdog, for response attempts and artifact materialization attempts alike, read
+instant are `deadline_exceeded`. The heartbeat, the publication fence, the job threads and
+the reaper, for response attempts and artifact materialization attempts alike, read
 both bounds against the database clock and name the lapse through one function
 (`app/services/attempt_state.py`). A preview has no lease, so its only lapse is
 `preview_deadline_exceeded`.
@@ -637,12 +612,14 @@ both bounds against the database clock and name the lapse through one function
 One predicate in the same module decides whether an attempt holds a slot. A response
 attempt holds one of its workspace's execution slots from its claim until its release. A
 preview or materialization attempt holds its preparation slot through its admission, and
-past the admission's expiry only while it recorded a child or a backend. A child spawned
-before its identity is recorded never receives `GO`, because `GO` follows only a recorded
-identity, and expiry of the admission deletes that preview row so the record matches
-nothing. Admission counts and preparation expiry use this predicate. The watchdog
-recovers every claimed attempt not yet released, the condition the predicate is built on,
-so every attempt admission counts as held is one the watchdog recovers.
+past the admission's expiry only while it recorded a backend. The admission expires at
+the attempt's wall deadline and an unfinished admission is counted for 5 s more, because
+a body still running then ends its worker; after those 5 s only a registered backend can
+still be working. Expiry deletes an unoccupied
+preview row a minute after the admission expires. Admission counts and preparation expiry
+use this predicate. The reaper recovers every claimed attempt not yet released, the
+condition the predicate is built on, so every attempt admission counts as held is one the
+reaper recovers.
 
 ## Deferred work lives with its session (2026-11-07)
 
@@ -667,7 +644,7 @@ publishes.
 
 ## Host proof of a dead PID namespace or earlier boot (2026-11-07)
 
-This amends "Runtime recreate keeps the PID namespace". Attempts claimed in a PID
+This amends contained execution. Attempts claimed in a PID
 namespace that no longer exists, or in an earlier boot of the same host, are released on
 evidence read from the host, the only place that sees every process and keeps the boot
 history. A PID namespace exists while a process lives in it or a reference such as an
@@ -716,12 +693,12 @@ that age; each bound applies on its own, and the shorter one decides.
 
 ## An unproven retry stays running and is reported (2026-11-07)
 
-This amends contained execution. A retryable failure whose child exit or backend absence
-cannot be proven leaves the attempt finished and unreleased, and its job `running` with
-its slot occupied: requeueing it would let a replacement run beside a child that may
-still hold a science backend. It gets no deadline that fails the job. The watchdog
-retries the proof on every pass and requeues the job once release commits. Once the
-attempt's lease or deadline ended more than one watchdog pass ago,
+This amends contained execution. A retryable failure whose backend absence cannot be
+proven leaves the attempt finished and unreleased, and its job `running` with its slot
+occupied: requeueing it would let a replacement run beside a science backend that may
+still be working. It gets no deadline that fails the job. The reaper retries the proof on
+every pass and requeues the job once release commits. Once the attempt's lease or
+deadline ended more than one reaper pass ago,
 `python -m app.db.stuck_states` lists it as a `contained_attempt` row with `stuck`
 `past_deadline`.
 
@@ -752,8 +729,8 @@ deactivation stays `logout`.
 `cancel_preview` (`app/services/response_preview.py`) finishes the preparation admission
 of a preview no consumer has claimed, in the transaction that records the cancel, so a
 caller who disconnects or whose wait ends gets the slot back at once instead of at the
-admission's expiry. A claimed preview keeps its admission until the consumer proves the
-child's exit, as before. The cancel's `UPDATE` and the consumer's `FOR UPDATE SKIP
+admission's expiry. A claimed preview keeps its admission until the preview thread has
+seen its body return and its backend absent. The cancel's `UPDATE` and the consumer's `FOR UPDATE SKIP
 LOCKED` claim take the same row lock: a consumer skips a preview whose cancel is in
 flight, and a cancel that waits on a claim sees it committed and leaves the admission
 to the consumer.
@@ -772,7 +749,7 @@ The failure code is closed: `ResponseFailureCode` lists every code, and a CHECK 
 `response_jobs.failure_code` refuses any other. An attempt's `terminal_reason` is
 `published` or one of those codes, and a CHECK on `response_job_attempts` refuses any
 other. The API returns `failure_code` as that closed set. `docs/ops/response-runtime.md`
-gives each code's meaning and whether it retries. A contained child that reports a code
+gives each code's meaning and whether it retries. A job body that reports a code
 outside the set is recorded as `internal_error`, and finalising an attempt with one is
 refused before anything is written.
 
@@ -815,15 +792,11 @@ the expired admissions that no preview row and no materialization attempt names.
 preview released between the two statements keeps its row and its admission until the
 next sweep, instead of failing the admission delete on its foreign key.
 
-## A child's address-space cap is a budget above its imports (2026-11-07)
+## A job's memory is the worker's
 
-Decided for #1864. This amends the containment rule that a child caps its address space
-before reporting its kernel identity. The cap each job, artifact and preview child sets is
-its own `VmSize` at that moment plus a stated work budget, not a fixed total, so the work
-keeps the whole budget however large the imports grow. `RESPONSE_ADDRESS_SPACE_BYTES`,
-`ARTIFACT_ADDRESS_SPACE_BYTES` and `RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES` set those
-budgets; their defaults are unchanged. Where the process has no `/proc` the budget alone is
-the cap.
+Response jobs, materializations and previews run in the worker process, so the worker
+container's memory limit bounds them together with ingestion. A job that exhausts it ends
+the worker, and its attempt is recovered like any other attempt of a lost worker.
 
 ## Only a claim changes the attempt count (2026-11-07)
 
@@ -835,20 +808,13 @@ keeps the count the claim set.
 ## Remaining wall time on the database clock (2026-11-08)
 
 Decided for #1893. This completes "Attempt claims on the database clock" for the timers
-that enforce those deadlines. The response, materialization and preview supervisors read
-the database clock once, right after the claim and before the child is started, and turn
-the claim's `wall_deadline_at` (a preview's `deadline_at`) into a remaining duration. The
-supervisor's own deadline, and the SQL deadline of a response or materialization attempt,
-are `monotonic()` instants counted from that reading. No host wall clock enters either.
-
-The descriptor a child reads from stdin carries that deadline as a `CLOCK_MONOTONIC`
-instant (`wall_deadline_monotonic` for a job or materialization child,
-`deadline_monotonic` for a preview child). The child arms its `alarm` or `setitimer`
-timer, and its guard, from the time left until that instant, so the child's startup is
-spent from the attempt's budget as before. A child's SQL deadline stays as far before its
-wall deadline as the claim set it. A host whose clock runs ahead of the database no longer
-refuses a fresh attempt at once, and one running behind no longer lets a child outlive the
-database's deadline.
+that enforce those deadlines. The response, materialization and preview job threads read
+the database clock once, right after the claim, and turn the claim's `wall_deadline_at`
+(a preview's `deadline_at`) into a `monotonic()` instant. The job body receives that
+instant (`wall_deadline_monotonic`, or `deadline_monotonic` for a preview) and its guard
+refuses from it; the watch's 5 s backstop counts from it too. No host wall clock enters
+either. A host whose clock runs ahead of the database no longer refuses a fresh attempt at
+once, and one running behind no longer lets a body outlive the database's deadline.
 
 ## Job and attempt finish times on the database clock (2026-11-08)
 
@@ -887,17 +853,6 @@ the time left until it. A host whose clock runs ahead of the database no longer 
 live preview or refuses a prepared one, and one running behind no longer waits past the
 database's deadline when no runtime claims the preview.
 
-## One time namespace for a child's deadline (2026-11-08)
-
-Decided under ADR-0010. A `CLOCK_MONOTONIC` instant names the same moment only inside one
-time namespace. Every contained child is a direct subprocess of its supervisor, and no
-supervisor creates a time namespace: the response, materialization and preview children
-share the supervisor's namespaces, and the export supervisor unshares only its user and
-network namespaces. The descriptor carries an instant rather than a remaining duration so
-that a child's startup, which includes its scientific imports, is spent from the
-attempt's budget. A containment change that gives a child its own time namespace must
-hand it the remaining duration instead and count the child's startup separately.
-
 ## A queued row carries no cancel marker (2026-11-08)
 
 Decided for #1924 under ADR-0010. This amends "Declared job moves and closed failure
@@ -911,21 +866,18 @@ whose cancellation was requested ends the row as `cancelled`, never `queued`, ev
 the attempt's failure would retry. The revision adds each CHECK over the stored rows, so
 a stored row that breaks it stops the upgrade.
 
-## A runtime stop ends the running attempt (2026-11-08)
+## A worker stop ends the running attempt
 
-Decided for #1941 under ADR-0010. This amends contained execution and "The watchdog
-leaves a live supervisor's attempt". The response and materialization supervisors check
-their stop request at every control poll during an attempt, not only between attempts.
-SIGTERM or SIGINT to a consumer sets that request, and the supervisor then ends the attempt
-the way a lapse or a cancellation ends it: it cancels the registered backend, terminates
-the child through its pidfd (SIGTERM, then SIGKILL after 5 s), waits for the child's exit,
-terminates the backend by identity and finalises the attempt as `worker_stopped`. Release
-still follows proven exit and backend absence, so a child that does not exit leaves the
-attempt unreleased for the watchdog. A released `worker_stopped` attempt requeues its job
-within the same three attempts; a job with a cancellation request still becomes
-`cancelled`, and an attempt that had already published keeps `published`.
+SIGTERM or SIGINT to the worker sets its stopping event. Each response and
+materialization job thread's watch then sets its body's stop event, the body's guard
+refuses with `worker_stopped` at its next checkpoint, and the thread terminates the
+registered backend by identity and finalises the attempt as `worker_stopped`. Release
+still follows backend absence, so an unconfirmed backend leaves the attempt unreleased for
+the reaper. A released `worker_stopped` attempt requeues its job within the same three
+attempts; a job with a cancellation request still becomes `cancelled`, and an attempt
+that had already published keeps `published`. A running preview is left to finish within
+its ten seconds.
 
-The runtime signals all three consumers at once and waits up to 30 s in total for them
-to exit. The compose `stop_grace_period` of the response runtime, 40 s, outlasts that
-wait, so a redeploy finalises a running attempt as `worker_stopped` instead of leaving it
-for the watchdog to record as `supervisor_lost`.
+The worker's compose `stop_grace_period`, 75 s, outlasts a publication's 60 s lock bound
+and the finalisation after it, so a redeploy finalises a running attempt as
+`worker_stopped` instead of leaving it for the reaper to record as `lease_expired`.

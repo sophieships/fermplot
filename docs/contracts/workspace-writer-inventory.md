@@ -120,7 +120,7 @@ that commit on their own:
   no scientific evidence and expires on its own.
 - **Response preview.** `POST /api/experiments/{experiment_id}/responses/preview`
   (`app/api/endpoints/response_preview.py`) must commit its admission before the
-  contained worker can claim it, so admit, release and cancel are separate bounded
+  worker's preview thread can claim it, so admit, release and cancel are separate bounded
   transactions that each commit once. Admit and release re-check live workspace
   authority; none writes a receipt or audit row. Release clears the payload and commits
   the clear with every refusal.
@@ -128,8 +128,9 @@ that commit on their own:
   `POST /api/runs/{run_id}/derived-metrics/recompute` (`app/api/endpoints/analysis.py`)
   derive the workspace from the run and commit inside `services/analysis_results.py` and
   `services/derived_metrics.py`.
-- **Scientific job workers.** The response, preview and artifact workers
-  (`app/workers/response_*`, `preview_*`, `artifact_*`) commit their own transactions.
+- **Scientific job workers.** The worker's response, preview and artifact job threads
+  (`app/workers/job_threads.py`, `response_*`, `preview_*`, `artifact_*`) commit their own
+  transactions.
   Every write names the attempt's claim token, so a superseded owner matches no row; the
   workspace comes from the claimed row; the worker restores the initiating authority
   (`app/services/initiating_authority.py`) and re-checks it before reading science, and

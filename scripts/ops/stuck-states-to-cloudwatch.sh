@@ -39,10 +39,10 @@ INSTANCE_ID="$(curl -sf -H "X-aws-ec2-metadata-token: $token" "$IMDS/meta-data/i
 
 cd "$DEPLOY_DIR"
 
-# Inside response-runtime so the live boot and PID namespace are the runtime's.
+# Inside the worker so the live boot and PID namespace are those of the job threads.
 report="$(docker compose --env-file "$ENV_FILE" \
         -f docker-compose.base.yml -f docker-compose.prod.yml \
-        exec -T response-runtime python -m app.db.stuck_states)" \
+        exec -T worker python -m app.db.stuck_states)" \
     || fail "the stuck-state report exited non-zero"
 
 metric_data="$(printf '%s' "$report" | python3 -I "$SCRIPT_DIR/stuck_states_metrics.py" "$INSTANCE_ID")" \

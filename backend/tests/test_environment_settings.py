@@ -110,6 +110,7 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     monkeypatch.setattr(workers, "create_worker_engine", MagicMock())
     monkeypatch.setattr(workers, "sessionmaker", MagicMock())
     monkeypatch.setattr(workers, "IngestionWorker", worker)
+    monkeypatch.setattr(workers, "start_job_threads", MagicMock(return_value=([], [])))
 
     def read():
         assert workers.main() == 0
