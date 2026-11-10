@@ -35,7 +35,7 @@ from app.workers.artifact_control import (
     claim_next_request,
     finalize_attempt,
 )
-from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
+from app.workers.job_consumers import ARTIFACT_CONSUMER
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
@@ -56,7 +56,7 @@ from tests.artifact_fixtures import (
 from tests.preview_fixtures import _dead_pid
 from tests.response_fixtures import (
     clock_after,
-    runtime_supervisor_settings,
+    job_loop_settings,
     skewed_application_clock,
 )
 
@@ -333,7 +333,7 @@ def test_a_transient_failure_requeues_only_once_its_containment_is_proven(series
 def test_an_artifact_request_runs_three_immediate_attempts_on_a_two_minute_lease(
     series_study, monkeypatch, tmp_path
 ):
-    settings = runtime_supervisor_settings(monkeypatch, tmp_path, "build_artifact_supervisor")
+    settings = job_loop_settings(monkeypatch, tmp_path, "artifact")
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     _async_refresh(series_study, artifact_id)
     states = []

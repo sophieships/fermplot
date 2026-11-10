@@ -4,6 +4,7 @@ from threading import Event
 from time import monotonic
 
 import pytest
+from sqlalchemy.exc import OperationalError
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.workers.job_threads import run_watched
@@ -60,3 +61,24 @@ def test_a_refused_heartbeat_sets_stop_and_is_reported():
     )
 
     assert (result, refusal) == (True, "cancelled")
+
+
+def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():
+    beats: list[int] = []
+
+    def heartbeat() -> None:
+        beats.append(1)
+        raise OperationalError("UPDATE response_job_attempts", {}, Exception("lock timeout"))
+
+    result, refusal = run_watched(
+        lambda stop: stop.wait(1),
+        deadline=monotonic() + 60,
+        heartbeat=heartbeat,
+        heartbeat_seconds=0.2,
+        stopping=Event(),
+        stopped_code="worker_stopped",
+        exit_process=lambda code: None,
+    )
+
+    assert len(beats) > 1
+    assert (result, refusal) == (False, None)

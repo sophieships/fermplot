@@ -14,7 +14,7 @@ import signal
 import sys
 from dataclasses import dataclass
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 BOOT_ID_PATH = Path("/proc/sys/kernel/random/boot_id")
 PID_NAMESPACE_PATH = Path("/proc/self/ns/pid")
@@ -135,3 +135,14 @@ class ChildHandle:
     def close(self) -> None:
         """Release the pidfd."""
         os.close(self.fd)
+
+
+def local_identity() -> tuple[HostIdentity, int]:
+    """Return this process's host identity, under a fresh service instance, and start ticks.
+
+    Without procfs (macOS development) the boot id, PID namespace and start ticks are
+    constants that satisfy the attempt checks.
+    """
+    boot = host_boot_id() if BOOT_ID_PATH.exists() else UUID(int=0)
+    inode = pid_namespace_inode() if PID_NAMESPACE_PATH.exists() else 1
+    return HostIdentity(boot, inode, uuid4()), process_start_ticks(os.getpid()) or 0

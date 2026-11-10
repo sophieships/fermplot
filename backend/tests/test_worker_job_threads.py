@@ -24,7 +24,7 @@ from app.models.domain import (
 from app.schemas.response_preview import PreviewChildFailure
 from app.services import response_preview
 from app.workers import artifact_child, preview_child
-from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
+from app.workers.job_consumers import ARTIFACT_CONSUMER
 from app.workers.job_threads import AttemptLoop, PreviewLoop
 from app.workers.response_watchdog import ResponseWatchdog
 from tests.artifact_fixtures import (
@@ -197,7 +197,7 @@ def test_stopping_the_worker_during_a_job_requeues_it_as_worker_stopped(response
 def test_a_preview_the_route_admits_is_answered_by_the_preview_thread(previewable, tmp_path):
     url = previewable.engine.url.render_as_string(hide_password=False)
     loop = PreviewLoop(
-        previewable.engine, host=HOST, start_ticks=0, storage_root=tmp_path,
+        previewable.engine, host=HOST, start_ticks=0,
         body=partial(preview_child.run_preview, database_url=url, storage_root=tmp_path),
     )
     stopping = Event()
@@ -233,7 +233,7 @@ def test_previews_running_past_their_deadline_still_hold_their_preparation_slots
 
     loops = [
         PreviewLoop(
-            previewable.engine, host=HOST, start_ticks=0, storage_root=tmp_path,
+            previewable.engine, host=HOST, start_ticks=0,
             body=partial(body, index), exit_process=lambda code: None,
         )
         for index in range(2)

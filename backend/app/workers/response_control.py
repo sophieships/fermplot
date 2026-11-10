@@ -84,7 +84,7 @@ class AttemptRefused(Exception):
 
 @dataclass(frozen=True)
 class ClaimedAttempt:
-    """Immutable identity of one claimed attempt handed to the contained child."""
+    """Immutable identity of one claimed attempt."""
 
     attempt_id: UUID
     token: UUID
@@ -99,43 +99,6 @@ class ClaimedAttempt:
     sql_deadline_at: datetime
     wall_deadline_at: datetime
     lease_seconds: int
-
-    def as_dict(self) -> dict:
-        """Serialise for the child handshake; every value is a string or integer."""
-        return {
-            "attempt_id": str(self.attempt_id),
-            "token": str(self.token),
-            "job_id": str(self.job_id),
-            "workspace_id": str(self.workspace_id),
-            "experiment_id": str(self.experiment_id),
-            "run_id": str(self.run_id),
-            "response_id": str(self.response_id),
-            "spec_version_id": str(self.spec_version_id),
-            "attempt_number": self.attempt_number,
-            "claimed_at": self.claimed_at.isoformat(),
-            "sql_deadline_at": self.sql_deadline_at.isoformat(),
-            "wall_deadline_at": self.wall_deadline_at.isoformat(),
-            "lease_seconds": self.lease_seconds,
-        }
-
-    @classmethod
-    def from_dict(cls, payload: dict) -> ClaimedAttempt:
-        """Rebuild the identity the supervisor serialised."""
-        return cls(
-            attempt_id=UUID(payload["attempt_id"]),
-            token=UUID(payload["token"]),
-            job_id=UUID(payload["job_id"]),
-            workspace_id=UUID(payload["workspace_id"]),
-            experiment_id=UUID(payload["experiment_id"]),
-            run_id=UUID(payload["run_id"]),
-            response_id=UUID(payload["response_id"]),
-            spec_version_id=UUID(payload["spec_version_id"]),
-            attempt_number=int(payload["attempt_number"]),
-            claimed_at=datetime.fromisoformat(payload["claimed_at"]),
-            sql_deadline_at=datetime.fromisoformat(payload["sql_deadline_at"]),
-            wall_deadline_at=datetime.fromisoformat(payload["wall_deadline_at"]),
-            lease_seconds=int(payload["lease_seconds"]),
-        )
 
 
 def control_engine(database_url: str, application_name: str) -> Engine:

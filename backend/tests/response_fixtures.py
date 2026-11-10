@@ -29,7 +29,7 @@ from app.models.domain import (
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers import response_child, response_runtime
+from app.workers import job_threads, response_child
 from app.workers.job_threads import AttemptLoop
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import (
@@ -39,7 +39,7 @@ from app.workers.response_control import (
     control_engine,
     finalize_attempt,
 )
-from app.workers.response_supervisor import response_consumer
+from app.workers.job_consumers import RESPONSE_CONSUMER
 from tests.migration_fixtures import _alembic
 
 
@@ -290,7 +290,7 @@ def response_job_loop(engine, storage_root, body=None, **settings) -> AttemptLoo
         engine,
         host=HOST,
         start_ticks=0,
-        consumer=response_consumer(storage_root, 8 * 1024**2),
+        consumer=RESPONSE_CONSUMER,
         body=body or partial(
             response_child.run_attempt, database_url=url, storage_root=storage_root,
             max_retained_bytes=8 * 1024**2,
@@ -370,17 +370,21 @@ def plain_boot_list(*boots: UUID) -> str:
     return "\n".join(lines) + "\n"
 
 
-def runtime_supervisor_settings(monkeypatch, tmp_path, builder: str) -> dict:
-    """Return the keyword arguments a response runtime builder gives its supervisor."""
+def job_loop_settings(monkeypatch, tmp_path, family: str) -> dict:
+    """Return the keyword arguments the worker gives the ``response`` or ``artifact`` attempt loop."""
     for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
         monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
-    supervisor = mock.MagicMock()
-    doubles = {"_host": mock.MagicMock(), "control_engine": mock.MagicMock()}
-    for name, double in {**doubles, "ResponseSupervisor": supervisor}.items():
-        monkeypatch.setattr(response_runtime, name, double)
-    getattr(response_runtime, builder)()
-    return supervisor.call_args.kwargs
+    loop = mock.MagicMock()
+    doubles = {
+        "local_identity": lambda: (mock.MagicMock(), 0), "control_engine": mock.MagicMock(),
+        "AttemptLoop": loop, "PreviewLoop": mock.MagicMock(), "ResponseWatchdog": mock.MagicMock(),
+        "threading": mock.MagicMock(),
+    }
+    for name, double in doubles.items():
+        monkeypatch.setattr(job_threads, name, double)
+    job_threads.start_job_threads(mock.MagicMock())
+    return loop.call_args_list[["response", "artifact"].index(family)].kwargs
 
 
 _PROBE_COPIED = (

@@ -1,5 +1,6 @@
 """Response worker claims, deadlines, containment and publication fences."""
 
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from time import sleep
 from uuid import uuid4
@@ -32,7 +33,7 @@ from tests.response_fixtures import (
     HOST,
     _claim,
     _queued_jobs,
-    runtime_supervisor_settings,
+    job_loop_settings,
 )
 from tests.response_fixtures import (
     responses as responses,
@@ -71,7 +72,7 @@ def test_claims_respect_slots_fence_heartbeats_and_route_failures_to_retry_or_te
         assert _claim(db) is None
         assert first.wall_deadline_at - first.claimed_at == timedelta(seconds=600)
         assert heartbeat_attempt(db, first)
-        stale = first.__class__.from_dict({**first.as_dict(), "token": str(uuid4())})
+        stale = replace(first, token=uuid4())
         assert not heartbeat_attempt(db, stale)
         with pytest.raises(IntegrityError, match="identity is immutable"):
             db.execute(
@@ -140,7 +141,7 @@ def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
     responses, monkeypatch, tmp_path
 ):
     client, engine, actor, catalogue = responses
-    settings = runtime_supervisor_settings(monkeypatch, tmp_path, "build_supervisor")
+    settings = job_loop_settings(monkeypatch, tmp_path, "response")
     _queued_jobs(client, engine, catalogue, runs=1)
     windows, states = [], []
     with Session(engine) as db:

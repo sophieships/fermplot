@@ -2,6 +2,7 @@
 
 from datetime import timedelta
 from threading import Event
+from time import monotonic
 
 import pytest
 from sqlalchemy.orm import Session
@@ -12,16 +13,14 @@ from app.models.domain import (
     ResponseJob,
     ResponseJobAttempt,
 )
-from app.workers import response_supervisor, response_watchdog
+from app.workers import response_watchdog
 from app.workers.artifact_control import claim_next_request
-from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
+from app.workers.job_consumers import ARTIFACT_CONSUMER, RESPONSE_CONSUMER
 from app.workers.response_control import AttemptRefused, ResponseAttemptGuard
-from app.workers.response_supervisor import response_consumer
 from tests.artifact_fixtures import HOST as ARTIFACT_HOST
 from tests.artifact_fixtures import _async_refresh, _created_artifact, _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study
-from tests.response_containment_fixtures import _attempt, _job, scripted_child
-from tests.response_fixtures import HOST, _claim, _queued_jobs
+from tests.response_fixtures import HOST, _claim, _queued_jobs, response_job_loop
 from tests.response_fixtures import backdate_attempt as backdate_attempt
 from tests.response_fixtures import responses as responses
 
@@ -73,9 +72,7 @@ def test_a_response_heartbeat_names_the_bound_that_ran_out_first(
     responses, backdate_attempt, order
 ):
     engine, claimed = _lapsed_response_attempt(responses, backdate_attempt, order)
-    consumer = response_consumer(storage_root=None, max_retained_bytes=1)
-
-    assert consumer.heartbeat(engine, claimed, 120) == NAMED[order]
+    assert RESPONSE_CONSUMER.heartbeat(engine, claimed, 120) == NAMED[order]
 
 
 @pytest.mark.parametrize("order", BOUNDS)
@@ -128,23 +125,21 @@ def test_the_watchdog_names_an_artifact_attempts_first_lapse(
         assert db.get_one(ArtifactMaterializationRequest, claim.request_id).state == state
 
 
-def test_a_supervisor_at_its_local_deadline_names_an_earlier_lease_lapse(
-    responses, monkeypatch, tmp_path
-):
+def test_a_job_at_its_local_deadline_names_an_earlier_lease_lapse(responses, tmp_path):
     client, engine, _, catalogue = responses
-    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
-    with scripted_child(monkeypatch, response_supervisor):
-        supervisor = response_supervisor.ResponseSupervisor(
-            engine,
-            host=HOST,
-            consumer=response_consumer(tmp_path, 1024),
-            lease_seconds=1,
-            heartbeat_seconds=100,
-            sql_deadline_seconds=2,
-            wall_deadline_seconds=3,
-        )
-        assert supervisor.run_once() is True
+    _queued_jobs(client, engine, catalogue, runs=1)
 
-    attempt = _attempt(engine, experiment_id)
-    assert attempt.terminal_reason == "lease_expired"
-    assert _job(engine, experiment_id).state == "queued"
+    def past_its_deadline(_claimed, *, stop, wall_deadline_monotonic):
+        stop.wait(max(wall_deadline_monotonic - monotonic(), 0) + 0.2)
+        return {"outcome": "failed", "code": "deadline_exceeded"}
+
+    loop = response_job_loop(
+        engine, tmp_path, past_its_deadline, exit_process=lambda _code: None,
+        lease_seconds=1, heartbeat_seconds=100, sql_deadline_seconds=2, wall_deadline_seconds=3,
+    )
+    assert loop.run_once() is True
+
+    with Session(engine) as db:
+        attempt = db.query(ResponseJobAttempt).one()
+        assert attempt.terminal_reason == "lease_expired"
+        assert db.get_one(ResponseJob, attempt.job_id).state == "queued"

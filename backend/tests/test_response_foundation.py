@@ -151,12 +151,6 @@ def _claimed(**overrides) -> ClaimedAttempt:
     return ClaimedAttempt(**values)
 
 
-def test_claimed_attempt_survives_the_handshake_serialisation():
-    claimed = _claimed()
-    assert ClaimedAttempt.from_dict(claimed.as_dict()) == claimed
-    assert all(isinstance(value, (str, int)) for value in claimed.as_dict().values())
-
-
 def test_guard_refuses_after_stop_or_wall_deadline_without_touching_the_database():
     stop = threading.Event()
     guard = ResponseAttemptGuard(None, _claimed(), stop=stop, wall_deadline_monotonic=monotonic() + 60)

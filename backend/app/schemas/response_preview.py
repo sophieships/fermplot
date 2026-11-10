@@ -1,7 +1,7 @@
 """Closed requests, ephemeral results and containment messages for response previews."""
 
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Literal
 from uuid import UUID
 
 from pydantic import Field
@@ -86,24 +86,8 @@ class PreviewClaim(ClosedStrict):
     deadline_at: datetime
 
 
-class PreviewDescriptor(ClosedStrict):
-    """Bounded supervisor-to-child startup data, independent of durable response jobs."""
-
-    claim: PreviewClaim
-    storage_root: str
-    work_address_space_bytes: int = Field(gt=0)
-    deadline_monotonic: float = Field(allow_inf_nan=False)
-
-
-class PreviewChildIdentity(ClosedStrict):
-    """Kernel process identity verified before the supervisor sends GO."""
-
-    pid: int = Field(gt=0)
-    start_ticks: int = Field(ge=0)
-
-
 class PreviewChildSuccess(ClosedStrict):
-    """A detached child result that still requires containment and authority fencing."""
+    """A detached result that still requires authority fencing."""
 
     outcome: Literal["prepared"] = "prepared"
     preview: ResponsePreview
@@ -114,8 +98,3 @@ class PreviewChildFailure(ClosedStrict):
 
     outcome: Literal["refused"] = "refused"
     code: PreviewFailureCode
-
-
-PreviewChildReport = Annotated[
-    PreviewChildSuccess | PreviewChildFailure, Field(discriminator="outcome")
-]

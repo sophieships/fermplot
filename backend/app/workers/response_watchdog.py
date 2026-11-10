@@ -14,7 +14,6 @@ only those a job loop of its own process is running.
 from __future__ import annotations
 
 import logging
-import signal
 import threading
 from collections.abc import Callable
 from datetime import datetime, timedelta
@@ -419,21 +418,3 @@ def run_until_stopped(watchdog: ResponseWatchdog, stopping: threading.Event, int
             logger.exception("Watchdog pass failed; retrying after the interval")
         stopping.wait(interval)
 
-
-def main() -> int:
-    """Run the watchdog loop until SIGTERM or SIGINT."""
-    from app.workers.response_runtime import build_watchdog, install_stop_signals
-
-    stopping = threading.Event()
-    install_stop_signals(stopping)
-    watchdog, interval, engine = build_watchdog()
-    try:
-        run_until_stopped(watchdog, stopping, interval)
-    finally:
-        engine.dispose()
-    return 0
-
-
-if __name__ == "__main__":
-    signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    raise SystemExit(main())
