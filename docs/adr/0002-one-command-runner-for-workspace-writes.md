@@ -1,7 +1,7 @@
 # ADR-0002: One command runner for every workspace write
 
-Date: 2026-10-24. Status: decided; the five run writers moved in PR #1485. At the slice
-base `ec08db56`, 48 routes remained on the older shape.
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the five run writers moved
+in PR #1485. At the slice base `ec08db56`, 48 routes remained on the older shape.
 
 ## Context
 
@@ -42,11 +42,11 @@ Rules that come with it:
   operation that no capability can turn off is named in one allow-list,
   `UNGATED_OPERATIONS` in `services/command_receipts.py`. That list is the only way a
   scoped command runs ungated.
-- Only the two runners (`run_scoped_command`, `run_platform_command`) and the transaction
-  fences of the background workers commit. A `db.commit()` anywhere else in `app/` is a
-  defect. An import contract cannot see a method call, so the gate is a script over `app/` in
-  `scripts/`, not an import-linter contract: `make lint-session-commits`, whose allow-list
-  holds the commits that remain.
+- Only the runners commit; ADR-0003 lists them. A commit anywhere else in `app/`,
+  including a worker's transaction fence, is named in the allow-list of
+  `make lint-session-commits` (`backend/session-commit-allowlist.txt`), which only
+  shrinks. An import contract cannot see a method call, so the gate is a script over
+  `app/` in `scripts/`, not an import-linter contract.
 - The per-command budget (statement timeout 15 s, lock wait 5 s) is a parameter of the
   runner. An operation that needs more declares it and says why in its contract.
 - `POST /api/analysis-runs` is retired when the analysis-run feature is cut, not migrated

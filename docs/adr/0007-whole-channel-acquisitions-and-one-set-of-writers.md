@@ -1,7 +1,8 @@
 # ADR-0007: Whole-channel acquisitions, assay results on assay acquisitions, one set of writers
 
-Date: 2026-10-24. Status: decided; the loader change and the assay trigger are not yet
-delivered. Alpha's assay lineage needs a reload first (#1486).
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the loader's generations and
+run lifecycle go through the product writers. The assay path and the assay trigger are
+not delivered (#1984).
 
 ## Context
 
@@ -19,8 +20,10 @@ Alpha shows the gap. The corpus loader copied the time-series
 segment's acquisition onto every assay result it wrote. Invariant A4 counted 71,745
 violations, 100 % of alpha's assay results, with 0 assay acquisitions and 0 assay segments.
 The **corpus loader** (`db/corpus/loader.py`) is the script that bulk-loads synthetic
-runs. It also wrote runs, events, acquisitions, segments and all three measurement layers
-directly, with no audit row (540 corpus runs, 0 status-transition audit rows). The
+runs. It wrote the three measurement layers by calling the ingestion pipeline
+(`IngestionPipeline(db).run`), and wrote runs, events, phases, samples, assay results and
+the assay columns' segments itself, inserting each run as `completed` with no audit row
+(540 corpus runs, 0 status-transition audit rows). The
 `explicit_segment` mapping policy had no product caller. All 13,016 acquisitions had the
 identity status `recorded`.
 
@@ -29,16 +32,18 @@ identity status `recorded`.
 - `whole_channel` stays the only time-series acquisition shape.
 - An assay result sits on an assay acquisition through an `assay_results` segment of its own
   source. The database enforces it with the same trigger shape as the raw-row guard.
-- The corpus loader writes through the product writers: `sample_writes` for samples and
-  assay results, the ingestion pipeline for generations, and the run command handlers for
-  lifecycle. A corpus run then carries the same audit rows as an uploaded one. The loader
-  keeps its own transaction fence, the point where it commits one loaded entry. It does not
-  keep its own row-building code.
-- Alpha's 71,745 assay results are to be reloaded from the corpus through the product
-  writers rather than repaired in place. The reload is the one write to alpha and needs
-  Sophie's go with the `make ci-scale` number (#1486). Alpha is synthetic-only, and a repair would have to invent
-  541 assay acquisitions and segments that the loader should have created. The trigger is
-  added `NOT VALID` first and validated after the reload.
+- The corpus loader (`db/corpus/loader.py`) writes generations through the ingestion
+  pipeline (`IngestionPipeline(db).run`) and moves its run from `draft` to `completed`
+  through `publish_run_status`, so a corpus run carries the same status audit row as an
+  uploaded one. Samples and assay results go through `sample_writes`, each assay result on
+  an assay acquisition as the rule above requires. The loader inserts its run, events and
+  phases itself. It keeps its own transaction fence, the point where it commits one loaded
+  entry.
+- The assay path is the one place the loader departs from this rule:
+  `_create_samples_and_assays` builds its own sample and assay rows and puts each assay
+  result on a `parser_column` segment, whose acquisition is a time-series one.
+- Alpha's existing assay rows are not repaired in place. Alpha is rebuildable and is
+  reloaded with the corrected loader.
 
 ## Rejected alternatives
 
@@ -52,7 +57,7 @@ identity status `recorded`.
 
 ## What would show it wrong
 
-- Invariant A4 after the reload: it must be 0 and stay 0 under the trigger.
+- Invariant A4 after a corpus load: it must be 0 and stay 0 under the trigger.
 - A3 holding at 0 while A4 rises would mean the trigger shape does not transfer to assay
   rows. The fix is in the trigger, not the decision.
 - The loader's per-entry time after moving onto the writers, measured by `make ci-scale`.

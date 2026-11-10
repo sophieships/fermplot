@@ -1,6 +1,8 @@
 # ADR-0010: Each state machine is declared once and enforced in the database
 
-Date: 2026-11-06. Status: delivered.
+Date: 2026-11-06, revised 2026-11-09 (#1981). Status: delivered for the machines under
+"Delivered shape"; not extended. The machines that exist only for job and containment
+machinery go with #1992 and #1993, and report export's with #1985.
 
 ## Context
 
@@ -21,7 +23,7 @@ The strongest guard in the schema, `fermplot_guard_response_job` (revision 0023)
 illegal moves on response jobs and did nothing for the second class: a guard can refuse a
 wrong move but cannot make a missing one happen.
 
-State is written by commands on the two runners (ADR-0002, ADR-0003), by workers, by
+State is written by commands on the runners (ADR-0002, ADR-0003), by workers, by
 loaders (ADR-0007), by migrations, and through `setattr` and dict updates
 (`run_commands.py:89`, `api/endpoints/experiments.py:272`). The application role can write
 every table. The four job families take their row locks in different orders. Publishing a
@@ -75,6 +77,9 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
    the response schemas, so the golden OpenAPI snapshot carries each vocabulary and the
    generated types refuse a state the backend does not declare. Polling a job goes
    through one hook.
+9. **The scheme is not extended.** No new machine is declared. A machine that exists only
+   to guard job, attempt, lease or containment machinery is removed with that machinery,
+   not kept as a declaration or a guard trigger.
 
 ## Rejected alternatives
 
@@ -102,7 +107,7 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
 ## What would show it wrong
 
 - A machine whose moves cannot be written as listed pairs and the columns they set. It
-  gets a hand-written guard, recorded in a dated section here.
+  gets a hand-written guard.
 - `make ci-scale` shows a guard trigger on ingestion jobs or measurements costs more than
   the corpus load can bear.
 - A writer that needs more than one `transition` call for one move.
