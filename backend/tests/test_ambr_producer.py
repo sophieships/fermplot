@@ -242,7 +242,7 @@ def test_a_member_of_many_minimal_lines_is_refused_by_the_record_bound(
     ambr_station_zip, monkeypatch
 ):
     monkeypatch.setattr(ambr_producer, "MAX_RECORDS", 100)
-    start = datetime(2020, 2, 26)
+    start = datetime(2020, 2, 26)  # noqa: DTZ001 - ambr record timestamps carry no UTC offset
     rows = [
         f"{(start + timedelta(seconds=i)).isoformat(timespec='microseconds')}0,"
         for i in range(10_000)

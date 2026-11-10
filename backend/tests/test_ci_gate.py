@@ -60,6 +60,7 @@ assert gate.cancelled == signal.SIGINT
         [sys.executable, "-c", code],
         cwd=REPO_ROOT,
         capture_output=True,
+        check=False,
         text=True,
         timeout=2,
     )
@@ -125,7 +126,7 @@ raise SystemExit(gate.run_all())
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), *reversed(names)],
         cwd=REPO_ROOT,
-        capture_output=True, text=True, timeout=10,
+        capture_output=True, check=False, text=True, timeout=10,
     )
     assert result.returncode == 1, result.stderr
     executed = (tmp_path / "executed").read_text().splitlines()
@@ -158,7 +159,7 @@ raise SystemExit(gate.run_all())
 """
     result = subprocess.run(
         [sys.executable, "-c", code, str(tmp_path), "ci-compose", *together, "test-frontend"],
-        cwd=REPO_ROOT, capture_output=True, text=True, timeout=60,
+        cwd=REPO_ROOT, capture_output=True, check=False, text=True, timeout=60,
     )
 
     assert result.returncode == 0, result.stderr
@@ -177,7 +178,7 @@ with open(os.environ['CAPTURE'], 'a') as output:
         result = subprocess.run(
             ["make", "--no-print-directory", target, "CI_ENV_READY=1", "TEST_PATHS=tests/probe.py"],
             cwd=REPO_ROOT, env=dict(os.environ, PATH=f"{tmp_path}:{os.environ['PATH']}", CAPTURE=str(output)),
-            capture_output=True, text=True, timeout=10,
+            capture_output=True, check=False, text=True, timeout=10,
         )
         assert result.returncode == 0, result.stderr
         commands = [json.loads(line) for line in output.read_text().splitlines()]

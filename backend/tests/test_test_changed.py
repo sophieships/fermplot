@@ -187,6 +187,7 @@ def _cli(*flags, paths):
         [sys.executable, str(SCRIPT_PATH), "--paths-from-stdin", *flags],
         input="\n".join(paths) + "\n",
         capture_output=True,
+        check=False,
         text=True,
         timeout=120,
     )

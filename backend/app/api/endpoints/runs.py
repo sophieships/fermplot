@@ -564,6 +564,7 @@ def compare_runs(
                             item.timestamps,
                             item.values,
                             item.qualities,
+                            strict=True,
                         )
                     ],
                     median_interval_hours=item.median_interval_hours,
@@ -920,7 +921,7 @@ class _PreparedBundleResponse(FileResponse):
         try:
             await super().__call__(scope, receive, send)
         finally:
-            Path(self.path).unlink(missing_ok=True)
+            Path(self.path).unlink(missing_ok=True)  # noqa: ASYNC240 - one local unlink
 
 
 @router.get(

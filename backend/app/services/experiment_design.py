@@ -225,7 +225,7 @@ def edit_factors(db: Session, context: CommandContext, experiment_id: UUID) -> C
     change_id = uuid4()
     now = utc_now()
     # The partial name index is immediate; temporary retirement permits atomic name swaps.
-    for row, content, _ in changes:
+    for row, _, _ in changes:
         if row in db:
             row.retired_at = now
     db.flush()

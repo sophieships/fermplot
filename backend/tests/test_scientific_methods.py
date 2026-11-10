@@ -799,7 +799,7 @@ def _rate_spec(fit="linear", window=None, dimensionless=False):
     ([0, 1, 2], [25, 29, 33], 4, 1),
 ])
 def test_rate_independent_goldens(times, values, slope, r_squared):
-    result = evaluate(_rate_spec(), _input(iter(_timed(zip(times, values)))))
+    result = evaluate(_rate_spec(), _input(iter(_timed(zip(times, values, strict=True)))))
     assert (result.outcome, result.value) == (Outcome.VALUE, slope)
     assert result.fit.r_squared == r_squared
     assert result.fit.n == len(times) == result.accounting.included

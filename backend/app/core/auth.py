@@ -32,7 +32,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.auth import DelegatedGrant, Principal, WorkspaceAccess
 
 logger = logging.getLogger(__name__)
 
@@ -335,13 +335,12 @@ def _load_workspace_access(db: Session, principal: Principal) -> list[WorkspaceA
     ]
 
 
-def _delegated_workspace(principal: Principal, active: WorkspaceAccess) -> WorkspaceAccess:
+def _delegated_workspace(grant: DelegatedGrant, active: WorkspaceAccess) -> WorkspaceAccess:
     """Confine a delegated request to the credential's workspace and role ceiling.
 
     The credential never resolves a selection: a bearer with several memberships and no
     ``X-Workspace-ID`` still gets ``workspace_context_required`` rather than this one.
     """
-    grant = principal.delegated
     if grant.workspace_id != active.id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -381,7 +380,7 @@ def resolve_workspace_context(
             context_required = True
 
     if principal.delegated is not None and active_workspace is not None:
-        active_workspace = _delegated_workspace(principal, active_workspace)
+        active_workspace = _delegated_workspace(principal.delegated, active_workspace)
 
     example_slug = demo_workspace_slug()
     example = next((workspace for workspace in workspaces if workspace.slug == example_slug), None)

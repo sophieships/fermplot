@@ -496,8 +496,10 @@ def _count_diagnostics(result, run_index: dict[str, int]) -> list[SeriesDiagnost
         (
             AnalysisWarningCode.LEGACY_METRIC_IDENTITY,
             "Withholding measurements without a joined metric identity",
-            "Withheld {count} measurement row(s) for '{variable_name}' because "
-            "MeasurementType could not be joined.",
+            (
+                "Withheld {count} measurement row(s) for '{variable_name}' because "
+                "MeasurementType could not be joined."
+            ),
             legacy,
         ),
         (

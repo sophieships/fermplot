@@ -48,7 +48,7 @@ worker.main()
 
 def _run(script: str, *args: str) -> subprocess.CompletedProcess:
     return subprocess.run(
-        [sys.executable, "-c", script, *args], capture_output=True, text=True, timeout=20
+        [sys.executable, "-c", script, *args], capture_output=True, check=False, text=True, timeout=20
     )
 
 

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import pytest
 
 from tests.synth_runtime_budget import within_runtime_budget
@@ -69,7 +71,7 @@ def test_baseline_is_deterministic_and_physical(baseline, assert_synthetic_basel
     assert baseline.balance["clean_trajectory_carbon_audit"]["offgas_co2_carbon_mol"] > 0
     for column in ("Glucose Delivered (kg)", "Feed Delivered (kg)", "Base Weight (kg)"):
         values = [row[column] for row in baseline.rows]
-        assert all(b >= a - 1e-9 for a, b in zip(values, values[1:])), column
+        assert all(b >= a - 1e-9 for a, b in pairwise(values)), column
 
 
 @pytest.mark.performance

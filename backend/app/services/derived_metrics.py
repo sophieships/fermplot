@@ -441,7 +441,7 @@ class DerivedMetricService:
                     raise TypeError(
                         f"materialize_analysis_run requires a Session-like db with "
                         f"rollback(); got {type(db).__name__}"
-                    )
+                    ) from None
                 db.rollback()
                 if attempt == max_attempts:
                     raise

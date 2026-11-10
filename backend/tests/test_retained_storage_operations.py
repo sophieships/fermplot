@@ -582,7 +582,7 @@ def test_unconfigured_legacy_upload_only_when_responses_disabled(
     engine = create_engine(guarded_database.database_url)
     try:
         for enabled in (False, True):
-            monkeypatch.setattr(storage, "configured_capabilities", lambda: {"responses": enabled})
+            monkeypatch.setattr(storage, "configured_capabilities", lambda enabled=enabled: {"responses": enabled})
             if enabled:
                 with pytest.raises(RetainedStorageError) as refused:
                     storage.reserve_retained_upload(

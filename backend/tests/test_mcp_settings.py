@@ -60,6 +60,7 @@ def test_the_adapter_imports_without_a_database_url():
         cwd=BACKEND,
         env={key: value for key, value in os.environ.items() if key != "DATABASE_URL"},
         capture_output=True,
+        check=False,
         text=True,
     )
 

@@ -44,7 +44,7 @@ def downsample_series(
 
     usable = [
         (time, value)
-        for time, value in zip(times, values)
+        for time, value in zip(times, values, strict=True)
         if _is_finite(time) and _is_usable_value(value)
     ]
     original_count = len(usable)

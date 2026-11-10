@@ -301,7 +301,7 @@ def _cho_feed_units() -> tuple[UnitSpec, ...]:
             cells.append((bolus, shift_day, 1))
     cells.extend([(5, 6, 2), (5, 6, 3)])
     cells.sort(key=lambda cell: (cell[2] > 1 or cell[:2] == (5, 6), cell[0], cell[1], cell[2]))
-    for index, (bolus, shift_day, replicate) in enumerate(cells, start=1):
+    for index, (bolus, shift_day, _) in enumerate(cells, start=1):
         centre = (bolus, shift_day) == (5, 6)
         units.append(
             UnitSpec(
@@ -477,7 +477,7 @@ def _yeast_units() -> tuple[UnitSpec, ...]:
     units: list[UnitSpec] = []
     days = (0, 3, 7, 10)
     position = 0
-    for replicate in range(1, 4):
+    for _ in range(3):
         for clone in ("parent", *YEAST_CLONES):
             position += 1
             is_parent = clone == "parent"

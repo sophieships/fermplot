@@ -33,7 +33,7 @@ def insert_models_in_batches(db: Session, rows: list[ModelT]) -> None:
     grouped: dict[tuple[str, ...], list[dict[str, Any]]] = defaultdict(list)
     for row in rows:
         values: dict[str, Any] = {}
-        for column, attribute in zip(columns, attributes):
+        for column, attribute in zip(columns, attributes, strict=True):
             value = getattr(row, attribute)
             if value is not None or (not column.nullable and column.server_default is None):
                 values[column.name] = value

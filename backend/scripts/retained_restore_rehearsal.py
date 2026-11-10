@@ -446,6 +446,7 @@ def source_phase(window: int) -> None:
                 stdout=log,
                 stderr=log,
                 timeout=20,
+                check=False,
             )
         assert interrupted.returncode != 0 and not (failed / MANIFEST_NAME).exists()
         call_cli(

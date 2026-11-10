@@ -1365,7 +1365,7 @@ def test_derived_metric_latest_resolves_each_analysis_run_once():
         measurements=measurements,
     )
 
-    DerivedMetricService().latest_for_run(db, run_id=run_id).metrics
+    DerivedMetricService().latest_for_run(db, run_id=run_id)
 
     assert db.get_calls == [(AnalysisRun, analysis_run.id)]
 

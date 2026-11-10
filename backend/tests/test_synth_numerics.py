@@ -2,6 +2,7 @@
 
 from copy import deepcopy
 from importlib import import_module
+from itertools import pairwise
 
 import pytest
 
@@ -161,7 +162,7 @@ def _capture(monkeypatch, recipe, *, held=False, harvest=None, sample_at_feed=Fa
 def _mean_our(rows, start, end):
     return sum(
         a["OUR (mmol/L*hr)"] * max(0, min(end, b["Time (h)"]) - max(start, a["Time (h)"]))
-        for a, b in zip(rows, rows[1:])
+        for a, b in pairwise(rows)
     ) / (end - start)
 
 
@@ -170,7 +171,7 @@ def _metrics(capture):
     rows = result.rows
     band = [r["physical_do"] for r in rows if 21 <= r["Time (h)"] <= 23]
     integral = sum(
-        a["OUR (mmol/L*hr)"] * (b["Time (h)"] - a["Time (h)"]) for a, b in zip(rows, rows[1:])
+        a["OUR (mmol/L*hr)"] * (b["Time (h)"] - a["Time (h)"]) for a, b in pairwise(rows)
     )
     mean = _mean_our(rows, 21, 23)
     titer = (
@@ -213,16 +214,16 @@ def test_six_family_physical_refinement(monkeypatch, program):
             assert result.rows[-1][column] == result.rows[-2][column]
         assert sum(
             a["CER (mmol/L*hr)"] * a["Vessel Volume (L)"] * (b["Time (h)"] - a["Time (h)"]) / 1000
-            for a, b in zip(result.rows, result.rows[1:])
+            for a, b in pairwise(result.rows)
         ) == pytest.approx(result.state.co2_mol)
-        assert max(b - a for a, b in zip(times, times[1:])) <= capture["recipe"].dt_h / 32 + 1e-10
+        assert max(b - a for a, b in pairwise(times)) <= capture["recipe"].dt_h / 32 + 1e-10
         assert all(t in times for t in capture["boundaries"] if 0 <= t < recipe.duration_h)
         assert capture["samples"] == [t for t in result.sample_times_h if t > 0]
         assert all(n == len(times) - 1 for n in capture["calls"].values())
         assert min(capture["inventories"]) >= 0
         assert all(
             0 <= row["Specific Growth Rate (1/h)"] <= raw + 1e-12
-            for row, raw in zip(result.rows, capture["raw_mu"])
+            for row, raw in zip(result.rows, capture["raw_mu"], strict=True)
         )
         assert result.balance["carbon_closure_fraction"] <= 0.03
         assert result.balance["volume_closure_l"] <= 1e-4
@@ -436,7 +437,7 @@ def test_bacillus_respires_secondary_carbon_after_glucose_runs_out(monkeypatch, 
     assert min(rows[i]["OUR (mmol/L*hr)"] for i in window) > 5.0
     assert min(rows[i]["CER (mmol/L*hr)"] for i in window) > 4.0
     acetoin = [states[i][4]["acetoin"] for i in window]
-    assert all(later < earlier for earlier, later in zip(acetoin, acetoin[1:]))
+    assert all(later < earlier for earlier, later in pairwise(acetoin))
     assert rows[window[-1]]["Acetate (g/L)"] < rows[window[0]]["Acetate (g/L)"] - 0.2
     # No glyoxylate shunt: growth on C2/C4 is capped at 0.30 * 0.011 + 0.38 * 0.020
     # = 0.0109 1/h, under 2 % of the 0.6 1/h glucose rate, and no protein is secreted.
@@ -472,7 +473,7 @@ def test_bacillus_starved_window_converges_with_timestep(monkeypatch):
         )
 
     coarse, fine = summary(0.05), summary(0.025)
-    for a, b in zip(coarse, fine):
+    for a, b in zip(coarse, fine, strict=True):
         assert a == pytest.approx(b, rel=0.02)
 
 

@@ -36,7 +36,7 @@ def metrics(dry_run: bool) -> None:
     except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding metrics: {e}", err=True)
-        raise SystemExit(1)
+        raise SystemExit(1) from e
     finally:
         db.close()
 
@@ -66,7 +66,7 @@ def development(dry_run: bool) -> None:
     except Exception as e:  # noqa: BLE001 - CLI boundary: roll back, report, exit 1
         db.rollback()
         click.echo(f"Error seeding development data: {e}", err=True)
-        raise SystemExit(1)
+        raise SystemExit(1) from e
     finally:
         db.close()
 

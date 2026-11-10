@@ -1,6 +1,7 @@
 """Stable identity for mutable catalog inputs to scientific representations."""
 
 from collections import defaultdict
+from itertools import pairwise
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_, select
@@ -141,7 +142,7 @@ def stale_normalized_condition(unit_fingerprints: dict[str, str]):
     return or_(
         _FINGERPRINT < fingerprints[0],
         *(and_(_FINGERPRINT > left, _FINGERPRINT < right)
-          for left, right in zip(fingerprints, fingerprints[1:])),
+          for left, right in pairwise(fingerprints)),
         _FINGERPRINT > fingerprints[-1],
     )
 

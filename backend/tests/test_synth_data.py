@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+from itertools import pairwise
 import json
 import math
 import os
@@ -228,7 +229,7 @@ def test_every_generated_run_has_phases_that_cover_real_time():
                 assert phase.end_time_hours > phase.start_time_hours, (
                     f"{run.name} emitted an empty {phase.phase_type} phase"
                 )
-            for earlier, later in zip(phases, phases[1:]):
+            for earlier, later in pairwise(phases):
                 assert earlier.end_time_hours == later.start_time_hours
 
 
@@ -317,7 +318,7 @@ def preview_campaign(tmp_path_factory):
         deadline = time.monotonic() + 600
         while not done.exists():
             if time.monotonic() > deadline:
-                raise TimeoutError(f"no preview campaign appeared in {out_dir}")
+                raise TimeoutError(f"no preview campaign appeared in {out_dir}") from None
             time.sleep(0.5)
     else:
         simulate_campaign(campaign, RunRecipe(), out_dir)
@@ -520,7 +521,7 @@ def test_sensor_noise_preserves_cumulative_delivered_metrics():
     sampled = sample_metric(rows, "Feed Delivered (kg)", 0.1, seed=9, noise_fraction=5.0)
     values = [point.value for point in sampled]
 
-    assert all(current >= previous for previous, current in zip(values, values[1:]))
+    assert all(current >= previous for previous, current in pairwise(values))
 
 
 def test_get_simulator_rejects_unknown_model_key():

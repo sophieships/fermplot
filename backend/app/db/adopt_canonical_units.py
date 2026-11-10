@@ -111,7 +111,7 @@ def adopt_canonical_units(
         before_hash, after_hash, reported_hash = (Sha256Stream() for _ in range(3))
         workspace_id = None
         recovered_units = Counter()
-        for result, workspace_id in rows:
+        for result, workspace_id in rows:  # noqa: B007 - read after the loop; a run has one workspace
             metric, target = targets[result.measurement_type_id]
             counts["assays_inspected"] += 1
             reported_hash.update(canonical_bytes([
@@ -185,6 +185,7 @@ def adopt_canonical_units(
         for change in changes:
             metric = metrics[change["code"]]
             target = targets[metric.id][1]
+            assert target is not None, "a plan only changes a metric to a unit it names"
             before = metric_snapshot(metric)
             stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
             metric.default_unit_id = target.id

@@ -1,6 +1,8 @@
 """Physical vessel and probe contracts for the shared reactor."""
 
 from dataclasses import replace
+from itertools import pairwise
+from typing import ClassVar
 
 import numpy as np
 import pytest
@@ -15,8 +17,8 @@ class InertFamily:
     product_compound = "protein"
     biomass_g_per_unit = 1.0
     dead_species = "biomass"
-    hidden_species = set()
-    species_compounds = {}
+    hidden_species: ClassVar[set[str]] = set()
+    species_compounds: ClassVar[dict[str, str]] = {}
 
     def __init__(self, *, bolus=0.0, feed=0.0):
         self.bolus = bolus
@@ -198,7 +200,7 @@ def test_online_accuracy_and_drift_are_bounded_and_deterministic(monkeypatch):
     accuracy = first[0].value - 10.0
     assert abs(accuracy) <= 0.2
     assert max(abs(point.value - 10.0 - accuracy) for point in first) <= 0.100001
-    changes = {round(b.value - a.value, 6) for a, b in zip(first, first[1:])}
+    changes = {round(b.value - a.value, 6) for a, b in pairwise(first)}
     assert len(changes) > 100
 
 
