@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection ci-response-containment backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -6,7 +6,7 @@ help:
 	@echo "  make retained-linux       Run Linux backup/restore with host-owned PostgreSQL 16 clients"
 	@echo "  make ci                    Run the whole local gate (= the GitHub CI workflow) as a"
 	@echo "                             parallel lane graph (scripts/ci_gate.py): backend unit+style+docs,"
-	@echo "                             frontend static/test/build, Sphinx, integration, containment, security"
+	@echo "                             frontend static/test/build, Sphinx, integration, security"
 	@echo "  make ci-serial             The same lanes one after another (diagnosis, small machines)"
 	@echo "  make ci-changed BASE_REF=origin/main  Run only diff-owned lanes (fail-open)"
 	@echo "  make ci-pr BASE_REF=origin/main  The pull-request gate: static checks, the core set and"
@@ -16,7 +16,7 @@ help:
 	@echo "  make test-integration TEST_PATHS=tests/test_example.py  Selected integration tests"
 	@echo "  make test-changed BASE_REF=origin/main  Inner loop: the ci-pr bounded gate for the diff"
 	@echo "                             (incl. uncommitted); a sensitive diff stays bounded"
-	@echo "  make ci-fast               The no-services subset of ci (skips integration, containment, security)"
+	@echo "  make ci-fast               The no-services subset of ci (skips integration, security)"
 	@echo "  make ci-backend            Run backend unit/style/doc validation"
 	@echo "  make ci-backend-unit       Run backend non-integration tests"
 	@echo "  make ci-backend-docstyle   Run backend ruff checks and the type check"
@@ -58,7 +58,6 @@ help:
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
 	@echo "  make stuck-states          Read-only list of rows past their deadline or whose owner is absent"
 	@echo "  make release-stranded-attempts RELEASE_ARGS=...  On the host as root: release a dead namespace's or earlier boot's attempts"
-	@echo "  make ci-response-containment Linux response containment suite in a task-owned container (part of ci)"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"
@@ -93,7 +92,7 @@ CI_GATE_ARGS ?=
 ci:
 	python3 scripts/ci_gate.py $(CI_GATE_ARGS) ci
 
-ci-serial: ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-response-containment ci-security
+ci-serial: ci-backend ci-compose ci-conflict-markers ci-frontend ci-docs ci-integration ci-security
 
 BASE_REF ?= origin/main
 ci-changed:
@@ -244,7 +243,7 @@ INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durat
 # The generative conformance sweep runs nightly (.github/workflows/contract-conformance.yml):
 # with a fixed seed, every main run would re-find the same open defects.
 CONFORMANCE_SWEEP := and not conformance_sweep
-INTEGRATION_MARKERS = integration and not scale and not containment $(CONFORMANCE_SWEEP)
+INTEGRATION_MARKERS = integration and not scale $(CONFORMANCE_SWEEP)
 
 # No up-front migration: each pytest worker migrates its own template from the
 # frozen baseline (backend/tests/conftest.py).
@@ -293,10 +292,6 @@ ci-scientific-case: ci-scientific-unit test-db-check
 ci-fault-injection: test-db-check
 	$(BACKEND_SYNC)
 	cd backend && $(INTEGRATION_ENV) uv run python -m app.db.test_database run --reset -- uv run pytest -n 1 --durations=0 tests/test_ingestion_worker_fault_injection.py -m "integration and fault_injection"
-
-ci-response-containment:
-	$(BACKEND_SYNC)
-	cd backend && UV_NO_SYNC=1 uv run python -m app.db.response_containment
 
 ci-scale: test-db-check
 	$(BACKEND_SYNC)

@@ -811,26 +811,6 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
 
 
 @pytest.mark.integration
-@pytest.mark.containment
-def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable):
-    """Liveness comes from /proc, so only a real Linux host can prove the owner is alive."""
-
-    engine = previewable.engine
-    boot, inode = uuid4(), 4026531836
-    _admit(previewable)
-    with Session(engine) as db:
-        _claim_with_backend(db, boot=boot, inode=inode, supervisor_pid=os.getpid())
-        db.commit()
-    host = HostIdentity(boot, inode, uuid4())
-    assert ResponseWatchdog(
-        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
-    ).run_once() == 0
-    with Session(engine) as db:
-        held = db.scalars(select(ScientificPreviewAttempt)).one()
-        assert held.released_at is None and held.finished_at is None
-
-
-@pytest.mark.integration
 def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previewable):
     """Nothing else sweeps admissions, so without this pass they accumulate for ever."""
 

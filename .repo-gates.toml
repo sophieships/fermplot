@@ -81,7 +81,6 @@ version = "f34c002b6981524fcf7696413d7ffeb5bd6e1417"
 "backend/tests/test_mcp_workflow.py" = 28140
 "backend/tests/test_metrics_api.py" = 32785
 "backend/tests/test_report_publication_api.py" = 30615
-"backend/tests/test_response_containment.py" = 24474
 "backend/tests/test_response_foundation.py" = 77398
 "backend/tests/test_response_jobs_api.py" = 51408
 "backend/tests/test_response_jobs_control.py" = 24815

@@ -31,8 +31,7 @@ def test_database_change_selects_backend_and_style_lanes():
 
     assert unknown == []
     assert lanes.make_targets() == (
-        "ci-backend-unit ci-compose ci-backend-docstyle ci-integration "
-        "ci-response-containment ci-security"
+        "ci-backend-unit ci-compose ci-backend-docstyle ci-integration ci-security"
     )
 
 

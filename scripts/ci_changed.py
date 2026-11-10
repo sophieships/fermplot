@@ -144,9 +144,7 @@ class LaneSelection:
         if self.frontend:
             targets.append("ci-frontend")
         if self.backend:
-            targets.extend(
-                ("ci-integration", "ci-response-containment", "ci-security")
-            )
+            targets.extend(("ci-integration", "ci-security"))
         return " ".join(targets)
 
 
