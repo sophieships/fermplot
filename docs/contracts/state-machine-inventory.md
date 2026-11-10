@@ -100,8 +100,6 @@ paths are relative to `frontend/src/`.
 
 | Machine | Holder | What enforces it | Tracking |
 |---|---|---|---|
-| Contained-child handshake | `workers/child_handshake.py`, `workers/preview_child.py`, the supervisors | pipe framing and the pidfd identity check, in three implementations | none |
-| Supervisor attempt lifecycle | `workers/response_supervisor.py`, `workers/artifact_supervisor.py` | the attempt fences; a stop is read only between attempts | #1941 |
 | Job thread set | `workers/job_threads.py` | the worker's `stopping` event; a thread's death ends the process | none |
 | Reaper ownership | `workers/response_watchdog.py` | token fences and the attempts its own job threads run | none |
 | Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
