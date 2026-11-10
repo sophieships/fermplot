@@ -29,8 +29,8 @@ comparison DB phase, which missed its budget by 129.22 ms on 2026-08-28, now has
 plot-tier gate does not fire.
 
 Connections: `scripts/check-worker-compose.py` projects the production compose
-ceiling at 17 connections (API 10, ingestion worker 3, response runtime 4) against
-`max_connections = 100` and a 20-connection operator reserve, leaving 83 connections of
+ceiling at 26 connections (API 10, worker pool 3, worker job threads 13) against
+`max_connections = 100` and a 20-connection operator reserve, leaving 74 connections of
 server headroom. The alpha owner answer on
 #934 sets one concurrent user.
 

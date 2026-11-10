@@ -13,17 +13,19 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   plus one interval (25 hours by default), so the sweep has run on it and left it, or
   the ingestion worker is not sweeping. The worker log names the reason.
 - `contained_attempt`, `owner_absent`: an unreleased response, preview or artifact
-  attempt claimed under another boot or PID namespace than the live runtime's
+  attempt claimed under another boot or PID namespace than the live worker's, such as
+  one claimed before the worker last restarted. The reaper releases it once its lease or
+  deadline lapses, so a row that stays names a backend it cannot confirm absent
   ([Stranded attempts](response-runtime.md#stranded-attempts)). Run the report inside the
-  response runtime so the local identity is the runtime's, or pass both identity options.
+  worker so the local identity is the worker's, or pass both identity options.
 - `contained_attempt`, `past_deadline`: an unreleased attempt claimed in the live
-  runtime's namespace whose lease or wall deadline (a preview's deadline) ended more than
-  one watchdog pass ago (`RESPONSE_WATCHDOG_INTERVAL_SECONDS` plus 15 s, 20 s by default).
-  A finished attempt stops renewing its lease, so this includes one whose child exit or
-  backend absence is still unproven. A retryable failure then keeps its job `running`
-  and its slot occupied; the watchdog retries the proof every pass and never fails the
-  job. `terminal_reason`, `exit_confirmed` and `backend_registered` say which proof is
-  missing; the runtime log names the process.
+  worker's namespace whose lease or wall deadline (a preview's deadline) ended more than
+  one reaper pass ago (`RESPONSE_WATCHDOG_INTERVAL_SECONDS` plus 15 s, 20 s by default).
+  A finished attempt stops renewing its lease, so this includes one whose backend
+  absence is still unproven. A retryable failure then keeps its job `running` and its
+  slot occupied; the reaper retries the proof every pass and never fails the job.
+  `terminal_reason`, `exit_confirmed` and `backend_registered` say which proof is
+  missing; the worker log names the backend.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stopped at its `--limit` ends its
@@ -36,28 +38,28 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   running ingestion job.
 - `response_job`, `owner_absent`: a `queued` job in a workspace with a free slot that has
   waited one wall deadline plus one lease (720 s) since it was queued or requeued, while
-  the runtime claimed no response job in the last 720 s. A claim older than that does
-  not hide the job. The runtime is down or `FEATURE_RESPONSES_ENABLED` is off; a
+  the worker claimed no response job in the last 720 s. A claim older than that does
+  not hide the job. The worker is down or `FEATURE_RESPONSES_ENABLED` is off; a
   disabled capability leaves jobs queued rather than failing them. Nothing sweeps a
-  queued job; it waits until the runtime claims it or a scientist cancels it.
+  queued job; it waits until the worker claims it or a scientist cancels it.
 - `artifact_request`, `owner_absent`: a `queued` request out of attempts, or one that has
-  waited 720 s while the runtime claimed no materialization in the last 720 s. Nothing
+  waited 720 s while the worker claimed no materialization in the last 720 s. Nothing
   sweeps it.
 - `preparation_admission`, `past_deadline`: an admission expired for longer than the
-  watchdog's one-minute cleanup age plus one pass, and held by no preview child or
-  backend and no materialization attempt, so the watchdog's cleanup should have deleted
-  it. The response runtime is not running its watchdog.
+  reaper's one-minute cleanup age plus one pass, and held by no backend and no
+  materialization attempt, so the reaper's cleanup should have deleted it. The worker is
+  not running its reaper.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.
 
 ## Schedule and alarms
 
-`scripts/ops/stuck-states-to-cloudwatch.sh` runs the report inside `response-runtime`,
+`scripts/ops/stuck-states-to-cloudwatch.sh` runs the report inside `worker`,
 then publishes to `fermplot/capacity` in us-east-1, dimensioned by `InstanceId`:
 `stuck_rows` per machine (with a `Machine` dimension), `stuck_rows` total (no `Machine`
 dimension) and the heartbeat `stuck_states_reported` = 1, even when every count is 0. A
 report that exits non-zero or that `scripts/ops/stuck_states_metrics.py` cannot read
-publishes nothing, so a stopped runtime raises the missed alarm, not a zero. It reads the
+publishes nothing, so a stopped worker raises the missed alarm, not a zero. It reads the
 instance id from IMDSv2, runs `python3` on the host and logs to
 `/var/log/fermplot-stuck-states.log`. The alarms are in us-east-1 for the reason the
 backup alarm is ([Backups and restore](deploy-production.md#i-backups-and-restore)).
@@ -106,12 +108,12 @@ Two periods let a row stuck only across a deploy's restart clear before it alarm
 replaced instance has a new id: update both alarms.
 
 When `fermplot-stuck-states` fires, the per-machine `stuck_rows` names the machine. Run
-the report inside the runtime
+the report inside the worker
 ([Stranded attempts](response-runtime.md#stranded-attempts)) and follow that machine's
 entry above. It returns to `OK` once a report counts no rows.
 
 When `fermplot-stuck-states-missed` fires, the last `FAILED:` line in
-`/var/log/fermplot-stuck-states.log` says which step stopped: `response-runtime` not
+`/var/log/fermplot-stuck-states.log` says which step stopped: `worker` not
 running or the report failing, a report the parser refused (its reason is on the line
 before), IMDS, or `put-metric-data`. No new lines at all means cron is not running it
 (`sudo crontab -l | grep stuck-states`).

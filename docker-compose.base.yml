@@ -73,59 +73,17 @@ services:
       - POOL_TIMEOUT=${WORKER_DB_POOL_TIMEOUT:-30}
       - INGESTION_WORKER_POLL_SECONDS=${INGESTION_WORKER_POLL_SECONDS:-5}
       - INGESTION_WORKER_LEASE_SECONDS=${INGESTION_WORKER_LEASE_SECONDS:-60}
-    volumes:
-      - fermplot_storage:/app/storage
-    entrypoint: []
-    command: ["python", "-m", "app.workers"]
-
-  # Linux only: the supervisor and watchdog prove child identity through pidfd, /proc
-  # start ticks and the kernel boot id, and refuse to start anywhere else. It mounts the
-  # same /app/storage parent as the API and worker: capacity is keyed on that mount's
-  # device identity, and the retained-file exclusion locks are siblings of uploads.
-  response-runtime:
-    build:
-      context: ./backend
-      dockerfile: ../docker/backend/Dockerfile
-    image: fermplot-backend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-response-runtime
-    # Recreating the runtime keeps the PID namespace its attempts were claimed in, so the
-    # new watchdog can prove the old children exited (docs/ops/response-runtime.md).
-    pid: service:response-pid-holder
-    # Outlasts the runtime's 30 s wait for consumers to end and finalise their attempts.
-    stop_grace_period: 40s
-    depends_on:
-      backend:
-        condition: service_healthy
-      response-pid-holder:
-        condition: service_started
-    networks:
-      - fermplot_network
-    environment:
-      - DATABASE_URL=postgresql+psycopg://fermplot:fermplot@db:5432/fermplot
-      - UPLOAD_STORAGE_DIR=/app/storage/uploads
-      - FEATURE_PLANNING_ENABLED=${FEATURE_PLANNING_ENABLED:-false}
-      - FEATURE_RESPONSES_ENABLED=${FEATURE_RESPONSES_ENABLED:-false}
-      - FEATURE_ARTIFACTS_ENABLED=${FEATURE_ARTIFACTS_ENABLED:-false}
-      - FEATURE_REPORTS_ENABLED=${FEATURE_REPORTS_ENABLED:-false}
-      - FEATURE_AGENT_ACCESS_ENABLED=${FEATURE_AGENT_ACCESS_ENABLED:-false}
       - RESPONSE_SUPERVISOR_POLL_SECONDS=${RESPONSE_SUPERVISOR_POLL_SECONDS:-5}
       - RESPONSE_ATTEMPT_LEASE_SECONDS=${RESPONSE_ATTEMPT_LEASE_SECONDS:-120}
       - RESPONSE_HEARTBEAT_SECONDS=${RESPONSE_HEARTBEAT_SECONDS:-20}
       - RESPONSE_WATCHDOG_INTERVAL_SECONDS=${RESPONSE_WATCHDOG_INTERVAL_SECONDS:-5}
+    # Outlasts a response publication's 60 s lock bound plus its finalisation, so a stop
+    # requeues a running job as worker_stopped instead of leaving it to the lease.
+    stop_grace_period: 75s
     volumes:
       - fermplot_storage:/app/storage
     entrypoint: []
-    command: ["python", "-m", "app.workers.response_runtime"]
-
-  # Pinned by digest so a deploy never recreates it; pause reaps the orphans it inherits.
-  response-pid-holder:
-    image: registry.k8s.io/pause:3.10@sha256:ee6521f290b2168b6e0935a181d4cff9be1ac3f505666ef0e3c98fae8199917a
-    container_name: fermplot-response-pid-holder
-    network_mode: none
-    read_only: true
-    cap_drop: [ALL]
-    security_opt:
-      - no-new-privileges:true
+    command: ["python", "-m", "app.workers"]
 
   frontend:
     build:

@@ -4,7 +4,7 @@ The API and workers read five server flags: `FEATURE_PLANNING_ENABLED`,
 `FEATURE_RESPONSES_ENABLED`, `FEATURE_ARTIFACTS_ENABLED`, `FEATURE_REPORTS_ENABLED` and
 `FEATURE_AGENT_ACCESS_ENABLED`. Each defaults to
 `false` and accepts only `true` or `false` (case insensitive). Compose passes the
-same five values to `backend`, `worker` and `response-runtime`. Restart every affected
+same five values to `backend` and `worker`. Restart every affected
 service after changing deployment flags.
 
 All five capabilities are implemented and any of them can be enabled. A value other

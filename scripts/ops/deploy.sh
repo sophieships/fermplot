@@ -8,7 +8,7 @@
 set -euo pipefail
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
-WRITERS=(backend worker response-runtime)
+WRITERS=(backend worker)
 
 cd "$DEPLOY_DIR"
 
@@ -47,4 +47,5 @@ if [ "$head" != "$current" ]; then
     fi
 fi
 
-compose up -d
+# --remove-orphans: a service dropped from the compose files would otherwise keep running.
+compose up -d --remove-orphans

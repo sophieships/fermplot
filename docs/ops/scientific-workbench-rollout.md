@@ -7,12 +7,11 @@ runbook does not assert the current state of a host.
 
 ## Compose topology
 
-Production has seven services: `db`, `backend`, `worker`, `response-runtime`,
-`response-pid-holder`, `frontend` and `nginx`.
+Production has five services: `db`, `backend`, `worker`, `frontend` and `nginx`.
 
-`response-runtime` runs `python -m app.workers.response_runtime`: a watchdog plus a
-supervisor that claims response jobs and runs each attempt in a contained child.
-It requires Linux pidfd support; see [response runtime](response-runtime.md).
+`worker` runs `python -m app.workers`: ingestion, plus threads that claim response jobs,
+artifact materializations and previews one at a time and a reaper that recovers lost
+attempts; see [response runtime](response-runtime.md).
 `make ci-compose` verifies the shared backend image, restart policy, storage mounts
 and database connection budget across the development and production overlays.
 
@@ -21,8 +20,8 @@ Two rules govern where storage is mounted.
 **Device identity.** Retained capacity is bound to the `st_dev` of the upload root as
 the process that applied the capacity plan saw it. `backend/app/services/retained_storage.py`
 refuses with `retained_capacity_volume_mismatch` when a caller's root reports a
-different device. Every process that writes retained evidence — API, ingestion worker,
-response runtime, and the one-off operator containers — must therefore see the same
+different device. Every process that writes retained evidence — API, worker and the
+one-off operator containers — must therefore see the same
 device at `/app/storage/uploads`. A macOS-native process cannot share a capacity row
 with Linux containers; run those writers in containers sharing the same mount.
 
@@ -73,8 +72,8 @@ before starting the stack.
    free space and combined resident memory. Policy ceilings are not measured capacity.
    Whole-table rewrites need the headroom described in [deployment](deploy-production.md#schema-changes).
 2. Publish pinned images and retain the old image, compose configuration and verified
-   backup. Block external traffic and stop every writer: `backend`, `worker`,
-   `response-runtime` and operator commands. Leave `db`
+   backup. Block external traffic and stop every writer: `backend`, `worker`
+   and operator commands. Leave `db`
    available, confirm no old transaction or worker attempt remains, and take the final
    coherent database/file backup after draining.
 3. Complete any storage-parent move before starting one-off containers. Use the pinned

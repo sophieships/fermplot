@@ -30,16 +30,6 @@ services:
     volumes:
       - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
 
-  response-runtime:
-    image: fermplot-backend:${IMAGE_TAG:?prototype image tag}
-    pull_policy: never
-    container_name: fermplot-proto-response-runtime
-    volumes:
-      - ${FERMPLOT_DATA_ROOT:?prototype data root}/storage:/app/storage
-
-  response-pid-holder:
-    container_name: fermplot-proto-response-pid-holder
-
   frontend:
     image: fermplot-frontend:${IMAGE_TAG:?prototype image tag}
     pull_policy: never
