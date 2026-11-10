@@ -6,7 +6,7 @@ statement timeout. A live transaction issuing short statements can exceed both.
 The reaper deliberately skips that transaction's `FOR KEY SHARE` job lock, so an
 expired lease is not evidence that a second worker can safely take over.
 
-Ingestion or screening lease-renewal exceptions and ingestion-loop rollback failures
+Ingestion lease-renewal exceptions and ingestion-loop rollback failures
 log at critical level and immediately end the worker process with exit code 70.
 The supervisor restart and fenced lease reaping recover the interrupted job.
 
@@ -125,8 +125,7 @@ Decided for #1943. The ingestion worker process (`python -m app.workers`) instal
 `threading.excepthook`: an exception that escapes any thread logs at critical level with
 the thread's name and traceback and ends the process with exit code 70, the code a failed
 lease renewal already uses. Compose's `restart: unless-stopped` starts a fresh process,
-and lease reaping recovers the interrupted work. This covers the screening, session-purge
-and reservation-sweep threads. A loop that can recover from one failed iteration logs and
-continues: the purge and sweep retry database and storage errors on their next interval,
-and screening rolls back a failed attempt. Only an unexpected exception, such as a failed
+and lease reaping recovers the interrupted work. This covers the session-purge and
+reservation-sweep threads. A loop that can recover from one failed iteration logs and
+continues: the purge and sweep retry database and storage errors on their next interval. Only an unexpected exception, such as a failed
 rollback, ends the process.

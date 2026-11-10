@@ -214,8 +214,7 @@ it leaves implicit.
   requests have no sweeper. `make stuck-states` lists one that has
   waited one wall deadline plus one lease while its runtime claimed nothing in that same
   window, so an absent consumer shows in the report instead of being covered by another
-  process. A queued screening batch is listed once its `available_at` is more than one
-  lease past. An attempt whose child exit cannot be proven stays unreleased and listed,
+  process. An attempt whose child exit cannot be proven stays unreleased and listed,
   and its job is not failed. `docs/ops/stuck-states.md` names each machine's checks.
 
 `docs/contracts/state-machine-inventory.md` lists the machines this delivery leaves
@@ -247,8 +246,8 @@ This records one more departure from rule 5 and which clock each rule reads.
   supervisor reads the database clock once after its claim, counts the remaining wall
   time from it as a `monotonic()` deadline, and hands its child that deadline as a
   `CLOCK_MONOTONIC` instant (`docs/contracts/scientific-response-jobs.md`, "Remaining
-  wall time on the database clock"). Materialization, preview, storage-reservation, credential last-use and
-  screening preview-expiry stamps come from the database clock too. The application clock
+  wall time on the database clock"). Materialization, preview, storage-reservation and credential last-use
+  stamps come from the database clock too. The application clock
   is left on stamps nothing compares (archive and decision times, corpus timings) and on
   the expiry inside a signed invite or reset link, which has no row to stamp.
 

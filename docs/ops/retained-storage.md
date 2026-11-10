@@ -94,7 +94,7 @@ make retained-reconcile
 make retained-reconcile RECONCILE_ARGS='--apply'
 ```
 
-An upload, a screening preview and a corpus-loader entry each hold an `upload`
+An upload and a corpus-loader entry each hold an `upload`
 reservation while they write, and release it after their transaction commits (publish)
 or after their files are removed (abandon). When that release itself fails, the writer
 logs `... reservation <id> requires reconciliation` with the cause, and the reservation
@@ -121,9 +121,8 @@ Each upload reservation is traced through the id it reserved with:
   which re-checks durability, device and the byte ceiling.
 - `abandoned`: no such row exists, and everything the writer left is its own:
   regular files directly inside the `<id>` source directory (an upload names its data
-  source, and so its durable directory, with the same id) or `screening-imports/<id>`,
-  and `<id>_*` staging files at the root. `removed_paths` lists those files and the two
-  directories, relative to the root. With `--apply` they are deleted first, holding the
+  source, and so its durable directory, with the same id), and `<id>_*` staging
+  files at the root. `removed_paths` lists those files and the directory, relative to the root. With `--apply` they are deleted first, holding the
   volume lock exclusively (a writer still running makes this refuse with
   `retained_storage_busy`) and after re-checking that no uploaded-file row has the id or names
   any of the paths (relative, or absolute under any mount point) and no data source has
