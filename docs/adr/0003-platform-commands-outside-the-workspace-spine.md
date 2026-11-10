@@ -1,9 +1,8 @@
 # ADR-0003: Platform commands run outside the workspace runner
 
-Date: 2026-10-24. Status: decided; the runner was added in PR #1463
-(`run_platform_command`, `services/platform_commands.py`) and recorded in
-`docs/contracts/workspace-writer-inventory.md` under "Platform commands (2026-10-22)".
-Settings and unit edits run on it; the metric, user and access-request writes do not yet.
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the runner was added in
+PR #1463 (`run_platform_command`, `services/platform_commands.py`). Settings, unit, metric,
+user and access-request writes run on it.
 
 ## Context
 
@@ -24,8 +23,28 @@ optional transaction-scoped advisory lock the caller supplies, re-checks live pl
 authority against the `users`, `user_sessions` and admin grant rows, runs the handler,
 which stages the change and one global audit row, and commits.
 
-There are exactly two sanctioned write paths in the application. Every `db.commit()`
-outside them and the worker fences is a defect (ADR-0002).
+Two functions commit a transaction on behalf of a route, and the session-commit gate
+(`scripts/check_session_commits.py`, `make lint-session-commits`) names only these two as
+sanctioned:
+
+- `_execute_command` (`services/command_receipts.py`), the workspace runner of ADR-0002.
+  Routes reach it through `run_scoped_command` (`api/command_routes.py`) or one of its
+  two wrappers: `run_command` in the same module, for run-scoped commands, and
+  `run_queue_command` (`api/ingestion_queue.py`), for commands that queue ingestion work,
+  which turns a violation of the one-active-generation-per-source index into
+  `409 ingestion_already_active`.
+- `execute_bounded_command` (`services/platform_commands.py`), one transaction under the
+  command budget that commits once and writes no receipt. Two runners use it.
+  `execute_platform_command`, reached through `run_platform_command`, adds the live
+  platform-admin check above. `run_credential_command` (`api/credential_commands.py`)
+  adds no authority check, no receipt and no `Idempotency-Key`; its handler re-checks
+  the credential it was given. Sign-in, sign-out, session refresh, demo sign-in, the
+  access request, invite acceptance and both password-reset steps run on it.
+
+Every other commit under `backend/app` is a line in `backend/session-commit-allowlist.txt`,
+one line per commit call: the transaction fences of the workers and the corpus loader,
+the maintenance commands under `db/`, and the request-path commits that have not moved
+onto a runner. The gate fails a commit the list does not name, and the list only shrinks.
 
 ## Rejected alternatives
 
@@ -47,5 +66,5 @@ outside them and the worker fences is a defect (ADR-0002).
 
 ## Reversibility
 
-High. The platform runner is one module with two routes on it; folding it into the
-workspace runner is a day of work once the receipt-owner question is answered.
+High. The platform runner is one module; folding it into the workspace runner is a day
+of work once the receipt-owner question is answered.

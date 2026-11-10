@@ -4,14 +4,11 @@
 # stamp, every writer is stopped first and the migration runs once from a one-off
 # container (docs/ops/scientific-workbench-rollout.md, "Drained maintenance window").
 # A rerun after a failure at any step resumes from the database's stamp.
-#
-# The final `up -d` starts the services of the profiles .env.prod enables. An
-# export-worker started by hand with `--profile exports` stays stopped after a drain.
 
 set -euo pipefail
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
-WRITERS=(backend worker response-runtime export-worker)
+WRITERS=(backend worker response-runtime)
 
 cd "$DEPLOY_DIR"
 
@@ -35,8 +32,8 @@ echo "Image head: $head; alembic current: ${current:-none}"
 
 if [ "$head" != "$current" ]; then
     echo "Draining writers: ${WRITERS[*]}"
-    compose --profile exports stop "${WRITERS[@]}"
-    running="$(compose --profile exports ps --status running --services "${WRITERS[@]}")"
+    compose stop "${WRITERS[@]}"
+    running="$(compose ps --status running --services "${WRITERS[@]}")"
     if [ -n "$running" ]; then
         echo "Refusing to migrate while running: $running" >&2
         exit 1

@@ -1,7 +1,7 @@
 # ADR-0009: The audit ledger is append-only by privilege and written by every command
 
-Date: 2026-10-24, revised 2026-11-09 (#1988). Status: decided; append-only by privilege is
-delivered. The loader's rows (ADR-0007) are not yet delivered.
+Date: 2026-10-24, revised 2026-11-09 (#1988, #1981). Status: decided; append-only by
+privilege is delivered. The loader writes its runs' status rows (ADR-0007).
 
 ## Context
 
@@ -20,9 +20,9 @@ writers, logged by hand or not at all.
 
 ## Decision
 
-- Every command on either runner writes one audit row in the transaction that commits the
-  change, with `before` and `after` for the fields it changed. A command that changes
-  nothing writes no row and returns its receipt.
+- Every command on the workspace runner or the platform runner (ADR-0003) writes one audit
+  row in the transaction that commits the change, with `before` and `after` for the fields
+  it changed. A command that changes nothing writes no row and returns its receipt.
 - The ledger is append-only by privilege. The application role holds `SELECT` and `INSERT`
   on the audit tables and no `UPDATE` or `DELETE` (`_revoke_audit_mutation_privileges` in
   `backend/app/db/app_role.py`, re-applied on every role repair). An audit insert takes no

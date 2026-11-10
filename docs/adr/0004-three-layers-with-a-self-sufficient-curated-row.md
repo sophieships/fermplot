@@ -1,8 +1,10 @@
 # ADR-0004: Three measurement layers, and the curated row is self-sufficient
 
-Date: 2026-10-24. Status: decided; the curated `value_condition` column and its two CHECK
-constraints were delivered in PR #1485 (revision `run_slice_20261023_01`). The move of unit
-evidence onto the curated row is not delivered (#1486).
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: superseded by the decision in #1990
+(measurement storage as channel arrays), whose ADR is written when that work replaces the
+three layers. The curated `value_condition` column and its two CHECK constraints were
+delivered in PR #1485 (revision `run_slice_20261023_01`). The move of unit evidence onto
+the curated row was not delivered.
 
 ## Context
 
@@ -16,28 +18,31 @@ equal across layers; the lineage invariants M1 to M3, M16, W5 and W6 in
 
 Reads did not respect the layering. Every series read joined `measurements` to
 `measurements_normalized` for two facts, the value condition and the unit evidence
-(`services/retained_measurements.py`, `measurement_series_statement`). That join is what
-made a comparison of twelve runs read about one million PostgreSQL buffer pages. "No number here" was represented
-three ways: an enum on raw and normalized rows, a NaN sentinel on curated rows, and a join
-each reader performed to translate one into the other. Manual and corpus rows had no
-condition at all. The 2026-10-15 CHECK on the source tables encoded "carries a number" as
-`IS NOT NULL`, so the row `('finite', NaN)` passed it.
+(`services/retained_measurements.py`, `measurement_series_statement`). "No number here"
+was represented three ways: an enum on raw and normalized rows, a NaN sentinel on curated
+rows, and a join each reader performed to translate one into the other. Manual and corpus
+rows had no condition at all. The 2026-10-15 CHECK on the source tables encoded "carries a
+number" as `IS NOT NULL`, so the row `('finite', NaN)` passed it.
 
 ## Decision
 
-Keep three layers. Raw and normalized rows are immutable per generation. The curated row
-carries everything a reader needs to interpret its own value.
+Keep three layers. The curated row carries everything a reader needs to interpret its own
+value.
+
+- Raw and normalized rows are written by the generation that owns them and are not
+  immutable. Two writers update them in place: a new run origin restates `time_hours` and
+  fills a projected `ts_utc` on all three layers (`rebase_timestamp_measurements` and
+  `project_relative_frame_timestamps` in `services/run_temporal_boundaries.py`), and
+  unit-evidence restamping rewrites `norm_metadata` on normalized rows
+  (`restamp_superseded_evidence` in `services/scientific_readiness.py`).
 
 - `measurements.value_condition` is copied from the normalized row when the curated row
   is written, under the corrected CHECK
   `(value_condition = 'finite') = (value_numeric IS NOT NULL AND value_numeric <> 'NaN')`.
   NaN stays in the column and on the wire, as the run-data contract names it. Readers test
   the condition, not the sentinel.
-- The next column to move is the unit-evidence fingerprint. After that no series read joins
-  the normalized layer. Until then the join remains for unit evidence only.
-- Facts that change without a new generation, such as unit evidence, belong in a table
-  keyed by (ingestion job, acquisition, metric), not in a JSON column on the rows. The 1.59
-  million in-place updates of `norm_metadata` on alpha are the cost of the current placement.
+- Series reads still join the normalized layer, for unit evidence only. Unit evidence
+  stays in `norm_metadata`; no table keyed by (ingestion job, acquisition, metric) exists.
 - A backfill that cannot read lineage infers at most one thing: a finite number is
   `finite` and NaN is `nan`. The revision says so in its docstring.
 

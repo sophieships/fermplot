@@ -653,7 +653,7 @@ window, read on the database clock through the one session-liveness predicate. T
 job queued a minute before its access token expires publishes once the browser has
 refreshed, and a sign-out, password change, reuse detection or deactivation before
 publication refuses it as revoked authority: `authority_revoked` for response jobs and
-screening imports, `authorization_revoked` for artifact and export requests. An API key is
+screening imports, `authorization_revoked` for artifact requests. An API key is
 still matched against its live hash, and a delegated credential is still checked against
 its own expiry.
 

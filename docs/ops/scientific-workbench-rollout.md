@@ -7,10 +7,8 @@ runbook does not assert the current state of a host.
 
 ## Compose topology
 
-Production has seven default services: `db`, `backend`, `worker`, `response-runtime`,
-`response-pid-holder`, `frontend` and `nginx`. The optional `exports` profile adds `export-worker`, whose
-image and runtime requirements are described in the [export contract](../contracts/report-export.md).
-Starting that profile does not make the reports capability available.
+Production has seven services: `db`, `backend`, `worker`, `response-runtime`,
+`response-pid-holder`, `frontend` and `nginx`.
 
 `response-runtime` runs `python -m app.workers.response_runtime`: a watchdog plus a
 supervisor that claims response jobs and runs each attempt in a contained child.
@@ -76,7 +74,7 @@ before starting the stack.
    Whole-table rewrites need the headroom described in [deployment](deploy-production.md#schema-changes).
 2. Publish pinned images and retain the old image, compose configuration and verified
    backup. Block external traffic and stop every writer: `backend`, `worker`,
-   `response-runtime`, any active `export-worker` and operator commands. Leave `db`
+   `response-runtime` and operator commands. Leave `db`
    available, confirm no old transaction or worker attempt remains, and take the final
    coherent database/file backup after draining.
 3. Complete any storage-parent move before starting one-off containers. Use the pinned
@@ -111,7 +109,7 @@ shared volume floor. Job and preview children may map 512 MiB and 1 GiB beyond t
 imports; measure simultaneous resident memory on the target host before selecting
 concurrency.
 Use `make ci-compose` for the current connection-budget calculation rather than a
-copied total, and include the optional export worker when it is deployed.
+copied total.
 
 Retained files must be durable before their database references. Back up and restore
 the database and files from one coherent epoch: extra unreferenced files are safe,

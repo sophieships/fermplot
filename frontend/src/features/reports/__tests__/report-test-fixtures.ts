@@ -7,11 +7,6 @@ import {
   ReportPublicationReceiptSchema,
   type PublicationSourceStatus,
 } from '@/lib/validation/reports.schema';
-import {
-  ReportExportPageSchema,
-  ReportExportReadSchema,
-  ReportExportReceiptSchema,
-} from '@/lib/validation/report-exports.schema';
 
 const FIXTURES = path.resolve(
   __dirname,
@@ -98,51 +93,4 @@ export function publishReceipt() {
       record_revision: '1',
     },
   });
-}
-export const EXPORT_ID = '88888888-8888-4888-8888-888888888888';
-export function exportReceipt() {
-  return ReportExportReceiptSchema.parse({
-    ...RECEIPT,
-    operation: 'report_exports.create',
-    status_code: 202,
-    result: { kind: 'report_export', id: EXPORT_ID, record_revision: '1' },
-  });
-}
-
-// Status and output fields follow test_report_exports_api.py's accepted request and
-// _attach_file responses, including its filename, renderer build and profile digest.
-export function exportRead(state: 'queued' | 'running' | 'succeeded' | 'failed' = 'queued') {
-  const detail = reportDetail();
-  return ReportExportReadSchema.parse({
-    schema_version: 1,
-    id: EXPORT_ID,
-    publication_id: detail.publication.id,
-    format: 'pdf',
-    renderer_profile: 'publication-v1',
-    manifest_hash: detail.publication.manifest_hash,
-    state,
-    failure_code: state === 'failed' ? 'render_failed' : null,
-    attempt_count: state === 'queued' ? 0 : 1,
-    control_revision: state === 'succeeded' ? 3 : 1,
-    requester: detail.manifest.publisher,
-    output:
-      state === 'succeeded'
-        ? {
-            file_id: '77777777-7777-4777-8777-777777777777',
-            media_type: 'application/pdf',
-            byte_length: 9,
-            sha256: createHash('sha256').update('%PDF-test').digest('hex'),
-            filename: 'Titer-study-edition-1-abcdef01.pdf',
-            renderer_build: 'b'.repeat(64),
-            digests: { profile: 'publication-v1' },
-            created_at: RECEIPT.committed_at,
-          }
-        : null,
-    created_at: RECEIPT.committed_at,
-    finished_at: state === 'succeeded' || state === 'failed' ? RECEIPT.committed_at : null,
-  });
-}
-
-export function exportPage(items: ReturnType<typeof exportRead>[]) {
-  return ReportExportPageSchema.parse({ schema_version: 1, items, next_cursor: null });
 }

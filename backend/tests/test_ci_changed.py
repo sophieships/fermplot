@@ -26,48 +26,13 @@ def test_frontend_only_selects_only_the_frontend_lane(path):
     assert lanes.make_targets() == "ci-frontend"
 
 
-@pytest.mark.parametrize(
-    "path",
-    [
-        "frontend/package.json",
-        "frontend/bun.lock",
-        "frontend/tsconfig.json",
-    ],
-)
-def test_export_build_inputs_select_backend_and_frontend_lanes(path):
-    lanes, unknown = ci_changed.classify_paths([path])
-
-    assert unknown == []
-    assert lanes.backend
-    assert lanes.frontend
-    assert "backend=true" in lanes.outputs().splitlines()
-    assert "ci-export-containment" in lanes.make_targets().split()
-
-
-@pytest.mark.parametrize(
-    "path",
-    [
-        "docker/export/Dockerfile",
-        "docker/export/Dockerfile.dockerignore",
-        "docker/export/build-manifest.py",
-        "docker/export/seccomp.json",
-    ],
-)
-def test_export_image_inputs_select_containment(path):
-    lanes, _ = ci_changed.classify_paths([path])
-
-    assert lanes.backend
-    assert "ci-export-containment" in lanes.make_targets().split()
-
-
 def test_database_change_selects_backend_and_style_lanes():
     lanes, unknown = ci_changed.classify_paths(["backend/app/db/test_database.py"])
 
     assert unknown == []
     assert lanes.make_targets() == (
         "ci-backend-unit ci-compose ci-backend-docstyle ci-integration "
-        "ci-response-containment "
-        "ci-export-containment ci-security"
+        "ci-response-containment ci-security"
     )
 
 

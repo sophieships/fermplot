@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { reportsAPI } from '@/lib/api/endpoints/reports';
@@ -6,12 +6,11 @@ import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { PublicationManifestSchema } from '@/lib/validation/reports.schema';
 import ReportDetailView, { FrozenEdition } from '../report-detail-view';
 import { SourceStatus } from '../components/source-status';
-import { exportPage, manifestFixture, versionedReport } from './report-test-fixtures';
+import { manifestFixture, versionedReport } from './report-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 vi.mock('@/lib/api/endpoints/reports', () => ({
   reportsAPI: { get: vi.fn() },
-  reportExportsAPI: { get: vi.fn(), list: vi.fn(async () => exportPage([])) },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/reports')>);
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { get: vi.fn(), materialization: vi.fn() },
@@ -104,7 +103,6 @@ it('renders the edition at a mobile viewport with table scrolling inside the evi
     'href',
     `/boards/${response.data.manifest.board_id}`
   );
-  await waitFor(() => expect(screen.getByRole('button', { name: 'Request export' })).toBeEnabled());
   expect(artifactsAPI.materialization).not.toHaveBeenCalled();
 });
 it('accepts the current manifest fields recorded by the backend publication test', () => {
