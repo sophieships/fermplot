@@ -182,3 +182,14 @@ example workspace that is not active, as it skips a missing one.
 workspace row, any write that leaves a membership active in a workspace that is not
 active. Deactivating a membership stays allowed in every workspace, and archiving a
 workspace does not check its memberships.
+
+## Channel storage ownership (2026-11-09)
+
+Decided 2026-11-09 for #2005. `measurement_channels` and `measurement_point_overrides`
+are direct owners with a non-null `workspace_id`. A channel row's run, source, generation,
+acquisition and segment are composite foreign keys: the source is keyed by
+`(id, run_id, workspace_id)`, the ingestion job by `(id, data_source_id)`, the acquisition
+by `(id, workspace_id, run_id)` and the segment by `(id, acquisition_id, data_source_id)`,
+so every link names the same workspace, run and source. An override's source and curation
+action are keyed with its workspace. Deleting a source removes its channel rows and
+overrides; deleting an ingestion job removes its channel rows.
