@@ -1272,15 +1272,13 @@ class CurationAction(Base):
             ["reversed_action_id", "workspace_id"],
             ["curation_actions.id", "curation_actions.workspace_id"],
             name="curation_actions_reversed_action_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("reversed_action_id",)},
+            ondelete="SET NULL (reversed_action_id)",
         ),
         ForeignKeyConstraint(
             ["reversed_by_action_id", "workspace_id"],
             ["curation_actions.id", "curation_actions.workspace_id"],
             name="curation_actions_reversed_by_action_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("reversed_by_action_id",)},
+            ondelete="SET NULL (reversed_by_action_id)",
         ),
     )
 
@@ -1630,8 +1628,7 @@ class DataSource(Base):
             ["uploaded_file_id", "workspace_id"],
             ["uploaded_files.id", "uploaded_files.workspace_id"],
             name="data_sources_uploaded_file_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("uploaded_file_id",)},
+            ondelete="SET NULL (uploaded_file_id)",
         ),
     )
 
@@ -2654,8 +2651,7 @@ class CorpusLoadItem(Base):
             ["run_id", "workspace_id"],
             ["runs.id", "runs.workspace_id"],
             name="corpus_load_items_run_id_fkey",
-            ondelete="SET NULL",
-            info={"postgresql_set_null_columns": ("run_id",)},
+            ondelete="SET NULL (run_id)",
         ),
         Index("idx_corpus_load_items_workspace_status", "workspace_id", "status"),
     )
