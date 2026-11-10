@@ -1736,6 +1736,9 @@ class AcquisitionSourceSegment(Base):
             name="uq_acquisition_segments_source_channel",
         ),
         UniqueConstraint("id", "acquisition_id", name="uq_acquisition_segments_id_acquisition"),
+        UniqueConstraint(
+            "id", "acquisition_id", "data_source_id", name="uq_acquisition_segments_id_source"
+        ),
         ForeignKeyConstraint(
             ["acquisition_id", "workspace_id", "run_id"],
             ["acquisitions.id", "acquisitions.workspace_id", "acquisitions.run_id"],
