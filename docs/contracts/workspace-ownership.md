@@ -24,6 +24,7 @@ custom role administration are outside this series.
 | `UploadedFile` | Direct `workspace_id` |
 | `DataSource` | Direct `workspace_id` |
 | `Measurement` | Direct `workspace_id` |
+| `MeasurementChannel` | Direct `workspace_id` |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
@@ -98,6 +99,7 @@ lineage that spans several inherited tables.
 | Raw measurement → job/source | Constraint trigger |
 | Normalized measurement → raw/job/source/mapping | Constraint trigger |
 | Curated measurement → normalized source/run/workspace | Constraint trigger |
+| Measurement channel → run/source/job/acquisition/segment | Composite FKs naming the same workspace, run and source; deleting the source or the job deletes the channel |
 | Sample → run/source/event | Constraint trigger |
 | Assay → run/sample/source/materialized measurement | Constraint trigger |
 | Curation reversal → original action | Composite self-FK |
@@ -182,14 +184,3 @@ example workspace that is not active, as it skips a missing one.
 workspace row, any write that leaves a membership active in a workspace that is not
 active. Deactivating a membership stays allowed in every workspace, and archiving a
 workspace does not check its memberships.
-
-## Channel storage ownership (2026-11-09)
-
-Decided 2026-11-09 for #2005. `measurement_channels` and `measurement_point_overrides`
-are direct owners with a non-null `workspace_id`. A channel row's run, source, generation,
-acquisition and segment are composite foreign keys: the source is keyed by
-`(id, run_id, workspace_id)`, the ingestion job by `(id, data_source_id)`, the acquisition
-by `(id, workspace_id, run_id)` and the segment by `(id, acquisition_id, data_source_id)`,
-so every link names the same workspace, run and source. An override's source and curation
-action are keyed with its workspace. Deleting a source removes its channel rows and
-overrides; deleting an ingestion job removes its channel rows.

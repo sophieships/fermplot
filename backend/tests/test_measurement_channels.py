@@ -11,7 +11,6 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementChannel,
-    MeasurementPointOverride,
     MeasurementType,
     Workspace,
 )
@@ -78,18 +77,13 @@ def test_a_second_row_for_the_same_generation_segment_and_chunk_is_refused(chann
     db.commit()
 
 
-def test_deleting_the_data_source_removes_its_channels_and_overrides(channels):
+def test_deleting_the_data_source_removes_its_channels(channels):
     db, home, foreign, metric = channels
     db.add_all([measurement_channel(home, metric), measurement_channel(foreign, metric)])
-    db.add(MeasurementPointOverride(
-        workspace_id=home.run.workspace_id, data_source_id=home.source.id,
-        column_name="OD 600", row_index=1, excluded=True,
-    ))
     db.commit()
     db.execute(delete(DataSource).where(DataSource.id == home.source.id))
     db.commit()
     assert _stored(db, MeasurementChannel, data_source_id=home.source.id) == 0
-    assert _stored(db, MeasurementPointOverride, data_source_id=home.source.id) == 0
     assert _stored(db, MeasurementChannel, data_source_id=foreign.source.id) == 1
 
 

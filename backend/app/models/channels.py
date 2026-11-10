@@ -1,9 +1,8 @@
-"""Channel-array measurement storage: one row per channel per generation, and point overrides."""
+"""Channel-array measurement storage: one row per channel per generation."""
 
 from collections.abc import Sequence
 
 from sqlalchemy import (
-    Boolean,
     CheckConstraint,
     Column,
     Float,
@@ -21,11 +20,10 @@ from sqlalchemy.sql import text
 
 from app.core.quality import QUALITY_VALUES
 from app.models.base import Base
-from app.models.core import ValueCondition, unit_resolution_check, vocabulary_check
+from app.models.core import ValueCondition, unit_resolution_check
 
 CHANNEL_QUALITY_CODES: tuple[str, ...] = QUALITY_VALUES
 CHANNEL_VALUE_CONDITION_CODES: tuple[str, ...] = tuple(ValueCondition)
-CHANNEL_POINT_LIMIT = 100_000
 
 
 def _point_array(column: str, *, required: bool) -> str:
@@ -142,7 +140,7 @@ class MeasurementChannel(Base):
         ),
         CheckConstraint("chunk_no >= 0", name="chk_measurement_channels_chunk_no"),
         CheckConstraint(
-            f"point_count BETWEEN 1 AND {CHANNEL_POINT_LIMIT}",
+            "point_count >= 1",
             name="chk_measurement_channels_point_count",
         ),
         CheckConstraint(
@@ -251,74 +249,3 @@ class MeasurementChannel(Base):
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
-
-class MeasurementPointOverride(Base):
-    """What a person did to one source cell; it outlives every generation of the channel.
-
-    Automatic quality flags belong to the generation and live on ``MeasurementChannel``.
-
-    Attributes:
-        id: Primary key UUID.
-        workspace_id: Required direct workspace owner.
-        data_source_id: Source whose retained file holds the cell.
-        column_name: Persisted parser column token of the cell.
-        row_index: Source row of the cell.
-        quality: Quality a person assigned, when one did.
-        excluded: Whether a person excluded the point.
-        edited_value: Value a person entered in the channel's canonical unit.
-        note: Deviation note.
-        curation_action_id: Curation action that made the override.
-        created_at: Timestamp of record creation.
-    """
-
-    __tablename__ = "measurement_point_overrides"
-    __table_args__ = (
-        UniqueConstraint(
-            "data_source_id", "column_name", "row_index",
-            name="uq_measurement_point_overrides_cell",
-        ),
-        ForeignKeyConstraint(
-            ["data_source_id", "workspace_id"],
-            ["data_sources.id", "data_sources.workspace_id"],
-            name="measurement_point_overrides_data_source_id_fkey",
-            ondelete="CASCADE",
-        ),
-        ForeignKeyConstraint(
-            ["curation_action_id", "workspace_id"],
-            ["curation_actions.id", "curation_actions.workspace_id"],
-            name="measurement_point_overrides_curation_action_id_fkey",
-            ondelete="CASCADE",
-        ),
-        CheckConstraint("row_index >= 0", name="chk_measurement_point_overrides_row_index"),
-        CheckConstraint(
-            vocabulary_check("quality", QUALITY_VALUES),
-            name="chk_measurement_point_overrides_quality",
-        ),
-        CheckConstraint(
-            "edited_value IS NULL OR (edited_value <> 'Infinity'::float8 "
-            "AND edited_value <> '-Infinity'::float8 AND edited_value <> 'NaN'::float8)",
-            name="chk_measurement_point_overrides_edited_value",
-        ),
-        CheckConstraint(
-            "quality IS NOT NULL OR excluded OR edited_value IS NOT NULL OR note IS NOT NULL",
-            name="chk_measurement_point_overrides_effect",
-        ),
-        Index("idx_measurement_point_overrides_workspace", "workspace_id"),
-        Index("idx_measurement_point_overrides_curation_action_id", "curation_action_id"),
-    )
-
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
-        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
-    )
-    data_source_id = Column(UUID(as_uuid=True), nullable=False)
-    column_name = Column(String(255), nullable=False)
-    row_index = Column(Integer, nullable=False)
-    quality = Column(String(20), nullable=True)
-    excluded = Column(Boolean, nullable=False, server_default="false")
-    edited_value = Column(Float, nullable=True)
-    note = Column(Text, nullable=True)
-    curation_action_id = Column(UUID(as_uuid=True), nullable=True)
-    created_at = Column(
-        TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
-    )
