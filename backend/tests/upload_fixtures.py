@@ -1,10 +1,11 @@
 """Shared plain-upload setup, requests, durable-state readers and ingested channel lineage."""
 
+import math
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
-from sqlalchemy import text
+from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 import pytest
 
@@ -14,8 +15,12 @@ from app.models.domain import (
     AuditLog,
     CommandReceipt,
     DataSource,
+    CHANNEL_QUALITY_CODES,
+    CHANNEL_VALUE_CONDITION_CODES,
     IngestionJob,
+    Measurement,
     MeasurementChannel,
+    MeasurementNormalized,
     RetainedStorageCapacity,
     Run,
     ScientificStorageReservation,
@@ -23,6 +28,7 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.acquisitions import ensure_source_segment
+from app.services.scientific_eligibility import EVIDENCE_KEY
 from tests.unit_resolution_support import keyed
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
@@ -182,3 +188,87 @@ def measurement_channel(lineage: SimpleNamespace, metric_id: UUID, **changes) ->
         "last_value": 0.4,
     }
     return MeasurementChannel(**{**values, **changes})
+
+
+def _comparable(value):
+    return "NaN" if isinstance(value, float) and math.isnan(value) else value
+
+
+def _summary(points: list[tuple]) -> tuple:
+    finite = [(time, row, value) for row, time, value, condition, *_ in points
+              if condition == "finite"]
+    return (
+        len(points),
+        min(point[1] for point in points),
+        max(point[1] for point in points),
+        min((value for *_, value in finite), default=None),
+        max((value for *_, value in finite), default=None),
+        max(finite)[2] if finite else None,
+    )
+
+
+def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
+    """Return one generation as its channel rows hold it and as its curated rows hold it.
+
+    Each side maps ``(segment id, chunk number)`` to the chunk's constants, its points in
+    row-index order and its summary columns. A curated row's chunk is the channel chunk
+    that names its row index; a row no chunk names lands in chunk ``None``.
+    """
+    channels = db.scalars(
+        select(MeasurementChannel)
+        .where(MeasurementChannel.ingestion_job_id == job_id)
+        .order_by(MeasurementChannel.acquisition_source_segment_id, MeasurementChannel.chunk_no)
+    ).all()
+    chunk_of = {
+        (channel.acquisition_source_segment_id, row): channel.chunk_no
+        for channel in channels for row in channel.row_index
+    }
+    stored = {}
+    for channel in channels:
+        n = channel.point_count
+        points = [
+            (
+                channel.row_index[i], channel.time_hours[i], _comparable(channel.value[i]),
+                CHANNEL_VALUE_CONDITION_CODES[(channel.value_condition or [0] * n)[i]],
+                CHANNEL_QUALITY_CODES[(channel.quality or [0] * n)[i]],
+                (channel.flag_detail or {}).get(str(channel.row_index[i])),
+                (channel.ts_utc or [None] * n)[i],
+            )
+            for i in range(n)
+        ]
+        stored[(channel.acquisition_source_segment_id, channel.chunk_no)] = {
+            "constants": (
+                channel.measurement_type_id, channel.unit_id, channel.unit_resolution,
+                channel.unit_evidence, channel.time_source, channel.timezone,
+            ),
+            "points": points,
+            "summary": (
+                channel.point_count, channel.first_time_hours, channel.last_time_hours,
+                channel.min_value, channel.max_value, channel.last_value,
+            ),
+        }
+    rows: dict = {}
+    for point, normalized in db.execute(
+        select(Measurement, MeasurementNormalized)
+        .join(MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id)
+        .where(Measurement.ingestion_job_id == job_id)
+    ).all():
+        row = point.observation_origin["row_index"]
+        key = (point.acquisition_source_segment_id, chunk_of.get((point.acquisition_source_segment_id, row)))
+        entry = rows.setdefault(key, {
+            "constants": (
+                point.measurement_type_id, point.unit_id, normalized.unit_resolution,
+                (normalized.norm_metadata or {}).get(EVIDENCE_KEY), point.time_source,
+                point.timezone,
+            ),
+            "points": [],
+        })
+        entry["points"].append((
+            row, point.time_hours, _comparable(point.value_numeric), point.value_condition,
+            point.quality, normalized.validation_flags,
+            None if point.time_source == "projected" else point.ts_utc,
+        ))
+    for entry in rows.values():
+        entry["points"].sort()
+        entry["summary"] = _summary(entry["points"])
+    return stored, rows

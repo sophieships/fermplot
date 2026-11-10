@@ -46,6 +46,7 @@ from app.models.domain import (
     DataSourceOriginProvenance,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
     MeasurementType,
@@ -88,6 +89,7 @@ from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
 )
+from app.services.measurement_channels import write_generation_channels
 from app.services.metric_resolver import MetricResolver
 from app.services.quality_rules import RuleEngine
 from app.services.run_temporal_boundaries import publish_run_time_frame
@@ -571,6 +573,9 @@ class IngestionPipeline:
         )
         self._db.query(Measurement).filter(
             Measurement.ingestion_job_id == job.id
+        ).delete(synchronize_session=False)
+        self._db.query(MeasurementChannel).filter(
+            MeasurementChannel.ingestion_job_id == job.id
         ).delete(synchronize_session=False)
         self._db.query(MeasurementNormalized).filter(
             MeasurementNormalized.job_id == job.id
@@ -1490,6 +1495,7 @@ class IngestionPipeline:
 
         curated_count = len(curated_batch)
         insert_models_in_batches(self._db, curated_batch)
+        write_generation_channels(self._db, job.id, curated_batch, norm_rows)
         self._record_step(job, step, t0, {"rows_curated": curated_count})
 
     def _step_assay_ingest(
@@ -1984,6 +1990,10 @@ class IngestionPipeline:
                     MeasurementNormalized.job_id != job.id,
                 )
             )
+        ).delete(synchronize_session=False)
+        self._db.query(MeasurementChannel).filter(
+            MeasurementChannel.data_source_id == data_source.id,
+            MeasurementChannel.ingestion_job_id != job.id,
         ).delete(synchronize_session=False)
         self._db.query(MeasurementNormalized).filter(
             MeasurementNormalized.data_source_id == data_source.id,
