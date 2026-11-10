@@ -16,6 +16,7 @@ from sqlalchemy import and_, delete, func, or_, select, text
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import statement_time, database_now
 from app.models.domain import (
     ArtifactMaterializationAttempt,
@@ -34,6 +35,8 @@ PAIR_LIMIT_PER_COMMAND = 6144
 PREPARATION_MINUTE_LIMITS = {"principal": 60, "workspace": 300}
 PREPARATION_CONCURRENT_LIMITS = {"principal": 2, "workspace": 8}
 _MINUTE = timedelta(seconds=60)
+# A job body may run this long past its deadline before its worker ends it.
+_OVERRUN = timedelta(seconds=TERMINATE_GRACE_SECONDS)
 EXPIRY_SWEEP_AGE = _MINUTE
 
 
@@ -167,7 +170,7 @@ def admit_preparation(
             select(func.count(model.id)).where(
                 predicate,
                 or_(
-                    and_(model.finished_at.is_(None), model.expires_at > moment),
+                    and_(model.finished_at.is_(None), model.expires_at > moment - _OVERRUN),
                     _held_preview(model.id),
                     _held_attempt(model.id),
                 ),

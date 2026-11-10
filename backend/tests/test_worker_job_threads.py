@@ -1,8 +1,11 @@
 """Response, preview and artifact jobs run as calls on the worker's threads, and its reaper."""
 
+from dataclasses import replace
 from datetime import timedelta
 from functools import partial
+import os
 from threading import Event, Thread
+from time import monotonic
 from uuid import UUID
 
 import pytest
@@ -10,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
+from app.kernel.refusals import Refusal
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
@@ -17,6 +21,8 @@ from app.models.domain import (
     ResponseJobAttempt,
     ScientificPreviewAttempt,
 )
+from app.schemas.response_preview import PreviewChildFailure
+from app.services import response_preview
 from app.workers import artifact_child, preview_child
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.job_threads import AttemptLoop, PreviewLoop
@@ -28,7 +34,7 @@ from tests.artifact_fixtures import (
     _timeseries_spec,
 )
 from tests.artifact_fixtures import series_study as series_study
-from tests.preview_fixtures import _post
+from tests.preview_fixtures import _admit, _post
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
     HOST,
@@ -88,6 +94,11 @@ def test_a_worker_that_dies_after_its_claim_leaves_a_job_the_reaper_frees_for_an
     backdate_attempt(
         ResponseJobAttempt, claimed.attempt_id, timedelta(seconds=claimed.lease_seconds + 1)
     )
+    with Session(engine) as db:
+        # A child recorded in another PID namespace: the number names an unrelated process here.
+        attempt = db.get(ResponseJobAttempt, claimed.attempt_id)
+        attempt.child_pid, attempt.child_start_ticks = os.getpid(), 1
+        db.commit()
     owned = ResponseWatchdog(
         engine, host=None, running=lambda attempt_id: attempt_id == claimed.attempt_id
     )
@@ -121,6 +132,42 @@ def test_cancelling_a_job_during_computation_ends_it_cancelled(responses, tmp_pa
     )
     assert cancelled.status_code == 200, cancelled.text
     running.join(30)
+
+    assert not running.is_alive()
+    (attempt,) = _attempts(engine)
+    assert attempt.terminal_reason == "cancelled" and attempt.released_at is not None
+    assert _job(engine).state == "cancelled"
+
+
+def test_another_workers_reaper_leaves_a_cancelled_job_inside_its_lease_to_its_owner(
+    responses, tmp_path
+):
+    client, engine, _, catalogue = responses
+    experiment_id = _queued_jobs(client, engine, catalogue, runs=1)
+    started, finish = Event(), Event()
+
+    def body(claimed, *, stop, wall_deadline_monotonic):
+        started.set()
+        assert finish.wait(30)
+        return {"outcome": "failed", "code": "cancelled", "transient": False}
+
+    loop = response_job_loop(engine, tmp_path, body, heartbeat_seconds=60)
+    running = _running(loop.run_once)
+    try:
+        assert started.wait(30)
+        (job,) = client.get(f"/api/experiments/{experiment_id}/response-jobs").json()["jobs"]
+        cancelled = client.post(
+            f"/api/response-jobs/{job['id']}/cancel",
+            headers={"Idempotency-Key": "cancel-elsewhere", "If-Match": job["etag"]},
+        )
+        assert cancelled.status_code == 200, cancelled.text
+
+        assert ResponseWatchdog(engine, host=None).run_once() == 0
+        (attempt,) = _attempts(engine)
+        assert attempt.exit_confirmed_at is None and attempt.released_at is None
+    finally:
+        finish.set()
+        running.join(30)
 
     assert not running.is_alive()
     (attempt,) = _attempts(engine)
@@ -166,6 +213,41 @@ def test_a_preview_the_route_admits_is_answered_by_the_preview_thread(previewabl
     with Session(previewable.engine) as db:
         preview = db.scalars(select(ScientificPreviewAttempt)).one()
     assert preview.terminal_reason == "prepared" and preview.released_at is not None
+
+
+def test_previews_running_past_their_deadline_still_hold_their_preparation_slots(
+    previewable, monkeypatch, tmp_path
+):
+    monkeypatch.setattr(
+        response_preview, "_POLICY", replace(FAMILY_POLICIES["preview"], wall_deadline_seconds=1)
+    )
+    _admit(previewable, count=2)
+    finish = Event()
+    overdue = [Event(), Event()]
+
+    def body(index, claim, *, stop, deadline_monotonic):
+        stop.wait(max(deadline_monotonic - monotonic(), 0) + 0.2)
+        overdue[index].set()
+        assert finish.wait(30)
+        return PreviewChildFailure(code="preview_deadline_exceeded")
+
+    loops = [
+        PreviewLoop(
+            previewable.engine, host=HOST, start_ticks=0, storage_root=tmp_path,
+            body=partial(body, index), exit_process=lambda code: None,
+        )
+        for index in range(2)
+    ]
+    running = [_running(loop.run_once) for loop in loops]
+    try:
+        assert all(event.wait(30) for event in overdue)
+        with pytest.raises(Refusal, match="preparation_concurrency_exceeded"):
+            _admit(previewable)
+    finally:
+        finish.set()
+        for thread in running:
+            thread.join(30)
+    assert not any(thread.is_alive() for thread in running)
 
 
 def test_an_async_materialization_is_published_by_the_artifact_thread(series_study):

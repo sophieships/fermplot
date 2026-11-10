@@ -78,10 +78,20 @@ class ResponseWatchdog:
         self._now = now
         self._running = running
 
-    def _owner_alive(self, attempt) -> bool:
+    def _owner_alive(self, attempt, now: datetime) -> bool:
+        """Say whether the attempt's owner may still be running it.
+
+        Without a host there is no process to probe: a loop of this process owns what it
+        is running, and any other worker is taken to be alive until the attempt's lease
+        or deadline has lapsed.
+        """
         if self._host is None:
-            return self._running(attempt.id)
+            return self._running(attempt.id) or lapse(attempt, now) is None
         return supervisor_alive(attempt.supervisor_pid, attempt.supervisor_start_ticks)
+
+    def _child_pid(self, attempt) -> int | None:
+        """Return the recorded child to probe; a PID from another namespace names nothing here."""
+        return attempt.child_pid if self._host is not None else None
 
     def _lost(self, reason: str) -> str:
         """Call a lapsed lease ``supervisor_lost`` where host evidence proved the owner gone."""
@@ -180,14 +190,15 @@ class ResponseWatchdog:
                 terminate=attempt.sql_deadline_at + timedelta(seconds=TERMINATE_GRACE_SECONDS)
                 <= now,
             )
-        supervisor_gone = not self._owner_alive(attempt)
+        supervisor_gone = not self._owner_alive(attempt, now)
         exited = True
-        if attempt.child_pid is None:
+        child_pid = self._child_pid(attempt)
+        if child_pid is None:
             if not supervisor_gone:
                 return False
             reason = self._lost(reason)
         else:
-            handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
+            handle = ChildHandle.open(child_pid, attempt.child_start_ticks)
             if handle is not None:
                 if _owner_drives(handle, supervisor_gone):
                     return False
@@ -262,10 +273,11 @@ class ResponseWatchdog:
         return "preview_deadline_exceeded"
 
     def _recover_preview(self, preview: ScientificPreviewAttempt) -> bool:
-        supervisor_gone = not self._owner_alive(preview)
+        supervisor_gone = not self._owner_alive(preview, self._moment())
         exited = True
-        if preview.child_pid is not None:
-            handle = ChildHandle.open(preview.child_pid, preview.child_start_ticks)
+        child_pid = self._child_pid(preview)
+        if child_pid is not None:
+            handle = ChildHandle.open(child_pid, preview.child_start_ticks)
             if handle is not None:
                 if _owner_drives(handle, supervisor_gone):
                     return False
@@ -335,14 +347,15 @@ class ResponseWatchdog:
                 terminate=attempt.sql_deadline_at + timedelta(seconds=TERMINATE_GRACE_SECONDS)
                 <= now,
             )
-        supervisor_gone = not self._owner_alive(attempt)
+        supervisor_gone = not self._owner_alive(attempt, now)
         exited = True
-        if attempt.child_pid is None:
+        child_pid = self._child_pid(attempt)
+        if child_pid is None:
             if not supervisor_gone:
                 return False
             reason = self._lost(reason)
         else:
-            handle = ChildHandle.open(attempt.child_pid, attempt.child_start_ticks)
+            handle = ChildHandle.open(child_pid, attempt.child_start_ticks)
             if handle is not None:
                 if _owner_drives(handle, supervisor_gone):
                     return False
