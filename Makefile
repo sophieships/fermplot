@@ -57,7 +57,6 @@ help:
 	@echo "  make dev-db-rebuild        Recreate and seed the validated local development database"
 	@echo "  make db-worker-diagnostics Read-only lease, transaction, and audit-wait report"
 	@echo "  make stuck-states          Read-only list of rows past their deadline or whose owner is absent"
-	@echo "  make release-stranded-attempts RELEASE_ARGS=...  On the host as root: release a dead namespace's or earlier boot's attempts"
 	@echo "  make audit-contention-benchmark Measure production ingestion on an explicit test DB"
 	@echo "  make db-inventory          Read-only development database inventory"
 	@echo "  make db-performance-baseline  Redacted read-only storage/query/connection report"

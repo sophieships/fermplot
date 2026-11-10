@@ -66,7 +66,7 @@ def test_the_claim_window_decides_whether_a_waiting_queue_row_is_listed(
     backdate_row(requests, waiting, window + timedelta(hours=1), "created_at")
     backdate_row(attempts, claimed.attempt_id, window + claim_offset, "claimed_at")
 
-    report = stuck_states.stuck_states(guarded_database.database_url, LIVE)
+    report = stuck_states.stuck_states(guarded_database.database_url)
 
     key = "job_id" if family == "response" else "request_id"
     rows = {row[key]: row["stuck"] for row in report["rows"] if row["machine"] == machine}

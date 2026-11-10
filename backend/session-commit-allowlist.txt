@@ -65,5 +65,3 @@ backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_artifact_backen
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_backend
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_preview
 backend/app/workers/session_purge.py::purge_once
-backend/app/workers/stranded_release.py::_backend_absent
-backend/app/workers/stranded_release.py::_release

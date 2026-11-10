@@ -2,7 +2,6 @@
 
 ```sh
 make stuck-states
-make stuck-states STUCK_ARGS='--boot-id UUID --pid-namespace-inode N'
 ```
 
 `python -m app.db.stuck_states` needs `DATABASE_URL`, reads in one read-only transaction
@@ -12,14 +11,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
   plus one interval (25 hours by default), so the sweep has run on it and left it, or
   the ingestion worker is not sweeping. The worker log names the reason.
-- `contained_attempt`, `owner_absent`: an unreleased response, preview or artifact
-  attempt claimed under another boot or PID namespace than the live worker's, such as
-  one claimed before the worker last restarted. The reaper releases it once its lease or
-  deadline lapses, so a row that stays names a backend it cannot confirm absent
-  ([Stranded attempts](response-runtime.md#stranded-attempts)). Run the report inside the
-  worker so the local identity is the worker's, or pass both identity options.
-- `contained_attempt`, `past_deadline`: an unreleased attempt claimed in the live
-  worker's namespace whose lease or wall deadline (a preview's deadline) ended more than
+- `contained_attempt`, `past_deadline`: an unreleased response, preview or artifact
+  attempt whose lease or wall deadline (a preview's deadline) ended more than
   one reaper pass ago (`RESPONSE_WATCHDOG_INTERVAL_SECONDS` plus 15 s, 20 s by default).
   A finished attempt stops renewing its lease, so this includes one whose backend
   absence is still unproven. A retryable failure then keeps its job `running` and its

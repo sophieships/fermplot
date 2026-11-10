@@ -26,7 +26,7 @@ STUBS = {
 def _report(**counts: int) -> str:
     rows = [{"machine": machine, "stuck": "owner_absent"}
             for machine, count in counts.items() for _ in range(count)]
-    return json.dumps({"counts": counts, "rows": rows, "live": {}, "release_commands": []})
+    return json.dumps({"counts": counts, "rows": rows})
 
 
 def _publish(tmp_path: Path, report: str, status: int = 0) -> tuple[int, list[object], str]:
