@@ -40,6 +40,7 @@ from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.measurement_channels import follow_restamped_evidence
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
@@ -811,6 +812,7 @@ def restamp_superseded_evidence(
     ).all()
     reasons: Counter = Counter()
     restamped: Counter = Counter()
+    channels: set[tuple[UUID, UUID]] = set()
     for values in rows:
         inventory.check_budget()
         record = ReadinessRecord(*values)
@@ -822,6 +824,9 @@ def restamp_superseded_evidence(
             reasons[failure] += 1
             continue
         restamped[record.observation.run_id] += 1
+        channels.add(
+            (record.normalized.job_id, record.normalized.acquisition_source_segment_id)
+        )
         if ctx is not None:
             record.normalized.norm_metadata = {
                 **record.normalized.norm_metadata,
@@ -842,6 +847,7 @@ def restamp_superseded_evidence(
     if ctx is None or not restamped:
         return report
     db.flush()
+    follow_restamped_evidence(db, channels)
     changed_runs = [run_id for run_id in restamped if run_id is not None]
     before = dict(db.execute(
         select(Run.id, Run.data_revision).where(Run.id.in_(changed_runs))
