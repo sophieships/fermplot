@@ -19,8 +19,8 @@ from app.services.catalogue_readiness import CatalogueTooLarge, _chain_identity,
 def load_rate_units(db: Session) -> list[ScientificRateUnit]:
     """Bound the separate semantic relation without changing legacy catalogue snapshots."""
     model = ScientificRateUnit
-    size = db.scalar(select(func.coalesce(func.sum(func.octet_length(
-        cast(func.to_jsonb(model.__table__.table_valued()), String))), 0)))
+    size = db.execute(select(func.coalesce(func.sum(func.octet_length(
+        cast(func.to_jsonb(model.__table__.table_valued()), String))), 0))).scalar_one()
     if size > 512 * 1024:
         raise CatalogueTooLarge("rate unit relations exceed 524288 serialized bytes")
     return list(db.scalars(select(model).order_by(model.output_unit_id)))

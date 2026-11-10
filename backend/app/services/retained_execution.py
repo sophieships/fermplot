@@ -585,11 +585,11 @@ def _stream_scalar_snapshot(
     reason = eligibility(base, approval, unavailable, log_incompatible=log_incompatible)
     if budget.count_before_extraction:
         checkpoint()
-        eligible = db.scalar(
+        eligible = db.execute(
             select(func.count()).select_from(
                 select(base.c.id).limit(budget.row_limit + 1).subquery()
             )
-        )
+        ).scalar_one()
         if eligible > budget.row_limit:
             raise RetainedStorageError("retained_observation_limit")
     acquisition, acq_reason, acq_count = select_acquisition(

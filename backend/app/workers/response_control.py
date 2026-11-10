@@ -30,6 +30,7 @@ from app.core.response_job_status import (
     ResponseJobState,
 )
 from app.core.state_machine import move_locked
+from app.db.results import affected_rows
 from app.models.domain import (
     AuditAction,
     ExperimentResponseDefinition,
@@ -234,7 +235,7 @@ def heartbeat_attempt(db: Session, claimed: ClaimedAttempt) -> bool:
         .execution_options(synchronize_session=False)
     )
     db.commit()
-    return result.rowcount == 1
+    return affected_rows(result) == 1
 
 
 def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
@@ -245,7 +246,7 @@ def final_attempt_fence(db: Session, attempt_id: UUID, token: UUID) -> bool:
         .values(heartbeat_at=clock_time())
         .execution_options(synchronize_session=False)
     )
-    return result.rowcount == 1
+    return affected_rows(result) == 1
 
 
 def finish_attempt(

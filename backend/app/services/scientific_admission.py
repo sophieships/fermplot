@@ -18,6 +18,7 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import statement_time, database_now
+from app.db.results import affected_rows
 from app.models.domain import (
     ArtifactMaterializationAttempt,
     ResponseJob,
@@ -239,7 +240,7 @@ def expire_preparations(db: Session) -> int:
             ~_references(ArtifactMaterializationAttempt, ScientificPreparationAdmission.id),
         )
     )
-    return result.rowcount
+    return affected_rows(result)
 
 
 def finish_admission(db: Session, admission_id: UUID) -> bool:

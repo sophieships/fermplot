@@ -93,9 +93,9 @@ def _identity(value: UUID | None) -> str | None:
     return str(value) if value is not None else None
 
 
-def _unit_never_reported(record: ReadinessRecord) -> bool:
+def _unit_never_reported(record: ReadinessRecord, normalized: MeasurementNormalized) -> bool:
     """Whether a curated row has no reported, effective or assumed unit."""
-    normalized, raw, observation = record.normalized, record.raw, record.observation
+    raw, observation = record.raw, record.observation
     return (
         normalized.unit_resolution == "absent"
         and normalized.original_unit_id is None
@@ -480,12 +480,13 @@ class ReadinessInventory:
         change its admission.
         """
         normalized = record.normalized
+        assert normalized is not None, "only a row with normalized evidence is restamped"
         approval = self.approvals.get(normalized.measurement_type_id)
         if approval is None:
             return "outside_approved_pilot"
         metric = self.metrics[normalized.measurement_type_id]
         evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
-        unreported = _unit_never_reported(record)
+        unreported = _unit_never_reported(record, normalized)
         expected = {
             "schema_version": 1,
             "metric_id": str(normalized.measurement_type_id),
@@ -816,7 +817,9 @@ def restamp_superseded_evidence(
     for values in rows:
         inventory.check_budget()
         record = ReadinessRecord(*values)
-        evidence = (record.normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
+        normalized = record.normalized
+        assert normalized is not None, "the page joins each candidate to its normalized row"
+        evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
         if evidence.get("catalogue_fingerprint") in current:
             continue
         failure = inventory.superseded_evidence_reason(record)
@@ -824,16 +827,15 @@ def restamp_superseded_evidence(
             reasons[failure] += 1
             continue
         restamped[record.observation.run_id] += 1
-        channels.add(
-            (record.normalized.job_id, record.normalized.acquisition_source_segment_id)
-        )
+        if normalized.acquisition_source_segment_id is not None:
+            channels.add((normalized.job_id, normalized.acquisition_source_segment_id))
         if ctx is not None:
-            record.normalized.norm_metadata = {
-                **record.normalized.norm_metadata,
+            normalized.norm_metadata = {
+                **(normalized.norm_metadata or {}),
                 EVIDENCE_KEY: {
                     **evidence,
                     "catalogue_fingerprint": inventory.unit_fingerprints[
-                        str(record.normalized.measurement_type_id)
+                        str(normalized.measurement_type_id)
                     ],
                 },
             }
@@ -865,7 +867,7 @@ def restamp_superseded_evidence(
             before={"data_revision": str(before[revision.run_id])},
             after={
                 "operation": "scientific_unit_evidence_restamp",
-                "reason": reason.strip(),
+                "reason": (reason or "").strip(),
                 "restamped_observations": restamped[revision.run_id],
                 "data_revision": str(revision.data_revision),
             },

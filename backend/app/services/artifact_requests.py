@@ -267,8 +267,9 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         .with_for_update()
     ).scalar_one_or_none()
     now = database_now(db)
-    if row.cancel_requested_at is None:
-        row.cancel_requested_at = now
+    requested_at = row.cancel_requested_at
+    if requested_at is None:
+        requested_at = row.cancel_requested_at = now
     if row.state == "queued":
         row.state = "cancelled"
         row.finished_at = now
@@ -282,7 +283,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
         action=AuditAction.UPDATE,
         target_type=TargetType.ARTIFACT_REQUEST,
         target_id=str(row.id),
-        after={"state": row.state, "cancel_requested_at": row.cancel_requested_at.isoformat()},
+        after={"state": row.state, "cancel_requested_at": requested_at.isoformat()},
         workspace_id=context.workspace_id,
         idempotency_key=context.request.idempotency_key,
         strict=True,

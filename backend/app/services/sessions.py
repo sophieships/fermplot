@@ -32,6 +32,7 @@ from app.core.tokens import (
     decode_token,
     issue_refresh_token,
 )
+from app.db.results import affected_rows
 from app.models.domain import SessionRevocationReason, User, UserSession
 
 logger = logging.getLogger(__name__)
@@ -222,12 +223,12 @@ def revoke_all_sessions_for_user(
     A family revoked already keeps its first reason, even when that revocation commits
     while this one waits for the row.
     """
-    return db.execute(
+    return affected_rows(db.execute(
         update(UserSession)
         .where(UserSession.user_id == user_id, UserSession.revoked_at.is_(None))
         .values(revoked_at=statement_time(), revoked_reason=reason)
         .execution_options(synchronize_session="fetch")
-    ).rowcount
+    ))
 
 
 def live_session_user(db: Session, raw_token: str | None) -> UUID | None:
@@ -276,4 +277,4 @@ def purge_dead_sessions(db: Session) -> int:
                 _started_before(demo_session_lifetime() + access_ttl()),
             ),
         )
-    return db.execute(delete(UserSession).where(dead)).rowcount
+    return affected_rows(db.execute(delete(UserSession).where(dead)))
