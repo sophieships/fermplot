@@ -3,12 +3,9 @@
 import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { useReceiptCommand, type CommandRefusal } from '@/hooks/use-receipt-command';
 import type { ReportPublicationReceipt } from '@/lib/validation/reports.schema';
-import type { ReportExportReceipt } from '@/lib/validation/report-exports.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { reportKeys } from '../lib/query-keys';
 import { reportRefusal, reportRefusalCode } from '../lib/report-refusals';
-
-type Receipt = ReportPublicationReceipt | ReportExportReceipt;
 
 function refusal(failure: unknown): CommandRefusal | null {
   if (isUnsentRequest(failure))
@@ -16,7 +13,7 @@ function refusal(failure: unknown): CommandRefusal | null {
   const code = reportRefusalCode(failure) ?? '';
   if (
     !isAPIError(failure) ||
-    (failure.status >= 500 && !['export_unavailable', 'capability_unavailable'].includes(code))
+    (failure.status >= 500 && code !== 'capability_unavailable')
   )
     return null;
   return {
@@ -32,13 +29,13 @@ function refusal(failure: unknown): CommandRefusal | null {
 
 export function useReportCommand() {
   const { scopeKey } = useCurrentUser();
-  const { run, ...command } = useReceiptCommand<Receipt>({
+  const { run, ...command } = useReceiptCommand<ReportPublicationReceipt>({
     invalidate: [reportKeys.list(scopeKey)],
     refusal,
   });
   return {
     ...command,
-    run: <T extends Receipt>(identity: unknown, send: (key: string) => Promise<T>) =>
+    run: <T extends ReportPublicationReceipt>(identity: unknown, send: (key: string) => Promise<T>) =>
       run(JSON.stringify([scopeKey, identity]), send),
   };
 }

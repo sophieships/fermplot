@@ -4,8 +4,8 @@ import { refusalMessage as boardRefusal } from '@/features/boards/lib/board-disp
 import { APIError } from '@/lib/api/errors';
 import { reportRefusal } from '../lib/report-refusals';
 
-// Codes and statuses are the refusals asserted by test_report_publication_api.py
-// and test_report_exports_api.py, with source-unverified specified by the locked contract.
+// Codes and statuses are the refusals asserted by test_report_publication_api.py,
+// with source-unverified specified by the locked contract.
 describe('report refusals', () => {
   it.each([
     [409, 'publication_inputs_changed', 'Reload the board and review every item again'],
@@ -30,8 +30,6 @@ describe('report refusals', () => {
     [413, 'publication_too_large', '24 chart panels, 96,000 retained points or 16 MiB'],
     [412, 'precondition_failed', 'board changed since it was reviewed'],
     [428, 'precondition_required', 'required revision was not sent'],
-    [503, 'export_unavailable', 'no healthy compatible export worker'],
-    [403, 'export_human_session_required', 'technician session'],
     [404, 'not_found', 'unavailable in this workspace'],
   ])('%i %s explains the refusal', (status, code, words) => {
     expect(reportRefusal(new APIError(status, 'Refused', { detail: { code } }))).toContain(words);

@@ -13,7 +13,7 @@ import {
  * An edition is frozen: the manifest read here is the exact document the export renderer draws, so
  * every field is read from it and nothing is recovered from a current artifact.
  */
-export const PUBLICATION_ITEM_MAX = 24;
+const PUBLICATION_ITEM_MAX = 24;
 export const CHART_PANEL_MAX = 24;
 export const RETAINED_POINT_MAX = 96_000;
 export const PAYLOAD_BYTES_MAX = 16 * 1024 * 1024;

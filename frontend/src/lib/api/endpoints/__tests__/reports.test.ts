@@ -3,8 +3,6 @@ import { jsonResponse as json } from '@/__tests__/json-response';
 import { beforeEach, expect, it, vi } from 'vitest';
 import {
   reportDetail,
-  exportRead,
-  exportReceipt,
   publishReceipt,
 } from '@/features/reports/__tests__/report-test-fixtures';
 import {
@@ -15,7 +13,7 @@ import {
 } from '@/features/boards/__tests__/board-test-fixtures';
 import { publicationRequest } from '@/features/reports/lib/publication-review';
 import { UnsentRequestError, ValidationError } from '../../errors';
-import { reportExportsAPI, reportsAPI } from '../reports';
+import { reportsAPI } from '../reports';
 
 global.fetch = vi.fn();
 Object.defineProperty(window, 'location', {
@@ -24,7 +22,7 @@ Object.defineProperty(window, 'location', {
 });
 const WORKSPACE = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 beforeEach(() => vi.mocked(fetch).mockReset());
-it('validates the frozen detail and retains its exact HTTP ETag for exports', async () => {
+it('validates the frozen detail and retains its exact HTTP ETag', async () => {
   const detail = reportDetail();
   const etag = `"report_publication:${detail.publication.id}:1"`;
   vi.mocked(fetch).mockResolvedValue(json(detail, { headers: { ETag: etag } }));
@@ -56,34 +54,4 @@ it('sends board If-Match, the shared key and exact request body, and rejects una
     reportsAPI.publish(boardIds.board, invalid, 'ui-rejected', board.etag)
   ).rejects.toBeInstanceOf(UnsentRequestError);
   expect(fetch).toHaveBeenCalledTimes(1);
-});
-it('validates the export receipt and status, and carries workspace selection on content reads', async () => {
-  const detail = reportDetail();
-  const receipt = exportReceipt();
-  vi.mocked(fetch)
-    .mockResolvedValueOnce(json(receipt))
-    .mockResolvedValueOnce(json(exportRead('queued')))
-    .mockResolvedValueOnce(
-      new Response('%PDF-test', {
-        headers: {
-          'Content-Type': 'application/pdf',
-          'Content-Disposition': 'attachment; filename="edition.pdf"',
-        },
-      })
-    );
-  expect(
-    await reportExportsAPI.create(
-      detail.publication.id,
-      { format: 'pdf', renderer_profile: 'publication-v1' },
-      'ui-export',
-      `"report_publication:${detail.publication.id}:1"`
-    )
-  ).toEqual(receipt);
-  expect((await reportExportsAPI.get(receipt.result.id)).state).toBe('queued');
-  const content = await reportExportsAPI.content(receipt.result.id, { workspaceId: WORKSPACE });
-  expect(await content.blob.text()).toBe('%PDF-test');
-  expect(content.filename).toBe('edition.pdf');
-  expect(new Headers(vi.mocked(fetch).mock.calls[2][1]?.headers).get('X-Workspace-ID')).toBe(
-    WORKSPACE
-  );
 });

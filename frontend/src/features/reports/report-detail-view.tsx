@@ -10,9 +10,7 @@ import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
-import { useCurrentUser } from '@/providers/auth-provider';
 import { FrozenItem } from './components/frozen-item';
-import { ReportExport } from './components/report-export';
 import { SourceStatus } from './components/source-status';
 import { useReport } from './hooks/use-reports';
 
@@ -36,7 +34,6 @@ export function FrozenEdition({ manifest }: { manifest: PublicationManifest }) {
 
 export default function ReportDetailView({ publicationId }: { publicationId: string }) {
   const query = useReport(publicationId);
-  const { scopeKey } = useCurrentUser();
   if (query.isPending)
     return (
       <PageContainer>
@@ -82,11 +79,6 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
           </p>
           <SourceStatus status={publication.source_status} />
         </div>
-        <ReportExport
-          key={`${scopeKey}:${publicationId}`}
-          publicationId={publicationId}
-          etag={query.data.etag}
-        />
         {manifest.warnings.length ? (
           <ul aria-label="Edition warnings" className="list-disc pl-5">
             {manifest.warnings.map((warning, index) => (

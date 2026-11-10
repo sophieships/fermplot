@@ -9,17 +9,6 @@ import {
   type ReportPublishRequest,
   ReportPublishRequestSchema,
 } from '@/lib/validation/reports.schema';
-import {
-  ReportExportCreateSchema,
-  ReportExportPageSchema,
-  ReportExportReadSchema,
-  ReportExportReceiptSchema,
-  type ReportExportCreate,
-  type ReportExportPage,
-  type ReportExportRead,
-  type ReportExportReceipt,
-  type ReportExportState,
-} from '@/lib/validation/report-exports.schema';
 import { ValidationError } from '../errors';
 import { checked } from '../checked';
 import { apiClient } from '../client';
@@ -63,43 +52,4 @@ export const reportsAPI = {
         schema: ReportPublicationReceiptSchema,
       }
     ),
-};
-
-export const reportExportsAPI = {
-  create: async (
-    id: string,
-    body: ReportExportCreate,
-    key: string,
-    etag: string,
-    config: RequestConfig = {}
-  ) =>
-    apiClient.post<ReportExportReceipt>(
-      `/report-publications/${encodeURIComponent(id)}/exports`,
-      checked(ReportExportCreateSchema, body),
-      {
-        ...config,
-        headers: { 'Idempotency-Key': key, 'If-Match': etag },
-        schema: ReportExportReceiptSchema,
-      }
-    ),
-  list: (
-    publicationId: string,
-    params: { state?: readonly ReportExportState[]; limit?: number },
-    config: RequestConfig = {}
-  ) =>
-    apiClient.get<ReportExportPage>(
-      `/report-publications/${encodeURIComponent(publicationId)}/exports`,
-      { ...config, cache: 'no-store', params, schema: ReportExportPageSchema }
-    ),
-  get: (id: string, config: RequestConfig = {}) =>
-    apiClient.get<ReportExportRead>(`/report-exports/${encodeURIComponent(id)}`, {
-      ...config,
-      cache: 'no-store',
-      schema: ReportExportReadSchema,
-    }),
-  content: (id: string, config: RequestConfig = {}) =>
-    apiClient.getBlob(`/report-exports/${encodeURIComponent(id)}/content`, {
-      ...config,
-      cache: 'no-store',
-    }),
 };

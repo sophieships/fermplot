@@ -32,12 +32,6 @@ export const REPORT_REFUSALS: Record<string, string> = {
   precondition_failed:
     'This board changed since it was reviewed. Nothing was published. Reload the board and review it again.',
   invalid_publication_request: 'This review is not one the server accepts. Nothing was published.',
-  export_unavailable:
-    'Export is unavailable because no healthy compatible export worker is available. Try again later.',
-  export_human_session_required:
-    'Only a person using their own technician session can request an export. Service and delegated credentials cannot enqueue exports.',
-  export_not_ready:
-    'The export file is not ready. Wait for the export to succeed before downloading.',
   workspace_permission_denied: 'Your workspace role does not permit this command.',
 };
 export function reportRefusalCode(error: unknown): string | null {

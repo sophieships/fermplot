@@ -48,11 +48,6 @@ import {
   PreparedCellSchema,
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
-import {
-  OpenReportExportStateSchema,
-  ReportExportReadSchema,
-  TerminalReportExportStateSchema,
-} from '../report-exports.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import {
@@ -121,12 +116,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'study legacy target status',
     LegacyTargetStatusSchema,
     field('ClassifyLegacyExperiment', 'target_status'),
-  ],
-  ['report export state', fieldSchema(ReportExportReadSchema, 'state'), field('ReportExportRead', 'state')],
-  [
-    'report export state filter',
-    fieldSchema(ReportExportReadSchema, 'state'),
-    { path: '/api/report-publications/{publication_id}/exports', method: 'get', parameter: 'state' },
   ],
   [
     'publication source state',
@@ -319,12 +308,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenIngestionJobStatusSchema,
     TerminalIngestionJobStatusSchema,
     field('IngestionJobDetail', 'status'),
-  ],
-  [
-    'report export',
-    OpenReportExportStateSchema,
-    TerminalReportExportStateSchema,
-    field('ReportExportRead', 'state'),
   ],
   [
     'prepared refresh',
