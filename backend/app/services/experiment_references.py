@@ -48,11 +48,12 @@ def edit_reference(
                 "label": reference.label,
                 "position": reference.position,
             }
-            reference.removed_at = database_now(db)
+            removed_at = database_now(db)
+            reference.removed_at = removed_at
             reference.removed_change_id = change_id
             after["reference"] = {
                 **before["reference"],
-                "removed_at": reference.removed_at.isoformat(),
+                "removed_at": removed_at.isoformat(),
             }
     else:
         if run.experiment_id == experiment_id:

@@ -481,7 +481,7 @@ def _dependency_read(edge: ArtifactDependency) -> ArtifactDependencyRead:
 def _materialization_read(
     db: Session, workspace_id: UUID, artifact: Artifact, row: ArtifactMaterialization
 ) -> ArtifactMaterializationRead:
-    manifest = db.get(ArtifactInputManifest, row.input_manifest_id)
+    manifest = db.get_one(ArtifactInputManifest, row.input_manifest_id)
     edges = read_edges(db, row.input_manifest_id)
     return ArtifactMaterializationRead(
         id=row.id,

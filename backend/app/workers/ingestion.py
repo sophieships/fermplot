@@ -451,6 +451,12 @@ def processed_row_count(step_details: Mapping[str, object] | None) -> int | None
     )
 
 
+def _step(details: Mapping[str, object], name: str) -> dict:
+    """Return one pipeline step's recorded details, or an empty mapping when it has none."""
+    step = details.get(name)
+    return step if isinstance(step, dict) else {}
+
+
 def listener_dsn(bind: object) -> str | None:
     """Return the libpq DSN of a bind's database, or None for a non-PostgreSQL bind."""
     url = getattr(bind, "url", None)
@@ -1194,17 +1200,9 @@ class IngestionWorker:
             else None
         )
         details = dict(job.step_details or {})
-        parse = details.get("parse") if isinstance(details.get("parse"), dict) else {}
-        normalize = (
-            details.get("normalize")
-            if isinstance(details.get("normalize"), dict)
-            else {}
-        )
-        assay = (
-            details.get("assay_ingest")
-            if isinstance(details.get("assay_ingest"), dict)
-            else {}
-        )
+        parse = _step(details, "parse")
+        normalize = _step(details, "normalize")
+        assay = _step(details, "assay_ingest")
         existing_metadata = (
             dict(uploaded_file.upload_metadata or {}) if uploaded_file is not None else {}
         )
@@ -1252,11 +1250,7 @@ class IngestionWorker:
                     warnings.append(
                         f"Left {rows} rows in {len(uncurated)} columns uncurated: {sentence}"
                     )
-        replay = (
-            details.get("curation_replay")
-            if isinstance(details.get("curation_replay"), dict)
-            else {}
-        )
+        replay = _step(details, "curation_replay")
         orphaned_action_ids = replay.get("orphaned_action_ids")
         if isinstance(orphaned_action_ids, list) and orphaned_action_ids:
             warnings.append(

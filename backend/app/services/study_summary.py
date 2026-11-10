@@ -233,7 +233,7 @@ def _response_summary(study: PreparedStudy, response: PreparedResponse, options:
             continue
         entry = (run, cell, cell.scalar.value)
         entries.append(entry)
-        blocks[run.unit.block_label].append(entry)
+        blocks[label].append(entry)
     return ResponseSummary(
         response=response,
         output_unit=entries[0][1].evidence.output_unit if entries else None,
