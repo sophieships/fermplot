@@ -76,8 +76,9 @@ the worker's PID and start ticks, absolute SQL (300 s) and wall
 registered scientific backend PID, start time and application name. At most three attempts;
 only `supervisor_lost`, `lease_expired`, `busy_contention` and `catalogue_changed` retry.
 Execution occupancy is the number of unreleased attempts (at most two per workspace, one
-per job thread); an attempt is released only once its job body has returned or its worker
-is gone. Clearing the backend registration is not exit evidence.
+per job thread); an attempt is released only once its job body has returned, or once its
+lease or deadline has lapsed and no job thread of the releasing worker is running it.
+Clearing the backend registration is not exit evidence.
 
 ## Contained execution
 
@@ -86,12 +87,16 @@ row, recording the worker's own identity, and calls the job body in the worker p
 watch thread heartbeats on its own connection and sets the body's stop event when the
 lease, a cancellation or a stopping worker refuses work; the body's guard refuses at its
 next checkpoint and the body returns its outcome. A body still running at its wall
-deadline plus 5 s ends the worker process with exit code 70. When the body returns, the
-thread cancels then terminates the registered backend by PID, start time and application
-name and finalises the attempt with its exit confirmed. The worker's reaper thread acts on
-attempts from any host or namespace once they are lapsed, cancelled or finished, except
-those its own job threads are running: a lapsed lease means the owner stopped renewing,
-and the publication fence refuses any owner whose lease or deadline has lapsed.
+deadline plus 5 s ends the worker process with exit code 70; that timer is separate from
+the heartbeat, so a heartbeat blocked on its connection does not delay it. When the body
+returns, the thread cancels then terminates the registered backend by PID, start time and
+application name and finalises the attempt with its exit confirmed. The worker's reaper thread
+finalises an attempt from any host or namespace once its lease or deadline has lapsed,
+except those its own job threads are running. Until then a cancelled or finished attempt
+is left to the worker that claimed it, and a child PID recorded by another runtime is
+never probed. A lapsed lease means the owner stopped renewing, and the publication fence
+refuses any owner whose lease or deadline has lapsed, so a body that outlives its lapsed
+lease in another worker publishes nothing.
 
 Publication runs in the job body: retained file exclusion → live authority, capacity, budget
 and reservation (retained-execution service) → Experiment (share) → sources, uploads and
@@ -608,8 +613,9 @@ One predicate in the same module decides whether an attempt holds a slot. A resp
 attempt holds one of its workspace's execution slots from its claim until its release. A
 preview or materialization attempt holds its preparation slot through its admission, and
 past the admission's expiry only while it recorded a backend. The admission expires at
-the attempt's wall deadline, and a body still running 5 s later ends its worker, so past
-expiry only a registered backend can still be working. Expiry deletes an unoccupied
+the attempt's wall deadline and an unfinished admission is counted for 5 s more, because
+a body still running then ends its worker; after those 5 s only a registered backend can
+still be working. Expiry deletes an unoccupied
 preview row a minute after the admission expires. Admission counts and preparation expiry
 use this predicate. The reaper recovers every claimed attempt not yet released, the
 condition the predicate is built on, so every attempt admission counts as held is one the
