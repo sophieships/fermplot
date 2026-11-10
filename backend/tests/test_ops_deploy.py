@@ -18,7 +18,7 @@ state="$STUB_STATE"
 shift
 while [ "$#" -gt 0 ]; do
     case "$1" in
-        --env-file|-f|--profile) shift 2 ;;
+        --env-file|-f) shift 2 ;;
         *) break ;;
     esac
 done
@@ -128,8 +128,8 @@ def test_pending_revision_drains_writers_then_migrates_once_before_restart(host:
         "pull",
         "run alembic heads",
         "run alembic current",
-        "stop backend worker response-runtime export-worker",
-        "ps --status running --services backend worker response-runtime export-worker",
+        "stop backend worker response-runtime",
+        "ps --status running --services backend worker response-runtime",
         UPGRADE,
         "run alembic current",
         "up -d",

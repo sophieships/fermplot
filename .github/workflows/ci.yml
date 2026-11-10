@@ -327,7 +327,7 @@ jobs:
         run: >-
           uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
-          tests -m "integration and not scale and not containment and not export_containment and not conformance_sweep"
+          tests -m "integration and not scale and not containment and not conformance_sweep"
 
       - name: Require complete scientific profile
         if: ${{ !cancelled() }}
@@ -420,27 +420,6 @@ jobs:
           TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
           TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
 
-  export-containment:
-    name: Report export containment (Linux)
-    needs: detect-changes
-    if: github.event_name != 'pull_request' && needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.backend == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
-    timeout-minutes: 30
-    services:
-      postgres: *ci-postgres
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Toolchain
-        uses: ./.github/actions/toolchain
-
-      - name: Run the containment suite in the export container
-        run: make ci-export-containment
-        env:
-          TEST_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-          TEST_MIGRATION_DATABASE_URL: postgresql+psycopg://fermplot:fermplot_ci_9f8a2b3c7d@localhost:${{ job.services.postgres.ports['5432'] }}/fermplot_test
-
   metrics-ratchet:
     name: Metrics ratchet
     needs: detect-changes
@@ -483,7 +462,6 @@ jobs:
       - backend
       - frontend
       - response-containment
-      - export-containment
       - metrics-ratchet
     # Cancellation of a ready run must fail the gate; a skipped check permits merging.
     if: always() && needs.detect-changes.outputs.active != 'false'

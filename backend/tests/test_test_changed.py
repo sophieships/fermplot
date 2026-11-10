@@ -219,7 +219,6 @@ def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(
         "frontend/bun.lock",
         "docker-compose.base.yml",
         "backend/app/workers/response_supervisor.py",
-        "frontend/src/export/render-entry.ts",
         "backend/app/services/scientific_methods.py",
         "brand-new-toolchain.toml",
     ],
@@ -452,17 +451,6 @@ def real_graphs():
     return test_changed.backend_graph(), test_changed.frontend_graph()
 
 
-def test_every_file_the_export_bundle_imports_selects_the_export_lanes(real_graphs):
-    graph = real_graphs[1]
-    entries = ["frontend/src/export/render-entry.ts", "frontend/src/export/publication-html.ts"]
-    bundled = set().union(*(test_changed.closure(graph, entry) for entry in entries)) & graph.keys()
-
-    assert len(bundled) > len(entries)
-    for path in sorted(bundled):
-        lanes, _ = test_changed.classify_paths([path])
-        assert "ci-export-containment" in lanes.make_targets().split(), path
-
-
 @pytest.mark.parametrize("component, guard", [
     ("metric-panel", "metric-panel-option"),
     ("run-time-series-chart", "run-time-series-option"),
@@ -480,21 +468,3 @@ def test_focused_chart_change_executes_its_side_effect_importer(monkeypatch, rea
     assert f"src/components/charts/__tests__/{guard}.test.tsx" in options["env"]["FRONTEND_TEST_PATHS"].split()
 
 
-@pytest.mark.parametrize("path, guard", [
-    ("frontend/src/components/charts/metric-panel.tsx", "src/components/charts/__tests__/metric-panel.test.tsx"),
-])
-def test_shared_export_inputs_gate_selected_consumers_before_full_main_validation(
-    monkeypatch, real_graphs, path, guard
-):
-    monkeypatch.setattr(test_changed, "frontend_graph", lambda: real_graphs[1])
-    commands = []
-    monkeypatch.setattr(
-        test_changed, "run", lambda command, **kwargs: commands.append((command, kwargs)) or 0
-    )
-
-    assert test_changed.gate([path], False) == 0
-    command, options = commands[0]
-    assert {"ci-frontend-static", "test-frontend", "test-integration"} <= set(command)
-    assert guard in options["env"]["FRONTEND_TEST_PATHS"].split()
-    lanes, _ = test_changed.classify_paths([path])
-    assert {"ci-export-containment", "ci-frontend"} <= set(lanes.make_targets().split())

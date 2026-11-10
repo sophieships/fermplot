@@ -56,9 +56,6 @@ LANES: dict[str, Lane] = {
         Lane("test-frontend", deps=("frontend-env",), cpu=2, expected=10),
         Lane("ci-response-containment", deps=("backend-env",),
              after=("ci-integration", "test-integration"), cpu=2, expected=240),
-        Lane("ci-export-containment", deps=("backend-env",),
-             after=("ci-response-containment", "ci-integration", "test-integration"),
-             cpu=2, expected=300),
         Lane("ci-docs", deps=("backend-env",), cpu=2, expected=20),
         Lane("ci-frontend-static", deps=("frontend-env",), cpu=2, expected=12),
         Lane("ci-frontend-test", deps=("frontend-env",), cpu=4, expected=28),
@@ -87,7 +84,7 @@ GATES: dict[str, tuple[str, ...]] = {
         for name, lane in LANES.items()
         if not lane.env
         and name not in PATH_SCOPED | {
-            "ci-integration", "ci-security", "ci-response-containment", "ci-export-containment",
+            "ci-integration", "ci-security", "ci-response-containment",
         }
     ),
 }
