@@ -28,7 +28,9 @@ This list adds the words the architecture itself needs and the ADRs use.
   principal becomes a member of a workspace with one **role**: viewer, technician,
   scientist or admin.
 - **Platform.** The part of the system no workspace owns: metrics, units, roles, settings
-  and user accounts. Platform data is global.
+  and user accounts. Platform data is global to the deployment.
+- **Deployment.** One running copy of fermPlot with its own database. A deployment serves
+  one organisation, and its workspaces are that organisation's teams.
 - **Layers.** An observation is stored three times: a **raw** row (what the file said), a
   **normalized** row (the resolved metric and unit, and why) and a **curated** row (what
   the scientist reads). The curated rows live in the `measurements` table.
@@ -39,7 +41,8 @@ This list adds the words the architecture itself needs and the ADRs use.
 - **Operation.** The name of a kind of command, such as `run.archive`.
 - **Handler.** The function that performs one command's domain work.
 - **Runner.** The function that wraps every handler with the same checks and the same
-  commit. There is one runner for workspace writes and one for platform writes.
+  commit. There is one runner for workspace writes, one for platform writes and one for
+  credential writes such as sign-in and password reset.
 - **Capability.** A deployment-wide switch that turns a group of operations off. An
   **ungated** operation is one no capability can turn off.
 - **Transaction fence.** The point where a background worker or the bulk loader commits
@@ -99,7 +102,12 @@ How the model is specified, so that a reader can check the code against it:
 - **Platform data is read by id and never copied in.** A run names a metric by id. The
   metric's definition stays global and versioned.
 
+The rooms are teams of one organisation. The protections above are not extended against
+tenants who distrust each other: a hosted service runs one database per customer, and the
+owner columns stay, so a shared database remains possible.
+
 The full specification is `docs/contracts/workspace-ownership.md`.
+Decision: ADR-0011.
 
 ## Reads: the revision
 
@@ -192,10 +200,11 @@ Why each step is there:
 - **The receipt lookup** is the replay described above.
 - **The handler** locks the row it changes with `SELECT ... FOR UPDATE`, so two different
   principals editing the same run also run one after the other. It stages the audit row.
-- **The commit** belongs to the runner. A handler never commits. Outside the two runners,
-  only background workers and the bulk loader commit, each at its transaction fence. A
-  `db.commit()` anywhere else in the application is a defect, because it would be a write
-  that skipped the steps above.
+- **The commit** belongs to the runner. A handler never commits. Every commit outside the
+  runners is a line in `backend/session-commit-allowlist.txt`: the transaction fences of
+  the background workers and the bulk loader, maintenance commands, and request-path
+  commits that have not moved onto a runner. `make lint-session-commits` fails any other
+  commit, and the list only shrinks.
 
 The exact steps, file by file, for one example write are in `docs/agents/write-path.md`.
 Decision: ADR-0002.
@@ -206,6 +215,9 @@ Metrics, units, roles, settings and user accounts belong to no workspace, so the
 workspace runner cannot serve them: it has no workspace to lock or to own the receipt. A
 second, smaller runner does the same work without a receipt. It checks live platform admin
 authority, runs the handler, which stages the change and one audit row, and commits.
+
+Credential writes, such as sign-in and password reset, run on a third runner with the
+same bounded transaction and no authority check, receipt or idempotency key.
 
 Decision: ADR-0003.
 
@@ -223,31 +235,37 @@ is present. Otherwise it says why not: `nan`, `pos_inf`, `neg_inf`, `blank` or
 `invalid_lexical`. A CHECK constraint makes `finite` true exactly when the value column
 holds a number that is not NaN.
 
-Decision: ADR-0004.
+Under the decision in #1990 the retained file becomes the raw layer and PostgreSQL holds
+one row per channel per generation, with times and values as arrays.
+
+Decision: ADR-0004, superseded by the decision in #1990.
 
 ## Change is replacement plus a ledger
 
-Current state lives in ordinary tables. A changed observation is never edited in place.
-Reprocessing a source writes a new generation of raw, normalized and curated rows, and
-readers select the generation that is not superseded.
+Current state lives in ordinary tables. Reprocessing a source writes a new generation of
+raw, normalized and curated rows. In the same transaction the source's rows from every
+older generation are deleted and those ingestion jobs are marked `superseded`, so a source
+holds one generation and readers need no filter to find it. A time-series reprocess
+replays the source's curation actions onto the new rows.
 
 ```mermaid
 flowchart LR
-  src[source] --> g1[generation 1: superseded]
-  src --> g2[generation 2: current]
+  src[source] --> g1[generation 1: rows deleted, job superseded]
+  src --> g2[generation 2: current rows]
   g2 --> reader[readers]
-  g1 -. kept, never read by the product .-> ledger[audit ledger]
+  g1 -. job status change .-> ledger[audit ledger]
 ```
 
-A scientist's curation changes the quality mark and metadata of a curated row through its
-own command, never the value.
+Three writers change rows in place: curation (quality, metadata or the curated value,
+reversibly, never a raw or normalized row), a new run origin (elapsed time on every
+layer) and unit-evidence restamping (normalized rows).
 
 Every command that changes data appends one row to the audit ledger with the changed
 fields before and after. The ledger is **append-only by privilege**: the application
 role cannot update or delete its rows. The ledger is evidence. No product read joins it.
 
-Facts that change without a new generation, such as unit evidence, go in their own table
-keyed by (ingestion job, acquisition, metric), not in a JSON column on the rows.
+Facts that change without a new generation are held once per channel, not copied into
+each row's JSON. Unit evidence is still in each normalized row's JSON (#1990).
 
 Decisions: ADR-0005 and ADR-0009.
 
@@ -325,12 +343,18 @@ preparation slot is released in the release transaction, after the attempt row
 `make stuck-states` lists, in one read-only transaction, the rows of each machine in
 `db/stuck_states.py` that are past their deadline or whose owner is absent.
 
+The scheme is not extended to other state columns. A machine that exists only to guard
+job, attempt or containment machinery goes when that machinery goes.
+
 Decisions: ADR-0010 and `docs/ops/stuck-states.md`.
 
 ## Loaders are writers
 
-A bulk load of synthetic or historical data goes through the same handlers as a user's
-click, one whole channel at a time. A loader with its own row-building code would bypass
+A bulk load of synthetic or historical data writes each generation through the ingestion
+pipeline, one whole channel at a time, and moves its run to `completed` through the same
+publication step as an upload, with the same audit row. Samples and assay results go
+through the product's sample writers; the loader does not do this yet (#1984). A loader
+with its own row-building code would bypass
 every guard, and rows whose run, source or acquisition disagree come from exactly that. An
 assay result belongs to an assay acquisition, never to a time-series acquisition. The
 database enforces this.
@@ -340,8 +364,9 @@ Decision: ADR-0007.
 ## Frontend reads are client-side queries with one key factory
 
 The browser fetches through one HTTP client that attaches the workspace header and the
-session. Every read is a TanStack Query whose cache key comes from one factory function
-per resource, and whose response is validated by a schema. The revision is a key segment.
+session. Every read is a TanStack Query whose response is validated by a schema. A cache
+key that carries the run's `data_revision` comes from one factory function per resource,
+so the revision is a key segment built in one place.
 Every write goes through one hook that mints the idempotency key, keeps it while the
 outcome is unknown, and invalidates the keys the command names. Server Components render
 the page shell and hold no workspace identity; the data path is client-side.
