@@ -549,8 +549,10 @@ def test_history_cannot_reference_another_experiment_receipt(planning):
         "UPDATE workspaces SET status = 'archived' WHERE id = :workspace",
         "UPDATE users SET is_active = false WHERE id = :actor",
         "UPDATE workspace_memberships SET is_active = false WHERE id = :membership",
-        "UPDATE user_sessions SET revoked_at = clock_timestamp(), revoked_reason = 'logout' "
-        "WHERE id = :session",
+        (
+            "UPDATE user_sessions SET revoked_at = clock_timestamp(), revoked_reason = 'logout' "
+            "WHERE id = :session"
+        ),
     ],
 )
 def test_live_authority_locks_prevent_revocation_during_publication(planning, revocation):

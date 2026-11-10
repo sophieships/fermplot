@@ -52,7 +52,7 @@ def test_parent_loss_before_go_leaves_no_orphan_and_the_watchdog_requeues(contai
     attempt = _wait(lambda: _attempt(engine, experiment_id))
     assert attempt.child_pid is None
     def children():
-        return subprocess.run(["pgrep", "-f", " -m tests.containment_child$"], capture_output=True, text=True).stdout.strip()
+        return subprocess.run(["pgrep", "-f", " -m tests.containment_child$"], capture_output=True, check=False, text=True).stdout.strip()
     child_pid = int(_wait(children))
     handle = ChildHandle.open(child_pid)
     assert handle is not None

@@ -81,12 +81,12 @@ def _channel_row(
     stamps = [point.ts_utc for point in curated]
     flags = {
         str(row): normalized.validation_flags
-        for row, (_, normalized) in zip(rows, points)
+        for row, (_, normalized) in zip(rows, points, strict=True)
         if normalized.validation_flags
     }
     finite = [
         (time, row, value)
-        for time, row, value, condition in zip(times, rows, values, conditions)
+        for time, row, value, condition in zip(times, rows, values, conditions, strict=True)
         if condition == _FINITE and value is not None and not math.isnan(value)
     ]
     finite_values = [value for _, _, value in finite]

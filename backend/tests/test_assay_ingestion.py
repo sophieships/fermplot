@@ -7,6 +7,7 @@ from collections import defaultdict
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import MagicMock
 from uuid import uuid4
 
@@ -31,7 +32,7 @@ from tests.unit_resolution_support import (
 
 
 class _RecordingAssayPipeline:
-    calls: list = []
+    calls: ClassVar[list] = []
 
     def __init__(self, db, **kwargs):
         self.db = db

@@ -198,8 +198,10 @@ def test_the_worker_writes_the_guard_admits_still_succeed(migrated_engine):
     live = _insert_attempt(migrated_engine, request_id, 1)
     with migrated_engine.begin() as connection:
         for assignment in (
-            "heartbeat_at = clock_timestamp(), "
-            "lease_expires_at = clock_timestamp() + interval '10 minutes'",
+            (
+                "heartbeat_at = clock_timestamp(), "
+                "lease_expires_at = clock_timestamp() + interval '10 minutes'"
+            ),
             "child_pid = 4244, child_start_ticks = 8",
             "backend_pid = 4245, backend_start = now(), backend_application_name = 'science'",
             "cancel_requested_at = now()",

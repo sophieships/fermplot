@@ -68,11 +68,7 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
         if "artifact_id" in (case.path_parameters or {}) and case.method.upper() == "POST":
             case.headers["If-Match"] = study.etag(case.path_parameters["artifact_id"])
 
-    for absent, invalid_body in ((False, False), (True, False), (False, True)):
-        if absent and not operation.path_parameters:
-            continue
-        if invalid_body and not any(body.is_negatable for body in operation.body):
-            continue
+    def exercise_pass(absent, invalid_body):
         @settings
         @given(case=cases(operation, identifiers, missing=absent, invalid_body=invalid_body, headers=headers))
         def exercise(case):
@@ -81,6 +77,13 @@ def test_artifacts(operation, artifact_study, authed_client, ids):
             check_case(case, client, invalid_body=invalid_body, prepare=None if absent else prepare, known=known)
 
         exercise()
+
+    for absent, invalid_body in ((False, False), (True, False), (False, True)):
+        if absent and not operation.path_parameters:
+            continue
+        if invalid_body and not any(body.is_negatable for body in operation.body):
+            continue
+        exercise_pass(absent, invalid_body)
 
 
 @pytest.mark.parametrize("path,parameter", [

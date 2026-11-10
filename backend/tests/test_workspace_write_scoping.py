@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from datetime import datetime, timezone
+from typing import ClassVar
 from uuid import UUID, uuid4
 
 import pytest
@@ -65,7 +66,7 @@ def _disable_rate_limits():
 class _RetryPipeline:
     """Record worker snapshots while simulating one transient failure."""
 
-    calls: list[dict] = []
+    calls: ClassVar[list[dict]] = []
     fail = True
 
     def __init__(self, db: Session, **kwargs):

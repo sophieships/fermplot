@@ -170,8 +170,10 @@ def build_plan(entries: list[dict], runs: list[dict], responses: dict) -> list[d
         (
             "Sensor and range challenge fixtures",
             QA_NAMES,
-            "Inspect temperature warmup, invalid glucose, range excursions "
-            "and dropout in synthetic data.",
+            (
+                "Inspect temperature warmup, invalid glucose, range excursions "
+                "and dropout in synthetic data."
+            ),
         ),
         (
             "Three-run process comparison",

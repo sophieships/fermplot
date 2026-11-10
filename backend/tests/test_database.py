@@ -38,7 +38,7 @@ def load_database_module(monkeypatch: pytest.MonkeyPatch, **env_vars: str):
             sys.modules[MODULE_NAME] = original_module
         if original_package is not None:
             if original_module is not None:
-                setattr(original_package, "database", original_module)
+                original_package.database = original_module
             elif hasattr(original_package, "database"):
                 delattr(original_package, "database")
 

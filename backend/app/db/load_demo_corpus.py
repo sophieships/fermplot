@@ -77,11 +77,15 @@ class CorpusInventory:
             f"corpus:        {self.corpus_name} ({self.generator_revision})",
             f"fingerprint:   {self.corpus_fingerprint}",
             f"workspace:     {self.workspace_slug} ({self.workspace_id})",
-            f"runs:          {self.entry_count:,} in the manifest, "
-            f"{self.selected_count:,} selected",
+            (
+                f"runs:          {self.entry_count:,} in the manifest, "
+                f"{self.selected_count:,} selected"
+            ),
             f"measurements:  {measurements}",
-            f"ledger:        {self.already_completed:,} already loaded, "
-            f"{self.previously_failed:,} failed, {self.never_attempted:,} not started",
+            (
+                f"ledger:        {self.already_completed:,} already loaded, "
+                f"{self.previously_failed:,} failed, {self.never_attempted:,} not started"
+            ),
         ]
 
 

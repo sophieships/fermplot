@@ -7,6 +7,7 @@ wider than the tuned centre so a reviewer can see which way a regression moved.
 
 from __future__ import annotations
 
+from itertools import pairwise
 import statistics
 
 import pytest
@@ -65,7 +66,7 @@ def test_dense_trajectory_covers_the_whole_run(baseline: CleanSimulation) -> Non
     assert baseline.rows[-1]["Time (h)"] == pytest.approx(48.0)
     assert len(baseline.rows) >= int(round(48.0 / (0.05 / 4))) + 1
     assert (
-        max(b["Time (h)"] - a["Time (h)"] for a, b in zip(baseline.rows, baseline.rows[1:]))
+        max(b["Time (h)"] - a["Time (h)"] for a, b in pairwise(baseline.rows))
         <= 0.05 / 4 + 1e-9
     )
 
@@ -159,7 +160,7 @@ def test_crabtree_overflow_starts_while_glucose_is_still_high(baseline: CleanSim
     rows = baseline.rows
     onset = next(r for r in rows if r["Ethanol (g/L)"] >= 1.0)
     assert onset["Glucose (g/L)"] > 0.5 * rows[0]["Glucose (g/L)"]
-    for previous, current in zip(rows, rows[1:]):
+    for previous, current in pairwise(rows):
         if current["Sampled Carbon (mol)"] != previous["Sampled Carbon (mol)"]:
             continue
         columns = ["Glycerol (g/L)"]
@@ -208,7 +209,7 @@ def test_glucose_is_not_linear_in_time(baseline: CleanSimulation) -> None:
     times = [r["Time (h)"] for r in rows]
     glucose = [r["Glucose (g/L)"] for r in rows]
     slope = (glucose[-1] - glucose[0]) / (times[-1] - times[0])
-    worst = max(abs(g - (glucose[0] + slope * t)) for t, g in zip(times, glucose))
+    worst = max(abs(g - (glucose[0] + slope * t)) for t, g in zip(times, glucose, strict=True))
     assert worst > 0.15 * glucose[0]
 
 
@@ -223,7 +224,7 @@ def test_dissolved_oxygen_moves_and_the_cascade_steps(baseline: CleanSimulation)
     # Base is dosed as a rising staircase and never runs backwards.
     base = [r["Base Weight (kg)"] for r in rows]
     assert base[-1] > 0.005
-    assert all(b >= a - 1e-12 for a, b in zip(base, base[1:]))
+    assert all(b >= a - 1e-12 for a, b in pairwise(base))
 
 
 @pytest.mark.parametrize("clone", sorted(CLONES))

@@ -573,8 +573,10 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
         reducer=lambda spec, event: _SampleMean(),
         parameter_schema=EmptyParameters,
         fixture_nodes=(
-            "tests/test_scientific_methods.py::"
-            "test_gf07_sample_mean_is_the_observation_mean_not_time_weighted",
+            (
+                "tests/test_scientific_methods.py::"
+                "test_gf07_sample_mean_is_the_observation_mean_not_time_weighted"
+            ),
         ),
     ),
     "last:v1": MethodDefinition(
