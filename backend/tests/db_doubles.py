@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, ClassVar
 from uuid import UUID, uuid4
 
 from sqlalchemy import Update
@@ -119,9 +119,9 @@ class _NoopTransaction:
 class FakePipeline:
     """Ingestion pipeline double that records reprocess calls and completes the job."""
 
-    calls = []
+    calls: ClassVar[list] = []
     should_fail = False
-    replay_summary = {"replayed_action_ids": [], "orphaned_action_ids": []}
+    replay_summary: ClassVar[dict] = {"replayed_action_ids": [], "orphaned_action_ids": []}
 
     @classmethod
     def reset(cls):

@@ -24,7 +24,7 @@ def _check(tmp_path: Path, text: str) -> subprocess.CompletedProcess[str]:
     (tmp_path / "contract.md").write_text(text)
     subprocess.run(["git", "-C", str(tmp_path), "add", "."], check=True)
     return subprocess.run(
-        [str(tmp_path / "scripts" / SCRIPT.name)], cwd=tmp_path, capture_output=True, text=True
+        [str(tmp_path / "scripts" / SCRIPT.name)], cwd=tmp_path, capture_output=True, check=False, text=True
     )
 
 

@@ -2,6 +2,7 @@
 
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from typing import ClassVar
 from unittest.mock import MagicMock
 from uuid import UUID, uuid4
 
@@ -62,7 +63,7 @@ def _action(**overrides):
 class FakeCorrectionService:
     """Fake correction service that records calls from API endpoints."""
 
-    instances = []
+    instances: ClassVar[list] = []
 
     def __init__(self, db, workspace_id=None):
         self.db = db

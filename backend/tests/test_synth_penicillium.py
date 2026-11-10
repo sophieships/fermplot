@@ -8,6 +8,8 @@ anomaly profiles. Bands come from `handoffs/f1-penicillium.md` in the run's stat
 
 from __future__ import annotations
 
+from itertools import pairwise
+
 import numpy as np
 import pytest
 
@@ -57,7 +59,7 @@ def test_trajectory_is_dense_over_the_whole_run(baseline: CleanSimulation) -> No
     assert times[0] == 0.0
     assert times[-1] == pytest.approx(PROGRAM["duration_h"])
     assert len(times) >= int(round(PROGRAM["duration_h"] / (PROGRAM["dt_h"] / 4))) + 1
-    assert max(b - a for a, b in zip(times, times[1:])) <= PROGRAM["dt_h"] / 4 + 1e-9
+    assert max(b - a for a, b in pairwise(times)) <= PROGRAM["dt_h"] / 4 + 1e-9
 
 
 def test_planned_conditions_cover_defaults_and_are_echoed(baseline: CleanSimulation) -> None:
@@ -177,7 +179,7 @@ def test_viscosity_rises_with_biomass_and_suppresses_kla(baseline: CleanSimulati
 def test_base_weight_and_feed_are_monotonic(baseline: CleanSimulation) -> None:
     for column in ("Base Weight (kg)", "Feed Delivered (kg)", "Glucose Delivered (kg)"):
         values = [row[column] for row in baseline.rows]
-        assert all(b >= a - 1e-9 for a, b in zip(values, values[1:])), column
+        assert all(b >= a - 1e-9 for a, b in pairwise(values)), column
     assert baseline.rows[-1]["Base Weight (kg)"] > 0.0
 
 
@@ -314,7 +316,7 @@ def test_program_820_variant_stays_in_band() -> None:
 
 def test_phases_and_events_cover_the_run(baseline: CleanSimulation) -> None:
     assert [phase.phase_type for phase in baseline.phases] == ["batch", "feed", "production"]
-    for earlier, later in zip(baseline.phases, baseline.phases[1:]):
+    for earlier, later in pairwise(baseline.phases):
         assert earlier.end_time_hours == later.start_time_hours
         assert later.end_time_hours > later.start_time_hours
     types = {event.event_type for event in baseline.events}

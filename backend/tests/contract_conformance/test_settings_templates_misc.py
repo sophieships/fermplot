@@ -78,7 +78,7 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
         passes.append((True, False))
     if any(body.is_negatable for body in operation.body):
         passes.append((False, True))
-    for missing, invalid_body in passes:
+    def exercise_pass(missing, invalid_body):
         @settings
         @given(case=cases(operation, identifiers, missing=missing,
                           invalid_body=invalid_body, headers=headers))
@@ -87,6 +87,9 @@ def test_settings_templates_misc(operation, series_study, authed_client, ids):
             check_case(case, client, invalid_body=invalid_body, known=known)
 
         exercise()
+
+    for missing, invalid_body in passes:
+        exercise_pass(missing, invalid_body)
 
 
 @pytest.mark.xfail(strict=True, reason="#1555: invalid workspace selector response schema")

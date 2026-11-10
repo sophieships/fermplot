@@ -57,9 +57,11 @@ def test_acceptance_profile_rejects_missing_and_unexpected_cases():
     )
 
     assert errors == [
-        "missing checked-in cases: "
-        "tests/test_example.py::test_required[first], "
-        "tests/test_example.py::test_required[second]",
+        (
+            "missing checked-in cases: "
+            "tests/test_example.py::test_required[first], "
+            "tests/test_example.py::test_required[second]"
+        ),
         "unexpected marked cases: tests/test_example.py::test_untracked",
     ]
 

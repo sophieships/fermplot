@@ -204,7 +204,7 @@ def reject_postgres_from_non_integration_tests(request, monkeypatch):
 @pytest.fixture(autouse=True)
 def disposable_integration_state(request):
     """Recreate schema and upload state before every integration case."""
-    global _INTEGRATION_RAN
+    global _INTEGRATION_RAN  # noqa: PLW0603 - read once by pytest_sessionfinish
     if request.node.get_closest_marker("integration") is None:
         yield
         return

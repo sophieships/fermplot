@@ -928,11 +928,9 @@ def test_normalize_json_payload_drops_preview_for_massive_payload():
 
 
 def test_normalize_json_payload_uses_default_str():
-    from datetime import datetime as dt
-
-    payload = {"ts": dt(2025, 1, 1)}
+    payload = {"ts": datetime(2025, 1, 1, tzinfo=timezone.utc)}
     result = _normalize_json_payload(payload)
-    assert result["ts"] == "2025-01-01 00:00:00"
+    assert result["ts"] == "2025-01-01 00:00:00+00:00"
 
 
 class _FakePrincipal:

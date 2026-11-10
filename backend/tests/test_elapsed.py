@@ -24,7 +24,7 @@ ORIGIN = datetime(2024, 1, 1, tzinfo=UTC)
 ONE_MICROSECOND_IN_HOURS = 1 / 3_600_000_000
 
 _origins = st.datetimes(
-    min_value=datetime(2000, 1, 1), max_value=datetime(2090, 1, 1), timezones=st.just(UTC)
+    min_value=datetime(2000, 1, 1), max_value=datetime(2090, 1, 1), timezones=st.just(UTC)  # noqa: DTZ001 - hypothesis takes naive bounds and applies timezones to the drawn values
 )
 _hours = st.floats(min_value=-20_000, max_value=20_000, allow_nan=False, allow_infinity=False)
 _offsets = st.integers(min_value=-(10**12), max_value=10**12)

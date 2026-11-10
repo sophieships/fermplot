@@ -310,7 +310,7 @@ def _seed_event_run(
                         event_ts_utc=None if hours is None else origin + timedelta(hours=hours),
                         time_source="manual",
                     )
-                    for event_id, (event_type, hours) in zip(event_ids, events)
+                    for event_id, (event_type, hours) in zip(event_ids, events, strict=True)
                 ]
                 + [
                     _measurement(run, metric_id, hours, 0.5, origin + timedelta(hours=hours))

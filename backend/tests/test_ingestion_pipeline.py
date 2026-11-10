@@ -269,14 +269,18 @@ class TestStepParse:
             (
                 "fermplot_csv_v9",
                 "strict_iso8601_v1",
-                "Stored source interpretation requires unavailable parser profile "
-                "'fermplot_csv_v9'/'strict_iso8601_v1'",
+                (
+                    "Stored source interpretation requires unavailable parser profile "
+                    "'fermplot_csv_v9'/'strict_iso8601_v1'"
+                ),
             ),
             (
                 "fermplot_csv_v2",
                 "strict_iso8601_v9",
-                "Stored source interpretation requires unavailable parser profile "
-                "'fermplot_csv_v2'/'strict_iso8601_v9'",
+                (
+                    "Stored source interpretation requires unavailable parser profile "
+                    "'fermplot_csv_v2'/'strict_iso8601_v9'"
+                ),
             ),
         ],
     )

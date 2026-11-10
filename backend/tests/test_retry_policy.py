@@ -130,16 +130,17 @@ def _declared_codes() -> dict[str, set[str]]:
                 if index is not None and len(node.args) > index:
                     record(resolve(node.args[index]), path)
             elif isinstance(node, ast.Dict):
-                for key, value in zip(node.keys, node.values):
+                for key, value in zip(node.keys, node.values, strict=True):
                     if isinstance(key, ast.Constant) and key.value in _CODE_FIELDS:
                         record(resolve(value), path)
             elif isinstance(node, ast.FunctionDef):
                 arguments = node.args
-                offset = len(arguments.args) - len(arguments.defaults)
-                defaulted = list(zip(arguments.args[offset:], arguments.defaults))
+                positional = arguments.posonlyargs + arguments.args
+                offset = len(positional) - len(arguments.defaults)
+                defaulted = list(zip(positional[offset:], arguments.defaults, strict=True))
                 defaulted += [
                     (argument, default)
-                    for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults)
+                    for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
                     if default is not None
                 ]
                 for argument, default in defaulted:
