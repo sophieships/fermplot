@@ -103,24 +103,20 @@ def require_lease_outlasts_publication() -> None:
 
 
 class _Watch:
-    """Renew one running job, refuse it on the database's word or a stop, end an overrun."""
+    """Renew one running job and refuse it on the database's word or a stop."""
 
     def __init__(
         self,
         *,
-        deadline: float,
         heartbeat: Callable[[], str | None],
         heartbeat_seconds: float,
         stopping: threading.Event,
         stopped_code: str | None,
-        exit_process: ExitProcess,
     ) -> None:
-        self._deadline = deadline
         self._heartbeat = heartbeat
         self._heartbeat_seconds = heartbeat_seconds
         self._stopping = stopping
         self._stopped_code = stopped_code
-        self._exit = exit_process
         self.stop = threading.Event()
         self.done = threading.Event()
         self.refusal: str | None = None
@@ -129,13 +125,6 @@ class _Watch:
         next_beat = monotonic()
         renewing = True
         while not self.done.wait(WATCH_POLL_SECONDS):
-            if monotonic() >= self._deadline + TERMINATE_GRACE_SECONDS:
-                logger.critical(
-                    "A job outlived its wall deadline by %s s; ending the worker",
-                    TERMINATE_GRACE_SECONDS,
-                )
-                self._exit(WORKER_FATAL_EXIT_CODE)
-                return
             if self.refusal is not None:
                 continue
             if self._stopped_code is not None and self._stopping.is_set():
@@ -160,6 +149,13 @@ class _Watch:
         self.stop.set()
 
 
+def _end_overrun(exit_process: ExitProcess) -> None:
+    logger.critical(
+        "A job outlived its wall deadline by %s s; ending the worker", TERMINATE_GRACE_SECONDS
+    )
+    exit_process(WORKER_FATAL_EXIT_CODE)
+
+
 def run_watched(
     body: Callable[[threading.Event], Any],
     *,
@@ -173,24 +169,32 @@ def run_watched(
     """Call ``body(stop)`` on this thread with a watch beside it.
 
     Returns the body's result and the refusal the watch recorded, if any. The watch sets
-    ``stop`` on a refusal, or with ``stopped_code`` once ``stopping`` is set, and calls
+    ``stop`` on a refusal, or with ``stopped_code`` once ``stopping`` is set. A timer calls
     ``exit_process(70)`` once ``deadline`` plus the grace period has passed.
     """
     watch = _Watch(
-        deadline=deadline,
         heartbeat=heartbeat,
         heartbeat_seconds=heartbeat_seconds,
         stopping=stopping,
         stopped_code=stopped_code,
-        exit_process=exit_process,
     )
-    watcher = threading.Thread(target=watch.run, name=f"{threading.current_thread().name}-watch")
+    name = threading.current_thread().name
+    watcher = threading.Thread(target=watch.run, name=f"{name}-watch")
+    # A timer of its own, so a heartbeat blocked on a dead connection cannot hold the
+    # overrun back; it stays armed until the watch has returned for the same reason.
+    backstop = threading.Timer(
+        max(deadline + TERMINATE_GRACE_SECONDS - monotonic(), 0), _end_overrun, (exit_process,)
+    )
+    backstop.name = f"{name}-backstop"
+    backstop.daemon = True
+    backstop.start()
     watcher.start()
     try:
         return body(watch.stop), watch.refusal
     finally:
         watch.done.set()
         watcher.join()
+        backstop.cancel()
 
 
 def _settled(report: dict | None, refusal: str | None) -> tuple[dict | None, str | None]:

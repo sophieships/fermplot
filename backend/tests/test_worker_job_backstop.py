@@ -3,14 +3,23 @@
 from threading import Event
 from time import monotonic
 
+import pytest
+
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.workers.job_threads import run_watched
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 
-def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_70():
+@pytest.mark.parametrize("heartbeat_blocks", [False, True])
+def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_70(
+    heartbeat_blocks: bool,
+):
     exits: list[int] = []
     released = Event()
+
+    def heartbeat() -> None:
+        if heartbeat_blocks:
+            released.wait(30)
 
     def stuck(stop: Event) -> str:
         released.wait(30)
@@ -24,7 +33,7 @@ def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_7
     result, refusal = run_watched(
         stuck,
         deadline=started,
-        heartbeat=lambda: None,
+        heartbeat=heartbeat,
         heartbeat_seconds=60,
         stopping=Event(),
         stopped_code="worker_stopped",
