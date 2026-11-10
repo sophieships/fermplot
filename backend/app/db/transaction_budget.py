@@ -7,8 +7,6 @@ from collections.abc import Iterator
 from sqlalchemy import Connection, event
 from sqlalchemy.sql.expression import RollbackToSavepointClause
 
-_MAX_OVERRUN_MS = 1_000
-
 
 class TransactionBudgetExceeded(Exception):
     """The transaction exhausted its wall-clock allowance before publication."""
@@ -21,14 +19,16 @@ def transaction_budget(
     timeout_ms: int,
     lock_timeout_ms: int,
     statement_timeout_ms: int | None = None,
+    max_overrun_ms: int = 0,
 ) -> Iterator[float]:
     """Limit each database call to the remaining transaction allowance.
 
     Yields the ``monotonic()`` deadline that the statement and commit checks use.
 
-    The server limits go out when the transaction starts, and again only once the
-    statement limit last sent would let a statement end more than a tenth of the budget,
-    capped at ``_MAX_OVERRUN_MS``, after the deadline.
+    The server limits go out when the transaction starts, and again once the statement
+    limit last sent would let a statement end more than ``max_overrun_ms`` after the
+    deadline. At zero no statement outlasts the deadline, at one settings round trip
+    for each statement that starts later than the last one sent.
 
     The deadline is checked locally at statement and commit boundaries, not during Python
     processing or implicit server-cursor fetches. A streaming caller must check its
@@ -42,7 +42,6 @@ def transaction_budget(
     ):
         raise ValueError("Transaction timeouts must be positive")
     deadline = monotonic() + timeout_ms / 1000
-    overrun_ms = min(timeout_ms // 10, _MAX_OVERRUN_MS)
     sent_statement_limit: int | None = None
 
     def forget(*_) -> None:
@@ -54,7 +53,7 @@ def transaction_budget(
         remaining = int((deadline - monotonic()) * 1000)
         if remaining <= 0:
             raise TransactionBudgetExceeded()
-        if sent_statement_limit is not None and sent_statement_limit - remaining <= overrun_ms:
+        if sent_statement_limit is not None and sent_statement_limit - remaining <= max_overrun_ms:
             return
         statement_limit = (
             min(statement_timeout_ms, remaining) if statement_timeout_ms is not None else remaining

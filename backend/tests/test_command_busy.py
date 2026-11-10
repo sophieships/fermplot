@@ -211,8 +211,10 @@ def _sleep_is_cut_at_the_deadline(connection):
     assert monotonic() - started < 2
 
 
-def test_a_short_command_configures_the_server_once(budget_connection, monkeypatch):
-    monkeypatch.setattr("app.db.transaction_budget.monotonic", lambda: 0.0)
+@pytest.mark.parametrize(("max_overrun_ms", "expected"), [(1_000, 11), (0, 21)])
+def test_the_limits_are_sent_again_only_past_the_allowed_overrun(
+    budget_connection, budget_clock, monkeypatch, max_overrun_ms, expected
+):
     round_trips = []
     execute = psycopg.Cursor.execute
 
@@ -221,11 +223,18 @@ def test_a_short_command_configures_the_server_once(budget_connection, monkeypat
         return execute(cursor, *args, **kwargs)
 
     monkeypatch.setattr(psycopg.Cursor, "execute", counted)
-    with transaction_budget(budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000):
+    monkeypatch.setattr(
+        "app.db.transaction_budget.monotonic", lambda: budget_clock[0]
+    )
+    with transaction_budget(
+        budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000,
+        max_overrun_ms=max_overrun_ms,
+    ):
         for _ in range(10):
             assert budget_connection.execute(text("SELECT 1")).scalar_one() == 1
+            budget_clock[0] += 0.1
         budget_connection.commit()
-    assert len(round_trips) == 11
+    assert len(round_trips) == expected
 
 
 def test_a_statement_late_in_the_budget_ends_at_the_deadline(budget_connection, budget_clock):
