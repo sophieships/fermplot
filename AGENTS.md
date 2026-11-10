@@ -56,14 +56,13 @@ needs fixing.
 
 ## Invariants
 
-`docs/contracts/` holds the locked decisions. Read the relevant contract before work on
+`docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
 `docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
 study and revision names, and timestamp column defaults.
 
-- Changing what a contract requires is an appended, dated section; an original decision
-  is never edited. Delivery framing (future tense, PR numbers, revision IDs) is
-  rewritten in place to describe the delivered system.
+- A contract states the current rule. Change it in place, in the pull request that
+  changes the behaviour; git is the history.
 - Workspaces own private product data; metrics, units, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.

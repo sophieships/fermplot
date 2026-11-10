@@ -1,8 +1,7 @@
 # Typed scientific queries
 
 Locked decisions for `POST /api/scientific-queries` and
-`POST /api/scientific-queries/estimate`. Amend by appending a dated section; never
-edit an original decision. Related contracts: [run comparison](run-comparison.md),
+`POST /api/scientific-queries/estimate`. Related contracts: [run comparison](run-comparison.md),
 [run data](run-data.md), [scientific response jobs](scientific-response-jobs.md).
 
 ## Shared preparation service (2026-09-06)
