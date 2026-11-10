@@ -24,6 +24,7 @@ custom role administration are outside this series.
 | `UploadedFile` | Direct `workspace_id` |
 | `DataSource` | Direct `workspace_id` |
 | `Measurement` | Direct `workspace_id` |
+| `MeasurementChannel` | Direct `workspace_id` |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
@@ -98,6 +99,7 @@ lineage that spans several inherited tables.
 | Raw measurement → job/source | Constraint trigger |
 | Normalized measurement → raw/job/source/mapping | Constraint trigger |
 | Curated measurement → normalized source/run/workspace | Constraint trigger |
+| Measurement channel → run/source/job/acquisition/segment | Composite FKs naming the same workspace, run and source; deleting the source or the job deletes the channel |
 | Sample → run/source/event | Constraint trigger |
 | Assay → run/sample/source/materialized measurement | Constraint trigger |
 | Curation reversal → original action | Composite self-FK |

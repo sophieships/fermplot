@@ -15,7 +15,7 @@ revisions can still be reached; the dropped rows and declarations do not come ba
 every run's execution kind returns as ``unknown``.
 
 Revision ID: drop_screening_20261109_01
-Revises: drop_report_exports_20261109_01
+Revises: measurement_channels_20261109_01
 Create Date: 2026-11-09
 """
 
@@ -27,7 +27,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import JSONB
 
 revision = "drop_screening_20261109_01"
-down_revision = "drop_report_exports_20261109_01"
+down_revision = "measurement_channels_20261109_01"
 branch_labels = None
 depends_on = None
 
