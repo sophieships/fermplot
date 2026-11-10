@@ -1,7 +1,8 @@
-"""Shared plain-upload setup, requests and durable-state readers."""
+"""Shared plain-upload setup, requests, durable-state readers and ingested channel lineage."""
 
 from datetime import datetime, timezone
-from uuid import UUID
+from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 from sqlalchemy import text
 from sqlalchemy.orm import Session
@@ -14,12 +15,14 @@ from app.models.domain import (
     CommandReceipt,
     DataSource,
     IngestionJob,
+    MeasurementChannel,
     RetainedStorageCapacity,
     Run,
     ScientificStorageReservation,
     TargetType,
     UploadedFile,
 )
+from app.services.acquisitions import ensure_source_segment
 from tests.unit_resolution_support import keyed
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
@@ -130,3 +133,52 @@ def backdate_ingestion_job(engine, job_id, column: str) -> None:
             {"id": job_id},
         )
         db.commit()
+
+
+def ingested_channel_source(db: Session, workspace_id: UUID) -> SimpleNamespace:
+    """Flush a run, a timeseries source, its completed job and one parser segment."""
+    run = Run(id=uuid4(), workspace_id=workspace_id, name="Channel run")
+    db.add(run)
+    db.flush()
+    source = DataSource(
+        id=uuid4(), workspace_id=workspace_id, run_id=run.id,
+        source_kind="timeseries", source_type="csv_upload",
+    )
+    db.add(source)
+    db.flush()
+    segment = ensure_source_segment(
+        db, source, channel_key="OD 600", channel_kind="parser_column",
+        coordinate_frame="source_relative",
+    )
+    job = IngestionJob(
+        id=uuid4(), data_source_id=source.id, status="completed",
+        completed_at=datetime.now(timezone.utc),
+    )
+    db.add(job)
+    db.flush()
+    return SimpleNamespace(run=run, source=source, segment=segment, job=job)
+
+
+def measurement_channel(lineage: SimpleNamespace, metric_id: UUID, **changes) -> MeasurementChannel:
+    """Return a valid three-point channel row of ``lineage`` with ``changes`` applied."""
+    values = {
+        "workspace_id": lineage.run.workspace_id,
+        "run_id": lineage.run.id,
+        "data_source_id": lineage.source.id,
+        "ingestion_job_id": lineage.job.id,
+        "acquisition_id": lineage.segment.acquisition_id,
+        "acquisition_source_segment_id": lineage.segment.id,
+        "column_name": "OD 600",
+        "measurement_type_id": metric_id,
+        "unit_resolution": "absent",
+        "time_hours": [0.0, 1.0, 2.0],
+        "value": [0.1, 0.2, 0.4],
+        "row_index": [0, 1, 2],
+        "point_count": 3,
+        "first_time_hours": 0.0,
+        "last_time_hours": 2.0,
+        "min_value": 0.1,
+        "max_value": 0.4,
+        "last_value": 0.4,
+    }
+    return MeasurementChannel(**{**values, **changes})
