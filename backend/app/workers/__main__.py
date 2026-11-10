@@ -15,7 +15,8 @@ from app.services import reservation_sweep
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import IngestionWorker
-from app.workers.job_threads import require_lease_outlasts_publication, start_job_threads
+from app.workers.job_threads import start_job_threads
+from app.workers.response_child import require_lease_outlasts_publication
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
 from app.workers.thread_death import exit_on_thread_death

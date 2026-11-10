@@ -74,34 +74,6 @@ def local_identity() -> tuple[HostIdentity, int]:
     return HostIdentity(boot, inode, uuid4()), process_start_ticks(os.getpid()) or 0
 
 
-def lease_and_heartbeat_seconds() -> tuple[int, float]:
-    """Read the response attempt lease and heartbeat interval from the environment."""
-    policy = FAMILY_POLICIES["response"]
-    lease = env_int(
-        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0, blank="default"
-    )
-    heartbeat = env_float(
-        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0, blank="default"
-    )
-    return lease, heartbeat
-
-
-def require_lease_outlasts_publication() -> None:
-    """Refuse a lease that lapses while a publication holds the attempt row past one heartbeat.
-
-    Raises:
-        RuntimeError: When the lease is not longer than the publication lock bound plus
-            one heartbeat interval.
-    """
-    lease, heartbeat = lease_and_heartbeat_seconds()
-    publication = response_child.PUBLICATION_BUDGET_MS / 1000
-    if not lease > publication + heartbeat:
-        raise RuntimeError(
-            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the {publication:g} s"
-            f" publication lock bound plus RESPONSE_HEARTBEAT_SECONDS {heartbeat:g}"
-        )
-
-
 class _Watch:
     """Renew one running job and refuse it on the database's word or a stop."""
 
@@ -340,7 +312,7 @@ def start_job_threads(
     host, start_ticks = local_identity()
     storage_root = resolve_upload_storage_dir()
     response, artifact = FAMILY_POLICIES["response"], FAMILY_POLICIES["artifact"]
-    lease_seconds, heartbeat_seconds = lease_and_heartbeat_seconds()
+    lease_seconds, heartbeat_seconds = response_child.lease_and_heartbeat_seconds()
     max_retained = env_int(
         "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0, blank="default"
     )

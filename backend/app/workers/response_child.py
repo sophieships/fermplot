@@ -23,8 +23,10 @@ from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import assert_live_workspace_authority
 from app.core.capabilities import require_capability_enabled
+from app.core.env import env_float, env_int
 from app.core.response_job_status import (
     RESPONSE_TRANSIENT_FAILURES,
     ResponseFailureCode,
@@ -68,6 +70,34 @@ from app.workers.response_control import (
 logger = logging.getLogger(__name__)
 PUBLICATION_BUDGET_MS = 60_000
 EXIT_BEFORE_GO = 3
+
+
+def lease_and_heartbeat_seconds() -> tuple[int, float]:
+    """Read the response attempt lease and heartbeat interval from the environment."""
+    policy = FAMILY_POLICIES["response"]
+    lease = env_int(
+        "RESPONSE_ATTEMPT_LEASE_SECONDS", default=policy.lease_seconds, minimum=0, blank="default"
+    )
+    heartbeat = env_float(
+        "RESPONSE_HEARTBEAT_SECONDS", default=policy.heartbeat_seconds, minimum=0, blank="default"
+    )
+    return lease, heartbeat
+
+
+def require_lease_outlasts_publication() -> None:
+    """Refuse a lease that lapses while a publication holds the attempt row past one heartbeat.
+
+    Raises:
+        RuntimeError: When the lease is not longer than the publication lock bound plus
+            one heartbeat interval.
+    """
+    lease, heartbeat = lease_and_heartbeat_seconds()
+    publication = PUBLICATION_BUDGET_MS / 1000
+    if not lease > publication + heartbeat:
+        raise RuntimeError(
+            f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease} must be longer than the {publication:g} s"
+            f" publication lock bound plus RESPONSE_HEARTBEAT_SECONDS {heartbeat:g}"
+        )
 
 
 def _failure(code: ResponseFailureCode, **detail: object) -> dict:

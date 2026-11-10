@@ -24,16 +24,16 @@ from app.core.attempt_policies import FAMILY_POLICIES, watchdog_interval
 from app.core.env import env_float, env_int
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
-from app.workers.job_threads import (
-    lease_and_heartbeat_seconds,
-    require_lease_outlasts_publication,
-)
 from app.workers.preview_supervisor import (
     HANDSHAKE_TIMEOUT_SECONDS,
     PREVIEW_WORK_ADDRESS_SPACE_BYTES,
     PreviewSupervisor,
 )
 from app.workers.process_identity import HostIdentity, require_linux_pidfd
+from app.workers.response_child import (
+    lease_and_heartbeat_seconds,
+    require_lease_outlasts_publication,
+)
 from app.workers.response_control import control_engine
 from app.workers.response_supervisor import ResponseSupervisor, response_consumer
 from app.workers.response_watchdog import ResponseWatchdog, run_until_stopped
