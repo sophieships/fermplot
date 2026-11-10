@@ -294,14 +294,19 @@ def command_budget(db: Session, operation: str | None) -> Iterator[float]:
     Every failure rolls the transaction back; a lock or statement timeout, a deadlock or
     an exhausted budget is re-raised as ``command_busy``.
 
+    No statement starts after the deadline. One already running may outlast it by a tenth
+    of the budget, at most a second, so the limits are not sent before every statement.
+
     Raises:
         CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
     """
+    budget_ms = command_statement_timeout_ms()
     try:
         with transaction_budget(
             db.connection(),
-            timeout_ms=command_statement_timeout_ms(),
+            timeout_ms=budget_ms,
             lock_timeout_ms=command_lock_timeout_ms(),
+            max_overrun_ms=min(budget_ms // 10, 1_000),
         ) as deadline:
             yield deadline
     except (DBAPIError, TransactionBudgetExceeded) as exc:
