@@ -710,12 +710,6 @@
     "app/db/adopt_canonical_units.py": [
       {
         "rule": "invalid-argument-type",
-        "startColumn": 36,
-        "endColumn": 47,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 52,
         "endColumn": 77,
         "lineCount": 1

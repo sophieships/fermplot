@@ -135,7 +135,7 @@ def move_executions(db: Session, context: CommandContext) -> CommandResult:
     ).filter(
         ExperimentDesignUnit.workspace_id == context.workspace_id,
         ExperimentDesignUnit.experiment_id.in_(parents),
-    ).group_by(ExperimentDesignUnit.experiment_id).all())
+    ).group_by(ExperimentDesignUnit.experiment_id).tuples().all())
     next_position = {key: (positions.get(row.id) or 0) + 1 for key, row in parents.items()}
     changes, new_units = [], []
     for index, item in enumerate(items):

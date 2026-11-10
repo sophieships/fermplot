@@ -491,11 +491,11 @@ def _next_edition(db: Session, board_id: UUID) -> int:
         text("SELECT pg_advisory_xact_lock(hashtextextended(:board, 0))"),
         {"board": str(board_id)},
     )
-    latest = db.scalar(
+    latest = db.execute(
         select(func.coalesce(func.max(ReportPublication.edition_number), 0)).where(
             ReportPublication.board_id == board_id
         )
-    )
+    ).scalar_one()
     return int(latest) + 1
 
 

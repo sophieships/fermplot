@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 from app.core.digests import short_fingerprint, signed_lock_key
 from app.core.passwords import hash_password
 from app.core.tokens import TokenClaims, TokenType
+from app.db.results import affected_rows
 from app.models.domain import (
     Role,
     User,
@@ -209,7 +210,7 @@ def _raise_generations(db: Session, user: User, **generations) -> bool:
         update(User).where(User.id == user.id, User.is_active.is_(True)).values(**generations),
         execution_options={"synchronize_session": "fetch"},
     )
-    return raised.rowcount == 1
+    return affected_rows(raised) == 1
 
 
 def retire_links(db: Session, user: User) -> bool:

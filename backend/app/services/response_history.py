@@ -226,7 +226,7 @@ def read_response_history(
     """Read a bounded page of immutable outcomes without following retained files."""
     check_history_visibility(db, workspace_id, experiment_id, response_id, run_id)
     query = _query(workspace_id, experiment_id, response_id, run_id)
-    total = db.scalar(select(func.count()).select_from(query.subquery()))
+    total = db.execute(select(func.count()).select_from(query.subquery())).scalar_one()
     current = _current(db, workspace_id, experiment_id, response_id, run_id)
     rows = _bounded_rows(db, query.order_by(
         ResponseJob.admission_order.desc(), ResponseJob.id.desc(),
