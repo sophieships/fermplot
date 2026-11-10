@@ -167,7 +167,8 @@ def _fallback_code(column_name: str) -> str:
     Upload resolution statuses and stored metric mappings hold this code, so the SHA-1
     prefix stays: a new digest would stop a re-upload of the column matching its mapping.
     """
-    return f"unknown_{hashlib.sha1(column_name.encode('utf-8')).hexdigest()[:8]}"
+    digest = hashlib.sha1(column_name.encode("utf-8"), usedforsecurity=False)
+    return f"unknown_{digest.hexdigest()[:8]}"
 
 
 def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:

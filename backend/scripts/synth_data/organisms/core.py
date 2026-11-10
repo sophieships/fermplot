@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
+from itertools import pairwise
 from typing import Any, Protocol
 
 import numpy as np
@@ -767,7 +768,7 @@ def fit_exponential_phase(
     """Return the longest log-linear window meeting the R^2 target (or the best fit)."""
     points = [
         (t, math.log(x))
-        for t, x in zip(times, biomass)
+        for t, x in zip(times, biomass, strict=True)
         if x > 0.0 and (max_time_h is None or t <= max_time_h)
     ]
     best: dict[str, float] = {
@@ -864,7 +865,7 @@ def clean_trajectory_carbon_audit(
     biomass_c = final_biomass * cx.carbon_mol_per_g
     product_c = final[product_column] * final["Vessel Volume (L)"] * cp.carbon_mol_per_g
     offgas = 0.0
-    for previous, current in zip(rows, rows[1:]):
+    for previous, current in pairwise(rows):
         dt_h = current["Time (h)"] - previous["Time (h)"]
         offgas += previous["CER (mmol/L*hr)"] * previous["Vessel Volume (L)"] * dt_h / 1000.0
     byproduct_c = final["Byproduct Carbon (mol)"]

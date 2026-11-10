@@ -207,7 +207,7 @@ def _apply_sub_metrics(
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
             detail="Failed to update sub-metrics. Please refresh and try again.",
-        )
+        ) from e
     return True
 
 

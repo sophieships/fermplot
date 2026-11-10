@@ -729,8 +729,8 @@ def reconcile_upload_reservations(
                     if leftovers:
                         remove_row_less_leftovers(
                             bind, leftovers, storage_root,
-                            lambda db: _refuse_owned_leftovers(
-                                db, reservation.request_id, leftovers, storage_root
+                            lambda db, request_id=reservation.request_id, leftovers=leftovers: (
+                                _refuse_owned_leftovers(db, request_id, leftovers, storage_root)
                             ),
                         )
                     abandon_retained_upload(

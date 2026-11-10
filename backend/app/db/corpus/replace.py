@@ -66,8 +66,10 @@ class WorkspaceRetirement:
             else str(self.replacement_workspace_id)
         )
         return [
-            f"retiring:      {self.slug} ({self.retired_workspace_id}), "
-            f"corpus fingerprint {self.old_fingerprint}",
+            (
+                f"retiring:      {self.slug} ({self.retired_workspace_id}), "
+                f"corpus fingerprint {self.old_fingerprint}"
+            ),
             f"retired as:    {self.retired_slug} {self.retired_name!r}, status archived",
             f"kept there:    {held}",
             f"members moved: {self.memberships:,}",

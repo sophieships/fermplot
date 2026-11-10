@@ -394,7 +394,9 @@ def restore_actor(db: Session, claim: ArtifactClaim) -> Principal:
         ).where(ArtifactMaterializationRequest.id == claim.request_id)
     ).one()
     return restore_initiating_authority(
-        db, workspace_id=claim.workspace_id, fields=dict(zip(INITIATING_AUTHORITY_FIELDS, row))
+        db,
+        workspace_id=claim.workspace_id,
+        fields=dict(zip(INITIATING_AUTHORITY_FIELDS, row, strict=True)),
     )
 
 

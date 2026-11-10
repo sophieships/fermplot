@@ -160,7 +160,7 @@ def parse_tick(token: str) -> LocalTick | None:
         return None
     year, month, day, hour, minute, second, micro, seventh = match.groups()
     try:
-        floor = datetime(
+        floor = datetime(  # noqa: DTZ001 - the instrument writes wall time with no zone
             int(year), int(month), int(day), int(hour), int(minute), int(second), int(micro)
         )
     except ValueError:
@@ -176,7 +176,7 @@ def parse_interval_bound(text: str) -> LocalTick | None:
     year, month, day, hour, minute, second, fraction = match.groups()
     digits = (fraction or "").ljust(7, "0")
     try:
-        floor = datetime(
+        floor = datetime(  # noqa: DTZ001 - the instrument writes wall time with no zone
             int(year),
             int(month),
             int(day),
