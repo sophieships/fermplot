@@ -2,8 +2,7 @@
 
 Defaults for new backend code where no other contract decides: list pagination, service
 refusals, the study and revision vocabulary, and timestamp column defaults. Existing code
-that differs converts when a change touches it; nothing converts on its own. Amend by
-appending a dated section; never edit an original decision.
+that differs converts when a change touches it; nothing converts on its own.
 
 ## List pagination (2026-09-11)
 

@@ -1,8 +1,7 @@
 # Report publication
 
 Locked decisions for publishing a document board as an immutable edition and for the
-Reports read API. Amend by appending a dated section; never edit an original decision.
-Related contracts: [immutable artifacts](artifacts.md),
+Reports read API. Related contracts: [immutable artifacts](artifacts.md),
 [typed scientific queries](scientific-queries.md),
 [scientific response jobs](scientific-response-jobs.md),
 [workspace ownership](workspace-ownership.md).

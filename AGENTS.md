@@ -56,14 +56,13 @@ needs fixing.
 
 ## Invariants
 
-`docs/contracts/` holds the locked decisions. Read the relevant contract before work on
+`docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
 `docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
 study and revision names, and timestamp column defaults.
 
-- Changing what a contract requires is an appended, dated section; an original decision
-  is never edited. Delivery framing (future tense, PR numbers, revision IDs) is
-  rewritten in place to describe the delivered system.
+- A contract states the current rule. Change it in place, in the pull request that
+  changes the behaviour; git is the history.
 - Workspaces own private product data; metrics, units, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
@@ -71,10 +70,11 @@ study and revision names, and timestamp column defaults.
   leaks. `403 workspace_permission_denied` is only for an object the caller can see.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
-- Alpha's database is durable. A schema change is a new Alembic revision on the current
-  head that keeps existing rows valid. Never edit `backend/alembic/baseline/`, a merged
-  revision, or `alembic_version` on a durable database
-  (`docs/pre-v0-1-migration-policy.md`).
+- Alpha's database is rebuildable until a first real user. A schema change is a new
+  Alembic revision on the current head; it may drop or rebuild data, and its docstring
+  says whether alpha needs a corpus reload afterwards. Never edit
+  `backend/alembic/baseline/`, a merged revision, or `alembic_version` on a deployed
+  database (`docs/pre-v0-1-migration-policy.md`).
 - Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
   (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
   (`services/retained_execution.py`) for input resolution. The version is what marks
