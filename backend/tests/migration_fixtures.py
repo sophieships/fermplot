@@ -6,6 +6,7 @@ from pathlib import Path
 from uuid import uuid4
 
 import pytest
+from alembic.config import Config
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 from sqlalchemy.exc import IntegrityError
@@ -13,6 +14,14 @@ from sqlalchemy.exc import IntegrityError
 from app.db.test_database import reset_test_database
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
+
+
+def alembic_config(database_url: str) -> Config:
+    """Return the backend's Alembic configuration bound to ``database_url``."""
+    config = Config(str(BACKEND_ROOT / "alembic.ini"))
+    config.set_main_option("script_location", str(BACKEND_ROOT / "alembic"))
+    config.set_main_option("sqlalchemy.url", database_url)
+    return config
 
 
 def _alembic(target, *arguments: str) -> subprocess.CompletedProcess[str]:
