@@ -1,0 +1,193 @@
+"""Ingestion writes channel rows equal to the curated rows of the same generation."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from uuid import UUID
+
+import pytest
+from sqlalchemy import select
+
+from app.db.database import SessionLocal
+from app.models.domain import (
+    DataSource,
+    IngestionJob,
+    Measurement,
+    MeasurementChannel,
+    MeasurementType,
+    Unit,
+)
+from app.services import measurement_channels
+from app.services.audit_context import AuditContext
+from app.services.correction_service import CorrectionService
+from app.services.curation_replay import load_replay_actions
+from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    create_run,
+    ingest,
+    keyed,
+    prepare_ingest_env,
+)
+from tests.upload_fixtures import channel_parity
+
+pytestmark = pytest.mark.integration
+
+SAMPLE_DATA = Path(__file__).resolve().parents[1] / "sample-data"
+BIOPROCESS = SAMPLE_DATA / "v3" / "company_history_preview" / (
+    "run_300003_fp_mab_310_redwood_0003.csv"
+)
+RANGE_EXCURSION = SAMPLE_DATA / "v2" / "qa" / "run_1006_range_excursion.csv"
+AMBR_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
+
+
+@pytest.fixture
+def api_key(requires_postgres, monkeypatch, tmp_path):
+    return prepare_ingest_env(monkeypatch, tmp_path)
+
+
+def _ingest(client, api_key, path: Path, run_id: str | None = None) -> dict:
+    detail = ingest(client, api_key, path.name, path.read_text(), run_id or create_run(path.stem))
+    assert detail["status"] == "completed", detail
+    return detail
+
+
+def _parity(job_id) -> tuple[dict, dict]:
+    with SessionLocal() as db:
+        return channel_parity(db, UUID(str(job_id)))
+
+
+def _channels(source_id) -> list[MeasurementChannel]:
+    with SessionLocal() as db:
+        return db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.data_source_id == UUID(str(source_id))
+            )
+        ).all()
+
+
+def _assert_no_curation(source_id) -> None:
+    with SessionLocal() as db:
+        source = db.get(DataSource, UUID(str(source_id)))
+        assert load_replay_actions(db, data_source=source) == []
+
+
+@pytest.mark.parametrize("path", [BIOPROCESS, RANGE_EXCURSION], ids=["bioprocess", "flagged"])
+def test_every_channel_equals_the_curated_rows_of_its_generation(client, api_key, path):
+    detail = _ingest(client, api_key, path)
+    _assert_no_curation(detail["data_source_id"])
+
+    stored, rows = _parity(detail["id"])
+
+    assert stored == rows
+    assert None not in {chunk for _, chunk in rows}
+    if path is RANGE_EXCURSION:
+        assert any(channel.flag_detail for channel in _channels(detail["data_source_id"]))
+        assert any(channel.quality for channel in _channels(detail["data_source_id"]))
+
+
+def test_non_finite_points_keep_their_condition_in_the_channel(
+    client, api_key, ambr_station_zip
+):
+    with SessionLocal() as db:
+        units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
+        for code, symbol in AMBR_UNITS.items():
+            db.query(MeasurementType).filter(MeasurementType.code == code).one().default_unit_id = (
+                units[symbol]
+            )
+        db.commit()
+    response = client.post(
+        "/api/upload",
+        data={"file_kind": "ambr250_station", "run_id": create_run("ambr"), "timezone": "UTC"},
+        files={"file": ("station.zip", ambr_station_zip().read_bytes(), "application/zip")},
+        headers=keyed({"X-Api-Key": api_key}),
+    )
+    assert response.status_code == 202, response.text
+    with SessionLocal() as db:
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert job.status == "completed"
+        detail = {"id": job.id, "data_source_id": job.data_source_id}
+    _assert_no_curation(detail["data_source_id"])
+
+    stored, rows = _parity(detail["id"])
+
+    assert stored == rows
+    channels = _channels(detail["data_source_id"])
+    assert channels and all(channel.value_condition for channel in channels)
+    assert all(channel.ts_utc for channel in channels)
+
+
+def _mark_invalid(source_id, column_name: str, row_index: int) -> None:
+    with SessionLocal() as db:
+        target = db.scalars(
+            select(Measurement).where(
+                Measurement.observation_origin["data_source_id"].astext == str(source_id),
+                Measurement.observation_origin["column_name"].astext == column_name,
+                Measurement.observation_origin["row_index"].as_integer() == row_index,
+            )
+        ).one()
+        CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID).mark_invalid(
+            [target.id],
+            ctx=AuditContext(actor_name="channel-test", source="test"),
+            reason="Probe fault",
+        )
+        db.commit()
+
+
+def _reprocess(source_id) -> IngestionJob:
+    with SessionLocal() as db:
+        enqueue_reprocess_job(
+            db, data_source_id=str(source_id), actor="channel-test",
+            workspace_id=INGEST_WORKSPACE_ID,
+        )
+        db.commit()
+    with SessionLocal() as db:
+        job = IngestionWorker(db, heartbeat_session_factory=None).run_once()
+        assert job.status == "completed"
+        return job
+
+
+def _points(chunks: dict) -> dict:
+    return {key: (chunk["points"], chunk["summary"]) for key, chunk in chunks.items()}
+
+
+def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, api_key):
+    detail = _ingest(client, api_key, RANGE_EXCURSION)
+    source_id = detail["data_source_id"]
+    first, _ = _parity(detail["id"])
+    _mark_invalid(source_id, "OD 600", 0)
+
+    job = _reprocess(source_id)
+
+    assert {channel.ingestion_job_id for channel in _channels(source_id)} == {job.id}
+    stored, rows = _parity(job.id)
+    assert _points(stored) == _points(first)
+    assert {key: chunk["constants"] for key, chunk in stored.items()} == {
+        key: chunk["constants"] for key, chunk in rows.items()
+    }
+    replayed = [key for key in stored if stored[key]["points"] != rows[key]["points"]]
+    assert len(replayed) == 1
+    assert rows[replayed[0]]["points"][0][4] == "bad"
+    with SessionLocal() as db:
+        assert db.get(IngestionJob, UUID(detail["id"])).status == "superseded"
+
+
+def test_a_channel_above_the_chunk_size_is_split_between_source_rows(
+    client, api_key, monkeypatch
+):
+    monkeypatch.setattr(measurement_channels, "CHUNK_POINTS", 2)
+    detail = _ingest(client, api_key, RANGE_EXCURSION)
+
+    stored, rows = _parity(detail["id"])
+
+    assert stored == rows
+    assert None not in {chunk for _, chunk in rows}
+    by_segment: dict = {}
+    for (segment, chunk_no), chunk in sorted(stored.items()):
+        by_segment.setdefault(segment, []).append((chunk_no, chunk["points"]))
+    for chunks in by_segment.values():
+        assert [chunk_no for chunk_no, _ in chunks] == list(range(len(chunks)))
+        row_indexes = [point[0] for _, points in chunks for point in points]
+        assert row_indexes == sorted(set(row_indexes))
+        assert all(len(points) == 2 for _, points in chunks[:-1])
+    assert max(len(chunks) for chunks in by_segment.values()) > 1

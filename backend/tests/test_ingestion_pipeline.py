@@ -720,7 +720,7 @@ class TestStepCurate:
         )
 
         batches, patcher = _capture_bulk_inserts()
-        with patcher:
+        with patcher, patch("app.services.ingestion_pipeline.write_generation_channels"):
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         curated_batch = batches[-1]
@@ -788,7 +788,7 @@ class TestStepCurate:
         )
 
         batches, patcher = _capture_bulk_inserts()
-        with patcher:
+        with patcher, patch("app.services.ingestion_pipeline.write_generation_channels"):
             pipeline._step_curate(job, str(run_id), "UTC", str(data_source_id))
 
         curated_batch = batches[-1]
