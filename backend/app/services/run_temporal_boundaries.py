@@ -4,7 +4,10 @@ import logging
 from dataclasses import dataclass
 from datetime import datetime, timezone
 
-from sqlalchemy import and_, case, func, or_, select, update
+from sqlalchemy import and_, bindparam, case, func, or_, select, text, update
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import TIMESTAMP
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from app.core.elapsed import elapsed_hours, elapsed_hours_sql, project_instant_sql
@@ -26,6 +29,44 @@ logger = logging.getLogger(__name__)
 # The instant is derived from the run's declared origin, not read from the file,
 # and a reader that plots wall clock needs to be able to tell the two apart.
 PROJECTED_TIME_SOURCE = "projected"
+
+_SOURCES = bindparam("sources", type_=ARRAY(PG_UUID(as_uuid=True)))
+
+# The divisor is float8 because elapsed_hours_sql binds 3600.0 as one; dividing the
+# numeric epoch by a numeric 3600 rounds differently from the curated rows.
+_REBASE_CHANNELS = text(
+    """
+    UPDATE measurement_channels AS c
+    SET time_hours = moved.hours, first_time_hours = moved.first_hours,
+        last_time_hours = moved.last_hours, last_value = moved.last_value
+    FROM (
+        SELECT c.id, array_agg(p.hours ORDER BY p.n) AS hours,
+               min(p.hours) AS first_hours, max(p.hours) AS last_hours,
+               (array_agg(p.value ORDER BY p.hours DESC, p.row_index DESC)
+                   FILTER (WHERE coalesce(p.condition, 0) = 0))[1] AS last_value
+        FROM measurement_channels AS c
+        CROSS JOIN LATERAL (
+            SELECT u.n, u.value, u.row_index, u.condition,
+                   CASE WHEN u.ts IS NULL THEN u.hours
+                        ELSE extract(epoch FROM u.ts - :origin) / CAST(3600.0 AS float8)
+                   END AS hours
+            FROM unnest(c.ts_utc, c.time_hours, c.value, c.row_index, c.value_condition)
+                WITH ORDINALITY AS u(ts, hours, value, row_index, condition, n)
+        ) AS p
+        WHERE c.data_source_id = ANY(:sources) AND c.ts_utc IS NOT NULL
+        GROUP BY c.id
+    ) AS moved
+    WHERE c.id = moved.id AND c.time_hours IS DISTINCT FROM moved.hours
+    """
+).bindparams(_SOURCES, bindparam("origin", type_=TIMESTAMP(timezone=True)))
+
+_PROJECT_CHANNELS = text(
+    """
+    UPDATE measurement_channels SET ts_utc = NULL, time_source = :projected
+    WHERE data_source_id = ANY(:sources)
+      AND (ts_utc IS NOT NULL OR time_source IS DISTINCT FROM :projected)
+    """
+).bindparams(_SOURCES)
 
 
 @dataclass(frozen=True)
@@ -189,6 +230,7 @@ def rebase_timestamp_measurements(
         origin_ts_utc,
     )
     sample_hours = elapsed_hours_sql(Sample.sample_ts_utc, origin_ts_utc)
+    session.execute(_REBASE_CHANNELS, {"sources": sources.absolute, "origin": origin_ts_utc})
     return _execute_all(
         session,
         (
@@ -262,6 +304,9 @@ def project_relative_frame_timestamps(
     raw_ts = project_instant_sql(MeasurementRaw.time_hours, origin_ts_utc)
     normalized_ts = project_instant_sql(MeasurementNormalized.time_hours, origin_ts_utc)
     curated_ts = project_instant_sql(Measurement.time_hours, origin_ts_utc)
+    session.execute(
+        _PROJECT_CHANNELS, {"sources": relative_sources, "projected": PROJECTED_TIME_SOURCE}
+    )
     return _execute_all(
         session,
         (

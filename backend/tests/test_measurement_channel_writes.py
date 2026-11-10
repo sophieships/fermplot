@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -15,12 +16,14 @@ from app.models.domain import (
     Measurement,
     MeasurementChannel,
     MeasurementType,
+    Run,
     Unit,
 )
 from app.services import measurement_channels
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_replay import load_replay_actions
+from app.services.run_temporal_boundaries import declare_run_origin
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -170,6 +173,40 @@ def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, api
     assert rows[replayed[0]]["points"][0][4] == "bad"
     with SessionLocal() as db:
         assert db.get(IngestionJob, UUID(detail["id"])).status == "superseded"
+
+
+def _timestamp_csv(start: datetime, count: int) -> str:
+    step = timedelta(minutes=37, seconds=11, microseconds=123457)
+    return "Timestamp,OD 600,pH\n" + "".join(
+        f"{(start + step * i).isoformat()},{0.1 + i / 7},{7 - i / 11}\n" for i in range(count)
+    )
+
+
+def test_channel_times_follow_every_change_of_run_origin(client, api_key):
+    run_id = create_run("channel origin")
+    start = datetime(2025, 1, 2, 8, 0, 13, 500001, tzinfo=UTC)
+    late = ingest(client, api_key, "late.csv", _timestamp_csv(start, 9), run_id)
+    relative = ingest(
+        client, api_key, "relative.csv", "Time (h),OD 600\n0,0.1\n0.37,0.2\n1.5,0.4\n", run_id
+    )
+    ingest(client, api_key, "early.csv", _timestamp_csv(start - timedelta(hours=5.3), 3), run_id)
+
+    assert _parity(late["id"])[0] == _parity(late["id"])[1]
+    with SessionLocal() as db:
+        declare_run_origin(db, db.get(Run, UUID(run_id)), start - timedelta(days=1, seconds=7.25))
+        db.commit()
+
+    for job in (late, relative):
+        stored, rows = _parity(job["id"])
+        assert stored == rows
+    projected = _channels(relative["data_source_id"])
+    assert {(channel.time_source, channel.ts_utc) for channel in projected} == {
+        ("projected", None)
+    }
+    with SessionLocal() as db:
+        assert db.get(DataSource, UUID(relative["data_source_id"])).origin_provenance == (
+            "relative_frame"
+        )
 
 
 def test_a_channel_above_the_chunk_size_is_split_between_source_rows(
