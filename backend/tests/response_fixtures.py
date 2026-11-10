@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
-from threading import Event
+from threading import Event, Thread
 from functools import partial
 from time import monotonic, sleep
 from unittest import mock
@@ -20,6 +20,8 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     MeasurementType,
+    ResponseJob,
+    ResponseJobAttempt,
     RetainedStorageCapacity,
     Run,
     ScientificStorageBudget,
@@ -319,6 +321,47 @@ def computing_job(engine, started: Event):
             control.dispose()
 
     return body
+
+
+def started_thread(target, *args, **kwargs) -> Thread:
+    """Start ``target`` on a thread of its own and return the thread."""
+    thread = Thread(target=target, args=args, kwargs=kwargs)
+    thread.start()
+    return thread
+
+
+def wait_until(predicate, *, timeout: float = 30) -> None:
+    """Poll ``predicate`` until it holds, failing after ``timeout`` seconds."""
+    deadline = monotonic() + timeout
+    while not predicate():
+        assert monotonic() < deadline, "the condition never held"
+        sleep(0.02)
+
+
+def response_attempts(engine) -> list[ResponseJobAttempt]:
+    """Return every response attempt in attempt order."""
+    with Session(engine) as db:
+        return db.scalars(
+            select(ResponseJobAttempt).order_by(ResponseJobAttempt.attempt_number)
+        ).all()
+
+
+def response_job(engine) -> ResponseJob:
+    """Return the only response job."""
+    with Session(engine) as db:
+        return db.scalars(select(ResponseJob)).one()
+
+
+def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
+    """Say whether the backend with this PID, start time and application name still runs."""
+    with Session(engine) as db:
+        return db.scalar(
+            text(
+                "SELECT count(*) FROM pg_stat_activity"
+                " WHERE pid = :pid AND backend_start = :started AND application_name = :name"
+            ),
+            {"pid": pid, "started": started, "name": name},
+        ) > 0
 
 
 def claim_under(engine, host: HostIdentity):
