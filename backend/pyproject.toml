@@ -52,6 +52,7 @@ lint = [
     "grimp==3.17",
     "import-linter==2.15",
     "ruff>=0.16",
+    "ty==0.0.100",
     "vulture==2.14",
 ]
 mcp = [
@@ -73,6 +74,16 @@ markers = [
 testpaths = ["tests"]
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
+
+[tool.ty.src]
+include = ["app"]
+
+[tool.ty.environment]
+# The checks run on a laptop and on Linux runners and must report the same lines.
+python-platform = "linux"
+
+[tool.ty.rules]
+possibly-unresolved-reference = "error"
 
 [tool.ruff]
 line-length = 100
