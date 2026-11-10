@@ -39,8 +39,7 @@ from app.workers.artifact_supervisor import ARTIFACT_CONSUMER
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.database_synchronization import wait_for_blocked_session
-from tests.export_control_fixtures import await_database_clock
+from tests.database_synchronization import await_database_clock, wait_for_blocked_session
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,

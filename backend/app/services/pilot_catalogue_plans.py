@@ -66,8 +66,8 @@ def register_pilot_plan(
         PlanRegistrationError: Validation found concrete issues; nothing is written.
         CatalogueEpochChanged: The catalogue changed during validation.
     """
-    # The control row is taken before the catalogue fence and audit chain, the same
-    # order publication uses (active plan → catalogue → audit).
+    # The control row is taken before the catalogue fence, the same order publication
+    # uses (active plan → catalogue).
     active = (
         db.execute(
             select(ActivePilotCataloguePlan)

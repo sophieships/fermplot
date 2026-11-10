@@ -546,9 +546,6 @@ def test_run_rename_and_archive_stay_workspace_local(
             )
             assert [row.action for row in audit_rows] == ["update", "delete", "update"]
             assert {row.workspace_id for row in audit_rows} == {COMPANY_HISTORY_ID}
-            # prev_hash is null only for the very first row in a fresh chain, so
-            # assert the trigger stamped a row_hash on each new row instead.
-            assert all(row.row_hash for row in audit_rows)
             assert audit_rows[0].before_json["name"] == "Company rename target"
             assert audit_rows[0].after_json["name"] == "Company rename target v2"
             assert audit_rows[1].before_json["status"] == "completed"

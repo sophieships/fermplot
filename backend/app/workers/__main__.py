@@ -1,4 +1,4 @@
-"""Run the ingestion and screening workers, the session purge and the reservation sweep."""
+"""Run the ingestion worker, the session purge and the reservation sweep."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from app.services import reservation_sweep
 from app.services.upload_storage import resolve_upload_storage_dir
 from app.workers.engine import create_worker_engine
 from app.workers.ingestion import IngestionWorker
-from app.workers.screening import ScreeningImportWorker
 from app.workers.session_purge import DEFAULT_SESSION_PURGE_SECONDS
 from app.workers.session_purge import run_until_stopped as purge_sessions_until_stopped
 from app.workers.thread_death import exit_on_thread_death
@@ -53,15 +52,6 @@ def main() -> int:
     engine = create_worker_engine()
     session_factory = sessionmaker(autocommit=False, autoflush=False, bind=engine)
     db = session_factory()
-    screening_db = session_factory()
-    screening_worker = ScreeningImportWorker(screening_db)
-    screening_thread = threading.Thread(
-        target=screening_worker.run_until_stopped,
-        args=(stopping,),
-        kwargs={"poll_seconds": poll_seconds},
-        name="screening-import-worker",
-    )
-    screening_thread.start()
     purge_thread = threading.Thread(
         target=purge_sessions_until_stopped,
         args=(session_factory, stopping),
@@ -96,10 +86,8 @@ def main() -> int:
         logger.info("Ingestion worker stopped")
     finally:
         stopping.set()
-        screening_thread.join()
         purge_thread.join()
         sweep_thread.join()
-        screening_db.close()
         db.close()
         engine.dispose()
     return 0

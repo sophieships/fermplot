@@ -1095,17 +1095,6 @@ def test_scientific_crash_recovery_preserves_canonical_identity(
             )).all()
             assert len(audit_keys) == len(set(audit_keys))
             assert any(key.endswith(":completed") for key in audit_keys)
-            broken = db.execute(text("""
-                SELECT count(*) FROM (
-                    SELECT row_hash, prev_hash, lag(row_hash) OVER (ORDER BY id) prior_hash,
-                        audit_log_compute_hash_v2(event_time, actor, action, target_type,
-                            target_id, before_json, after_json, request_id, ip_address,
-                            user_agent, workspace_id, prev_hash) expected_hash
-                    FROM audit_logs
-                ) chain WHERE row_hash IS DISTINCT FROM expected_hash
-                    OR prev_hash IS DISTINCT FROM prior_hash
-            """)).scalar_one()
-            assert broken == 0
     finally:
         if process.is_alive():
             process.kill()

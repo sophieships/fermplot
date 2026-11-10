@@ -41,10 +41,10 @@ def _assert_busy_then_retryable(admin_client, response, decision, request_id, be
     "held, audit_strict",
     [
         ("SELECT 1 FROM access_requests WHERE id = :request_id FOR UPDATE", "true"),
-        ("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE", "true"),
-        ("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE", "false"),
+        ("LOCK TABLE audit_logs IN SHARE MODE", "true"),
+        ("LOCK TABLE audit_logs IN SHARE MODE", "false"),
     ],
-    ids=["request_row", "audit_chain_head", "audit_chain_head-not_strict"],
+    ids=["request_row", "audit_append", "audit_append-not_strict"],
 )
 def test_decision_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     admin_client, guarded_database, mail, monkeypatch, decision, held, audit_strict

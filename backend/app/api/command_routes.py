@@ -85,14 +85,13 @@ def _pagination_out_of_bounds(exc: RequestValidationError) -> bool:
 
 
 def no_store_route(
-    invalid_request_code: str | None,
+    invalid_request_code: str,
     *,
     max_body: BodyLimit | None = None,
 ) -> type[APIRoute]:
     """Keep responses and refusals private with the family's validation policy.
 
-    A null validation code leaves validation to the application's handler. A body
-    limit runs before parsing and dependencies; errors raised by streaming itself
+    A body limit runs before parsing and dependencies; errors raised by streaming itself
     remain outside the endpoint's refusal policy.
     """
     def wrap(handler: RouteHandler) -> RouteHandler:
@@ -103,7 +102,7 @@ def no_store_route(
                 try:
                     response = await handler(request)
                 except RequestValidationError as exc:
-                    if invalid_request_code is None or _pagination_out_of_bounds(exc):
+                    if _pagination_out_of_bounds(exc):
                         raise
                     raise HTTPException(
                         422, detail={"code": invalid_request_code}, headers=NO_STORE

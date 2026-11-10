@@ -58,11 +58,8 @@ and [bootstrapping an empty database](empty-database-bootstrap.md) have their ow
               s3://fermplot-backups-695259538164/alpha/
 ```
 
-The default stack has seven services. The optional `exports` profile adds the
-`export-worker` service (`ghcr.io/sophieships/fermplot-export`, published at the same
-tag as the other two) and needs measured host capacity. The profile does not enable reports;
-`FEATURE_REPORTS_ENABLED` does. See the
-[export contract](../contracts/report-export.md) and [capability gates](workbench-capabilities.md).
+The stack has seven services. `FEATURE_REPORTS_ENABLED` enables reports; see the
+[capability gates](workbench-capabilities.md).
 
 Images are built on the Mac and pushed to GHCR; the box only pulls. GitHub Actions
 never builds an image.
@@ -181,8 +178,8 @@ make publish-images
 `main` (push or dispatch) for that exact SHA, which `FORCE=1` does not override. Main
 coalesces runs, so not every merged commit has one; publish the head of a green main run.
 It builds `linux/arm64,linux/amd64` through the buildx builder
-`fermplot-multiarch`, pushes `sha-<short>` for the backend, frontend and export images,
-and moves `:latest` only after all three are pushed.
+`fermplot-multiarch`, pushes `sha-<short>` for the backend and frontend images,
+and moves `:latest` only after both are pushed.
 
 `NEXT_PUBLIC_*` values are compiled into the frontend bundle at publish time. Nothing in
 `.env.prod` on the box can change them; changing one means a new publish.
@@ -199,7 +196,6 @@ Verify a publish is multi-arch:
 ```bash
 docker manifest inspect ghcr.io/sophieships/fermplot-backend:latest | grep architecture
 docker manifest inspect ghcr.io/sophieships/fermplot-frontend:latest | grep architecture
-docker manifest inspect ghcr.io/sophieships/fermplot-export:latest | grep architecture
 ```
 
 ### Two-node builder: amd64 on the runner host
@@ -296,8 +292,7 @@ backend image. The worker waits for the API health check, so the entrypoint has 
 migrations and readiness checks before it claims jobs. The API, ingestion worker and
 response runtime bind the same `/srv/fermplot/storage` parent at `/app/storage`, with
 uploads under it. Default connection ceilings are 10 for the API and 3 for the worker;
-the response runtime adds four unpooled connections and the optional export worker
-adds two. `make ci-compose` renders the production overlays and enforces the shared
+the response runtime adds four unpooled connections. `make ci-compose` renders the production overlays and enforces the shared
 image, storage mount, worker command,
 and connection budget, including the 20-connection operator and maintenance reserve.
 
@@ -338,7 +333,6 @@ FEATURE_RESPONSES_ENABLED=true
 FEATURE_ARTIFACTS_ENABLED=true
 FEATURE_REPORTS_ENABLED=true
 FEATURE_AGENT_ACCESS_ENABLED=true
-FEATURE_SCREENING_ENABLED=true
 
 POSTGRES_DB=fermplot
 POSTGRES_USER=fermplot
@@ -356,10 +350,9 @@ DEMO_WORKSPACE_SLUG=alpha-studies
 entrypoint runs `alembic upgrade head`, so an unpinned stack migrates the database on
 whatever `pull` happens next.
 
-Alpha enables all six workbench capabilities (`docs/ops/workbench-capabilities.md`).
-Artifacts, boards, templates and screening run inside the default seven containers.
-Reports publish with the flag alone; PDF and HTML export needs the `exports` profile,
-which is off, so export requests stay queued. Mint agent credentials with short
+Alpha enables all five workbench capabilities (`docs/ops/workbench-capabilities.md`).
+Artifacts, boards, templates and reports run inside the seven containers.
+Mint agent credentials with short
 lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
 
 Five values fail without naming themselves when wrong:
@@ -415,8 +408,7 @@ echo "alias fp='docker compose --env-file /srv/fermplot/deploy/.env.prod -f /srv
 ### 5. Health checks
 
 ```bash
-# On the box. Seven default containers, all Up; backend and frontend also "(healthy)".
-# A deliberately enabled exports profile adds its eighth container.
+# On the box. Seven containers, all Up; backend and frontend also "(healthy)".
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml ps
 
 # Frontend through the compose nginx.
@@ -857,7 +849,7 @@ Rehearse at least quarterly, and before any migration that is not trivially reve
 # on the box, with the stack stopped except the database
 cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
-  stop backend worker response-runtime export-worker frontend nginx
+  stop backend worker response-runtime frontend nginx
 # copy the chosen dump up from the Mac (the box cannot fetch it):
 #   scp <dump>.sql.gz fermplot-alpha:/tmp/
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
@@ -910,7 +902,7 @@ Run after every deploy that changed compose, and whenever cost looks wrong:
 ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}}"'
 ```
 
-**Seven default containers:**
+**Seven containers:**
 
 | Container | Image |
 | --- | --- |
@@ -922,10 +914,6 @@ ssh fermplot-alpha 'docker ps --format "table {{.Names}}\t{{.Image}}\t{{.Status}
 | `fermplot-nginx` | `nginx:alpine` |
 | `fermplot-db` | `postgres:16-alpine` |
 
-The optional `exports` profile adds the `export-worker` service using the export image.
-Production does not set its `container_name`, so Compose generates a name from the
-project, service and instance number. Identify it by the `export-worker` service in
-`docker compose ps`, rather than expecting a fixed container name.
 Other unexpected containers (a second stack from an `up` in the wrong directory, a `postgres` started for inspection) are a bug or a cost.
 
 - **Host nginx runs, from systemd.** `sudo ss -tlnp | grep -v 127.0.0.1` shows only

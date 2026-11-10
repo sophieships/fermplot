@@ -248,10 +248,10 @@ def _refused(engine, statement, parameters=None):
 
 
 def _audit_rows(engine):
-    """Read the retained audit identities and their original chain hashes."""
+    """Read the retained audit rows: identity, time, actor and target."""
     with engine.connect() as connection:
         return connection.execute(
-            text("SELECT id, row_hash, prev_hash FROM audit_logs ORDER BY id")
+            text("SELECT id, event_time, actor, target_type, target_id FROM audit_logs ORDER BY id")
         ).all()
 
 

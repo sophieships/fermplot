@@ -49,21 +49,22 @@ needs fixing.
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
 - `scripts/metrics-baseline.json` only tightens (`make metrics-baseline`). CI refuses a
-  pull request that loosens it unless it carries the `ratchet-loosen` label; only Sophie
-  applies it.
+  pull request that loosens it unless it carries the `ratchet-loosen` label. The
+  orchestrating session applies the label after reading the diff, never a sub-agent, and
+  the pull request body says what is loosened and why. A label does not rerun CI; push
+  afterwards.
 - `make ci-scale` is not part of `make ci`. Run it before a release and after changing
   ingestion, corpus loading, reset or measurement lineage.
 
 ## Invariants
 
-`docs/contracts/` holds the locked decisions. Read the relevant contract before work on
+`docs/contracts/` holds the rules the code keeps. Read the relevant contract before work on
 metrics, quality, curation, comparison or workspace ownership.
 `docs/contracts/conventions.md` sets the defaults for list pagination, service refusals,
 study and revision names, and timestamp column defaults.
 
-- Changing what a contract requires is an appended, dated section; an original decision
-  is never edited. Delivery framing (future tense, PR numbers, revision IDs) is
-  rewritten in place to describe the delivered system.
+- A contract states the current rule. Change it in place, in the pull request that
+  changes the behaviour; git is the history.
 - Workspaces own private product data; metrics, units, roles and settings are global.
   `X-Workspace-ID` is the only workspace selector, and a request body never chooses an
   owner.
@@ -71,10 +72,11 @@ study and revision names, and timestamp column defaults.
   leaks. `403 workspace_permission_denied` is only for an object the caller can see.
 - Same-workspace lineage is enforced in the database. App-level checks improve
   messages and are never the only enforcement.
-- Alpha's database is durable. A schema change is a new Alembic revision on the current
-  head that keeps existing rows valid. Never edit `backend/alembic/baseline/`, a merged
-  revision, or `alembic_version` on a durable database
-  (`docs/pre-v0-1-migration-policy.md`).
+- Alpha's database is rebuildable until a first real user. A schema change is a new
+  Alembic revision on the current head; it may drop or rebuild data, and its docstring
+  says whether alpha needs a corpus reload afterwards. Never edit
+  `backend/alembic/baseline/`, a merged revision, or `alembic_version` on a deployed
+  database (`docs/pre-v0-1-migration-policy.md`).
 - Bump the version when a scientific-regression baseline changes: `EVALUATOR_VERSION`
   (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
   (`services/retained_execution.py`) for input resolution. The version is what marks
@@ -99,12 +101,12 @@ study and revision names, and timestamp column defaults.
   asserts a name or string from deleted code is absent.
 - Catch an exception only where the code recovers from it or translates it for the
   caller; ruff rejects a blind `except` without a `noqa: BLE001 - reason`. A parser that
-  rejects a value records which value and why, as `services/screening_csv.py` does.
+  rejects a value records which value and why, as `services/assay_csv.py` does.
 - New write handlers go through `run_scoped_command` (`api/command_routes.py`), which
   takes the advisory lock, re-checks live workspace authority and records a receipt;
   `docs/agents/write-path.md` names the chain from hook to receipt row.
   The older pattern of an admission-time `Depends(require_workspace_*)` plus a bare
-  `db.commit()` (as in `api/endpoints/screening_imports.py`) is not copied into new code.
+  `db.commit()` (as in `api/endpoints/response_preview.py`) is not copied into new code.
   Global writes (settings, units, metrics, users, access requests) go through
   `run_platform_command` and `execute_platform_command` (`services/platform_commands.py`)
   instead (`docs/contracts/workspace-writer-inventory.md`, "Platform commands").

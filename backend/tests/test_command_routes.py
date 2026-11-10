@@ -13,7 +13,6 @@ from app.api.endpoints import (
     artifacts,
     experiment_design,
     experiment_responses,
-    report_exports,
     response_input_discovery,
     response_preview,
     scientific_queries,
@@ -49,7 +48,6 @@ def _app(family, endpoint, *, dependencies=()):
     (scientific_queries, "invalid_scientific_query", True),
     (response_preview, "preview_validation_failed", True),
     (response_input_discovery, "invalid_response_input_selection", True),
-    (report_exports, None, True),
     (experiment_design, "design_validation_failed", False),
     (experiment_responses, "response_validation_failed", False),
 ])
@@ -70,11 +68,7 @@ def test_route_family_preserves_validation_and_cache_policy(family, code, privat
         assert response.headers["retry-after"] == "3"
     invalid = client.post("/probe", json={"value": 1, "password": "secret"})
     assert invalid.status_code == 422
-    if code is None:
-        error, = invalid.json()["detail"]
-        assert error["loc"] == ["body", "password"] and "input" not in error
-        assert "cache-control" not in invalid.headers
-    elif private:
+    if private:
         assert invalid.json() == {"detail": {"code": code}}
         assert invalid.headers["cache-control"] == "private, no-store"
     else:
@@ -86,7 +80,7 @@ def test_route_family_preserves_validation_and_cache_policy(family, code, privat
 
 
 @pytest.mark.parametrize("family", [
-    artifacts, scientific_queries, response_preview, response_input_discovery, report_exports,
+    artifacts, scientific_queries, response_preview, response_input_discovery,
 ])
 @pytest.mark.parametrize("error_type", [QueryRefused, ScientificReadUnavailable])
 def test_scientific_refusals_render_privately_in_every_family(family, error_type):

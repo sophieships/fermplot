@@ -147,8 +147,8 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const narrow = useNarrowContainer(containerRef, NARROW_CONTAINER_WIDTH);
 
-  // staleTime 0 keeps the read-on-open the tab always had: curation and screening imports
-  // change these rows without invalidating these keys.
+  // staleTime 0 keeps the read-on-open the tab always had: curation changes these rows
+  // without invalidating these keys.
   const samplesQuery = useQuery({
     queryKey: runKeys.samples(scopeKey, runId),
     queryFn: () => samplesAPI.listAllRun(runId),

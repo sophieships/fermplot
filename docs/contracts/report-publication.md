@@ -1,8 +1,7 @@
 # Report publication
 
 Locked decisions for publishing a document board as an immutable edition and for the
-Reports read API. Amend by appending a dated section; never edit an original decision.
-Related contracts: [immutable artifacts](artifacts.md),
+Reports read API. Related contracts: [immutable artifacts](artifacts.md),
 [typed scientific queries](scientific-queries.md),
 [scientific response jobs](scientific-response-jobs.md),
 [workspace ownership](workspace-ownership.md).
@@ -48,9 +47,8 @@ as specified in the live board integration amendment below.
 
 ## The frozen manifest (2026-09-06)
 
-`PublicationManifest` in `app/schemas/report_publication.py` is the exact document the
-export worker renders; it is shared verbatim with the report export contract. It is
-closed and self-checking on read as well as on write: every item's frozen payload must
+`PublicationManifest` in `app/schemas/report_publication.py` is the exact document an
+edition renders. It is closed and self-checking on read as well as on write: every item's frozen payload must
 hash to the item's `payload_hash`, every item's consumed runs, catalogue and study
 context must agree with the shared `evidence`, the accepted `counts` must be what the
 items add up to, and the four review subjects must each be acknowledged once.
@@ -173,8 +171,7 @@ a share lock alone allows simultaneous publishers to choose the same ordinal.
 
 The immutable detail read and publication receipt both expose the HTTP `ETag` header
 with exactly `"report_publication:<publication UUID>:1"`, including quotes. Source-status
-changes do not advance this immutable edition identity. Export enqueue uses
-that exact value as its publication `If-Match` precondition.
+changes do not advance this immutable edition identity.
 
 Layout reconciliation remains unresolved: `PublicationLayout` holds `width` and
 `page_break_before`, while `BoardItemLayout` holds `column_span` and `row_span`.

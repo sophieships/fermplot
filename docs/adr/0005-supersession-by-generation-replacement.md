@@ -1,7 +1,8 @@
 # ADR-0005: A changed observation replaces its generation
 
-Date: 2026-10-24. Status: decided; this is what alpha did on the date for ten of eleven
-kinds of record, restated as the rule.
+Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; this is what alpha did on
+the date for ten of eleven kinds of record, restated as the rule. The decision in #1990
+keeps the rule and changes what a generation's rows are.
 
 ## Context
 
@@ -20,17 +21,31 @@ unit evidence in place.
 
 ## Decision
 
-Current state lives in tables. Every command appends an audit row (hash-chained, ADR-0009)
-and, on the workspace runner, a receipt. Observations change only by replacing a whole
-generation: a new ingestion job writes new raw, normalized and curated rows, and the read
-side selects the generation that is not superseded. Nothing updates a measurement value in
-place. Curation changes `quality` and metadata through its own command and ledger, never
-the value.
+Current state lives in tables. Every command appends an audit row (append-only, ADR-0009)
+and, on the workspace runner, a receipt.
+
+A reprocess replaces a whole generation. A new ingestion job writes new raw, normalized
+and curated rows; in the same transaction `_replace_canonical_generation`
+(`services/ingestion_pipeline.py`) deletes the source's rows written by every other job
+and moves those jobs to `superseded`. A source therefore holds one generation of rows, and
+readers need no filter to find it. A time-series reprocess then replays the source's
+applied curation actions onto the new rows (`services/curation_replay.py`).
+
+Three writers change a generation's rows in place, and only these:
+
+- Curation, through its own command and recorded action, which keeps the state before for
+  reversal. It changes `quality` and metadata, and `edit_value`
+  (`services/correction_service.py`) replaces the curated value itself. Curation never
+  changes a raw or normalized row.
+- A new run origin restates `time_hours` and fills a projected `ts_utc` on all three
+  layers (`services/run_temporal_boundaries.py`).
+- Unit-evidence restamping rewrites `norm_metadata` on normalized rows
+  (`restamp_superseded_evidence`, `services/scientific_readiness.py`).
 
 Two defaults travel with the rule:
 
-- Evidence that changes without a new generation goes to a table keyed by (ingestion job,
-  acquisition, metric), not into row JSON.
+- Evidence that changes without a new generation is held once per channel, not copied
+  into every row's JSON. Unit evidence does not follow this yet (ADR-0004).
 - Every state column gets a CHECK, and every status change writes an audit row with the
   status before and after, so lifecycles are observable. On alpha 0 run status transitions
   were observable in 3,580 audit rows.
@@ -50,8 +65,8 @@ order, and a `deleted_at` column would be a third lifecycle vocabulary with no r
 ## What would show it wrong
 
 - Invariant M7 (one canonical generation per source) rising above 0, or the update count on
-  `measurements_normalized` growing after the evidence table exists. Either means a writer
-  is editing a generation in place.
+  `measurements_normalized` growing after unit evidence is held per channel. Either means a
+  writer outside the three above is editing a generation in place.
 - A product requirement for replayable curation history. Then the curation ledger becomes
   an event log for the curated layer only; raw and normalized stay generation-replaced.
 

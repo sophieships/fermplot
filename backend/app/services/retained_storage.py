@@ -34,7 +34,6 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.schemas.auth import Principal
-from app.services.upload_storage import SCREENING_STORAGE_PREFIX
 
 if TYPE_CHECKING:
     from app.services.retained_input_files import RetainedFile
@@ -561,21 +560,19 @@ class ReservationReconciliation:
 
 
 def _row_less_writer_leftovers(storage_root: Path, request: str) -> tuple[Path, ...] | None:
-    """Return what an upload or screening writer left for ``request``, files first.
+    """Return what an upload writer left for ``request``, files first.
 
-    Those writers create only regular files directly inside ``<request>/`` and
-    ``screening-imports/<request>/``, and staged ``<request>_*`` files at the root. None
-    means something there is not plainly theirs, such as the corpus loader's
-    ``.fermplot-source.json`` marker or any other dotfile, a symlink or a nested
-    directory, so nothing may be removed.
+    An upload writer creates only regular files directly inside ``<request>/`` and staged
+    ``<request>_*`` files at the root. None means something there is not plainly its own,
+    such as the corpus loader's ``.fermplot-source.json`` marker or any other dotfile, a
+    symlink or a nested directory, so nothing may be removed.
     """
     files: list[Path] = []
     directories: list[Path] = []
-    for directory in (storage_root / request, storage_root / SCREENING_STORAGE_PREFIX / request):
-        if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
-            return None
-        if not directory.exists():
-            continue
+    directory = storage_root / request
+    if directory.is_symlink() or (directory.exists() and not directory.is_dir()):
+        return None
+    if directory.exists():
         for entry in directory.iterdir():
             if entry.name.startswith(".") or entry.is_symlink() or not entry.is_file():
                 return None
@@ -640,7 +637,7 @@ def _plan_upload_reconciliation(
 ]:
     """Trace a reservation to its writer's files through the identity it reserved with.
 
-    Uploads and screening previews reserve with their ``UploadedFile`` id; the corpus
+    Uploads reserve with their ``UploadedFile`` id; the corpus
     loader reserves with its source directory's name. A row means the writer committed,
     so its files are published. Without one, the files the writer left in its own paths
     are removed when nothing in the database owns them, and every path the writer could
@@ -681,7 +678,6 @@ def _plan_upload_reconciliation(
             (
                 *leftovers,
                 storage_root / request,
-                storage_root / SCREENING_STORAGE_PREFIX / request,
                 *failed,
             )
         )

@@ -1,11 +1,21 @@
-"""Observe PostgreSQL lock contention and the statements a test sends."""
+"""Observe PostgreSQL lock contention, its clock and the statements a test sends."""
 
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
+from datetime import datetime
 from time import monotonic, sleep
 
 from sqlalchemy import TextClause, event, text
 from sqlalchemy.orm import Session
+
+
+def await_database_clock(db: Session, moment: datetime) -> None:
+    """Return once the database clock has passed `moment`."""
+    deadline = monotonic() + 30.0
+    while not db.scalar(text("SELECT clock_timestamp() > :moment"), {"moment": moment}):
+        if monotonic() > deadline:
+            raise AssertionError("the database clock never reached the lapsed lease")
+        sleep(0.005)
 
 
 def wait_for_blocked_session(

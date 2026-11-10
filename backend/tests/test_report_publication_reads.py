@@ -1,9 +1,12 @@
 """Report publication reads preserve private scope and stable pagination."""
 
 from datetime import datetime, timezone
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
+from sqlalchemy.orm import Session
+
+from app.models.domain import Run
 
 from tests.artifact_fixtures import _timeseries_spec
 from tests.artifact_fixtures import series_study as series_study, artifact_study as artifact_study
@@ -48,6 +51,20 @@ def test_reads_are_private_paged_scoped_and_generic(study):
     assert hidden.headers["Cache-Control"] == "private, no-store"
     detail = study.client.get(f"/api/report-publications/{published[0]}")
     assert detail.headers["ETag"] == f'"report_publication:{published[0]}:1"'
+
+
+def test_archived_source_leaves_the_stored_edition_and_its_etag_unchanged(study):
+    items = _document(study)
+    _place(study, items)
+    publication_id = UUID(_published(study, items).json()["result"]["id"])
+    detail = study.client.get(f"/api/report-publications/{publication_id}")
+    with Session(study.engine) as db:
+        db.get_one(Run, study.run_ids[0]).status = "archived"
+        db.commit()
+    archived = study.client.get(f"/api/report-publications/{publication_id}")
+    assert archived.headers["ETag"] == detail.headers["ETag"]
+    assert archived.json()["publication"]["source_status"]["source_state"] == "unavailable"
+    assert archived.json()["manifest"] == detail.json()["manifest"]
 
 
 def test_publication_cursor_keeps_equal_timestamps(study, monkeypatch):

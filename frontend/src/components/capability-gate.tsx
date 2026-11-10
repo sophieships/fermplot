@@ -13,7 +13,6 @@ export const CAPABILITY_SURFACES: Record<CapabilityName, string> = {
   artifacts: 'Artifacts, boards and templates',
   reports: 'Reports',
   agent_access: 'Agent credentials',
-  screening: 'Screening imports',
 };
 
 /** The page shown in place of a surface whose capability this workspace does not run. */

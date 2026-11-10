@@ -8,5 +8,5 @@ it('parses the backend-pinned scientist session with every capability disabled',
   const parsed = SessionCapabilitiesSchema.parse(fixture);
   expect(parsed.delegated).toBeNull();
   expect(parsed.capabilities.planning.operations).toEqual(['experiments.export', 'experiments.read']);
-  expect(Object.values(parsed.capabilities).map((state) => state.enabled)).toEqual([false, false, false, false, false, false]);
+  expect(Object.values(parsed.capabilities).map((state) => state.enabled)).toEqual([false, false, false, false, false]);
 });

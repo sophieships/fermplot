@@ -214,7 +214,7 @@ def test_revocation_audit_contention_rolls_back_and_is_retryable(
         with monkeypatch.context() as budget, owner.connect() as blocker:
             budget.setenv("COMMAND_LOCK_TIMEOUT_MS", lock_ms)
             budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", budget_ms)
-            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
             busy = _revoke(client, token_id)
             blocker.rollback()
     finally:

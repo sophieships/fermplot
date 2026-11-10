@@ -62,7 +62,7 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   physical anchor is supplied; the absence is represented, not filled in.
 - Changing a run's origin is an atomic, audited rebase: the new origin and every
   derived relative time it affects are rewritten in one transaction, recorded in
-  the audit chain, and accompanied by **exactly one** `runs.data_revision`
+  the audit log, and accompanied by **exactly one** `runs.data_revision`
   increment for that run, under the transaction-owner rules of
   `docs/contracts/workspace-writer-inventory.md`. A rebase that partially
   applies, or that increments the revision once per file or per batch, violates
@@ -310,7 +310,7 @@ refused with `409 source_interpretation_conflict` when the run already has an
 active source with the same checksum and a different interpretation fingerprint.
 The detail carries `data_source_id`, the existing source. A source is active
 unless every ingestion job it has ended `failed` or `dead_letter`; a source with
-no jobs, as the corpus loader and screening publication write, is active. The
+no jobs, as the corpus loader writes, is active. The
 check runs under a row lock on the run, so two concurrent uploads of one file
 under two interpretations cannot both create a source. The same bytes under the
 same fingerprint keep the duplicate response. Re-importing a published run under

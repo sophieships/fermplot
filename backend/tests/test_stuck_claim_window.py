@@ -17,8 +17,6 @@ from tests.artifact_fixtures import (
     _timeseries_spec,
     series_study as series_study,
 )
-from tests.export_control_fixtures import _claim as _claim_export
-from tests.report_export_fixtures import exports as exports, register_worker
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -44,22 +42,12 @@ def _artifact_queue(request):
         )
 
 
-def _export_queue(request):
-    exports = request.getfixturevalue("exports")
-    register_worker(exports.engine)
-    for body in (None, {"format": "html"}):
-        assert exports.request(body=body).status_code == 202
-    with Session(exports.engine) as db:
-        return exports.engine, _claim_export(db)
-
-
 QUEUES = {
     "response": (_response_queue, "response_job", "response_jobs", "response_job_attempts"),
     "artifact": (
         _artifact_queue, "artifact_request", "artifact_materialization_requests",
         "artifact_materialization_attempts",
     ),
-    "export": (_export_queue, "report_export", "report_export_requests", "report_export_attempts"),
 }
 
 

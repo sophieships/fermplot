@@ -109,7 +109,6 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     monkeypatch.setattr(workers.threading, "excepthook", workers.threading.excepthook)
     monkeypatch.setattr(workers, "create_worker_engine", MagicMock())
     monkeypatch.setattr(workers, "sessionmaker", MagicMock())
-    monkeypatch.setattr(workers, "ScreeningImportWorker", MagicMock())
     monkeypatch.setattr(workers, "IngestionWorker", worker)
 
     def read():
@@ -117,7 +116,7 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
         if name == "INGESTION_WORKER_LEASE_SECONDS":
             return worker.call_args.kwargs["lease_seconds"]
         if name == "SESSION_PURGE_INTERVAL_SECONDS":
-            return threads.call_args_list[1].kwargs["kwargs"]["interval_seconds"]
+            return threads.call_args_list[0].kwargs["kwargs"]["interval_seconds"]
         return worker.return_value.run_until_stopped.call_args.kwargs["poll_seconds"]
 
     expected = {
@@ -201,7 +200,7 @@ def test_adapter_timeout_policy(monkeypatch, raw, expected):
            expected, "FERMPLOT_API_TIMEOUT_SECONDS", AdapterConfigurationError)
 
 
-@pytest.mark.parametrize("name", ["planning", "responses", "artifacts", "agent_access", "screening", "reports"])
+@pytest.mark.parametrize("name", ["planning", "responses", "artifacts", "agent_access", "reports"])
 @pytest.mark.parametrize("raw,expected", [
     (None, False), ("", "must be true or false"), (" \t ", "must be true or false"),
     ("true", True), ("TRUE", True), ("True", True), ("false", False), ("FALSE", False),
@@ -211,7 +210,7 @@ def test_adapter_timeout_policy(monkeypatch, raw, expected):
 ])
 def test_feature_flag_policy(monkeypatch, name, raw, expected):
     variable = f"FEATURE_{name.upper()}_ENABLED"
-    for feature in ("planning", "responses", "artifacts", "agent_access", "screening", "reports"):
+    for feature in ("planning", "responses", "artifacts", "agent_access", "reports"):
         monkeypatch.delenv(f"FEATURE_{feature.upper()}_ENABLED", raising=False)
     if raw is not None:
         monkeypatch.setenv(variable, raw)

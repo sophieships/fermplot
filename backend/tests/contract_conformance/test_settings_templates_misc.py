@@ -34,7 +34,7 @@ from tests.contract_conformance._misc_cases import (
 
 pytestmark = pytest.mark.integration
 OPERATIONS = [op for op in operations() if operation_key(op) in {
-    "GET /api/audit-logs", "GET /api/audit-logs/verify",
+    "GET /api/audit-logs",
     "GET /api/workspace-audit-logs", "GET /api/docs/schema",
     "GET /api/docs/schema/tables", "GET /api/settings/timezone/default",
     "GET /api/settings/{key}", "PUT /api/settings/{key}",

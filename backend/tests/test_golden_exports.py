@@ -11,8 +11,7 @@ repeated references stay visibly equal:
 - the bundle's ``generated_at`` and the run's ``updated_at``, which are wall-clock times.
 
 The archive container is not pinned because zip member headers carry the write time,
-and the audit member is not requested because its rows are hash-chained over
-wall-clock times.
+and the audit member is not requested because its rows carry wall-clock times.
 """
 
 from __future__ import annotations

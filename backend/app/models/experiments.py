@@ -183,20 +183,6 @@ class RunOriginKind(StrEnum):
     DERIVED = "derived"
 
 
-class RunExecutionKind(StrEnum):
-    """Physical container of one process execution, declared by the authoring path.
-
-    Only an actual process execution carries a kind. An assay well is a measurement
-    location, never a run, so no member describes one. ``UNKNOWN`` is what a run
-    authored before the declaration existed holds; it is never inferred from scale,
-    vessel volume or run name.
-    """
-
-    VESSEL = "vessel"
-    CULTURE_WELL = "culture_well"
-    UNKNOWN = "unknown"
-
-
 class Run(Base):
     """One fermentation or bioprocess run, optionally grouped under an Experiment.
 
@@ -207,7 +193,6 @@ class Run(Base):
         name: Run name/identifier.
         description: Run description.
         status: Run status (draft, running, completed, archived).
-        execution_kind: ``RunExecutionKind`` declaration of the physical container.
         timezone: IANA timezone for this run's data.
         origin_ts_utc: Absolute UTC instant from which elapsed hours are measured.
         origin_kind: Whether the origin was declared or derived from source timestamps.
@@ -225,10 +210,6 @@ class Run(Base):
         CheckConstraint(
             "data_revision >= 0",
             name="chk_runs_data_revision_nonnegative",
-        ),
-        CheckConstraint(
-            vocabulary_check("execution_kind", RunExecutionKind),
-            name="chk_runs_execution_kind",
         ),
         CheckConstraint(vocabulary_check("status", RunStatus), name="chk_runs_status"),
         CheckConstraint(
@@ -299,9 +280,6 @@ class Run(Base):
     name = Column(String(255), nullable=False)
     description = Column(Text, nullable=True)
     status = Column(String(20), nullable=False, server_default="draft")
-    execution_kind = Column(
-        String(20), nullable=False, server_default=RunExecutionKind.UNKNOWN.value
-    )
     timezone = Column(String(64), nullable=True)
     origin_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     origin_kind = Column(String(20), nullable=True)
@@ -767,7 +745,7 @@ class ExperimentChange(Base):
         record_revision: Experiment record revision after the change.
         context_revision: Experiment context revision after the change.
         digest: SHA-256 of the canonical operation, snapshots and revisions.
-        audit_log_id: Audit chain row written in the same transaction.
+        audit_log_id: Audit row written in the same transaction.
         created_at: Database time of the change.
     """
 

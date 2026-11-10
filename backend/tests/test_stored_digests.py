@@ -20,7 +20,6 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.mcp.journal import command_identity
 from app.models.domain import MeasurementType, Unit
-from app.models.screening import ScreeningImportMode, ScreeningPlateFormat
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
     RetainedNumber,
@@ -45,8 +44,6 @@ from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
-from app.services.screening_csv import ScreeningColumnMapping, ScreeningMapping
-from app.workers.export_runtime import renderer_build
 
 pytestmark = pytest.mark.core
 
@@ -109,18 +106,6 @@ def test_an_encoded_study_context_is_unchanged():
     )
 
 
-def test_a_screening_mapping_digest_is_unchanged():
-    mapping = ScreeningMapping(
-        mode=ScreeningImportMode.SAMPLE_ASSAY,
-        plate_format=ScreeningPlateFormat.PLATE_96,
-        columns=(ScreeningColumnMapping("OD µ", IDENTITY, None),),
-        timezone="UTC",
-    )
-    assert mapping.digest == (
-        "31734834733d7a516d124b71e7d47b362ebe39cb6eb072c9e7b2598d652f1d55"
-    )
-
-
 def test_a_long_worker_event_key_is_unchanged():
     job = SimpleNamespace(id=IDENTITY, job_attempt=2)
     assert IngestionPipeline._worker_event_key(job, "x" * 200) == (
@@ -134,12 +119,9 @@ def test_advisory_lock_keys_are_unchanged():
     assert workspace_lock_key(IDENTITY) == 4438839921840982338
 
 
-def test_version_and_build_identities_are_unchanged():
+def test_version_identities_are_unchanged():
     assert version_digest("resolver", 2) == (
         "24c1c7f7d554dabd851c5e5533bc9ea7cc411febc4c83f6fa622cb4a697342c6"
-    )
-    assert renderer_build(b"manifest") == (
-        "05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f"
     )
 
 

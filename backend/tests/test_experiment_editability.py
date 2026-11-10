@@ -11,8 +11,6 @@ from app.models.domain import Experiment
 from tests.planning_fixtures import planning as planning, _execution_rows, _move_request
 from tests.response_fixtures import responses as responses, _activate_plan, _recompute
 from tests.response_fixtures import _titer_selection
-from tests.screening_fixtures import screening as screening, _commit, _mapping, _preview, _publish
-from tests.screening_fixtures import _study
 
 pytestmark = pytest.mark.integration
 
@@ -21,7 +19,6 @@ _CLOSED = [
     ("completed", None, "experiment_not_editable"),
     ("archived", None, "experiment_not_editable"),
 ]
-_CSV = "plate_key,well,sample_code,od\nP1,A1,S-1,0.2\n"
 
 
 def _complete(engine, experiment_id):
@@ -68,30 +65,6 @@ def test_a_move_into_a_closed_study_is_refused(planning, status, legacy, code):
     }])
     assert refused.status_code == 409, refused.text
     assert refused.json()["detail"]["code"] == code
-
-
-@pytest.mark.parametrize("status", ["completed", "archived", "legacy"])
-def test_a_screening_preview_into_a_closed_study_is_refused(screening, status):
-    client, engine, catalogue = screening
-    experiment_id = _study(
-        engine,
-        placements=["P1/A01"],
-        status=status,
-        legacy_status="prototype" if status == "legacy" else None,
-    )
-    refused = _preview(client, experiment_id, _CSV, _mapping(catalogue))
-    assert refused.status_code == 409, refused.text
-    assert refused.json()["detail"]["code"] == "experiment_not_editable"
-
-
-def test_a_screening_batch_whose_study_closed_before_publication_fails(screening):
-    client, engine, catalogue = screening
-    experiment_id = _study(engine, placements=["P1/A01"])
-    admitted = _preview(client, experiment_id, _CSV, _mapping(catalogue)).json()
-    assert _commit(client, admitted).status_code == 202
-    _complete(engine, experiment_id)
-    outcome = _publish(engine)
-    assert (outcome.state, outcome.failure_code) == ("failed", "experiment_not_editable")
 
 
 def test_a_recompute_on_a_closed_study_is_refused(responses):

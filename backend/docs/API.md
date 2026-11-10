@@ -124,7 +124,6 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
 | `RATE_LIMIT_QUERY` | `20/minute` | `POST /api/analysis-runs`, `/derived-metrics/recompute`, `/metrics/resolve` |
-| `RATE_LIMIT_VERIFY` | `2/minute` | `GET /api/audit-logs/verify` |
 
 ## Errors
 
@@ -277,13 +276,6 @@ preview, retry and preparation limits. Preview refusals include 413 for request/
 payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 changed
 plan/context and 403 revoked authority.
 
-[Screening imports](../../docs/contracts/screening-import.md) provides
-`POST /api/experiments/{id}/imports/preview`, `POST /api/imports/{batch_id}/commit`
-(technician; commit uses `Idempotency-Key` and both expected experiment revisions,
-returning 202), and viewer reads `GET /api/imports/{batch_id}` and `/{batch_id}/result`.
-All four require the default-off `screening` capability.
-The contract owns file validation, atomic publication, retained evidence and worker fencing.
-
 ### Samples and assay results
 
 `GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,
@@ -367,7 +359,7 @@ of one row carries its `run_id` and a `label` (the run name or the analysis type
 ### Settings, audit, docs
 
 `GET /api/settings`, `GET`/`PUT /api/settings/{key}`, `GET /api/settings/timezone/default`.
-`GET /api/audit-logs` and `GET /api/audit-logs/verify` (platform admin; hash-chain check),
+`GET /api/audit-logs` (platform admin),
 `GET /api/workspace-audit-logs` (workspace-scoped). `GET /api/docs/schema`,
 `/api/docs/schema/tables`.
 
@@ -546,22 +538,6 @@ selectors; `completion_snapshot_id` selects frozen evidence. An original unavail
 completion returns 409 `completion_responses_unavailable` for matrix export while
 its design remains readable. The [response jobs contract](../../docs/contracts/scientific-response-jobs.md)
 owns cohort, CSV, historical selection and payload limits.
-
-### Report exports
-
-| Routes | Role and protocol |
-| --- | --- |
-| `POST /api/report-publications/{id}/exports` | Human technician; reports capability, `Idempotency-Key`, immutable publication `If-Match`; 202 receipt |
-| `GET /api/report-publications/{id}/exports` | Viewer; one edition's exports newest first, repeatable `state` filter, cursor paging |
-| `GET /api/report-exports/{id}` | Viewer; durable state and stored-file metadata |
-| `GET /api/report-exports/{id}/content` | Viewer; authorized attachment of immutable HTML/PDF bytes |
-
-Responses are private/no-store; hidden objects return generic 404. Missing/stale
-preconditions return 428/412, changed idempotent input 409, an unavailable compatible
-worker 503 `export_unavailable` with `Retry-After: 30`, and content before success 409
-`export_not_ready`. Service and delegated identities cannot enqueue.
-[Report export](../../docs/contracts/report-export.md) owns frozen input, byte-identical
-downloads, limits and contained rendering.
 
 ## Example session
 

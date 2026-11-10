@@ -1,33 +1,19 @@
 """The stuck-state report lists every waiting state past its deadline or without its owner."""
 
 from datetime import timedelta
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
-from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.core.attempt_policies import FamilyPolicy
 from app.db import stuck_states
 from app.services.scientific_admission import admit_preparation
-from app.models.domain import ReportExportAttempt, ResponseJobAttempt
+from app.models.domain import ResponseJobAttempt
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt
-from app.workers.screening import ScreeningImportWorker
-from tests.export_control_fixtures import _claim as _claim_export
 from tests.preview_fixtures import _backdate_admissions
-from tests.report_export_fixtures import exports as exports, register_worker
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 from tests.response_fixtures import backdate_attempt as backdate_attempt
-from tests.screening_fixtures import (
-    _commit,
-    _culture_csv,
-    _mapping,
-    _preview,
-    _study,
-    _wells,
-    screening as screening,
-)
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -69,81 +55,6 @@ def test_a_live_namespace_attempt_whose_exit_is_unproven_past_its_lease_is_liste
     ]
     assert attempts[0]["terminal_reason"] == "supervisor_lost"
     assert attempts[0]["exit_confirmed"] is False
-
-
-def test_export_requests_without_a_worker_or_past_their_lease_are_listed(
-    exports, guarded_database, backdate_attempt
-):
-    register_worker(exports.engine)
-    claimed = exports.request()
-    assert claimed.status_code == 202, claimed.text
-    waiting = exports.request(body={"format": "html"})
-    assert waiting.status_code == 202, waiting.text
-    assert _stuck(guarded_database.database_url, "report_export") == []
-
-    with Session(exports.engine) as db:
-        claim = _claim_export(db)
-    assert str(claim.request_id) == claimed.json()["result"]["id"]
-    backdate_attempt(ReportExportAttempt, claim.attempt_id, HOUR_AGO)
-    with Session(exports.engine) as db:
-        db.execute(text("DELETE FROM report_export_workers"))
-        db.commit()
-
-    rows = {
-        row["request_id"]: row["stuck"]
-        for row in _stuck(guarded_database.database_url, "report_export")
-    }
-    assert rows == {
-        claimed.json()["result"]["id"]: "past_deadline",
-        waiting.json()["result"]["id"]: "owner_absent",
-    }
-
-
-def test_screening_batches_past_their_claim_or_lease_are_listed(
-    screening, guarded_database
-):
-    client, engine, catalogue = screening
-    batches = []
-    for plate in ("P1", "P2", "P3"):
-        wells = _wells(2, 12)
-        experiment_id = _study(engine, placements=[f"{plate}/{well}" for well in wells])
-        preview = _preview(
-            client, experiment_id, _culture_csv(wells, plate=plate), _mapping(catalogue)
-        )
-        assert preview.status_code == 200, preview.text
-        assert _commit(client, preview.json(), key=f"commit-{plate}").status_code == 202
-        batches.append(UUID(preview.json()["batch_id"]))
-    lapsed, overdue, fresh = batches
-    with Session(engine) as db:
-        db.execute(
-            text("UPDATE screening_import_batches SET available_at = now() + interval '1 day'"
-                 " WHERE id <> :lapsed"),
-            {"lapsed": lapsed},
-        )
-        db.commit()
-        claimed = ScreeningImportWorker(
-            db, worker_id="lost", policy=FamilyPolicy(max_attempts=3, lease_seconds=-3600)
-        ).claim_next()
-        assert claimed[0].id == lapsed
-        db.execute(
-            text("UPDATE screening_import_batches SET available_at = now() - interval '1 hour'"
-                 " WHERE id = :overdue"),
-            {"overdue": overdue},
-        )
-        db.execute(
-            text("UPDATE screening_import_batches SET available_at = now() WHERE id = :fresh"),
-            {"fresh": fresh},
-        )
-        db.commit()
-
-    rows = {
-        row["batch_id"]: (row["state"], row["stuck"])
-        for row in _stuck(guarded_database.database_url, "screening_batch")
-    }
-    assert rows == {
-        str(lapsed): ("running", "past_deadline"),
-        str(overdue): ("queued", "past_deadline"),
-    }
 
 
 def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(

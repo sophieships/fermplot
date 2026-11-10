@@ -96,7 +96,6 @@ STRUCTURAL_ROW_KEYS = {
     "roles": "name",
     "workspaces": "slug",
     "system_settings": "key",
-    "audit_chain_head": "id",
 }
 
 
@@ -233,7 +232,9 @@ def test_unknown_revision_is_refused_with_the_history_rule(guarded_database):
         engine.dispose()
 
 
-INFINITY_CONSTRAINED_TABLES = ("measurements", "measurements_normalized", "measurements_raw")
+INFINITY_CONSTRAINED_TABLES = (
+    "measurement_channels", "measurements", "measurements_normalized", "measurements_raw",
+)
 
 
 def _insert_probe_measurement(

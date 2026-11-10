@@ -2,6 +2,9 @@
 
 The schema baseline froze on 2026-08-27. Migration history is append-only from it.
 
+Alpha's database is rebuildable. It holds only Sophie's accounts and synthetic data, so a
+revision may drop or rebuild data, and alpha is reloaded from the corpus afterwards.
+
 ## The frozen baseline
 
 - `backend/alembic/versions/0001_pre_user_baseline.py`, revision `pre_user_20260827_01`,
@@ -17,22 +20,22 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
 - Downgrading the baseline is refused: it would drop every table. Reversal of anything
   is a backup restore.
 
-## Rules from here on
+## Rules
 
 1. **A schema change is a new revision file.** From `backend/`:
    `uv run alembic revision --autogenerate -m "<what changed>"` after editing the models,
    then read and trim the generated file. `alembic/env.py` hides from autogenerate the
-   objects it cannot compare — the audit partitions and chain head (SQL-only) and
+   objects it cannot compare — the audit partitions (SQL-only) and
    `idx_runs_workspace_seed` (a CASE-expression index) — so a change to one of those
    is written by hand and is not caught by `alembic check`.
    Functions, triggers, and partitions change with `op.execute` in the same revision.
-2. **Existing rows stay valid.** A new NOT NULL column ships with its backfill in the same
-   revision (add nullable → `UPDATE` → `ALTER ... SET NOT NULL`). No revision may depend on a
-   rebuild.
+2. **A revision may drop or rebuild data.** Its docstring says what is lost and whether
+   alpha needs a corpus reload after the deploy. The revision still upgrades a populated
+   database without error, because the deploy applies it to alpha as it stands.
 3. **Never edit the baseline files or a merged revision.** The pinned hashes and the
    deployed `alembic_version` both assume every file is exactly what shipped. Fix a bad
    revision with another revision.
-4. **Never rewrite `alembic_version` by hand on a durable database.** A database stamped
+4. **Never rewrite `alembic_version` by hand on a deployed database.** A database stamped
    with a revision the checkout does not know is refused by `alembic/env.py` with the
    history rule, not migrated.
 5. **`make ci-integration` proves the forward upgrade.** It starts from an empty
@@ -42,25 +45,36 @@ The schema baseline froze on 2026-08-27. Migration history is append-only from i
 6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
    appended revisions to the deployed database's existing data during `docker compose up`. Take a backup
    first (`docs/ops/deploy-production.md`, section (i)).
-7. **Destructive revisions quarantine before they delete.** A revision that deletes or
-   overwrites observation rows (`measurements`, `measurements_normalized`,
-   `measurements_raw`, audit rows, anything a scientist could later ask about) first copies
-   the affected rows to `<table>_quarantine` with the revision id and a reason, in the same
-   revision, and logs the count. Replacing a column with a representation that holds every
-   value the old one held is not a deletion; the revision's docstring says why the change
-   is lossless (`0009_exact_unit_conversion_ratios.py` is the model). Revision
-   `0006_no_infinite_measurements.py` deleted rows without a quarantine copy; those rows are
-   gone, and this rule exists because of it (#690). The shared quarantine helper under
-   `alembic/` is written with the first revision that needs it, not speculatively before.
 
-`make dev-db-rebuild` remains the way to reset a disposable local development database;
-it is never the answer for alpha or any database holding accounts.
+`make dev-db-rebuild` resets a disposable local development database and nothing else.
+Reloading alpha is Sophie's action.
 
-## Future repairs and rollback (2026-09-11)
+## Rules that return with the first real user
 
-Required data backfills stay with the schema change that depends on them, as rule 2
-requires. A repeatable maintenance operation can be an operator command when an actual
-operational need exists; it is not a reason to relocate a merged migration. Adding a
+The rules in this section are suspended. They apply again, to every revision merged from
+then on, from the first account that is not Sophie's or the first dataset that is not
+synthetic, whichever comes first. Rule 2 above ends at the same moment.
+
+- **Existing rows stay valid.** A new NOT NULL column ships with its backfill in the same
+  revision (add nullable → `UPDATE` → `ALTER ... SET NOT NULL`). No revision may depend on a
+  rebuild.
+- **Destructive revisions quarantine before they delete.** A revision that deletes or
+  overwrites observation rows (`measurements`, `measurements_normalized`,
+  `measurements_raw`, audit rows, anything a scientist could later ask about) first copies
+  the affected rows to `<table>_quarantine` with the revision id and a reason, in the same
+  revision, and logs the count. Replacing a column with a representation that holds every
+  value the old one held is not a deletion; the revision's docstring says why the change
+  is lossless (`0009_exact_unit_conversion_ratios.py` is the model). Revision
+  `0006_no_infinite_measurements.py` deleted rows without a quarantine copy; those rows are
+  gone, and this rule exists because of it (#690). The shared quarantine helper under
+  `alembic/` is written with the first revision that needs it, not speculatively before.
+
+### Repairs and rollback
+
+Required data backfills stay with the schema change that depends on them, as the
+existing-rows rule requires. A repeatable maintenance operation can be an operator
+command when an actual operational need exists; it is not a reason to relocate a merged
+migration. Adding a
 later revision cannot prevent an earlier repair from executing during a forward upgrade.
 
 For new migrations, describe what a downgrade can preserve. Reversing a schema change

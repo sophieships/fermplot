@@ -1,8 +1,8 @@
 # Immutable artifacts and explicit materialization
 
 Locked decisions for the artifact graph, its four kinds, its canonical JSON profile and
-the commands that publish saved evidence. Amend by appending a dated section; never edit
-an original decision. Related contracts: [typed scientific queries](scientific-queries.md),
+the commands that publish saved evidence. Related contracts:
+[typed scientific queries](scientific-queries.md),
 [retained scientific inputs](retained-scientific-inputs.md),
 [scientific response jobs](scientific-response-jobs.md),
 [workspace ownership](workspace-ownership.md).
@@ -365,7 +365,7 @@ stored before this module existed, byte for byte.
 | Profile | Spelling | Digests stored under it |
 | --- | --- | --- |
 | `ARTIFACT_V1` | `artifact-canonical-json-1` above | artifact definition, presentation, payload, input-vector and dedup hashes; publication manifest hash; artifact request digest; starter template hash; prepared-study treatment ids |
-| `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | screening mapping and result digests; corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; derived-metric lineage hash; retained backup file inventory lines |
+| `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; derived-metric lineage hash; retained backup file inventory lines |
 | `ASCII_COMPACT_STR` | as `ASCII_COMPACT`, unknown types as `str` | command receipt `request_hash`; scientific catalogue and unit evidence fingerprints; experiment change digest |
 | `ASCII_COMPACT_FINITE` | as `ASCII_COMPACT`, NaN and infinities refused | retained lines, root and context digests; preview input and context digests; response spec digest; readiness evidence digest; retained storage `document_digest`; response history input digest |
 | `ASCII_COMPACT_FINITE_STR` | finite, unknown types as `str` | catalogue snapshot `catalogue_digest` and pilot `plan_digest` |
@@ -418,8 +418,7 @@ The ruff allowlist, by reason:
   `app/services/experiment_design.py`, `app/services/experiments.py`,
   `app/services/pilot_catalogue_plans.py`, `app/services/prepared_study.py`,
   `app/services/response_history.py`, `app/services/response_input_discovery.py`,
-  `app/services/response_preview.py`, `app/services/retained_execution.py`,
-  `app/services/screening_csv.py`.
+  `app/services/response_preview.py`, `app/services/retained_execution.py`.
 - Process and HTTP transport: `app/workers/artifact_child.py`,
   `app/workers/response_child.py`, `app/workers/response_supervisor.py`,
   `app/mcp/client.py`, `app/mcp/tools.py`.

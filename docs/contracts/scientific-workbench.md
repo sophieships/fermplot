@@ -24,7 +24,6 @@ releases; an unfinished capability remains unavailable rather than appearing com
 | Saved evidence | Immutable saved comparisons, response tables and KPIs, draft boards and code-owned starter templates. |
 | Published reports | Human-reviewed frozen narrative/figures, retained HTML/PDF exports and recoverable evidence. |
 | Agent workflow | Narrow delegated local MCP discovery, queries and attributed draft evidence with a human review handoff. |
-| Screening | Reviewed culture/assay imports, physical sample and technical-replicate lineage, atomic batches, plate/table review and planned follow-up copying. |
 
 Study planning includes creation/editing, roles, separate planned and recorded
 conditions, existing-run binding and preserved history, alongside the other study
@@ -40,7 +39,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 
 | ID | Decision |
 | --- | --- |
-| D01 | Bench/process-development study review is the core pilot. Screening is a separate required extension; its physical-unit and replicate guarantees are not optional. |
+| D01 | Bench/process-development study review is the core pilot. |
 | D02 | Preserve the modular monolith, PostgreSQL, Next.js, ECharts, TanStack and workspace ownership. No replacement platform or generic expression engine. |
 | D03 | A Run has at most one home experiment. References do not move it. A planned unit has zero or one current execution; moves and rebindings preserve earlier plan/context history. |
 | D04 | Typed relational factors and conditions are authoritative. Planned and recorded assignments coexist; missing recorded values never inherit planned values. JSONB holds validated metadata/layout and immutable specifications/snapshots. |
@@ -59,7 +58,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 | D17 | New versioned edits require `If-Match`: missing 428, stale 412. Input, binding, lifecycle and idempotency conflicts use 409. Preserve existing endpoint codes, including `comparison_revision_mismatch` and retry conflicts. |
 | D18 | New durable domain, history, result and publication writes commit with their required audit atomically. Audit failure aborts the new command regardless of existing ingestion strict/non-strict settings. |
 | D19 | Reuse fenced attempts through separate typed response/materialization/export/import jobs and actual deadlines. Do not fabricate source-bound ingestion jobs or migrate existing ingestion into a generic queue. |
-| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, study design, catalogue or membership, publish, enqueue report exports or mint credentials. |
+| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, study design, catalogue or membership, publish or mint credentials. |
 | D21 | The pilot catalogue is a small platform-admin-approved global set. Unknown private imports cannot create global definitions. Private metric authoring and a general dimensional expression language remain deferred. |
 | D22 | Configured row, byte, payload, concurrency and time ceilings are enforced policy limits, not capacity claims. Measure the supported envelope on identified hardware before activation and lower limits when needed; never silently truncate. |
 
@@ -116,19 +115,16 @@ Serialize the scoped idempotency key first. Lock only required rows in this orde
 8. Artifact/board IDs sorted.
 9. Job/control row.
 10. Catalogue epoch or equivalent publication fence.
-11. Required audit chain, after all domain locks.
 
 The credential-before-membership order preserves compatibility with existing
 password/session writers. Use shared authority locks where possible; do not serialize
-ordinary commands behind an exclusive workspace lock. No new command takes further
-domain locks after acquiring the audit chain. Catalogue mutation locks its records
+ordinary commands behind an exclusive workspace lock. Catalogue mutation locks its records
 before advancing the epoch; publication does not acquire catalogue-record locks after
 its epoch fence. Upload into a planned slot takes Experiment locks before Run/science
 locks. Cancellation/reapers never hold a job row while awaiting domain locks.
 
 Validate intersecting operations against existing writers before enablement. New
-commands require a measured whole-command deadline and bounded busy outcome, including
-contention on ingestion's global audit lock. A timeout rolls back domain changes,
+commands require a measured whole-command deadline and bounded busy outcome. A timeout rolls back domain changes,
 history, audit and receipt together, leaving the same key safe to retry. A live
 worker's heartbeat or crash recovery is not proof of bounded progress.
 

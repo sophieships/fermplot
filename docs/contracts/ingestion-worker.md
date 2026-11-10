@@ -54,15 +54,14 @@ Locked 2026-08-29. Amendments are append-only.
   commit atomically.
 - Worker lifecycle audit events are append-only and use the deterministic key
   `<job-id>:<attempt>:<event>`. Database uniqueness makes replay idempotent;
-  audit rows are never deleted to make a retry work. The hash-chain trigger
-  remains the only writer of audit hashes.
+  audit rows are never deleted to make a retry work.
 
 ## Crash boundary proof
 
 Tests inject crashes after raw, normalized, curated, and audit writes. After
 lease expiry and replay, each generation must have exactly one result at every
-stage, the canonical generation must be complete, logical worker audit events
-must appear once, and the audit hash chain must still verify.
+stage, the canonical generation must be complete, and logical worker audit events
+must appear once.
 
 ## Asynchronous upload and polling amendment (2026-08-29)
 
@@ -158,8 +157,7 @@ constructor argument of the worker, replacing the production default
 
 What is guaranteed: the **worker's** claim, lease-expiry, reap, replay, and
 generation-scoped cleanup behavior is proven at all four boundaries, as is the
-one-result-per-stage, one-logical-audit-event, and verifying-hash-chain outcome
-after replay — against a pipeline that writes the same row shapes. What is
+one-result-per-stage and one-logical-audit-event outcome after replay — against a pipeline that writes the same row shapes. What is
 **not** proven is that the production pipeline's own write ordering, flushes,
 and savepoints survive a crash at those boundaries, because production writes
 are never the code that crashes. Fault injection into production writes is
@@ -417,13 +415,6 @@ its process ends. Ownership stays safe throughout, because the fence stops any
 attempt that lost its lease from publishing; liveness in that case is not the
 reaper's to restore.
 
-Before this rule was uniform, an attempt parked ahead of its first measurement
-insert — in intake or parse — held no job-row lock. An expired lease got it
-reaped and reassigned while it still held `audit_chain_head FOR UPDATE` from its
-own `started` audit event, so the successor blocked at its first audit write for
-a whole `statement_timeout`, stalling the single-threaded worker loop and burning
-the successor's attempt as a transient failure.
-
 ### Lifecycle rules in the schema
 
 `ingestion_jobs` now enforces, against direct SQL as well as through the ORM
@@ -670,7 +661,7 @@ barrier verifies both rather than introducing a second production persistence
 boundary. Separate readers prove that raw/normalized/curated staging and mapping
 changes are invisible before commit and absent after interruption. Recovery checks
 exact counts and values, preservation of the prior generation until replacement,
-one revision increment, unique audit event keys and the complete audit hash chain.
+one revision increment and unique audit event keys.
 
 Both source kinds also lose the worker process after scientific commit but before
 acknowledgement. The completed job cannot be reaped or claimed, and scientific IDs,

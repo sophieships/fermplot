@@ -191,7 +191,7 @@ def test_populated_upgrade_installs_only_the_empty_control_row_and_keeps_history
         engine.dispose()
 
 
-def test_plan_activation_waits_at_the_control_row_before_touching_the_audit_chain(responses):
+def test_plan_activation_waits_at_the_control_row(responses):
     from tests.postgres_session_barrier import PostgresSessionBarrier, SessionStep
 
     client, engine, _, catalogue = responses
@@ -200,7 +200,6 @@ def test_plan_activation_waits_at_the_control_row_before_touching_the_audit_chai
     with PostgresSessionBarrier(engine, session_names=["publisher", "operator"], steps=steps, timeout_seconds=0.2) as barrier:
         def hold(db):
             assert active_plan(db, lock=True) is None
-            db.execute(text("INSERT INTO audit_logs (actor, action, target_type) VALUES ('barrier', 'update', 'run')"))
 
         barrier.step("publisher", "hold", hold)
 

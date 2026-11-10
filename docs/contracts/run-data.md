@@ -241,9 +241,9 @@ remap and remap reversal with reprocessing, manual sample and assay-result
 writes, event and phase writes, corpus load and timestamp repair, empty-upload
 recovery, legacy run backfill, and temporal-boundary backfill. A compound
 remap/reprocess is one logical mutation and increments once, not once for each
-internal phase. The dated writer-inventory amendment assigns the transaction
-owner for each flow; lower-level services and bulk primitives do not increment
-independently.
+internal phase. `docs/contracts/workspace-writer-inventory.md`, "Run data
+revisions", assigns the transaction owner for each flow; lower-level services and
+bulk primitives do not increment independently.
 
 The increment is staged in the same transaction as the scientific writes.
 Rollback or failure therefore leaves the prior revision, including when a

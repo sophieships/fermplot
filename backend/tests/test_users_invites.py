@@ -1,4 +1,4 @@
-"""Admin-issued invite links and the audit chain of the users writes."""
+"""Admin-issued invite links and the audit rows of the users writes."""
 
 from uuid import uuid4
 
@@ -63,7 +63,7 @@ def test_users_invite_unknown_account_is_404(admin_client, mail):
     mail.assert_not_called()
 
 
-def test_creating_an_account_is_recorded_in_the_audit_chain(admin_client):
+def test_creating_an_account_is_recorded_in_the_audit_log(admin_client):
     response = admin_client.post(USERS, json=new_account())
 
     assert response.status_code == 201, response.text
@@ -75,7 +75,7 @@ def test_creating_an_account_is_recorded_in_the_audit_chain(admin_client):
     assert MEMBER_PASSWORD not in str(row.after_json)
 
 
-def test_membership_changes_are_recorded_in_the_audit_chain(admin_client):
+def test_membership_changes_are_recorded_in_the_audit_log(admin_client):
     user_id, workspace = commit_user(), commit_workspace("lab", "Lab")
 
     granted = admin_client.post(

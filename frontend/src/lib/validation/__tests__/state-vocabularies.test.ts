@@ -48,11 +48,6 @@ import {
   PreparedCellSchema,
   TerminalPreparedRefreshStatusSchema,
 } from '../prepared-study.schema';
-import {
-  OpenReportExportStateSchema,
-  ReportExportReadSchema,
-  TerminalReportExportStateSchema,
-} from '../report-exports.schema';
 import { ReportPublicationDetailSchema } from '../reports.schema';
 import { ResponseInputRunPageSchema } from '../response-input-discovery.schema';
 import {
@@ -63,12 +58,6 @@ import {
   RunSummarySchema,
   RunUpdateSchema,
 } from '../runs.schema';
-import {
-  OpenScreeningBatchStateSchema,
-  ScreeningBatchSchema,
-  ScreeningPreviewSchema,
-  TerminalScreeningBatchStateSchema,
-} from '../screening.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -122,12 +111,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     LegacyTargetStatusSchema,
     field('ClassifyLegacyExperiment', 'target_status'),
   ],
-  ['report export state', fieldSchema(ReportExportReadSchema, 'state'), field('ReportExportRead', 'state')],
-  [
-    'report export state filter',
-    fieldSchema(ReportExportReadSchema, 'state'),
-    { path: '/api/report-publications/{publication_id}/exports', method: 'get', parameter: 'state' },
-  ],
   [
     'publication source state',
     fieldSchema(ReportPublicationDetailSchema, ...source, 'source_state'),
@@ -159,13 +142,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     fieldSchema(AccessRequestListResponseSchema, 'requests', 'status'),
     field('AccessRequestRead', 'status'),
   ],
-  ['screening batch state', fieldSchema(ScreeningBatchSchema, 'state'), field('ScreeningBatchRead', 'state')],
-  [
-    'screening preview state',
-    fieldSchema(ScreeningPreviewSchema, 'state'),
-    field('ScreeningPreviewRead', 'state'),
-  ],
-  ['plate well state', fieldSchema(ScreeningPreviewSchema, 'plate', 'state'), field('PlateCellRead', 'state')],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
   [
     'response job state filter',
@@ -321,12 +297,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     field('IngestionJobDetail', 'status'),
   ],
   [
-    'report export',
-    OpenReportExportStateSchema,
-    TerminalReportExportStateSchema,
-    field('ReportExportRead', 'state'),
-  ],
-  [
     'prepared refresh',
     OpenPreparedRefreshStatusSchema,
     TerminalPreparedRefreshStatusSchema,
@@ -349,12 +319,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenArtifactRequestStateSchema,
     TerminalArtifactRequestStateSchema,
     field('ArtifactRequestRead', 'state'),
-  ],
-  [
-    'screening batch',
-    OpenScreeningBatchStateSchema,
-    TerminalScreeningBatchStateSchema,
-    field('ScreeningBatchRead', 'state'),
   ],
 ];
 

@@ -82,13 +82,6 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
         backoff_factor=2,
         backoff_cap_seconds=MAX_BACKOFF_SECONDS,
     ),
-    "screening": FamilyPolicy(
-        max_attempts=3,
-        lease_seconds=300,
-        heartbeat_seconds=60,
-        backoff_base_seconds=30,
-        backoff_cap_seconds=30,
-    ),
     "response": FamilyPolicy(
         max_attempts=3,
         lease_seconds=120,
@@ -104,12 +97,6 @@ FAMILY_POLICIES: Mapping[str, FamilyPolicy] = MappingProxyType({
         wall_deadline_seconds=600,
     ),
     "preview": FamilyPolicy(max_attempts=1, wall_deadline_seconds=10),
-    "export": FamilyPolicy(
-        max_attempts=3,
-        lease_seconds=30,
-        heartbeat_seconds=5.0,
-        wall_deadline_seconds=120,
-    ),
 })
 
 

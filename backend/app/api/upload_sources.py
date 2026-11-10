@@ -44,8 +44,7 @@ def _find_reinterpreted_source(
     """Return an active source holding the same bytes under another interpretation.
 
     A source is active unless every ingestion job it has ended failed or dead-lettered;
-    a source written without jobs, as the corpus loader and screening publication do,
-    is active.
+    a source written without jobs, as the corpus loader writes, is active.
     """
     has_job = exists().where(IngestionJob.data_source_id == DataSource.id)
     has_live_job = exists().where(

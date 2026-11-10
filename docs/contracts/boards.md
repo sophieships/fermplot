@@ -1,8 +1,7 @@
 # Editable boards and their narrative citation pins
 
 Locked decisions for the board graph, the bindings a board item may hold and the way a
-narrative stays attached to the evidence it was written against. Amend by appending a
-dated section; never edit an original decision. Related contracts:
+narrative stays attached to the evidence it was written against. Related contracts:
 [immutable artifacts](artifacts.md), [typed scientific queries](scientific-queries.md),
 [workspace ownership](workspace-ownership.md).
 
