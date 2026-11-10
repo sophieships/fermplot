@@ -40,7 +40,6 @@ function payload(enabled = true): SessionCapabilities {
       artifacts: unavailable,
       reports: unavailable,
       agent_access: unavailable,
-      screening: unavailable,
     },
   };
 }

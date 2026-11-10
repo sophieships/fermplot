@@ -276,13 +276,6 @@ preview, retry and preparation limits. Preview refusals include 413 for request/
 payload limits, 429 admission limits, 503 runtime/busy, 504 deadline, 409 changed
 plan/context and 403 revoked authority.
 
-[Screening imports](../../docs/contracts/screening-import.md) provides
-`POST /api/experiments/{id}/imports/preview`, `POST /api/imports/{batch_id}/commit`
-(technician; commit uses `Idempotency-Key` and both expected experiment revisions,
-returning 202), and viewer reads `GET /api/imports/{batch_id}` and `/{batch_id}/result`.
-All four require the default-off `screening` capability.
-The contract owns file validation, atomic publication, retained evidence and worker fencing.
-
 ### Samples and assay results
 
 `GET`/`POST /api/runs/{run_id}/samples`, `GET /api/samples/{sample_id}`,

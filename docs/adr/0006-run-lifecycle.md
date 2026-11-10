@@ -71,9 +71,7 @@ along the pairs below, each made by one actor. The declaration is `RUN_STATUS` i
   reprocess sweep and the corpus loader. The corpus loader inserts its run as `draft` and
   moves it to `completed` when its generation commits, so its runs carry the same audit
   row as an uploaded run's.
-- A run is inserted as `draft`, or as `completed` by a writer that commits the run's
-  first generation in the same transaction (the screening import). An insert is not a
-  move.
+- A run is inserted as `draft`. An insert is not a move.
 - Nothing moves into `running` until a live-acquisition writer exists. A `PATCH` never
   moves between `draft` and `completed`; it only restores an archived run.
 - Every move is a compare-and-set on the status the writer read, so a move made on a stale

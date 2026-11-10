@@ -333,7 +333,6 @@ FEATURE_RESPONSES_ENABLED=true
 FEATURE_ARTIFACTS_ENABLED=true
 FEATURE_REPORTS_ENABLED=true
 FEATURE_AGENT_ACCESS_ENABLED=true
-FEATURE_SCREENING_ENABLED=true
 
 POSTGRES_DB=fermplot
 POSTGRES_USER=fermplot
@@ -351,8 +350,8 @@ DEMO_WORKSPACE_SLUG=alpha-studies
 entrypoint runs `alembic upgrade head`, so an unpinned stack migrates the database on
 whatever `pull` happens next.
 
-Alpha enables all six workbench capabilities (`docs/ops/workbench-capabilities.md`).
-Artifacts, boards, templates, screening and reports run inside the seven containers.
+Alpha enables all five workbench capabilities (`docs/ops/workbench-capabilities.md`).
+Artifacts, boards, templates and reports run inside the seven containers.
 Mint agent credentials with short
 lifetimes. `EMAIL_BACKEND=ses` sends mail through SES in us-east-1 (m).
 

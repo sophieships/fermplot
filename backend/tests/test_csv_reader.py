@@ -1,4 +1,4 @@
-"""The structural CSV read both the assay and the screening parsers share."""
+"""The structural CSV read the assay parser uses."""
 
 import pytest
 

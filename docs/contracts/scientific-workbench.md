@@ -24,7 +24,6 @@ releases; an unfinished capability remains unavailable rather than appearing com
 | Saved evidence | Immutable saved comparisons, response tables and KPIs, draft boards and code-owned starter templates. |
 | Published reports | Human-reviewed frozen narrative/figures, retained HTML/PDF exports and recoverable evidence. |
 | Agent workflow | Narrow delegated local MCP discovery, queries and attributed draft evidence with a human review handoff. |
-| Screening | Reviewed culture/assay imports, physical sample and technical-replicate lineage, atomic batches, plate/table review and planned follow-up copying. |
 
 Study planning includes creation/editing, roles, separate planned and recorded
 conditions, existing-run binding and preserved history, alongside the other study
@@ -40,7 +39,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 
 | ID | Decision |
 | --- | --- |
-| D01 | Bench/process-development study review is the core pilot. Screening is a separate required extension; its physical-unit and replicate guarantees are not optional. |
+| D01 | Bench/process-development study review is the core pilot. |
 | D02 | Preserve the modular monolith, PostgreSQL, Next.js, ECharts, TanStack and workspace ownership. No replacement platform or generic expression engine. |
 | D03 | A Run has at most one home experiment. References do not move it. A planned unit has zero or one current execution; moves and rebindings preserve earlier plan/context history. |
 | D04 | Typed relational factors and conditions are authoritative. Planned and recorded assignments coexist; missing recorded values never inherit planned values. JSONB holds validated metadata/layout and immutable specifications/snapshots. |

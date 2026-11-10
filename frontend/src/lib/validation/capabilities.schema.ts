@@ -11,8 +11,7 @@ export type CapabilityName =
   | 'responses'
   | 'artifacts'
   | 'reports'
-  | 'agent_access'
-  | 'screening';
+  | 'agent_access';
 
 const CapabilityStateSchema = z
   .object({
@@ -46,7 +45,6 @@ export const SessionCapabilitiesSchema = z
         artifacts: CapabilityStateSchema,
         reports: CapabilityStateSchema,
         agent_access: CapabilityStateSchema,
-        screening: CapabilityStateSchema,
       })
       .strict(),
     limits: z.record(z.string(), CountSchema),
@@ -76,17 +74,12 @@ type ArtifactOperation =
   | 'templates.read'
   | 'templates.preview'
   | 'templates.instantiate';
-type ScreeningOperation =
-  | 'screening.imports.read'
-  | 'screening.imports.preview'
-  | 'screening.imports.commit';
 export type SessionOperation =
   | 'reports.read'
   | 'reports.publish'
   | PlanningOperation
   | ResponseOperation
-  | ArtifactOperation
-  | ScreeningOperation;
+  | ArtifactOperation;
 export type PlanningOperation =
   | 'experiments.read'
   | 'experiments.upload_destination'

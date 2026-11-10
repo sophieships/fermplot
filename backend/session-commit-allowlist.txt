@@ -6,7 +6,6 @@ backend/app/api/endpoints/response_preview.py::_admit
 backend/app/api/endpoints/response_preview.py::_cancel
 backend/app/api/endpoints/response_preview.py::_release
 backend/app/api/endpoints/response_preview.py::_release
-backend/app/api/endpoints/screening_imports.py::post_preview
 backend/app/api/upload_files.py::cleanup_upload_file
 backend/app/core/delegated_credentials.py::record_last_use
 backend/app/core/mail.py::send_email
@@ -68,13 +67,6 @@ backend/app/workers/response_watchdog.py::ResponseWatchdog._recover_preview
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_artifact_backend
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_backend
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_preview
-backend/app/workers/screening.py::ScreeningImportWorker._record_refusal
-backend/app/workers/screening.py::ScreeningImportWorker._record_refusal
-backend/app/workers/screening.py::ScreeningImportWorker.claim_next
-backend/app/workers/screening.py::ScreeningImportWorker.claim_next
-backend/app/workers/screening.py::ScreeningImportWorker.reap_expired_leases
-backend/app/workers/screening.py::ScreeningImportWorker.renew_lease
-backend/app/workers/screening.py::ScreeningImportWorker.run_once
 backend/app/workers/session_purge.py::purge_once
 backend/app/workers/stranded_release.py::_backend_absent
 backend/app/workers/stranded_release.py::_release

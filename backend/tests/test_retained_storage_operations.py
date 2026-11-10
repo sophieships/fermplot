@@ -888,8 +888,6 @@ def test_reconciler_removes_only_a_row_less_writers_own_files_before_abandoning(
     (root / str(request_id)).mkdir()
     (root / str(request_id) / "data.csv").write_bytes(b"rows")
     (root / f"{request_id}_k3j.csv.tmp").write_bytes(b"partial")
-    (root / "screening-imports" / str(request_id)).mkdir(parents=True)
-    (root / "screening-imports" / str(request_id) / "plate.csv").write_bytes(b"plate")
     _failed_cleanup(upload_capacity, request_id, f"{request_id}/data.csv")
     (root / "neighbour").mkdir()
     (root / "neighbour" / "data.csv").write_bytes(b"rows")
@@ -897,10 +895,8 @@ def test_reconciler_removes_only_a_row_less_writers_own_files_before_abandoning(
     (root / f"{other}_other.csv.tmp").write_bytes(b"someone else")
     expected_removal = (
         f"{request_id}/data.csv",
-        f"screening-imports/{request_id}/plate.csv",
         f"{request_id}_k3j.csv.tmp",
         f"{request_id}",
-        f"screening-imports/{request_id}",
     )
     before = _tree(root)
 
@@ -919,9 +915,7 @@ def test_reconciler_removes_only_a_row_less_writers_own_files_before_abandoning(
     assert [(r.outcome, r.reason, r.removed_paths) for r in applied] == [
         ("abandoned", None, expected_removal)
     ]
-    assert _tree(root) == sorted(
-        ["neighbour", "neighbour/data.csv", "screening-imports", f"{other}_other.csv.tmp"]
-    )
+    assert _tree(root) == sorted(["neighbour", "neighbour/data.csv", f"{other}_other.csv.tmp"])
     assert _upload_state(upload_capacity, reservation) == (0, 0, "abandoned")
 
 
@@ -1030,7 +1024,7 @@ def test_a_relative_row_naming_a_different_file_with_the_same_name_does_not_bloc
     with Session(engine) as db:
         db.add(UploadedFile(
             id=uuid4(), workspace_id=workspace_id, filename="x.csv", file_size=1,
-            file_path=f"screening-imports/{uuid4()}/{request_id}_abc.csv.tmp",
+            file_path=f"{uuid4()}/{request_id}_abc.csv.tmp",
             status="completed",
         ))
         db.commit()

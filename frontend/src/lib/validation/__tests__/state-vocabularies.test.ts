@@ -58,12 +58,6 @@ import {
   RunSummarySchema,
   RunUpdateSchema,
 } from '../runs.schema';
-import {
-  OpenScreeningBatchStateSchema,
-  ScreeningBatchSchema,
-  ScreeningPreviewSchema,
-  TerminalScreeningBatchStateSchema,
-} from '../screening.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -148,13 +142,6 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     fieldSchema(AccessRequestListResponseSchema, 'requests', 'status'),
     field('AccessRequestRead', 'status'),
   ],
-  ['screening batch state', fieldSchema(ScreeningBatchSchema, 'state'), field('ScreeningBatchRead', 'state')],
-  [
-    'screening preview state',
-    fieldSchema(ScreeningPreviewSchema, 'state'),
-    field('ScreeningPreviewRead', 'state'),
-  ],
-  ['plate well state', fieldSchema(ScreeningPreviewSchema, 'plate', 'state'), field('PlateCellRead', 'state')],
   ['response job state', ResponseJobStateSchema, field('ResponseJobRead', 'state')],
   [
     'response job state filter',
@@ -332,12 +319,6 @@ const machines: [string, StateSet, StateSet, SnapshotLocation][] = [
     OpenArtifactRequestStateSchema,
     TerminalArtifactRequestStateSchema,
     field('ArtifactRequestRead', 'state'),
-  ],
-  [
-    'screening batch',
-    OpenScreeningBatchStateSchema,
-    TerminalScreeningBatchStateSchema,
-    field('ScreeningBatchRead', 'state'),
   ],
 ];
 

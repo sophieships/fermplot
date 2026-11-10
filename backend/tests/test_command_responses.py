@@ -83,8 +83,8 @@ def test_versioned_receipt_projects_retained_reference_and_replay():
 
 def test_receipt_headers_allow_current_etag_without_replay_marker():
     response = Response()
-    apply_receipt_headers(response, _receipt(), etag='"screening_batch:current:12"')
-    assert response.headers["etag"] == '"screening_batch:current:12"'
+    apply_receipt_headers(response, _receipt(), etag='"response_job:current:12"')
+    assert response.headers["etag"] == '"response_job:current:12"'
     assert "command-replayed" not in response.headers
     assert "location" not in response.headers
 

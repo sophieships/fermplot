@@ -49,7 +49,7 @@ def test_an_upload_route_change_runs_the_pins_of_every_route_that_imports_it(gra
         CONFORMANCE + "test_curation.py",
         CONFORMANCE + "test_mappings_ingestion.py",
         CONFORMANCE + "test_runs.py",
-        CONFORMANCE + "test_screening_upload.py",
+        CONFORMANCE + "test_upload.py",
         CONFORMANCE + "test_users_access.py",
     ]
     assert not any("conformance" in note for note in notes)

@@ -94,7 +94,6 @@ class TargetType(StrEnum):
     RUN_EVENT = "run_event"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
-    SCREENING_IMPORT = "screening_import"
     SYSTEM_SETTING = "system_setting"
     UNIT = "unit"
     UPLOAD = "upload"
@@ -1635,8 +1634,6 @@ class Acquisition(Base):
         instrument_label: Explicit instrument label, when supplied.
         channel_label: Explicit scientific channel label, when supplied.
         technical_replicate_label: Explicit technical replicate label, when supplied.
-        placement: Plate coordinate of this acquisition, when it sat in a well.
-        acquired_ts_utc: Instant the source declares this stream was read, when it does.
         created_at: Timestamp at which the identity was recorded.
     """
 
@@ -1663,32 +1660,7 @@ class Acquisition(Base):
             "('absolute_utc', 'source_relative', 'sample_collection', 'manual_entry')) IS TRUE",
             name="chk_acquisitions_native_origin",
         ),
-        CheckConstraint(
-            "placement IS NULL OR ("
-            "jsonb_typeof(placement) = 'object' "
-            "AND placement->'schema_version' = '1'::jsonb "
-            "AND jsonb_typeof(placement->'plate_key') = 'string' "
-            "AND jsonb_typeof(placement->'well') = 'string' "
-            "AND placement->>'kind' IN ('assay_well', 'culture_well') "
-            "AND length(placement->>'plate_key') BETWEEN 1 AND 120 "
-            "AND placement->>'well' ~ '^[A-P](0[1-9]|1[0-9]|2[0-4])$') IS TRUE",
-            name="chk_acquisitions_placement",
-        ),
-        CheckConstraint(
-            "placement IS NULL "
-            "OR (placement->>'kind' = 'assay_well') = (technical_replicate_label IS NOT NULL)",
-            name="chk_acquisitions_placement_replicate",
-        ),
         Index("idx_acquisitions_workspace_run", "workspace_id", "run_id"),
-        Index(
-            "uq_acquisitions_placed_well",
-            "run_id",
-            text("(placement->>'plate_key')"),
-            text("(placement->>'well')"),
-            text("coalesce(technical_replicate_label, '')"),
-            unique=True,
-            postgresql_where=text("placement IS NOT NULL"),
-        ),
     )
 
     id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
@@ -1702,8 +1674,6 @@ class Acquisition(Base):
     instrument_label = Column(String(255), nullable=True)
     channel_label = Column(String(255), nullable=True)
     technical_replicate_label = Column(String(255), nullable=True)
-    placement = Column(JSONB(none_as_null=True), nullable=True)
-    acquired_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
     created_at = Column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
@@ -2276,7 +2246,6 @@ class Sample(Base):
     __tablename__ = "samples"
     __table_args__ = (
         UniqueConstraint("run_id", "sample_code", name="uq_samples_run_code"),
-        UniqueConstraint("id", "run_id", name="uq_samples_id_run"),
         Index("idx_samples_run_time", "run_id", "sample_time_hours"),
         Index("idx_samples_data_source_id", "data_source_id"),
         Index("idx_samples_ingestion_job_id", "ingestion_job_id"),

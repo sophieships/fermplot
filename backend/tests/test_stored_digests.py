@@ -20,7 +20,6 @@ from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.mcp.journal import command_identity
 from app.models.domain import MeasurementType, Unit
-from app.models.screening import ScreeningImportMode, ScreeningPlateFormat
 from app.schemas.retained_inputs import (
     RetainedChunkReference,
     RetainedNumber,
@@ -45,7 +44,6 @@ from app.services.retained_storage_operations import document_digest
 from app.services.scientific_catalog import scientific_catalog_fingerprint, unit_evidence_fingerprints
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
-from app.services.screening_csv import ScreeningColumnMapping, ScreeningMapping
 
 pytestmark = pytest.mark.core
 
@@ -105,18 +103,6 @@ def test_an_encoded_study_context_is_unchanged():
     assert encoded_context(context) == (
         b'{"a": ["3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51", "2026-10-22T09:30:00+00:00", [1, 2]], '
         b'"b": "1.20", "n": NaN, "\\u00b5": -0.0}'
-    )
-
-
-def test_a_screening_mapping_digest_is_unchanged():
-    mapping = ScreeningMapping(
-        mode=ScreeningImportMode.SAMPLE_ASSAY,
-        plate_format=ScreeningPlateFormat.PLATE_96,
-        columns=(ScreeningColumnMapping("OD µ", IDENTITY, None),),
-        timezone="UTC",
-    )
-    assert mapping.digest == (
-        "31734834733d7a516d124b71e7d47b362ebe39cb6eb072c9e7b2598d652f1d55"
     )
 
 

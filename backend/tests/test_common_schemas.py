@@ -19,7 +19,6 @@ from app.schemas.reports import ReportPublicationReceiptRead
 from app.schemas.response_input_discovery import DiscoverySelection
 from app.schemas.retained_inputs import RetainedProvenance
 from app.schemas.runs import ProcessPhaseUpdate, RunUpdate
-from app.schemas.screening_imports import ScreeningRevision
 
 IDENTITY = UUID("00000000-0000-4000-8000-000000000001")
 
@@ -65,13 +64,8 @@ def test_closed_models_keep_coercion_and_strict_input_distinct():
 
 def test_revision_and_digest_validation_preserve_domain_narrowing():
     revision = TypeAdapter(Revision)
-    screening = TypeAdapter(ScreeningRevision)
-    for value in ("0", "1", "9" * 19):
-        assert revision.validate_python(value) == screening.validate_python(value) == value
-    assert revision.validate_python("9" * 20) == "9" * 20
-    for value in ("9" * 20, "01", "-1", "1.0", 1):
-        with pytest.raises(ValidationError):
-            screening.validate_python(value)
+    for value in ("0", "1", "9" * 19, "9" * 20):
+        assert revision.validate_python(value) == value
     for value in ("01", "-1", "1.0", 1):
         with pytest.raises(ValidationError):
             revision.validate_python(value)

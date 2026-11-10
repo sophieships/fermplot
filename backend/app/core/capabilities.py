@@ -8,7 +8,7 @@ from app.core.delegated_policy import granted_operations
 from app.core.digests import ASCII_SPACED, canonical_digest
 from app.core.env import env_bool
 from app.core.payload_limits import ARTIFACT_SPEC_BYTES, SCIENTIFIC_PAYLOAD_BYTES
-from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS, SCREENING_LIMITS
+from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.kernel.roles import role_at_least
 from app.models.domain import (
     REPORT_CHART_PANEL_LIMIT,
@@ -75,11 +75,6 @@ AGENT_ACCESS_OPERATIONS = {
     "agent_access.revoke": "viewer",
 }
 
-
-SCREENING_OPERATIONS = {
-    "screening.imports.preview": "technician",
-    "screening.imports.commit": "technician",
-}
 REPORT_LIMITS = {
     "items": REPORT_ITEM_LIMIT,
     "chart_panels": REPORT_CHART_PANEL_LIMIT,
@@ -170,12 +165,6 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 operation for operation, floor in AGENT_ACCESS_OPERATIONS.items()
                 if role_at_least(role, floor)
             )
-        if name == "screening" and enabled and role_at_least(role, "viewer"):
-            operations.append("screening.imports.read")
-            operations.extend(
-                operation for operation, floor in SCREENING_OPERATIONS.items()
-                if role_at_least(role, floor)
-            )
         if name == "reports" and role_at_least(role, "viewer"):
             operations.append("reports.read")
             if enabled and principal.principal_type == "user":
@@ -191,14 +180,12 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
             **RESPONSE_OPERATIONS,
             **ARTIFACT_OPERATIONS,
             **AGENT_ACCESS_OPERATIONS,
-            **SCREENING_OPERATIONS,
             **REPORT_OPERATIONS,
         },
         "limits": {
             "planning": PLANNING_LIMITS,
             "responses": RESPONSE_LIMITS,
             "artifacts": ARTIFACT_LIMITS,
-            "screening": SCREENING_LIMITS,
             "reports": REPORT_LIMITS,
         },
     }
@@ -212,7 +199,6 @@ def session_capabilities(principal: Principal) -> SessionCapabilities:
                 **{f"planning.{key}": value for key, value in PLANNING_LIMITS.items()},
                 **{f"responses.{key}": value for key, value in RESPONSE_LIMITS.items()},
                 **{f"artifacts.{key}": value for key, value in ARTIFACT_LIMITS.items()},
-                **{f"screening.{key}": value for key, value in SCREENING_LIMITS.items()},
                 **{f"reports.{key}": value for key, value in REPORT_LIMITS.items()},
             }
             if ready

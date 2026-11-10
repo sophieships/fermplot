@@ -43,11 +43,6 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `artifact_request`, `owner_absent`: a `queued` request out of attempts, or one that has
   waited 720 s while the runtime claimed no materialization in the last 720 s. Nothing
   sweeps it.
-- `screening_batch`: `past_deadline` for a `queued` batch whose `available_at`, or a
-  `running` batch whose attempt's lease, ended more than one lease (300 s) ago; the
-  screening worker claims and reaps only while `FEATURE_SCREENING_ENABLED` is on.
-  `owner_absent` for a `running` batch with no open attempt, which the reaper never
-  finds.
 - `preparation_admission`, `past_deadline`: an admission expired for longer than the
   watchdog's one-minute cleanup age plus one pass, and held by no preview child or
   backend and no materialization attempt, so the watchdog's cleanup should have deleted

@@ -40,16 +40,11 @@ from app.db.test_database import (
     validate_test_database_environment,
 )
 from app.models.domain import (
-    Acquisition,
     ArtifactMaterialization,
-    AssayResult,
     Board,
     DataSource,
     ReportPublication,
     ReportPublicationItem,
-    Sample,
-    ScreeningImportBatch,
-    ScreeningImportItem,
     IngestionJob,
     Measurement,
     MeasurementType,
@@ -77,7 +72,6 @@ from app.services.retained_backup import (
     read_bundle_manifest,
 )
 from tests.retained_replay import replay_retained_scalar
-from app.services.screening_imports import read_retained_source
 from app.core.digests import payload_digest, sha256_hex
 from app.services.initiating_authority import initiating_authority_fields
 from app.services.retained_restore import restore_files
@@ -138,9 +132,9 @@ def lock_identity(root: Path) -> dict:
         return {"root": str(root), "device": root.stat().st_dev, "locks": locks}
 
 
-def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
+def publish_release_evidence(engine, token, run_id, metric_id, unit_id):
     # HTTP route imports create the upload root; the initializer must first prove it empty.
-    """Publish screening, artifact and publication evidence through the authenticated routes."""
+    """Publish artifact and publication evidence through the authenticated routes."""
     from app.main import app
     from tests.artifact_fixtures import (
         _timeseries_spec,
@@ -152,92 +146,20 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
         _place,
         _published,
     )
-    from tests.screening_fixtures import (
-        _study, _mapping, _preview, _commit, _culture_csv, _assay_csv,
-        _counts as screening_counts, _publish as publish_screening,
-    )
 
-    for capability in ("planning", "artifacts", "reports", "screening"):
+    for capability in ("planning", "artifacts", "reports"):
         os.environ[f"FEATURE_{capability.upper()}_ENABLED"] = "true"
     catalogue = {"metric_id": metric_id, "unit_id": unit_id}
     with TestClient(app, headers={
         "Authorization": f"Bearer {token}", "X-Workspace-ID": str(WORKSPACE)
     }) as client:
-        experiment_id = _study(engine, placements=["P1/A01", "P1/A02"])
-        csv_bytes = _culture_csv(["A01", "A02"]).encode()
-        preview = _preview(client, experiment_id, csv_bytes.decode(), _mapping(catalogue))
-        assert preview.status_code == 200, preview.text
-        body = preview.json()
-        assert (body["problem_total"], body["row_count"]) == (0, 2)
-        accepted = _commit(client, body)
-        assert accepted.status_code == 202, accepted.text
-        assert publish_screening(engine).state == "published"
-        batch_id = UUID(body["batch_id"])
         with Session(engine) as db:
-            batch = db.get_one(ScreeningImportBatch, batch_id)
-            assert batch.result_manifest["counts"] == {
-                "rows": 2, "runs_created": 2, "runs_affected": 2,
-                "samples": 2, "acquisitions": 2, "assay_results": 2,
-            }
-            items = list(db.scalars(select(ScreeningImportItem).where(
-                ScreeningImportItem.batch_id == batch_id
-            ).order_by(ScreeningImportItem.source_row_number)))
-            for item, value in zip(items, (0.10, 0.11), strict=True):
-                result = db.scalars(select(AssayResult).where(
-                    AssayResult.run_id == item.published_run_id
-                )).one()
-                assert result.value_numeric == value
-            upload = db.get_one(UploadedFile, batch.uploaded_file_id)
-            assert (root / upload.file_path).read_bytes() == csv_bytes
-            assert batch.file_sha256 == sha256_hex(csv_bytes)
-            culture_sample_id = items[0].published_sample_id
-            culture_run_id = items[0].published_run_id
-            culture_acquisition_id = items[0].published_acquisition_id
             db.add(Board(
                 id=BOARD, workspace_id=WORKSPACE, title="Synthetic restore edition",
                 mode="document", state="active", record_revision=1, item_count=0,
                 **initiating_authority_fields(authenticated_actor(engine, token)),
             ))
             db.commit()
-        assay_csv = _assay_csv([
-            ("S-0", "A01", "restore-r1", "0.21"),
-            ("S-0", "A02", "restore-r2", "0.23"),
-        ])
-        assay_preview = _preview(
-            client, experiment_id, assay_csv, _mapping(catalogue, mode="sample_assay:v1")
-        )
-        assert assay_preview.status_code == 200, assay_preview.text
-        assay_body = assay_preview.json()
-        assert (assay_body["problem_total"], assay_body["row_count"]) == (0, 2), assay_body
-        assay_accepted = _commit(client, assay_body, key="restore-assay-commit")
-        assert assay_accepted.status_code == 202, assay_accepted.text
-        assert publish_screening(engine).state == "published"
-        assay_batch_id = UUID(assay_body["batch_id"])
-        assert dict(screening_counts(engine, experiment_id)) == {
-            "runs": 2, "samples": 2, "results": 4, "acquisitions": 4,
-            "sources": 3, "bindings": 2,
-        }
-        with Session(engine) as db:
-            assay_items = list(db.scalars(select(ScreeningImportItem).where(
-                ScreeningImportItem.batch_id == assay_batch_id
-            ).order_by(ScreeningImportItem.source_row_number)))
-            assert {item.published_sample_id for item in assay_items} == {
-                culture_sample_id
-            }
-            assert {item.published_run_id for item in assay_items} == {culture_run_id}
-            assert len({item.published_acquisition_id for item in assay_items}) == 2
-            assert culture_acquisition_id not in {
-                item.published_acquisition_id for item in assay_items
-            }
-            for item, value, replicate in zip(
-                assay_items, (0.21, 0.23), ("restore-r1", "restore-r2"), strict=True
-            ):
-                result = db.scalars(select(AssayResult).where(
-                    AssayResult.acquisition_id == item.published_acquisition_id
-                )).one()
-                acquisition = db.get_one(Acquisition, item.published_acquisition_id)
-                assert result.value_numeric == value
-                assert acquisition.technical_replicate_label == replicate
         study = SimpleNamespace(client=client, run_ids=[run_id], catalogue=catalogue)
         artifact, head = _artifact(study, _timeseries_spec(study))
         assert head["payload"]["retained_point_count"] == 2
@@ -248,14 +170,11 @@ def publish_release_evidence(engine, token, root, run_id, metric_id, unit_id):
         pins = [_pin("chart", artifact, head)]
         _place(study, pins)
         publication_id = UUID(_published(study, pins).json()["result"]["id"])
-    return [
-        release_evidence(engine, root, publication_id, retained_batch_id)
-        for retained_batch_id in (batch_id, assay_batch_id)
-    ]
+    return release_evidence(engine, publication_id)
 
 
-def release_evidence(engine, root, publication_id, batch_id):
-    """Validate and describe the stored publication and screening evidence."""
+def release_evidence(engine, publication_id):
+    """Validate and describe the stored publication evidence."""
     with Session(engine) as db:
         publication = db.get_one(ReportPublication, publication_id)
         assert publication.workspace_id == WORKSPACE
@@ -274,49 +193,11 @@ def release_evidence(engine, root, publication_id, batch_id):
             assert materialization.payload == item.payload.model_dump(mode="json")
             digest = payload_digest(item.payload.model_dump(mode="json"))
             assert pin.payload_hash == item.payload_hash == digest
-        batch = db.get_one(ScreeningImportBatch, batch_id)
-        assert batch.workspace_id == WORKSPACE and batch.state == "published"
-        upload = db.get_one(UploadedFile, batch.uploaded_file_id)
-        source_bytes = read_retained_source(db, batch)
-        assert source_bytes == (root / upload.file_path).read_bytes()
-        assert upload.workspace_id == WORKSPACE
-        assert batch.file_sha256 == sha256_hex(source_bytes)
-        assert batch.byte_length == len(source_bytes)
-        items = list(db.scalars(select(ScreeningImportItem).where(
-            ScreeningImportItem.batch_id == batch_id
-        ).order_by(ScreeningImportItem.source_row_number)))
-        assert len(items) == 2
-        rows = []
-        for item in items:
-            run = db.get_one(Run, item.published_run_id)
-            source = db.get_one(DataSource, item.published_data_source_id)
-            sample = db.get_one(Sample, item.published_sample_id)
-            acquisition = db.get_one(Acquisition, item.published_acquisition_id)
-            result = db.scalars(select(AssayResult).where(
-                AssayResult.acquisition_id == acquisition.id
-            )).one()
-            assert item.workspace_id == run.workspace_id == source.workspace_id == WORKSPACE
-            assert acquisition.workspace_id == WORKSPACE
-            assert source.uploaded_file_id == upload.id and source.checksum == batch.file_sha256
-            assert source.run_id == sample.run_id == acquisition.run_id == result.run_id == run.id
-            assert result.sample_id == sample.id
-            assert result.acquisition_id == acquisition.id
-            assert result.data_source_id == source.id
-            rows.append({
-                model.__tablename__: {column.key: getattr(row, column.key)
-                                      for column in model.__mapper__.column_attrs}
-                for model, row in ((ScreeningImportItem, item), (Run, run), (DataSource, source),
-                                   (Sample, sample), (Acquisition, acquisition),
-                                   (AssayResult, result))
-            })
         evidence = {
-            "publication_id": publication_id, "batch_id": batch_id,
+            "publication_id": publication_id,
             "manifest": manifest.model_dump(mode="json"),
             "pins": [{column.name: getattr(pin, column.name)
                       for column in ReportPublicationItem.__table__.columns} for pin in pins],
-            "batch": {column.name: getattr(batch, column.name)
-                      for column in ScreeningImportBatch.__table__.columns},
-            "screening_source_hex": source_bytes.hex(), "screening_rows": rows,
         }
         return json.loads(json.dumps(evidence, default=str))
 
@@ -491,9 +372,7 @@ def source_phase(window: int) -> None:
         assert prepared.context.result.value == 2
         published = publish(fixture, prepared, guard)
         assert published.generation_matches and guard.fenced
-        release = publish_release_evidence(
-            engine, token, root, run_id, metric_id, unit_id
-        )
+        release = publish_release_evidence(engine, token, run_id, metric_id, unit_id)
         with Session(engine) as db:
             reprocess = enqueue_reprocess_job(
                 db,
@@ -647,11 +526,8 @@ def restore_phase(window: int) -> None:
     try:
         token = (EVIDENCE / "session-token").read_text()
         actor = authenticated_actor(engine, token)
-        releases = expected["release_evidence"]
-        for release in releases:
-            assert release_evidence(
-                engine, root, UUID(release["publication_id"]), UUID(release["batch_id"]),
-            ) == release
+        release = expected["release_evidence"]
+        assert release_evidence(engine, UUID(release["publication_id"])) == release
         execution_id = UUID(expected["execution_id"])
         with Session(engine) as db:
             assert (
@@ -752,7 +628,6 @@ def restore_phase(window: int) -> None:
         report.update(
             {
                 "release_evidence_exact": True,
-                "restored_screening_rows": 4,
                 "replay": "exact typed outcome",
                 "live_scientific_queries": 0,
                 "authority_queries": len(statements),

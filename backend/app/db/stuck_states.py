@@ -45,7 +45,6 @@ class LiveRuntime:
 
 _INGESTION = FAMILY_POLICIES["ingestion"]
 _LEASED_BOUND = "least(lease_expires_at, wall_deadline_at)"
-_SCREENING = FAMILY_POLICIES["screening"]
 CLAIM_DEADLINES = {
     family: timedelta(
         seconds=FAMILY_POLICIES[family].wall_deadline_seconds
@@ -292,27 +291,6 @@ def _artifact_requests(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[
     )
 
 
-def _screening_batches(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
-    cursor.execute(
-        """
-        SELECT CASE WHEN b.state = 'running' AND a.id IS NULL THEN 'owner_absent'
-                    ELSE 'past_deadline' END AS stuck,
-               b.id AS batch_id, b.workspace_id, b.state,
-               CASE WHEN b.state = 'queued' THEN b.available_at ELSE a.lease_expires_at END
-                   AS deadline
-        FROM screening_import_batches AS b
-        LEFT JOIN screening_import_attempts AS a
-          ON a.batch_id = b.id AND a.receipt_id = b.receipt_id AND a.released_at IS NULL
-        WHERE (b.state = 'queued' AND b.available_at < now() - %(grace)s)
-           OR (b.state = 'running'
-               AND (a.id IS NULL OR a.lease_expires_at < now() - %(grace)s))
-        ORDER BY b.created_at, b.id
-        """,
-        {"grace": timedelta(seconds=_SCREENING.lease_seconds)},
-    )
-    return _records(cursor)
-
-
 def _preparation_admissions(
     cursor: psycopg.Cursor, _live: LiveRuntime
 ) -> list[dict[str, object]]:
@@ -345,7 +323,6 @@ MACHINES: tuple[tuple[str, Finder], ...] = (
     ("uploaded_file", _uploaded_files),
     ("response_job", _response_jobs),
     ("artifact_request", _artifact_requests),
-    ("screening_batch", _screening_batches),
     ("preparation_admission", _preparation_admissions),
 )
 

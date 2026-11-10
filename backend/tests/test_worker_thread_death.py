@@ -21,12 +21,6 @@ def boom(*args, **kwargs):
 def idle(*args, **kwargs):
     args[1].wait()
 
-class Screening:
-    def __init__(self, db):
-        pass
-    def run_until_stopped(self, stopping, poll_seconds):
-        (boom if sys.argv[1] == "screening" else stopping.wait)()
-
 class Ingestion:
     def __init__(self, db, **kwargs):
         pass
@@ -36,7 +30,6 @@ class Ingestion:
 
 worker.create_worker_engine = lambda: create_engine("sqlite://")
 worker.resolve_upload_storage_dir = lambda: "/nonexistent"
-worker.ScreeningImportWorker = Screening
 worker.IngestionWorker = Ingestion
 worker.purge_sessions_until_stopped = boom if sys.argv[1] == "purge" else idle
 worker.reservation_sweep = SimpleNamespace(
@@ -52,7 +45,7 @@ def _run(script: str, *args: str) -> subprocess.CompletedProcess:
     )
 
 
-@pytest.mark.parametrize("thread", ["screening", "purge", "sweep"])
+@pytest.mark.parametrize("thread", ["purge", "sweep"])
 def test_a_dead_ingestion_worker_thread_ends_the_process(thread):
     child = _run(INGESTION_PROCESS, thread)
     assert child.returncode == WORKER_FATAL_EXIT_CODE, child.stderr

@@ -9,12 +9,12 @@ This inventory places every machine in
 hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
-The evidence's 45 that remain are 5 declared, 18 enforced by a hand-written guard and 22
-left implicit (12 backend, and 10 frontend in "Frontend client machines"); the census's
-seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 52 in all. The analysis run row is
+The evidence's 43 that remain are 5 declared, 18 enforced by a hand-written guard and 20
+left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 50 in all. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
-report source and pin state, board citation state, prepared refresh status, screening
-plate cells, readiness status) have no stored moves and are not placed.
+report source and pin state, board citation state, prepared refresh status,
+readiness status) have no stored moves and are not placed.
 
 ## Declared
 
@@ -63,7 +63,6 @@ A machine with neither is under "Left implicit".
 
 | Machine | What enforces it | Why it has no declaration | Tracking |
 |---|---|---|---|
-| Screening batch and attempt | vocabulary CHECK; a trigger freezes `published`; `fermplot_guard_screening_running_attempt` (0074) refuses at commit a `running` batch with no open attempt for its receipt | screening takes bug fixes only; `make stuck-states` lists a stuck batch, and a `running` batch with no open attempt as `owner_absent` | #1486 |
 | Corpus load ledger and item | vocabulary CHECK | an operator runs each load; `make stuck-states` lists a load left `running` | none |
 | Preparation admission | time CHECK, `occupies_slot`, the expiry sweep | a timestamp machine (rule 1); `make stuck-states` lists an expired one | none |
 | Workspace | vocabulary CHECK | no API changes its state | none |
@@ -81,9 +80,9 @@ A machine with neither is under "Left implicit".
 ## Census 2 (2026-11-08)
 
 `docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `62d04479b`
-against this inventory. This section places what it found beyond the 52 that still
+against this inventory. This section places what it found beyond the 50 that still
 exists, all left implicit: six stored sub-states, ten machines outside the database and
-twelve client machines, 80 in all. It also names the ten frontend machines counted above. Frontend
+twelve client machines, 78 in all. It also names the nine frontend machines counted above. Frontend
 paths are relative to `frontend/src/`.
 
 ### Stored sub-states
@@ -105,7 +104,7 @@ paths are relative to `frontend/src/`.
 | Supervisor attempt lifecycle | `workers/response_supervisor.py`, `workers/artifact_supervisor.py` | the attempt fences; a stop is read only between attempts | #1941 |
 | Consumer keeper | `_ConsumerKeeper` (`workers/response_runtime.py`) | nothing; a crash loop only logs | none |
 | Watchdog ownership | `workers/response_watchdog.py` | token fences and pidfd identity | none |
-| Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; only the screening thread's death is logged | #1943 |
+| Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
 | Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
 | Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |
 | Backend registration flag | `workers/response_control.py` | mirrors `backend_pid` | none |
@@ -117,12 +116,12 @@ discards it.
 
 ### Frontend
 
-The ten are the run status list, artifact save result, runs filter builder,
+The nine are the run status list, artifact save result, runs filter builder,
 set-password token, response job command, curation reversal job, active-run ingestion
-banner, upload tracking, screening import view and access request approval. The first
+banner, upload tracking and access request approval. The first
 four now read a declared vocabulary or hold a union (`lib/run-status.ts`,
 `features/artifacts/hooks/use-artifact-save.ts`, `filter-chip-bar.tsx`,
-`set-password-form.tsx`). The other six stay implicit, as do twelve
+`set-password-form.tsx`). The other five stay implicit, as do twelve
 more:
 
 | Machine | Holder | Tracking |
@@ -131,7 +130,6 @@ more:
 | Curation reversal job | `features/runs/hooks/use-curation-job.ts` | none |
 | Active-run ingestion banner | `features/runs/hooks/use-active-run-ingestion.ts` | none |
 | Upload tracking | `features/upload/hooks/use-upload-ingestion.ts`, the destination upload hooks | none |
-| Screening import view | `features/screening/screening-import-view.tsx` | none |
 | Access request approval | `features/access-requests/access-requests-view.tsx` | none |
 | Experiment command, four copies | `use-experiment-action.ts`, `use-study-command.ts`, `experiment-authoring.tsx` | none |
 | Run can move, five copies | `features/experiments/` | none |

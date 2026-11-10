@@ -24,7 +24,6 @@ function familyOf(operation: SessionOperation): CapabilityName {
   if (operation.startsWith('responses.') || operation.startsWith('response_jobs.'))
     return 'responses';
   if (operation.startsWith('reports.')) return 'reports';
-  if (operation.startsWith('screening.')) return 'screening';
   return 'artifacts';
 }
 
