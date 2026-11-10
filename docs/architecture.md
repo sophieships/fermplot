@@ -356,8 +356,8 @@ kind of fact has one home, and the home decides how it may change.
 
 | kind of fact | home | how it changes |
 |---|---|---|
-| a decision and why | `docs/adr/NNNN-*.md`, dated | a new dated section or a new ADR; the substance of the original stays |
-| a rule the code must keep | `docs/contracts/`, with a gate in CI where one is possible | an appended dated section |
+| a decision and why | `docs/adr/NNNN-*.md`, dated | Decision and status edited in place; a replaced ADR is marked superseded; Context stays |
+| a rule the code must keep | `docs/contracts/`, with a gate in CI where one is possible | edited in place with the change in behaviour |
 | the rules agents follow | `AGENTS.md` | edited in place |
 | a measurement | `docs/evidence/YYYY-MM-DD-*.md`, naming the commit and the command | never; a new measurement is a new file |
 | a plan or progress | a GitHub issue labelled `spec` | edited and closed; `main` holds no plans |

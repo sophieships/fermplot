@@ -1,8 +1,8 @@
 # Immutable artifacts and explicit materialization
 
 Locked decisions for the artifact graph, its four kinds, its canonical JSON profile and
-the commands that publish saved evidence. Amend by appending a dated section; never edit
-an original decision. Related contracts: [typed scientific queries](scientific-queries.md),
+the commands that publish saved evidence. Related contracts:
+[typed scientific queries](scientific-queries.md),
 [retained scientific inputs](retained-scientific-inputs.md),
 [scientific response jobs](scientific-response-jobs.md),
 [workspace ownership](workspace-ownership.md).

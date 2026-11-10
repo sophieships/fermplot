@@ -21,7 +21,6 @@ Every ADR has the same sections, in plain words, and defines a term before it us
 
 ## Changing a decision
 
-Context, Decision, Rejected alternatives and Reversibility keep their substance once an
-ADR is merged. Wording may be clarified and the status line updated. A changed decision is
-a new dated section at the bottom, or a new ADR that says which one it supersedes. A reader
-can then see what was decided, what replaced it and when.
+When a decision changes, edit the Decision section and the status line in the pull request
+that changes the behaviour. An ADR that another one replaces is marked superseded with the
+number of its replacement. Context stays as written on its date. Git is the history.
