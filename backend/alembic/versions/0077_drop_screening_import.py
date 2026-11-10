@@ -1,6 +1,6 @@
 """Drop screening import: its batch, item and attempt tables, guards and declarations.
 
-Every screening batch, item and attempt is lost, with the five screening functions and
+Every screening batch, item and attempt is lost, with the four screening functions and
 their triggers and the ``screening_import`` audit rows, which the narrowed audit target
 check would otherwise refuse. Three declarations only screening wrote are dropped with
 their checks and index: ``runs.execution_kind``, ``acquisitions.placement`` and
