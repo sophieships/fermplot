@@ -1,5 +1,10 @@
 """Catalogue, identity, observation and ingestion models sharing the FermPlot metadata registry."""
 
+import uuid
+from datetime import datetime
+from decimal import Decimal
+from typing import Any
+
 from collections.abc import Iterable
 from enum import StrEnum
 from fractions import Fraction
@@ -8,7 +13,6 @@ from sqlalchemy import (
     BigInteger,
     Boolean,
     CheckConstraint,
-    Column,
     Computed,
     Float,
     ForeignKey,
@@ -25,7 +29,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.ext.hybrid import hybrid_method
-from sqlalchemy.orm import relationship, validates
+from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from sqlalchemy.sql import text
 
 from app.models.base import Base
@@ -208,8 +212,8 @@ class ScientificCatalogEpoch(Base):
         CheckConstraint("revision >= 0", name="chk_scientific_catalog_epoch_revision"),
     )
 
-    id = Column(SmallInteger, primary_key=True, autoincrement=False)
-    revision = Column(BigInteger, nullable=False)
+    id: Mapped[int] = mapped_column(SmallInteger, primary_key=True, autoincrement=False)
+    revision: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
 class ScientificRateUnit(Base):
@@ -227,10 +231,12 @@ class ScientificRateUnit(Base):
             name="chk_scientific_rate_units_numerator",
         ),
     )
-    output_unit_id = Column(
+    output_unit_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"), primary_key=True
     )
-    numerator_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT"))
+    numerator_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id", ondelete="RESTRICT")
+    )
 
 
 class Unit(Base):
@@ -272,24 +278,28 @@ class Unit(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    symbol = Column(String(20), nullable=False, unique=True)
-    name = Column(String(100), nullable=False)
-    unit_type = Column(String(50), nullable=False)
-    conversion_factor_numerator = Column(BigInteger, nullable=True)
-    conversion_factor_denominator = Column(BigInteger, nullable=True)
-    conversion_offset_numerator = Column(BigInteger, nullable=True)
-    conversion_offset_denominator = Column(BigInteger, nullable=True)
-    base_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    symbol: Mapped[str] = mapped_column(String(20), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    unit_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    conversion_factor_numerator: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    conversion_factor_denominator: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    conversion_offset_numerator: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    conversion_offset_denominator: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    base_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
     base_unit = relationship("Unit", remote_side=[id], back_populates="derived_units")
     derived_units = relationship("Unit", back_populates="base_unit")
-    created_at = Column(
+    created_at: Mapped[datetime | None] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=True,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime | None] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=True,
@@ -365,15 +375,17 @@ class UnitAlias(Base):
 
     __tablename__ = "unit_aliases"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    unit_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    unit_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("units.id", ondelete="CASCADE"),
         nullable=False,
     )
-    alias = Column(String(50), nullable=False, unique=True)
+    alias: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
     unit = relationship("Unit")
-    created_at = Column(
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -427,35 +439,46 @@ class MeasurementType(Base):
         Index("idx_measurement_types_analysis_role", "analysis_role"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    code = Column(String(50), nullable=False, unique=True)
-    name = Column(String(100), nullable=False)
-    description = Column(Text, nullable=True)
-    default_unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    data_type = Column(String(20), nullable=False, server_default="numeric")
-    valid_range_min = Column(Numeric(15, 6), nullable=True)
-    valid_range_max = Column(Numeric(15, 6), nullable=True)
-    quality_rules = Column(JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb"))
-    metadata_schema = Column(JSONB, nullable=True)
-    alternative_names = Column(JSONB, nullable=True, default=list)
-    molar_mass = Column(Float, nullable=True)
-    method = Column(String(100), nullable=True)
-    basis = Column(String(100), nullable=True)
-    wavelength = Column(Float, nullable=True)
-    assay_type = Column(String(50), nullable=True)
-    is_timeseries = Column(Boolean, nullable=False, server_default="true")
-    measurement_category = Column(String(50), nullable=True)
-    is_active = Column(Boolean, nullable=False, server_default="true")
-    is_reviewed = Column(Boolean, nullable=False, server_default="true")
-    analysis_role = Column(String(20), nullable=True)  # 'biomass', 'product', 'substrate', 'peak'
-    current_version = Column(Integer, nullable=False, default=1, server_default="1")
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    code: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(100), nullable=False)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    default_unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    data_type: Mapped[str] = mapped_column(String(20), nullable=False, server_default="numeric")
+    valid_range_min: Mapped[Decimal | None] = mapped_column(Numeric(15, 6), nullable=True)
+    valid_range_max: Mapped[Decimal | None] = mapped_column(Numeric(15, 6), nullable=True)
+    quality_rules: Mapped[Any] = mapped_column(
+        JSONB, nullable=False, default=list, server_default=text("'[]'::jsonb")
+    )
+    metadata_schema: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    alternative_names: Mapped[Any | None] = mapped_column(JSONB, nullable=True, default=list)
+    molar_mass: Mapped[float | None] = mapped_column(Float, nullable=True)
+    method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    basis: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    wavelength: Mapped[float | None] = mapped_column(Float, nullable=True)
+    assay_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    is_timeseries: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    measurement_category: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    is_reviewed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    # 'biomass', 'product', 'substrate', 'peak'
+    analysis_role: Mapped[str | None] = mapped_column(
+        String(20), nullable=True
+    )
+    current_version: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=1, server_default="1"
+    )
+    created_at: Mapped[datetime | None] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=True,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime | None] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=True,
@@ -486,21 +509,23 @@ class MetricRevision(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    measurement_type_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
         nullable=False,
     )
-    version = Column(Integer, nullable=False)
-    changed_by = Column(String(255), nullable=False)
-    changed_at = Column(
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    changed_by: Mapped[str] = mapped_column(String(255), nullable=False)
+    changed_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    snapshot = Column(JSONB, nullable=False)
-    change_note = Column(Text, nullable=True)
+    snapshot: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    change_note: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 class Workspace(Base):
@@ -524,16 +549,18 @@ class Workspace(Base):
         Index("idx_workspaces_status", "status"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    slug = Column(String(100), nullable=False, unique=True)
-    name = Column(String(255), nullable=False)
-    status = Column(String(20), nullable=False, server_default="active")
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    slug: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="active")
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -561,19 +588,25 @@ class User(Base):
 
     __tablename__ = "users"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    email = Column(String(255), nullable=False, unique=True)
-    display_name = Column(String(255), nullable=False)
-    password_hash = Column(String(255), nullable=True)
-    is_active = Column(Boolean, nullable=False, server_default="true")
-    link_generation = Column(Integer, nullable=False, default=0, server_default="0")
-    reset_generation = Column(Integer, nullable=False, default=0, server_default="0")
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False, unique=True)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    link_generation: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    reset_generation: Mapped[int] = mapped_column(
+        Integer, nullable=False, default=0, server_default="0"
+    )
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -592,9 +625,11 @@ class Role(Base):
 
     __tablename__ = "roles"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    name = Column(String(50), nullable=False, unique=True)
-    description = Column(Text, nullable=True)
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    name: Mapped[str] = mapped_column(String(50), nullable=False, unique=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
 
 
 ROLE_NAMES: frozenset[str] = frozenset({"admin", "scientist", "technician", "viewer"})
@@ -613,22 +648,22 @@ class UserRole(Base):
     __tablename__ = "user_roles"
     __table_args__ = (Index("idx_user_roles_role_id", "role_id"),)
 
-    user_id = Column(
+    user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    role_id = Column(
+    role_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("roles.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    assigned_at = Column(
+    assigned_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    assigned_by = Column(UUID(as_uuid=True), nullable=True)
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class ServicePrincipal(Base):
@@ -644,16 +679,18 @@ class ServicePrincipal(Base):
 
     __tablename__ = "service_principals"
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    name = Column(String(255), nullable=False)
-    api_key_hash = Column(String(64), nullable=False, unique=True)
-    is_active = Column(Boolean, nullable=False, server_default="true")
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    api_key_hash: Mapped[str] = mapped_column(String(64), nullable=False, unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -674,22 +711,22 @@ class ServicePrincipalRole(Base):
     __tablename__ = "service_principal_roles"
     __table_args__ = (Index("idx_service_principal_roles_role_id", "role_id"),)
 
-    service_principal_id = Column(
+    service_principal_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("service_principals.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    role_id = Column(
+    role_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("roles.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    assigned_at = Column(
+    assigned_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    assigned_by = Column(UUID(as_uuid=True), nullable=True)
+    assigned_by: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
 
 
 class WorkspaceMembership(Base):
@@ -733,34 +770,36 @@ class WorkspaceMembership(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="CASCADE"),
         nullable=False,
     )
-    role_id = Column(
+    role_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("roles.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    user_id = Column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=True,
     )
-    service_principal_id = Column(
+    service_principal_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("service_principals.id", ondelete="CASCADE"),
         nullable=True,
     )
-    is_active = Column(Boolean, nullable=False, server_default="true")
-    created_at = Column(
+    is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="true")
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -807,31 +846,35 @@ class AccessRequest(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    email = Column(String(255), nullable=False)
-    display_name = Column(String(255), nullable=False)
-    organization = Column(String(255), nullable=True)
-    reason = Column(Text, nullable=True)
-    status = Column(String(20), nullable=False, server_default="pending")
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    email: Mapped[str] = mapped_column(String(255), nullable=False)
+    display_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    organization: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    decided_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    decided_by_user_id = Column(
+    decided_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    decided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    user_id = Column(
+    user_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
     )
-    approval_idempotency_key = Column(String(128), nullable=True)
-    approval_request_hash = Column(String(64), nullable=True)
-    invite_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    approval_idempotency_key: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    approval_request_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
 
 
 class SessionRevocationReason(StrEnum):
@@ -878,28 +921,28 @@ class UserSession(Base):
         Index("idx_user_sessions_user_live", "user_id", "revoked_at"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True)
-    user_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    user_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("users.id", ondelete="CASCADE"),
         nullable=False,
     )
-    current_token_id = Column(String(32), nullable=False)
-    previous_token_id = Column(String(32), nullable=True)
-    created_at = Column(
+    current_token_id: Mapped[str] = mapped_column(String(32), nullable=False)
+    previous_token_id: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    last_rotated_at = Column(
+    last_rotated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    revoked_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    revoked_reason = Column(String(40), nullable=True)
-    user_agent = Column(String(255), nullable=True)
-    ip_address = Column(String(45), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    revoked_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
 
 
 class MetricHierarchy(Base):
@@ -920,17 +963,17 @@ class MetricHierarchy(Base):
         Index("idx_metric_hierarchies_child", "child_metric_id"),
     )
 
-    parent_metric_id = Column(
+    parent_metric_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    child_metric_id = Column(
+    child_metric_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
         primary_key=True,
     )
-    priority = Column(Integer, nullable=False, default=0, server_default="0")
+    priority: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
 
 
 class UploadedFile(Base):
@@ -957,18 +1000,20 @@ class UploadedFile(Base):
         Index("idx_uploaded_files_workspace_created", "workspace_id", "created_at"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    filename = Column(String(255), nullable=False)
-    file_path = Column(Text, nullable=True)
-    file_size = Column(Integer, nullable=False)
-    status = Column(String(20), nullable=False, server_default="completed")
-    upload_metadata = Column(JSONB, nullable=True)
-    created_at = Column(
+    filename: Mapped[str] = mapped_column(String(255), nullable=False)
+    file_path: Mapped[str | None] = mapped_column(Text, nullable=True)
+    file_size: Mapped[int] = mapped_column(Integer, nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="completed")
+    upload_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=True,
@@ -1113,40 +1158,50 @@ class Measurement(Base):
         Index("idx_measurements_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    file_id = Column(UUID(as_uuid=True), nullable=True)
-    run_id = Column(UUID(as_uuid=True), nullable=True)
-    acquisition_id = Column(UUID(as_uuid=True), nullable=True)
-    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
-    observation_origin = Column(JSONB, nullable=True)
-    measurement_type_id = Column(
+    file_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    observation_origin: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
-    measurement_type_version = Column(Integer, nullable=True)
-    time_hours = Column(Float, nullable=False)
-    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    ts_raw = Column(String(100), nullable=True)
-    time_source = Column(String(20), nullable=True, server_default="export")
-    timezone = Column(String(64), nullable=True)
-    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    quality = Column(String(20), nullable=False, server_default="good")
-    measurement_metadata = Column("metadata", JSONB, nullable=True)
-    value_numeric = Column(Float, nullable=True)
-    value_text = Column(Text, nullable=True)
-    value_json = Column(JSONB, nullable=True)
-    binary_data = Column(LargeBinary, nullable=True)
-    normalized_measurement_id = Column(
+    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    time_hours: Mapped[float] = mapped_column(Float, nullable=False)
+    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    time_source: Mapped[str | None] = mapped_column(
+        String(20), nullable=True, server_default="export"
+    )
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
+    measurement_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    binary_data: Mapped[bytes | None] = mapped_column(LargeBinary, nullable=True)
+    normalized_measurement_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurements_normalized.id", ondelete="SET NULL"),
         nullable=True,
     )
-    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
-    ingestion_job_id = Column(
+    value_condition: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=ValueCondition.FINITE.value
+    )
+    ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
         nullable=True,
@@ -1229,38 +1284,40 @@ class CurationAction(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    action_type = Column(String(50), nullable=False)
-    status = Column(String(20), nullable=False, server_default="applied")
-    actor = Column(String(255), nullable=False)
-    reason = Column(Text, nullable=True)
-    note = Column(Text, nullable=True)
-    affected_measurement_ids = Column(JSONB, nullable=True)
-    target_identity = Column(JSONB, nullable=True)
-    selection_query = Column(JSONB, nullable=True)
-    before_state = Column(JSONB, nullable=True)
-    after_state = Column(JSONB, nullable=True)
-    audit_target_metadata = Column(JSONB, nullable=True)
-    reversed_action_id = Column(
+    action_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="applied")
+    actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+    note: Mapped[str | None] = mapped_column(Text, nullable=True)
+    affected_measurement_ids: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    target_identity: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    selection_query: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    before_state: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    after_state: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    audit_target_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    reversed_action_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
     )
-    reversed_by_action_id = Column(
+    reversed_by_action_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
     )
-    created_at = Column(
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -1289,22 +1346,24 @@ class RunMetric(Base):
         Index("idx_run_metrics_type", "measurement_type_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("runs.id", ondelete="CASCADE"),
         nullable=False,
     )
-    measurement_type_id = Column(
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id", ondelete="CASCADE"),
         nullable=False,
     )
-    value_numeric = Column(Float, nullable=True)
-    value_text = Column(Text, nullable=True)
-    value_json = Column(JSONB, nullable=True)
-    run_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    run_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime | None] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=True,
@@ -1334,27 +1393,27 @@ class AuditLog(Base):
     __tablename__ = "audit_logs"
     __table_args__ = (Index("idx_audit_logs_idempotency_key", "idempotency_key"),)
 
-    id = Column(BigInteger, primary_key=True, autoincrement=True)
-    event_time = Column(
+    id: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=True)
+    event_time: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    actor = Column(String(255), nullable=False)
-    action = Column(String(50), nullable=False)
-    target_type = Column(String(50), nullable=False)
-    target_id = Column(String(64), nullable=True)
-    before_json = Column(JSONB, nullable=True)
-    after_json = Column(JSONB, nullable=True)
-    request_id = Column(String(64), nullable=True)
-    ip_address = Column(String(45), nullable=True)
-    user_agent = Column(String(255), nullable=True)
-    workspace_id = Column(
+    actor: Mapped[str] = mapped_column(String(255), nullable=False)
+    action: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    target_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    before_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    after_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ip_address: Mapped[str | None] = mapped_column(String(45), nullable=True)
+    user_agent: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    workspace_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=True,
     )
-    idempotency_key = Column(String(160), nullable=True)
+    idempotency_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
 
 
 class AuditIdempotencyKey(Base):
@@ -1370,8 +1429,8 @@ class AuditIdempotencyKey(Base):
 
     __tablename__ = "audit_idempotency_keys"
 
-    idempotency_key = Column(String(160), primary_key=True)
-    created_at = Column(
+    idempotency_key: Mapped[str] = mapped_column(String(160), primary_key=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
@@ -1402,22 +1461,26 @@ class RunEvent(Base):
         Index("idx_run_events_run_id", "run_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
-    event_type = Column(String(50), nullable=False)
-    event_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    event_ts_raw = Column(String(100), nullable=True)
-    time_source = Column(String(20), nullable=False, server_default="export")
-    timezone = Column(String(64), nullable=True)
-    description = Column(Text, nullable=True)
-    event_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    event_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    event_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    event_ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="export")
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    event_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    created_by = Column(String(255), nullable=True)
+    created_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
 
 class ProcessPhase(Base):
@@ -1460,24 +1523,32 @@ class ProcessPhase(Base):
         Index("idx_process_phases_end_event_id", "end_event_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
-    phase_type = Column(String(50), nullable=False)
-    start_event_id = Column(UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True)
-    end_event_id = Column(UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True)
-    start_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    end_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    start_time_hours = Column(Float, nullable=True)
-    end_time_hours = Column(Float, nullable=True)
-    description = Column(Text, nullable=True)
-    phase_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    phase_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    start_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True
+    )
+    end_event_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("run_events.id"), nullable=True
+    )
+    start_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    end_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    start_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    end_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    phase_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=False),
         nullable=False,
@@ -1564,36 +1635,38 @@ class DataSource(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    uploaded_file_id = Column(
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    uploaded_file_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         nullable=True,
     )
-    source_type = Column(String(50), nullable=False)
-    source_kind = Column(
+    source_type: Mapped[str] = mapped_column(String(50), nullable=False)
+    source_kind: Mapped[str] = mapped_column(
         Text,
         nullable=False,
         server_default=text(f"'{DataSourceKind.TIMESERIES}'"),
     )
-    interpretation_timezone = Column(String(64), nullable=True)
-    timestamp_policy = Column(
+    interpretation_timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    timestamp_policy: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
         server_default=text("'strict_iso8601_v1'"),
     )
-    parser_version = Column(
+    parser_version: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
         server_default=text("'fermplot_csv_v2'"),
     )
-    interpretation_options = Column(Text, nullable=True)
-    interpretation_fingerprint = Column(
+    interpretation_options: Mapped[str | None] = mapped_column(Text, nullable=True)
+    interpretation_fingerprint: Mapped[str] = mapped_column(
         String(64),
         Computed(
             "encode(digest("
@@ -1606,12 +1679,12 @@ class DataSource(Base):
         ),
         nullable=False,
     )
-    origin_provenance = Column(String(32), nullable=True)
-    source_name = Column(String(255), nullable=True)
-    checksum = Column(String(64), nullable=True)
-    ingested_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    source_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    origin_provenance: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    ingested_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    source_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -1663,18 +1736,20 @@ class Acquisition(Base):
         Index("idx_acquisitions_workspace_run", "workspace_id", "run_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    source_kind = Column(String(20), nullable=False)
-    native_origin = Column(JSONB, nullable=False)
-    identity_status = Column(String(20), nullable=False)
-    instrument_label = Column(String(255), nullable=True)
-    channel_label = Column(String(255), nullable=True)
-    technical_replicate_label = Column(String(255), nullable=True)
-    created_at = Column(
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    source_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    native_origin: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    identity_status: Mapped[str] = mapped_column(String(20), nullable=False)
+    instrument_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    channel_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    technical_replicate_label: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -1746,18 +1821,20 @@ class AcquisitionSourceSegment(Base):
         Index("idx_acquisition_segments_workspace_run", "workspace_id", "run_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
     )
-    run_id = Column(UUID(as_uuid=True), nullable=False)
-    acquisition_id = Column(UUID(as_uuid=True), nullable=False)
-    data_source_id = Column(UUID(as_uuid=True), nullable=False)
-    channel_key = Column(String(255), nullable=False)
-    channel_kind = Column(String(20), nullable=False)
-    mapping_policy = Column(String(20), nullable=False)
-    segment_metadata = Column(JSONB, nullable=False)
-    created_at = Column(
+    run_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    acquisition_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    channel_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    channel_kind: Mapped[str] = mapped_column(String(20), nullable=False)
+    mapping_policy: Mapped[str] = mapped_column(String(20), nullable=False)
+    segment_metadata: Mapped[Any] = mapped_column(JSONB, nullable=False)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
 
@@ -1826,44 +1903,48 @@ class IngestionJob(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    data_source_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
-    status = Column(String(20), nullable=False, server_default="pending")
-    current_step = Column(String(20), nullable=True)
-    step_details = Column(JSONB(none_as_null=True), nullable=True)
-    error_message = Column(Text, nullable=True)
-    error_detail = Column(JSONB(none_as_null=True), nullable=True)
-    job_attempt = Column(Integer, nullable=False, server_default="0")
-    lease_owner = Column(String(255), nullable=True)
-    lease_token = Column(UUID(as_uuid=True), nullable=True)
-    claimed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    lease_expires_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    heartbeat_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    available_at = Column(
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    current_step: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    step_details: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    error_detail: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    job_attempt: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    lease_owner: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    lease_token: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    claimed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    lease_expires_at: Mapped[datetime | None] = mapped_column(
+        TIMESTAMP(timezone=True), nullable=True
+    )
+    heartbeat_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    available_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    max_attempts = Column(Integer, nullable=False, server_default="5")
-    terminal_failure = Column(Boolean, nullable=False, server_default="false")
-    failure_kind = Column(String(30), nullable=True)
-    last_error_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    last_error_type = Column(String(100), nullable=True)
-    last_error_message = Column(Text, nullable=True)
-    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    actor = Column(String(255), nullable=True)
-    created_at = Column(
+    max_attempts: Mapped[int] = mapped_column(Integer, nullable=False, server_default="5")
+    terminal_failure: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    failure_kind: Mapped[str | None] = mapped_column(String(30), nullable=True)
+    last_error_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    last_error_type: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    last_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    actor: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -1921,37 +2002,41 @@ class MetricMapping(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    data_source_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
-    column_name = Column(String(255), nullable=False)
-    measurement_type_id = Column(
+    column_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    measurement_type_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id"),
         nullable=True,
     )
-    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    unit_resolution = Column(
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    unit_resolution: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default=UnitResolutionState.ABSENT.value,
         server_default="absent",
     )
-    unit_symbol_raw = Column(String(50), nullable=True)
-    resolution_method = Column(String(20), nullable=False)
-    confidence = Column(Float, nullable=False, server_default="0")
-    candidates_json = Column(JSONB, nullable=True)
-    is_confirmed = Column(Boolean, nullable=False, server_default="false")
-    created_at = Column(
+    unit_symbol_raw: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    resolution_method: Mapped[str] = mapped_column(String(20), nullable=False)
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
+    candidates_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    is_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -2019,30 +2104,38 @@ class MeasurementRaw(Base):
         Index("idx_raw_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    job_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
         nullable=False,
     )
-    data_source_id = Column(
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
-    row_index = Column(Integer, nullable=False)
-    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
-    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
-    column_name = Column(String(255), nullable=False)
-    time_raw = Column(String(100), nullable=True)
-    time_hours = Column(Float, nullable=True)
-    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    value_raw = Column(String(500), nullable=True)
-    value_numeric = Column(Float, nullable=True)
-    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
-    unit_raw = Column(String(50), nullable=True)
-    raw_metadata = Column(JSONB, nullable=True)
-    created_at = Column(
+    row_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True
+    )
+    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    column_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    time_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    value_raw: Mapped[str | None] = mapped_column(String(500), nullable=True)
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_condition: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=ValueCondition.FINITE.value
+    )
+    unit_raw: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    raw_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -2151,60 +2244,70 @@ class MeasurementNormalized(Base):
         Index("idx_norm_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    raw_measurement_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    raw_measurement_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurements_raw.id", ondelete="CASCADE"),
         nullable=False,
     )
-    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
-    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
-    job_id = Column(
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True
+    )
+    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    job_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="CASCADE"),
         nullable=False,
     )
-    data_source_id = Column(
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("data_sources.id", ondelete="CASCADE"),
         nullable=False,
     )
-    measurement_type_id = Column(
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("measurement_types.id"),
         nullable=False,
     )
-    measurement_type_version = Column(Integer, nullable=True)
-    metric_mapping_id = Column(
+    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    metric_mapping_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("metric_mappings.id", ondelete="SET NULL"),
         nullable=True,
     )
-    time_hours = Column(Float, nullable=False)
-    ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    ts_raw = Column(String(100), nullable=True)
-    time_source = Column(String(20), nullable=False, server_default="export")
-    timezone = Column(String(64), nullable=True)
-    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    unit_resolution = Column(
+    time_hours: Mapped[float] = mapped_column(Float, nullable=False)
+    ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="export")
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    unit_resolution: Mapped[str] = mapped_column(
         String(20),
         nullable=False,
         default=UnitResolutionState.ABSENT.value,
         server_default="absent",
     )
-    original_unit_id = Column(
+    original_unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("units.id", name="fk_measurements_normalized_original_unit_id_units"),
         nullable=True,
     )
-    value_numeric = Column(Float, nullable=True)
-    original_value = Column(Float, nullable=True)
-    value_text = Column(Text, nullable=True)
-    value_condition = Column(String(20), nullable=False, server_default=ValueCondition.FINITE.value)
-    quality = Column(String(20), nullable=False, server_default="good")
-    validation_flags = Column(JSONB, nullable=True)
-    norm_metadata = Column(JSONB, nullable=True)
-    created_at = Column(
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    original_value: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    value_condition: Mapped[str] = mapped_column(
+        String(20), nullable=False, server_default=ValueCondition.FINITE.value
+    )
+    quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
+    validation_flags: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    norm_metadata: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),
         nullable=False,
@@ -2258,36 +2361,40 @@ class Sample(Base):
         ),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
-    data_source_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    data_source_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
     )
-    ingestion_job_id = Column(
+    ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
         nullable=True,
     )
-    sample_code = Column(String(100), nullable=False)
-    sample_name = Column(String(255), nullable=True)
-    sample_time_hours = Column(Float, nullable=True)
-    sample_ts_utc = Column(TIMESTAMP(timezone=True), nullable=True)
-    sample_ts_raw = Column(String(100), nullable=True)
-    timezone = Column(String(64), nullable=True)
-    time_source = Column(String(20), nullable=False, server_default="manual")
-    source_type = Column(String(50), nullable=True)
-    run_event_id = Column(
+    sample_code: Mapped[str] = mapped_column(String(100), nullable=False)
+    sample_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    sample_time_hours: Mapped[float | None] = mapped_column(Float, nullable=True)
+    sample_ts_utc: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    sample_ts_raw: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    time_source: Mapped[str] = mapped_column(String(20), nullable=False, server_default="manual")
+    source_type: Mapped[str | None] = mapped_column(String(50), nullable=True)
+    run_event_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("run_events.id", ondelete="SET NULL"), nullable=True
     )
-    phase_label = Column(String(100), nullable=True)
-    sample_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    phase_label: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    sample_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=False),
         nullable=False,
@@ -2311,13 +2418,13 @@ class SampleImport(Base):
         Index("idx_sample_imports_data_source_id", "data_source_id"),
     )
 
-    sample_id = Column(
+    sample_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), primary_key=True
     )
-    ingestion_job_id = Column(
+    ingestion_job_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("ingestion_jobs.id", ondelete="CASCADE"), primary_key=True
     )
-    data_source_id = Column(
+    data_source_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="CASCADE"), nullable=False
     )
 
@@ -2395,52 +2502,62 @@ class AssayResult(Base):
         Index("idx_assay_results_acquisition_source_segment_id", "acquisition_source_segment_id"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    sample_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    sample_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("samples.id", ondelete="CASCADE"), nullable=False
     )
-    acquisition_id = Column(UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True)
-    acquisition_source_segment_id = Column(UUID(as_uuid=True), nullable=True)
-    observation_origin = Column(JSONB, nullable=True)
-    run_id = Column(UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False)
-    data_source_id = Column(
+    acquisition_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("acquisitions.id"), nullable=True
+    )
+    acquisition_source_segment_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    observation_origin: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("runs.id", ondelete="CASCADE"), nullable=False
+    )
+    data_source_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("data_sources.id", ondelete="SET NULL"), nullable=True
     )
-    ingestion_job_id = Column(
+    ingestion_job_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("ingestion_jobs.id", ondelete="SET NULL"),
         nullable=True,
     )
-    measurement_type_id = Column(
+    measurement_type_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurement_types.id"), nullable=False
     )
-    measurement_type_version = Column(Integer, nullable=True)
-    unit_id = Column(UUID(as_uuid=True), ForeignKey("units.id"), nullable=True)
-    canonical_unit_id = Column(
+    measurement_type_version: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    unit_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("units.id"), nullable=True
+    )
+    canonical_unit_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("units.id", name="fk_assay_results_canonical_unit_id_units"),
         nullable=True,
     )
-    measurement_id = Column(
+    measurement_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("measurements.id", ondelete="SET NULL"), nullable=True
     )
-    value_numeric = Column(Float, nullable=True)
-    canonical_value_numeric = Column(Float, nullable=True)
-    value_text = Column(Text, nullable=True)
-    value_json = Column(JSONB, nullable=True)
-    method = Column(String(100), nullable=True)
-    preparation = Column(Text, nullable=True)
-    dilution_factor = Column(Float, nullable=True)
-    quality = Column(String(20), nullable=False, server_default="good")
-    validation_flags = Column(JSONB, nullable=True)
-    result_metadata = Column("metadata", JSONB, nullable=True)
-    created_at = Column(
+    value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    canonical_value_numeric: Mapped[float | None] = mapped_column(Float, nullable=True)
+    value_text: Mapped[str | None] = mapped_column(Text, nullable=True)
+    value_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    method: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    preparation: Mapped[str | None] = mapped_column(Text, nullable=True)
+    dilution_factor: Mapped[float | None] = mapped_column(Float, nullable=True)
+    quality: Mapped[str] = mapped_column(String(20), nullable=False, server_default="good")
+    validation_flags: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
+    result_metadata: Mapped[Any | None] = mapped_column("metadata", JSONB, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=False),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         "updated_at",
         TIMESTAMP(timezone=False),
         nullable=False,
@@ -2475,35 +2592,37 @@ class CorpusLoad(Base):
         Index("idx_corpus_loads_workspace_created", "workspace_id", "created_at"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    corpus_name = Column(String(255), nullable=False)
-    corpus_fingerprint = Column(String(64), nullable=False)
-    manifest_schema_version = Column(Integer, nullable=False)
-    generator_revision = Column(String(100), nullable=False)
-    expected_run_count = Column(Integer, nullable=False)
-    expected_measurement_count = Column(BigInteger, nullable=True)
-    actor_label = Column(String(255), nullable=False)
-    status = Column(String(20), nullable=False, server_default="pending")
-    created_count = Column(Integer, nullable=False, server_default="0")
-    adopted_count = Column(Integer, nullable=False, server_default="0")
-    failed_count = Column(Integer, nullable=False, server_default="0")
-    created_at = Column(
+    corpus_name: Mapped[str] = mapped_column(String(255), nullable=False)
+    corpus_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    manifest_schema_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    generator_revision: Mapped[str] = mapped_column(String(100), nullable=False)
+    expected_run_count: Mapped[int] = mapped_column(Integer, nullable=False)
+    expected_measurement_count: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    actor_label: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    created_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    adopted_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    failed_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
         onupdate=text("CURRENT_TIMESTAMP"),
     )
-    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
 
 
 class CorpusLoadItem(Base):
@@ -2541,30 +2660,32 @@ class CorpusLoadItem(Base):
         Index("idx_corpus_load_items_workspace_status", "workspace_id", "status"),
     )
 
-    id = Column(UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()"))
-    workspace_id = Column(
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey("workspaces.id", ondelete="RESTRICT"),
         nullable=False,
     )
-    corpus_load_id = Column(UUID(as_uuid=True), nullable=False)
-    corpus_run_key = Column(String(255), nullable=False)
-    entry_fingerprint = Column(String(64), nullable=False)
-    csv_sha256 = Column(String(64), nullable=False)
-    truth_sha256 = Column(String(64), nullable=True)
-    status = Column(String(20), nullable=False, server_default="pending")
-    disposition = Column(String(20), nullable=True)
-    run_id = Column(UUID(as_uuid=True), nullable=True)
-    attempt_count = Column(Integer, nullable=False, server_default="0")
-    error_message = Column(Text, nullable=True)
-    started_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    completed_at = Column(TIMESTAMP(timezone=True), nullable=True)
-    created_at = Column(
+    corpus_load_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    corpus_run_key: Mapped[str] = mapped_column(String(255), nullable=False)
+    entry_fingerprint: Mapped[str] = mapped_column(String(64), nullable=False)
+    csv_sha256: Mapped[str] = mapped_column(String(64), nullable=False)
+    truth_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, server_default="pending")
+    disposition: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    run_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
+    attempt_count: Mapped[int] = mapped_column(Integer, nullable=False, server_default="0")
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    completed_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
     )
-    updated_at = Column(
+    updated_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),
         nullable=False,
         server_default=text("CURRENT_TIMESTAMP"),
