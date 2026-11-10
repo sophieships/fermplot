@@ -93,8 +93,7 @@ class LedgerTotals(ClosedStrict):
     ``artifact_payload_*`` report the JSONB artifact evidence this scope holds. Nothing
     charges that growth against the retained allowance yet, so it is observation an
     operator can act on rather than accounting; the decision is recorded in
-    ``docs/contracts/artifacts.md``. ``export_*`` report the rendered report export files
-    this scope holds on the same observation-only footing.
+    ``docs/contracts/artifacts.md``.
     """
 
     blob_count: Bytes
@@ -106,8 +105,6 @@ class LedgerTotals(ClosedStrict):
     upload_bytes: Bytes
     artifact_payload_count: Bytes = 0
     artifact_payload_bytes: Bytes = 0
-    export_count: Bytes = 0
-    export_bytes: Bytes = 0
 
 
 class RetainedStorageMeasurement(ClosedStrict):

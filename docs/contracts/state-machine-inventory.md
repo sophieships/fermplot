@@ -5,13 +5,13 @@
 
 This inventory places every machine in
 `docs/evidence/2026-11-06-implicit-state-machines.md`, and the eight a census at
-`02898cbd7` (2026-11-07) found beyond it: declared, enforced by a hand-written guard, or
-left implicit. Paths are relative to `backend/app/`; migrations are named by number in
+`02898cbd7` (2026-11-07) found beyond it, that still exist: declared, enforced by a
+hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
-The evidence's 47 are 5 declared, 19 enforced by a hand-written guard and 23 left
-implicit (12 backend, and 11 frontend in "Frontend client machines"); the census's eight are
-2 enforced by a hand-written guard and 6 left implicit, 55 in all. The analysis run row is
+The evidence's 45 that remain are 5 declared, 18 enforced by a hand-written guard and 22
+left implicit (12 backend, and 10 frontend in "Frontend client machines"); the census's
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 52 in all. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status, screening
 plate cells, readiness status) have no stored moves and are not placed.
@@ -46,7 +46,6 @@ A machine with neither is under "Left implicit".
 | Preview payload delivery | `fermplot_guard_scientific_preview_attempt` (0027) | a payload written back onto a finished preview, any edit of a released preview but clearing its payload and size; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
 | Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
 | Materialization request and attempt | `fermplot_guard_artifact_request` (0029), `fermplot_guard_artifact_attempt` (0029, 0063), queued-request CHECK (0071) | a delete, changed identity, an edited terminal request, a control revision that does not advance, cancellation rewritten, a queued request with a cancel marker, a fixed child changed, a lease moved back |
-| Report export request and attempt | `fermplot_guard_report_export_request`, `fermplot_guard_report_export_attempt` (0034) | a delete, changed identity or child, an edited terminal request, a control revision that does not advance, exit proof rewritten, a finished attempt changed, any edit after release; export files are immutable |
 | Storage reservation | `guard_scientific_reservation`, `check_retained_reservations` (0022) | a delete, changed identity, remaining bytes that grow, any change once it leaves `active`, accounting that differs from the volume's |
 | Artifact and board archive | `fermplot_guard_artifact` (0029), `fermplot_guard_board` (0030), `fermplot_guard_archived_board_child` (0069) | a delete, an edit of an archived artifact or board, an item or citation written under an archived board |
 | Board item origin | `fermplot_guard_board_item` (0030) | changed identity, artifact or template provenance, any origin move but `template` to `detached`; position, binding, pins, caption and layout stay writable, and the guard runs on `UPDATE` only |
@@ -73,7 +72,6 @@ A machine with neither is under "Left implicit".
 | Metric mapping kept by reprocess | application code: `KEPT_MAPPING` (`services/ingestion_pipeline.py`); `resolution_method` has no CHECK | one predicate, confirmed or `manual`, read only by reprocess; edits and snapshot restores set the method (`docs/contracts/metric-identity.md`, "Metric and unit edits are always manual (2026-11-07)") | none |
 | Metric review and active flags | application code: `POST /metrics/{code}/review` and `DELETE /metrics/{code}` (`api/endpoints/metrics.py`) | each flag moves one way, in one platform command that records a metric revision; the read path does not consult them (`docs/contracts/metric-identity.md`, "Read-path uniqueness amendment (2026-09-02)") | none |
 | Scientific unit review | application code: `apply_readiness_batch` (`services/scientific_readiness.py`) writes `metadata.scientific_unit_review` | a pinned decision, not a lifecycle: it counts only while its pins match the row (`docs/contracts/scientific-unit-evidence.md`), and its writer is an operator apply under the run lock and revision; a correction reversal (`services/correction_service.py`) and the replay of a reversal (`services/curation_replay.py`) also replace `measurement_metadata` whole from the snapshot taken before the action | none |
-| Report export worker registration | identity CHECK (0034) | a heartbeat registry: admission reads freshness from `heartbeat_at` (`compatible_worker_present`, `services/report_exports.py`), a stale row admits nothing, and `make stuck-states` lists a queued export no fresh worker serves | none |
 | Session token rotation | the session row lock in `rotate_session` (`services/sessions.py`); nothing in the database | a timestamp machine (rule 1): `current_token_id`, `previous_token_id` and `last_rotated_at` within `ROTATION_GRACE`, written only by `rotate_session` | none |
 | Service principal | application code: `_resolve_service_principal` (`core/auth.py`) and `_lock_live_credential` (`core/authorization.py`) refuse an inactive one | nothing in the app inserts a row or writes `is_active`, so deactivation has no owner | #1932 |
 | Retired definitions | application code; a response definition's `NOT is_primary OR retired_at IS NULL` CHECK | writers retire and restore inside one batch to swap names or the primary flag under partial indexes (`services/experiment_design.py`, `services/experiment_responses.py`); the API refuses an edit of a retired definition with `409`, the database allows restoring one | none |
@@ -83,9 +81,9 @@ A machine with neither is under "Left implicit".
 ## Census 2 (2026-11-08)
 
 `docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `62d04479b`
-against this inventory. This section places what it found beyond the 55, all left
-implicit: six stored sub-states, twelve machines outside the database and twelve client
-machines, 85 in all. It also names the eleven frontend machines counted above. Frontend
+against this inventory. This section places what it found beyond the 52 that still
+exists, all left implicit: six stored sub-states, ten machines outside the database and
+twelve client machines, 80 in all. It also names the ten frontend machines counted above. Frontend
 paths are relative to `frontend/src/`.
 
 ### Stored sub-states
@@ -107,8 +105,6 @@ paths are relative to `frontend/src/`.
 | Supervisor attempt lifecycle | `workers/response_supervisor.py`, `workers/artifact_supervisor.py` | the attempt fences; a stop is read only between attempts | #1941 |
 | Consumer keeper | `_ConsumerKeeper` (`workers/response_runtime.py`) | nothing; a crash loop only logs | none |
 | Watchdog ownership | `workers/response_watchdog.py` | token fences and pidfd identity | none |
-| Export coordinator, guardian and render protocol | `workers/export_supervisor.py`, `workers/export_guardian.py` | pipe framing; the attempt directory on tmpfs | #1942 |
-| Export worker heartbeat | `workers/export_runtime.py` | nothing; the thread can end without a log | #1943 |
 | Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; only the screening thread's death is logged | #1943 |
 | Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
 | Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |
@@ -121,12 +117,12 @@ discards it.
 
 ### Frontend
 
-The eleven are the run status list, artifact save result, report export, runs filter
-builder, set-password token, response job command, curation reversal job, active-run
-ingestion banner, upload tracking, screening import view and access request approval. The
-first five now read a declared vocabulary or hold a union (`lib/run-status.ts`,
-`features/artifacts/hooks/use-artifact-save.ts`, `OpenReportExportStateSchema`,
-`filter-chip-bar.tsx`, `set-password-form.tsx`). The other six stay implicit, as do twelve
+The ten are the run status list, artifact save result, runs filter builder,
+set-password token, response job command, curation reversal job, active-run ingestion
+banner, upload tracking, screening import view and access request approval. The first
+four now read a declared vocabulary or hold a union (`lib/run-status.ts`,
+`features/artifacts/hooks/use-artifact-save.ts`, `filter-chip-bar.tsx`,
+`set-password-form.tsx`). The other six stay implicit, as do twelve
 more:
 
 | Machine | Holder | Tracking |

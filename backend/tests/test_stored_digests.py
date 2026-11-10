@@ -46,7 +46,6 @@ from app.services.scientific_catalog import scientific_catalog_fingerprint, unit
 from app.services.scientific_methods import version_digest
 from app.services.scientific_readiness import readiness_digest
 from app.services.screening_csv import ScreeningColumnMapping, ScreeningMapping
-from app.workers.export_runtime import renderer_build
 
 pytestmark = pytest.mark.core
 
@@ -134,12 +133,9 @@ def test_advisory_lock_keys_are_unchanged():
     assert workspace_lock_key(IDENTITY) == 4438839921840982338
 
 
-def test_version_and_build_identities_are_unchanged():
+def test_version_identities_are_unchanged():
     assert version_digest("resolver", 2) == (
         "24c1c7f7d554dabd851c5e5533bc9ea7cc411febc4c83f6fa622cb4a697342c6"
-    )
-    assert renderer_build(b"manifest") == (
-        "05b3abf2579a5eb66403cd78be557fd860633a1fe2103c7642030defe32c657f"
     )
 
 

@@ -11,14 +11,6 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 LANE_NAMES = ("backend", "frontend", "docstyle", "docs_models")
-EXPORT_INPUTS = (
-    "frontend/src/export/",
-    "frontend/src/lib/",
-    "frontend/src/components/charts/",
-    "frontend/package.json",
-    "frontend/bun.lock",
-    "frontend/tsconfig.json",
-)
 
 # The files that decide what CI runs: a change to one runs every lane.
 GATE_DEFINITION = (
@@ -152,7 +144,7 @@ class LaneSelection:
             targets.append("ci-frontend")
         if self.backend:
             targets.extend(
-                ("ci-integration", "ci-response-containment", "ci-export-containment", "ci-security")
+                ("ci-integration", "ci-response-containment", "ci-security")
             )
         return " ".join(targets)
 
@@ -174,7 +166,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
         elif path in BACKEND_SCRIPTS or path.startswith(
-            ("docker/db/", "docker/export/", "docker-compose")
+            ("docker/db/", "docker-compose")
         ) or path == ".env.prod.example":
             lanes.enable("backend")
         elif path.startswith("docs/contracts/fixtures/"):
@@ -185,9 +177,6 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend")
         elif is_inert(path) or path.startswith("sample-data/"):
             continue
-        # The export image bundles shared frontend code; its Linux checks use the backend lane.
-        elif path.startswith(EXPORT_INPUTS):
-            lanes.enable("backend", "frontend")
         elif path.startswith(("frontend/", "docker/frontend/")) or path in {
             ".env.publish.example",
             "scripts/check-next-public-args.sh",

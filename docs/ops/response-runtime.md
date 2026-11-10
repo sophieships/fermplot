@@ -213,8 +213,7 @@ records an attempt under that namespace's inode and shows the release refusing w
 process lives and releasing the attempt after it exits, beside an unreaped process of its
 own. It needs an unprivileged user namespace. The integration lane, including a pull
 request's, runs it natively on the self-hosted runner, which allows one; on a host
-without one, such as macOS, it skips. `make ci-export-containment` also runs it, under
-the export seccomp profile, and there a missing capability fails instead of skipping.
+without one, such as macOS, it skips.
 
 The minimum R2 preview runs API, ingestion worker, response runtime and operator commands
 in Linux containers sharing the `/app/storage` parent; macOS processes must not share a

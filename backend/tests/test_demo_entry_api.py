@@ -140,12 +140,7 @@ def test_the_demo_session_reads_the_workspace_and_writes_nothing(demo):
         json={"title": "Draft", "mode": "document", "items": []},
         headers={"Idempotency-Key": f"demo-board-{uuid4().hex}"},
     )
-    export = client.post(
-        f"/api/report-publications/{uuid4()}/exports",
-        json={"format": "html"},
-        headers={"Idempotency-Key": f"demo-export-{uuid4().hex}"},
-    )
-    assert [upload.status_code, board.status_code, export.status_code] == [403, 403, 403]
+    assert [upload.status_code, board.status_code] == [403, 403]
 
 
 def test_the_demo_session_reads_no_other_members_address(demo):

@@ -34,8 +34,6 @@ golden-openapi:
 
 golden-exports:
 	GOLDEN_UPDATE=1 $(MAKE) test-integration TEST_PATHS=tests/test_golden_exports.py
-	$(FRONTEND_INSTALL)
-	cd frontend && bun run vitest run -u src/export/__tests__/publication-html-golden.test.ts
 
 lint-imports:
 	cd backend && uv run --no-sync lint-imports --no-logo

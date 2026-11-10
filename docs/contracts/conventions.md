@@ -107,7 +107,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 | `record_revision` | an experiment, board or artifact | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([study planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md)) |
 | `context_revision` | an experiment | its scientific context changes: design, membership, references, responses or run bindings ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
 | `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |
-| `control_revision` | a job or control row: response jobs, artifact materialization and report export requests, screening import batches, the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([scientific response jobs](scientific-response-jobs.md)) |
+| `control_revision` | a job or control row: response jobs, artifact materialization requests, screening import batches, the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([scientific response jobs](scientific-response-jobs.md)) |
 | `result_record_revision` | a command receipt | never; it records the result's `record_revision` when the command committed |
 | `run_revision` | a retained input snapshot (`ScalarSnapshotContext`) | never; it records the run's `data_revision` the snapshot read |
 | `manifest_revision` | `RetainedProjection` in `backend/app/services/prepared_study.py` | never; it is the `run_revision` read back from a retained manifest, compared with the current pointer |

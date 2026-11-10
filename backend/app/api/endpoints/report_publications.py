@@ -15,7 +15,6 @@ from app.core.commands import require_idempotency_key, versioned_etag
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
-from app.schemas.report_exports import EXPORT_PAGE_MAX, ExportState, ReportExportPage
 from app.schemas.reports import (
     PUBLICATION_PAGE_MAX,
     ReportPublicationDetail,
@@ -24,7 +23,6 @@ from app.schemas.reports import (
     ReportPublicationResultRead,
     ReportPublishRequest,
 )
-from app.services import report_exports
 from app.services import report_publication as service
 from app.services.boards import visible_board
 from app.services.command_receipts import CommandRequest
@@ -116,24 +114,3 @@ def get_report_publication(
     response.headers["ETag"] = versioned_etag("report_publication", detail.publication.id, 1)
     return detail
 
-
-@router.get(
-    "/report-publications/{publication_id}/exports",
-    response_model=ReportExportPage,
-    operation_id="list_report_exports",
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def list_report_exports(
-    request: Request,
-    publication_id: UUID,
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-    state: list[ExportState] | None = Query(None),
-    limit: int = Query(25, ge=1, le=EXPORT_PAGE_MAX),
-    cursor: str | None = Query(None, max_length=512),
-):
-    """List one visible publication's exports newest first, optionally only in some states."""
-    return report_exports.read_exports(
-        db, actor, publication_id, states=state, limit=limit, cursor=cursor
-    )

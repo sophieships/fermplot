@@ -117,7 +117,6 @@ allow_indirect_imports = True
 ignore_imports =
     app.workers.artifact_child -> fastapi
     app.workers.artifact_control -> fastapi
-    app.workers.export_control -> fastapi
     app.workers.preview_child -> fastapi
     app.workers.response_child -> fastapi
 
@@ -128,7 +127,6 @@ source_modules = app.db
 forbidden_modules = app.workers
 allow_indirect_imports = True
 ignore_imports =
-    app.db.export_containment -> app.workers.process_identity
     app.db.response_containment -> app.workers.process_identity
 
 [importlinter:contract:mcp-models-schemas]

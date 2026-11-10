@@ -1,4 +1,4 @@
-"""The frozen publication manifest: the exact document a report export renders.
+"""The frozen publication manifest: the exact document an edition renders.
 
 A publication pins every item to one immutable materialization and carries that
 materialization's frozen payload, so rendering never reads a current artifact head. The

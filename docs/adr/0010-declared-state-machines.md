@@ -141,7 +141,7 @@ and "Polling a job goes through one hook".
 
 A list's status or state query parameter is typed with its machine's vocabulary, so a
 value the machine does not declare is a `422`, never an empty or unfiltered page. The run
-list and facets, both ingestion lists, the study list and a publication's export list
+list and facets, both ingestion lists and the study list
 take the enum; the artifact, artifact request and board `state` parameters keep their
 regex `pattern`. A frontend list
 that reads a status from its URL keeps an undeclared value as an applied filter that
@@ -154,7 +154,7 @@ matches no row, shown in the filter chip that clears it, and never sends it to t
   open-job list reads them from there. The vocabulary test checks that the two sets are
   disjoint and together parse exactly the values the snapshot allows, so a new backend
   state fails the test until it is classified as open or terminal.
-- **The report export, curation reversal and run upload pollers give up after ten failed
+- **The curation reversal and run upload pollers give up after ten failed
   reads in a row** (`boundedStatusRetry` in `frontend/src/features/upload/ingestion-polling.ts`).
   Each keeps the last state it read, says the status could not be read, and offers a retry
   that is disabled while it reads. A command whose job was last seen open stays locked.
@@ -211,12 +211,12 @@ it leaves implicit.
 - **Owners and deadlines are not fields on `StateMachine`.** Each machine's owner check
   and deadline live in its finder in `db/stuck_states.py` (`MACHINES`), which reads each
   deadline from the policy that sets it (`core/attempt_policies.py`, the reservation
-  sweep, the export worker's freshness, the admission expiry). An owner is a different
+  sweep, the admission expiry). An owner is a different
   thing per machine (a runtime boot and PID namespace, an advisory lock, a worker
   heartbeat, an active ingestion job) and checking it needs SQL over other tables; a
   deadline on the declaration would be a second copy of the policy.
-- **Some deadlines are reported, not swept.** Queued response jobs, materialization
-  requests and export requests have no sweeper. `make stuck-states` lists one that has
+- **Some deadlines are reported, not swept.** Queued response jobs and materialization
+  requests have no sweeper. `make stuck-states` lists one that has
   waited one wall deadline plus one lease while its runtime claimed nothing in that same
   window, so an absent consumer shows in the report instead of being covered by another
   process. A queued screening batch is listed once its `available_at` is more than one
@@ -228,20 +228,10 @@ implicit, with what enforces each and why it has no declaration.
 
 ## Release exceptions and clocks (2026-11-08)
 
-This records two more departures from rule 5 and which clock each rule reads.
+This records one more departure from rule 5 and which clock each rule reads.
 `docs/contracts/state-machine-inventory.md` places every machine in
 `docs/evidence/2026-11-06-implicit-state-machines.md`.
 
-- **An export retries before its exit is proven in the database.** `expire_lost_attempts`
-  and `finalize_attempt` (`workers/export_control.py`) finish a lost or transiently failed
-  export attempt and requeue its request while `exit_confirmed_at` is empty. Exit proof
-  belongs to the guardian, which has no database credentials: it ends the render session
-  when its coordinator dies and removes the attempt directory
-  (`docs/contracts/report-export.md`, "Coordinator-loss cleanup"). An export attempt
-  holds no slot and no reservation, so nothing stays counted while its exit is unproven;
-  the claim token refuses the lapsed owner's attachment; and a worker runs one attempt at
-  a time. The empty `exit_confirmed_at` records what was not proven, and
-  `make stuck-states` does not list it.
 - **A response child abandons its own unsealed reservation.** When a scalar attempt fails
   before its publication commits, `workers/response_child.py` abandons its storage
   reservation in its `finally` block, before the supervisor releases the attempt.
@@ -255,17 +245,14 @@ This records two more departures from rule 5 and which clock each rule reads.
   `statement_timestamp()` in SQL: lease and deadline predicates and the columns a
   declared move sets (`RESPONSE_JOB`'s finish and cancel stamps). `database_now(db)`
   reads `clock_timestamp()` after the writer's locks, or the writer's SQL calls it, for a
-  stamp that must not predate them: claims, heartbeats, finish and release of response, export and ingestion
+  stamp that must not predate them: claims, heartbeats, finish and release of response and ingestion
   attempts. `transaction_now(db)` is `now()`, one instant for every check and stamp in a
   transaction (delegated credential issue and revocation). `utc_now()` is the application
   clock and is never compared with a deadline. A response, materialization or preview
   supervisor reads the database clock once after its claim, counts the remaining wall
   time from it as a `monotonic()` deadline, and hands its child that deadline as a
   `CLOCK_MONOTONIC` instant (`docs/contracts/scientific-response-jobs.md`, "Remaining
-  wall time on the database clock"). The export supervisor measures it once after the
-  manifest load and keeps it as the monotonic deadline of its guardian, render monitor
-  and reader (`docs/contracts/report-export.md`, "Clock of leases, deadlines and
-  heartbeats"). Materialization, preview, storage-reservation, credential last-use and
+  wall time on the database clock"). Materialization, preview, storage-reservation, credential last-use and
   screening preview-expiry stamps come from the database clock too. The application clock
   is left on stamps nothing compares (archive and decision times, corpus timings) and on
   the expiry inside a signed invite or reset link, which has no row to stamp.
