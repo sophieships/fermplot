@@ -8,14 +8,14 @@ existing row changes; alpha needs no corpus reload. The downgrade drops the tabl
 the key, losing only channel rows.
 
 Revision ID: measurement_channels_20261109_01
-Revises: audit_chain_drop_20261109_01
+Revises: drop_report_exports_20261109_01
 Create Date: 2026-11-09
 """
 
 from alembic import op
 
 revision = "measurement_channels_20261109_01"
-down_revision = "audit_chain_drop_20261109_01"
+down_revision = "drop_report_exports_20261109_01"
 branch_labels = None
 depends_on = None
 
