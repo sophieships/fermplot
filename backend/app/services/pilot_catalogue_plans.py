@@ -185,7 +185,7 @@ def active_plan(db: Session, *, lock: bool = False) -> ActivePlan | None:
         active = db.execute(statement).scalar_one()
         if active.registration_id is None:
             return None
-        registration = db.get(PilotCatalogueRegistration, active.registration_id)
+        registration = db.get_one(PilotCatalogueRegistration, active.registration_id)
     if not current_schema(registration.plan):
         return None
     return ActivePlan(registration=registration, control_revision=active.control_revision)

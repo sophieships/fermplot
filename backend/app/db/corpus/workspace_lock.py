@@ -26,7 +26,7 @@ def workspace_corpus_lock(db: Session, workspace_id: UUID) -> Iterator[None]:
         return
 
     lock_key = workspace_lock_key(workspace_id)
-    connection: Connection = db.get_bind().connect()
+    connection: Connection = db.get_bind().engine.connect()
     try:
         connection.execute(select(func.pg_advisory_lock(lock_key)))
         connection.commit()

@@ -73,7 +73,7 @@ def mutation_response(db: Session, action: CurationAction) -> CurationMutationRe
 
 def replayed_response(db: Session, action_id: UUID) -> CurationMutationResponse:
     """Answer a replayed correction as it now stands, with its runs' current revisions."""
-    action = db.get(CurationAction, action_id)
+    action = db.get_one(CurationAction, action_id)
     run_ids = _changed_run_ids(action)
     rows = db.query(Run.id, Run.data_revision).filter(Run.id.in_(run_ids)).all()
     outcomes = latest_replay_outcomes(db, workspace_id=action.workspace_id, action_ids=[action.id])

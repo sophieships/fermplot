@@ -119,12 +119,12 @@ def retire_for_replacement(
             ledgers, boards or artifacts and ``retire_user_content`` is not set, another
             replacement already retired it, or its retired slug or name would not fit.
     """
-    locked = db.scalar(
+    locked = db.execute(
         select(Workspace)
         .where(Workspace.id == workspace.id)
         .with_for_update()
         .execution_options(populate_existing=True)
-    )
+    ).scalar_one()
     if locked.status != ACTIVE_STATUS:
         db.rollback()
         raise CorpusReplacementRefused(
@@ -250,8 +250,8 @@ def _record_moved_membership(
     replacement_id: UUID,
 ) -> None:
     """Record one account's move from the retired workspace to its replacement."""
-    user = db.get(User, membership.user_id)
-    role = db.get(Role, membership.role_id)
+    user = db.get_one(User, membership.user_id)
+    role = db.get_one(Role, membership.role_id)
     record_membership_changed(
         db, audit, user, event="membership_revoked", workspace_id=retired_id, role=None, strict=True
     )

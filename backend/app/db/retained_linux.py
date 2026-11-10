@@ -259,6 +259,7 @@ def run_linux(
                 bufsize=0,
             )
             owned_processes[name] = process
+            assert process.stdin is not None and process.stdout is not None
             buffer = b""
             with (evidence / f"{name}.stdout").open("xb") as output:
                 while True:

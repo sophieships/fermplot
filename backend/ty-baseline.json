@@ -69,36 +69,6 @@
         "startColumn": 8,
         "endColumn": 28,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 31,
-        "endColumn": 37,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 55,
-        "endColumn": 74,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 88,
-        "endColumn": 97,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 26,
-        "endColumn": 32,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 47,
-        "endColumn": 56,
-        "lineCount": 1
       }
     ],
     "app/api/endpoints/access_requests.py": [
@@ -130,18 +100,6 @@
       }
     ],
     "app/api/endpoints/api_tokens.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 49,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 33,
-        "endColumn": 43,
-        "lineCount": 1
-      },
       {
         "rule": "invalid-argument-type",
         "startColumn": 12,
@@ -627,26 +585,6 @@
         "lineCount": 1
       }
     ],
-    "app/core/auth.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 7,
-        "endColumn": 25,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 43,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 81,
-        "endColumn": 99,
-        "lineCount": 1
-      }
-    ],
     "app/core/clock.py": [
       {
         "rule": "invalid-return-type",
@@ -674,20 +612,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 46,
-        "lineCount": 1
-      }
-    ],
-    "app/core/delegated_policy.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 44,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 48,
-        "endColumn": 66,
         "lineCount": 1
       }
     ],
@@ -757,12 +681,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 18,
-        "endColumn": 39,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 35,
         "endColumn": 40,
@@ -806,12 +724,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 21,
         "endColumn": 28,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 37,
-        "endColumn": 46,
         "lineCount": 1
       }
     ],
@@ -861,148 +773,10 @@
         "startColumn": 16,
         "endColumn": 59,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 30,
-        "endColumn": 47,
-        "lineCount": 1
       }
     ],
     "app/db/corpus/replace.py": [
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 7,
-        "endColumn": 20,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 25,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 44,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 39,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 39,
-        "endColumn": 48,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 53,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 74,
-        "endColumn": 83,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 83,
-        "endColumn": 92,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 68,
-        "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 71,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 56,
-        "endColumn": 65,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 25,
-        "endColumn": 36,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 60,
-        "endColumn": 66,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 52,
-        "endColumn": 61,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 13,
-        "endColumn": 24,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 13,
-        "endColumn": 24,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 29,
-        "endColumn": 38,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 21,
-        "endColumn": 30,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-assignment",
-        "startColumn": 4,
-        "endColumn": 17,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 60,
-        "endColumn": 69,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 77,
@@ -1042,24 +816,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 77,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 19,
-        "endColumn": 23,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 12,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 13,
-        "endColumn": 22,
         "lineCount": 1
       }
     ],
@@ -1082,12 +838,6 @@
         "rule": "deprecated",
         "startColumn": 1,
         "endColumn": 15,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 29,
-        "endColumn": 50,
         "lineCount": 1
       }
     ],
@@ -1215,18 +965,6 @@
     ],
     "app/db/retained_linux.py": [
       {
-        "rule": "invalid-argument-type",
-        "startColumn": 24,
-        "endColumn": 40,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 36,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
         "rule": "no-matching-overload",
         "startColumn": 37,
         "endColumn": 29,
@@ -1236,18 +974,6 @@
         "rule": "invalid-assignment",
         "startColumn": 28,
         "endColumn": 65,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 24,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 24,
-        "endColumn": 43,
         "lineCount": 1
       }
     ],
@@ -2283,18 +2009,6 @@
         "lineCount": 1
       },
       {
-        "rule": "missing-union-attribute",
-        "startColumn": 45,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 60,
-        "endColumn": 75,
-        "lineCount": 1
-      },
-      {
         "rule": "invalid-argument-type",
         "startColumn": 16,
         "endColumn": 29,
@@ -2337,20 +2051,6 @@
         "startColumn": 11,
         "endColumn": 14,
         "lineCount": 8
-      }
-    ],
-    "app/services/pilot_catalogue_plans.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 22,
-        "endColumn": 47,
-        "lineCount": 1
       }
     ],
     "app/services/prepared_study.py": [
@@ -2934,14 +2634,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 56,
         "endColumn": 82,
-        "lineCount": 1
-      }
-    ],
-    "app/services/sample_writes.py": [
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 26,
-        "endColumn": 43,
         "lineCount": 1
       }
     ],

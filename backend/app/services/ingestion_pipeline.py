@@ -1449,7 +1449,7 @@ class IngestionPipeline:
 
         curated_batch = []
         for norm in norm_rows:
-            raw = raw_map.get(norm.raw_measurement_id)
+            raw = raw_map[norm.raw_measurement_id]
             mt = type_map.get(norm.measurement_type_id)
             unit_symbol = unit_map.get(norm.unit_id) if norm.unit_id else None
 

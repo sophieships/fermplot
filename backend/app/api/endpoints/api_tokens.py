@@ -170,7 +170,7 @@ def post_api_token(
         capability="agent_access",
     )
 
-    credential = db.get(DelegatedCredential, outcome.receipt.result_id)
+    credential = db.get_one(DelegatedCredential, outcome.receipt.result_id)
     apply_receipt_headers(
         response, outcome.receipt, replayed=outcome.replayed,
         location=f"/api/api-tokens/{credential.id}",

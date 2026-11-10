@@ -309,7 +309,9 @@ def matched_operation(scope: Scope) -> str | None:
     return None
 
 
-def _assert_live_workspace(db: Session, request: Request, principal: Principal) -> None:
+def _assert_live_workspace(
+    db: Session, request: Request, principal: Principal, grant: DelegatedGrant
+) -> None:
     """Refuse a request the credential's workspace grant no longer supports.
 
     Every allowed operation runs this, including the global metric catalogue, which
@@ -321,7 +323,6 @@ def _assert_live_workspace(db: Session, request: Request, principal: Principal) 
             inactive, when that workspace is not active, or when the live role is not
             one the ceiling can be compared against.
     """
-    grant = principal.delegated
     selected = _parse_workspace_id(request.headers.get(WORKSPACE_ID_HEADER))
     if selected is not None and selected != grant.workspace_id:
         raise Refusal(RefusalKind.NOT_FOUND, "workspace_not_found", headers=NO_STORE)
@@ -409,7 +410,7 @@ def resolve_delegated_request(request: Request) -> Principal:
         principal.credential_expires_at = grant.expires_at
         charge_to_principal(request, principal)
         _authorize(operation, grant)
-        _assert_live_workspace(authority, request, principal)
+        _assert_live_workspace(authority, request, principal, grant)
         stale = last_use_due(authority, grant.credential_id)
     finally:
         authority.close()

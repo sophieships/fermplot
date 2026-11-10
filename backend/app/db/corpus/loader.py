@@ -1224,7 +1224,11 @@ def _create_samples_and_assays(
             measurement_type_id=metric.id,
             measurement_type_version=metric.current_version,
             unit_id=unit.id if unit is not None else None,
-            canonical_unit_id=canonical_unit.id if canonical_value is not None else None,
+            canonical_unit_id=(
+                canonical_unit.id
+                if canonical_unit is not None and canonical_value is not None
+                else None
+            ),
             canonical_value_numeric=canonical_value,
             value_numeric=record["value_numeric"],
             method="synthetic_csv",
