@@ -143,8 +143,6 @@ def _replace_password(
 ) -> SignedIn:
     """Stage a new password, end every older session and open one under the new password.
 
-    The audit row is staged last: it locks the audit chain head every audit writer shares.
-
     Raises:
         HTTPException: 422 ``password_policy`` when the password is below the floor.
     """

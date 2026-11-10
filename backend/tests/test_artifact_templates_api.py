@@ -322,7 +322,7 @@ def test_a_failure_inside_the_command_publishes_no_part_of_the_board(series_stud
     before = _counts(series_study.engine)
 
     def refuse(*args, **kwargs):
-        raise RuntimeError("audit chain unavailable")
+        raise RuntimeError("audit write failed")
 
     monkeypatch.setattr(board_service, "log_event", refuse)
     with pytest.raises(RuntimeError):

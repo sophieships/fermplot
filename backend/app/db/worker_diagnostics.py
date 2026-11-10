@@ -77,13 +77,7 @@ def collect_worker_diagnostics(cursor, *, warning_seconds: float) -> dict[str, o
         """
         SELECT activity.pid, activity.application_name,
                EXTRACT(EPOCH FROM clock_timestamp() - activity.query_start)::double precision,
-               pg_blocking_pids(activity.pid),
-               ARRAY(
-                   SELECT DISTINCT locks.pid
-                   FROM pg_locks AS locks
-                   WHERE locks.pid = ANY(pg_blocking_pids(activity.pid))
-                     AND locks.relation = 'public.audit_chain_head'::regclass
-               )
+               pg_blocking_pids(activity.pid)
         FROM pg_stat_activity AS activity
         WHERE activity.datname = current_database()
           AND activity.wait_event_type = 'Lock'
@@ -98,9 +92,8 @@ def collect_worker_diagnostics(cursor, *, warning_seconds: float) -> dict[str, o
             "application_name": application,
             "statement_age_seconds": age,
             "blocking_pids": blockers,
-            "blockers_touching_audit_head": head_blockers,
         }
-        for pid, application, age, blockers, head_blockers in cursor.fetchall()
+        for pid, application, age, blockers in cursor.fetchall()
     ]
     return {
         "report_version": 1,

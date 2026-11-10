@@ -434,7 +434,7 @@ def test_strict_audit_failure_rolls_the_whole_command_back(series_study, monkeyp
     from app.services import artifacts as service
 
     def refuse(*args, **kwargs):
-        raise RuntimeError("audit chain unavailable")
+        raise RuntimeError("audit write failed")
 
     monkeypatch.setattr(service, "log_event", refuse)
     with pytest.raises(RuntimeError):

@@ -38,9 +38,6 @@ AUDIT_EXPORT_FIELDS = (
     "ip_address",
     "user_agent",
     "workspace_id",
-    "hash_version",
-    "row_hash",
-    "prev_hash",
 )
 
 _is_strict = is_audit_strict
@@ -100,9 +97,6 @@ def audit_log_export_payload(log: AuditLog) -> dict[str, Any]:
         "ip_address": log.ip_address,
         "user_agent": log.user_agent,
         "workspace_id": str(log.workspace_id) if log.workspace_id else None,
-        "hash_version": log.hash_version,
-        "row_hash": log.row_hash,
-        "prev_hash": log.prev_hash,
     }
 
 
@@ -112,7 +106,7 @@ def savepoint(db: Session):
 
 
 def _add_audit_log_row(db: Session, values: dict[str, Any]) -> bool:
-    """Stage an audit insert through the same trigger-backed path as production."""
+    """Stage an audit insert, reserving its idempotency key first when it has one."""
     execute = getattr(db, "execute", None)
     if callable(execute):
         idempotency_key = values.get("idempotency_key")
@@ -182,7 +176,7 @@ def log_event(
     idempotency_key: str | None = None,
     strict: bool | None = None,
 ) -> bool:
-    """Stage an audit log row; the ``audit_logs`` trigger computes ``prev_hash`` and ``row_hash``.
+    """Stage an audit log row in the caller's transaction.
 
     Returns:
         ``True`` when staged, ``False`` when a database failure was dropped in

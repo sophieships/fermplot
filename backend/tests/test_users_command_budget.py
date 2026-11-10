@@ -45,7 +45,7 @@ def _busy_and_unchanged(response, before) -> None:
 
 @EACH_WRITE
 @pytest.mark.parametrize("audit_strict", ["true", "false"])
-def test_user_admin_write_waiting_on_the_audit_head_is_busy_and_commits_nothing(
+def test_user_admin_write_waiting_on_its_audit_append_is_busy_and_commits_nothing(
     admin_client, guarded_database, mail, monkeypatch, write, audit_strict
 ):
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
@@ -55,7 +55,7 @@ def test_user_admin_write_waiting_on_the_audit_head_is_busy_and_commits_nothing(
     owner = create_engine(guarded_database.migration_database_url)
     try:
         with owner.connect() as blocker:
-            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
             response = WRITES[write](admin_client, targets)
             blocker.rollback()
     finally:

@@ -432,7 +432,7 @@ def test_a_strict_audit_failure_rolls_the_whole_board_back(series_study, monkeyp
     chart_id = _created_artifact(series_study, _timeseries_spec(series_study))
 
     def refuse(*args, **kwargs):
-        raise RuntimeError("audit chain unavailable")
+        raise RuntimeError("audit write failed")
 
     monkeypatch.setattr(service, "log_event", refuse)
     with pytest.raises(RuntimeError):

@@ -1315,7 +1315,7 @@ class RunMetric(Base):
 
 
 class AuditLog(Base):
-    """Append-only audit log; a database trigger, never application code, writes the hash columns.
+    """Append-only audit log; the application role holds no UPDATE or DELETE on it.
 
     Attributes:
         id: Auto-incrementing BigInteger primary key.
@@ -1331,9 +1331,6 @@ class AuditLog(Base):
         user_agent: Client user agent string.
         workspace_id: Nullable workspace owner; null identifies a global event.
         idempotency_key: Deterministic identity for a replayable worker event.
-        hash_version: Hash algorithm version; the chain trigger always writes 2.
-        row_hash: SHA-256 hash of the row payload, computed in Postgres.
-        prev_hash: Previous row's row_hash carried forward to link the chain.
     """
 
     __tablename__ = "audit_logs"
@@ -1360,13 +1357,6 @@ class AuditLog(Base):
         nullable=True,
     )
     idempotency_key = Column(String(160), nullable=True)
-    hash_version = Column(
-        SmallInteger,
-        nullable=False,
-        server_default=text("2"),
-    )
-    row_hash = Column(String(64), nullable=False)
-    prev_hash = Column(String(64), nullable=True)
 
 
 class AuditIdempotencyKey(Base):

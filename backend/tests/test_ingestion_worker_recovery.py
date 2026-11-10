@@ -236,8 +236,6 @@ def test_crash_boundaries_replay_to_one_complete_generation(
                 if row.idempotency_key == f"{job_id}:generation-complete"
             ]
             assert len(logical_events) == 1
-            for previous, current in zip(audit_rows, audit_rows[1:], strict=False):
-                assert current.prev_hash == previous.row_hash
     finally:
         engine.dispose()
 

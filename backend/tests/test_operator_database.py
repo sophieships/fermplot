@@ -307,6 +307,7 @@ def test_worker_diagnostics_detects_expired_lease_and_live_short_statement_trans
 
 @pytest.mark.integration
 def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(guarded_database):
+    from sqlalchemy import create_engine, text
     from sqlalchemy.orm import Session
 
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
@@ -316,13 +317,12 @@ def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(gua
     from app.workers.engine import create_worker_engine
 
     engine = create_worker_engine(guarded_database.database_url)
+    owner = create_engine(guarded_database.migration_database_url)
     started = Event()
     try:
-        with Session(engine) as blocker, ThreadPoolExecutor(max_workers=1) as executor:
-            blocker_pid = blocker.connection().exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
-            log_event(blocker, ctx=AuditContext.system(), action=AuditAction.UPDATE,
-                      target_type=TargetType.RUN, target_id=str(uuid4()),
-                      workspace_id=LEGACY_QUARANTINE_ID, after={"private": "bound-private-value"})
+        with owner.connect() as blocker, ThreadPoolExecutor(max_workers=1) as executor:
+            blocker_pid = blocker.exec_driver_sql("SELECT pg_backend_pid()").scalar_one()
+            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
 
             def append():
                 with Session(engine) as waiter:
@@ -342,13 +342,14 @@ def test_worker_diagnostics_names_blocked_audit_append_without_query_payload(gua
                         break
                     time.sleep(0.01)
                 assert report["signals"]["blocked_audit_inserts"] == 1
-                assert report["audit_insert_waiters"][0]["blockers_touching_audit_head"] == [blocker_pid]
+                assert report["audit_insert_waiters"][0]["blocking_pids"] == [blocker_pid]
                 assert "bound-private-value" not in json.dumps(report)
                 assert "INSERT" not in json.dumps(report)
             finally:
                 blocker.rollback()
                 future.result(timeout=5)
     finally:
+        owner.dispose()
         engine.dispose()
 
 

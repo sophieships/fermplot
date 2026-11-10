@@ -80,7 +80,7 @@ def run_container(environ: Mapping[str, str]) -> int:
                 "-e", "TEST_DATABASE_URL", "-e", "TEST_MIGRATION_DATABASE_URL",
                 "-e", "ENV=development", "-e", "AUTH_MODE=disabled",
                 "-e", "WORKSPACE_MODE=disabled",
-                "-e", "RATE_LIMIT_UPLOAD=100/minute", "-e", "RATE_LIMIT_VERIFY=100/minute",
+                "-e", "RATE_LIMIT_UPLOAD=100/minute",
                 image, "python", "-m", "app.db.export_containment", "--inside",
                 environ=translated.child_environment(environ),
             )

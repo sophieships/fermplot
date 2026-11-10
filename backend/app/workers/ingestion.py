@@ -821,10 +821,7 @@ class IngestionWorker:
             return
         # FOR KEY SHARE conflicts with reap_expired_leases' FOR UPDATE but not with
         # the non-key UPDATE a heartbeat or a progress write issues, so a live
-        # attempt is never reassigned. Without it an attempt parked before its
-        # first measurement insert is reaped while still holding audit_chain_head
-        # FOR UPDATE, and its successor blocks there for a whole statement_timeout
-        # (#639).
+        # attempt is never reassigned while its transaction is open (#639).
         execute(
             text("SELECT 1 FROM ingestion_jobs WHERE id = :job_id FOR KEY SHARE"),
             {"job_id": lease.job_id},

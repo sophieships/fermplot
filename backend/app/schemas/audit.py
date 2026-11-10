@@ -6,10 +6,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.models.domain import AuditAction, TargetType
-from app.schemas.common import Digest
 
 
 class AuditLogEntry(BaseModel):
@@ -29,9 +28,6 @@ class AuditLogEntry(BaseModel):
     ip_address: str | None = None
     user_agent: str | None = None
     workspace_id: UUID | None = None
-    hash_version: int = Field(default=2, ge=2, le=2)
-    row_hash: Digest
-    prev_hash: Digest | None = None
 
 
 class AuditLogListResponse(BaseModel):
@@ -41,22 +37,3 @@ class AuditLogListResponse(BaseModel):
     logs: list[AuditLogEntry]
     has_more: bool
 
-
-class AuditLogVerifyResponse(BaseModel):
-    """Audit hash-chain verification result."""
-
-    valid: bool
-    checked: int | None = Field(default=None, ge=0)
-    first_id: int | None = Field(default=None, ge=1)
-    last_id: int | None = Field(default=None, ge=1)
-    broken_at_id: int | None = Field(default=None, ge=1)
-    expected_hash: Digest | None = None
-    actual_hash: Digest | None = None
-
-    @model_validator(mode="after")
-    def _validate_consistency(self) -> "AuditLogVerifyResponse":
-        if self.valid and self.broken_at_id is not None:
-            raise ValueError("broken_at_id must be None when valid=True")
-        if not self.valid and self.broken_at_id is None:
-            raise ValueError("broken_at_id must be set when valid=False")
-        return self

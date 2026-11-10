@@ -27,8 +27,8 @@ _INSERT_CREDENTIAL = text(
 )
 _INSERT_AUDIT = text(
     """
-    INSERT INTO audit_logs (actor, action, target_type, target_id, row_hash)
-    VALUES ('Synthetic operator', 'create', 'delegated_credential', :target_id, :row_hash)
+    INSERT INTO audit_logs (actor, action, target_type, target_id)
+    VALUES ('Synthetic operator', 'create', 'delegated_credential', :target_id)
     """
 )
 
@@ -60,9 +60,7 @@ def _mint(connection, workspace_id, user_id, *, credential_id=None):
             "fingerprint": short_fingerprint(digest.encode()),
         },
     )
-    connection.execute(
-        _INSERT_AUDIT, {"target_id": str(credential_id), "row_hash": digest}
-    )
+    connection.execute(_INSERT_AUDIT, {"target_id": str(credential_id)})
     connection.execute(
         text(
             "INSERT INTO delegated_credential_scopes (credential_id, scope)"
@@ -175,9 +173,7 @@ def test_the_narrowed_vocabulary_still_refuses_a_new_delegated_audit_row(histori
     assert _alembic(target, "downgrade", PREVIOUS_REVISION).returncode == 0
 
     with pytest.raises(DBAPIError) as refused, engine.begin() as connection:
-        connection.execute(
-            _INSERT_AUDIT, {"target_id": str(uuid4()), "row_hash": uuid4().hex}
-        )
+        connection.execute(_INSERT_AUDIT, {"target_id": str(uuid4())})
 
     assert refused.value.orig.sqlstate == "23514"
     assert refused.value.orig.diag.constraint_name == "audit_logs_target_type_check"

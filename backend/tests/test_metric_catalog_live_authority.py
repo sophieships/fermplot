@@ -127,10 +127,10 @@ def test_metric_write_refused_by_a_signed_out_session_then_retried_changes_once(
         ("update", f"SELECT pg_advisory_xact_lock({advisory_lock_key('metric_catalog')})"),
         ("update", "SELECT id FROM measurement_types WHERE code = 'live_metric' FOR UPDATE"),
         ("create", "SELECT revision FROM scientific_catalog_epoch WHERE id = 1 FOR SHARE"),
-        ("delete", "SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"),
+        ("delete", "LOCK TABLE audit_logs IN SHARE MODE"),
         ("review", "LOCK TABLE metric_hierarchies IN ACCESS EXCLUSIVE MODE"),
     ],
-    ids=["catalog_lock", "metric_row", "catalogue_epoch", "audit_head", "hierarchy_read"],
+    ids=["catalog_lock", "metric_row", "catalogue_epoch", "audit_append", "hierarchy_read"],
 )
 def test_metric_write_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     metric, api_client, owner, monkeypatch, write, held

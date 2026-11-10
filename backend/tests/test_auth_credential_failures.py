@@ -15,7 +15,7 @@ from tests.factories.credentials import (
     account,
     assert_session_cookies,
     audit_events,
-    audit_head_held,
+    audit_appends_held,
     coded,
     cookie_headers,
     credential_client as credential_client,
@@ -81,13 +81,13 @@ def test_recovery_audit_failure_rolls_back(credential_client, guarded_database, 
 
 
 @EACH_RECOVERY
-def test_recovery_audit_head_held_answers_busy_and_rolls_back(
+def test_recovery_audit_appends_held_answers_busy_and_rolls_back(
     credential_client, guarded_database, monkeypatch, kind
 ):
     monkeypatch.setenv("AUDIT_STRICT", "false")
     monkeypatch.setenv("COMMAND_LOCK_TIMEOUT_MS", "300")
 
-    response, token = _redeem_under(audit_head_held(guarded_database), credential_client, kind)
+    response, token = _redeem_under(audit_appends_held(guarded_database), credential_client, kind)
 
     assert coded(response) == AUTH_BUSY
     assert response.headers["Retry-After"] == "1"
