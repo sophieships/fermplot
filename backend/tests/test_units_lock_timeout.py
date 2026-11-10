@@ -103,7 +103,7 @@ def test_unit_update_never_commits_without_its_audit_row(unit, api_client, owner
     before = unit_state(unit)
 
     with owner.connect() as blocker:
-        blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+        blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
         response = _put(client, unit)
         blocker.rollback()
 

@@ -1,4 +1,4 @@
-"""Audit logging service, API, and hash-chain integration tests."""
+"""Audit logging service, API and append-only privilege tests."""
 
 from __future__ import annotations
 
@@ -22,11 +22,7 @@ from sqlalchemy.orm import sessionmaker
 from starlette.requests import Request
 
 from app.api.endpoints import audit as audit_endpoints
-from app.api.endpoints.audit import (
-    _verification_error_detail,
-    get_audit_logs,
-    verify_audit_logs,
-)
+from app.api.endpoints.audit import get_audit_logs
 from app.core.auth import require_auth
 from app.core.rate_limit import limiter
 from app.db.app_role import ensure_app_role
@@ -34,7 +30,7 @@ from app.db.database import SessionLocal, get_db
 from app.middleware.audit_context import AuditContextMiddleware
 from app.models.domain import AuditAction, AuditLog, ServicePrincipal, TargetType
 from app.models.experiments import Run
-from app.schemas.audit import AuditLogEntry, AuditLogVerifyResponse
+from app.schemas.audit import AuditLogEntry
 from app.schemas.auth import Principal
 from app.schemas.runs import RunEventCreate
 import app.services.audit as audit_module
@@ -170,27 +166,6 @@ async def _streaming_body(response) -> str:
     async for chunk in response.body_iterator:
         chunks.append(chunk if isinstance(chunk, bytes) else chunk.encode())
     return b"".join(chunks).decode()
-
-
-def _audit_api_client(audit_db: AuditDbHarness) -> TestClient:
-    app = FastAPI()
-    app.state.limiter = limiter
-    app.include_router(audit_endpoints.router, prefix="/api", tags=["audit"])
-    app.add_middleware(AuditContextMiddleware)
-
-    def _override_get_db():
-        db = audit_db.session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
-
-    async def _override_require_auth() -> Principal:
-        return _make_principal(admin=True)
-
-    app.dependency_overrides[get_db] = _override_get_db
-    app.dependency_overrides[require_auth] = _override_require_auth
-    return TestClient(app)
 
 
 def _audit_validation_client() -> TestClient:
@@ -479,7 +454,6 @@ _VALID_ENTRY_KWARGS = {
     "action": AuditAction.CREATE,
     "target_type": "upload",
     "target_id": "upload-1",
-    "row_hash": "a" * 64,
 }
 
 
@@ -496,14 +470,6 @@ _VALID_ENTRY_KWARGS = {
 def test_audit_log_entry_rejects_invalid_field(field_name: str, value: object):
     with pytest.raises(ValidationError):
         AuditLogEntry(**{**_VALID_ENTRY_KWARGS, field_name: value})
-
-
-@pytest.mark.parametrize("field_name", ["first_id", "last_id", "broken_at_id"])
-def test_verify_response_rejects_zero_row_ids(field_name: str):
-    kwargs = {"valid": False, "checked": 1, "broken_at_id": 1}
-    kwargs[field_name] = 0
-    with pytest.raises(ValidationError):
-        AuditLogVerifyResponse(**kwargs)
 
 
 @requires_guarded_postgres
@@ -710,200 +676,11 @@ async def test_get_audit_logs_csv_export(audit_db, audit_request):
     body = await _streaming_body(response)
     assert response.media_type.startswith("text/csv")
     assert "csv-actor" in body
-    assert "row_hash" in body.splitlines()[0]
-
-
-@requires_guarded_postgres
-def test_verify_returns_valid_for_untampered_chain(audit_db, audit_request):
-    with audit_db() as db:
-        first = _insert_audit_log(db, target_id="1")
-        second = _insert_audit_log(db, target_id="2")
-
-        result = verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.11"),
-            from_id=None,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.valid is True
-    assert result.checked == 2
-    assert result.first_id == first.id
-    assert result.last_id == second.id
-
-
-@requires_guarded_postgres
-def test_verify_returns_valid_for_empty_table(audit_db, audit_request):
-    with audit_db() as db:
-        result = verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.12"),
-            from_id=None,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.valid is True
-    assert result.checked == 0
-    assert result.first_id is None
-    assert result.last_id is None
-
-
-def test_verify_returns_500_when_verification_query_fails(audit_request):
-
-    class BrokenSession:
-        def execute(self, *args, **kwargs):
-            raise SQLAlchemyError(
-                "function audit_log_compute_hash_v2(timestamp with time zone) does not exist"
-            )
-
-    with pytest.raises(HTTPException) as exc_info:
-        verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.13"),
-            from_id=None,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=BrokenSession(),
-        )
-
-    assert exc_info.value.status_code == 500
-    assert "verification infrastructure unavailable" in exc_info.value.detail.lower()
-    assert "audit_log_compute_hash_v2" in exc_info.value.detail
-    assert "alembic upgrade head" in exc_info.value.detail
-
-
-def test_verification_error_detail_generic_fallback():
-    exc = SQLAlchemyError("some unrelated database error")
-    detail = _verification_error_detail(exc)
-    assert "verification query failed" in detail.lower()
-    assert "SQLAlchemyError" in detail
-    assert "audit_log_compute_hash_v2" not in detail
+    assert "workspace_id" in body.splitlines()[0]
 
 
 @requires_guarded_postgres
 @pytest.mark.acceptance
-def test_verify_detects_tampered_payload(audit_db, audit_request):
-    with audit_db() as db:
-        _insert_audit_log(db, target_id="1", after_json={"status": "a"})
-        tampered = _insert_audit_log(db, target_id="2", after_json={"status": "b"})
-        _insert_audit_log(db, target_id="3", after_json={"status": "c"})
-
-        db.execute(
-            text(
-                """
-                UPDATE audit_logs
-                SET after_json = '{"status":"tampered"}'::jsonb
-                WHERE id = :audit_id
-                """
-            ),
-            {"audit_id": tampered.id},
-        )
-        db.commit()
-
-        result = verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.14"),
-            from_id=None,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.valid is False
-    assert result.broken_at_id == tampered.id
-    assert result.actual_hash == tampered.row_hash
-
-
-@requires_guarded_postgres
-def test_verify_detects_broken_prev_hash_link(audit_db, audit_request):
-    with audit_db() as db:
-        first = _insert_audit_log(db, target_id="1")
-        _insert_audit_log(db, target_id="2")
-        broken = _insert_audit_log(db, target_id="3")
-
-        db.execute(
-            text(
-                """
-                UPDATE audit_logs
-                SET prev_hash = :prev_hash
-                WHERE id = :audit_id
-                """
-            ),
-            {"prev_hash": first.row_hash, "audit_id": broken.id},
-        )
-        db.commit()
-
-        result = verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.15"),
-            from_id=None,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.valid is False
-    assert result.broken_at_id == broken.id
-    assert result.actual_hash == broken.row_hash
-
-
-@requires_guarded_postgres
-def test_verify_supports_from_id(audit_db, audit_request):
-    with audit_db() as db:
-        _insert_audit_log(db, target_id="1")
-        second = _insert_audit_log(db, target_id="2")
-        third = _insert_audit_log(db, target_id="3")
-
-        result = verify_audit_logs(
-            request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.16"),
-            from_id=second.id,
-            limit=1000,
-            actor=_make_principal(admin=True),
-            db=db,
-        )
-
-    assert result.valid is True
-    assert result.checked == 2
-    assert result.first_id == second.id
-    assert result.last_id == third.id
-
-
-@requires_guarded_postgres
-def test_verify_requires_admin_role(audit_db, audit_request):
-    with audit_db() as db:
-        _insert_audit_log(db, target_id="1")
-
-        with pytest.raises(HTTPException) as exc_info:
-            verify_audit_logs(
-                request=audit_request("/api/audit-logs/verify", client_ip="127.0.0.17"),
-                from_id=None,
-                limit=1000,
-                actor=_make_principal(admin=False),
-                db=db,
-            )
-
-    assert exc_info.value.status_code == 403
-
-
-@requires_guarded_postgres
-def test_audit_log_row_hash_is_computed_on_insert(audit_db):
-    with audit_db() as db:
-        row = _insert_audit_log(db, target_id="hash-1")
-
-    assert row.row_hash is not None
-    assert len(row.row_hash) == 64
-    assert row.prev_hash is None
-
-
-@requires_guarded_postgres
-def test_audit_log_prev_hash_links_to_previous(audit_db):
-    with audit_db() as db:
-        first = _insert_audit_log(db, target_id="hash-1")
-        second = _insert_audit_log(db, target_id="hash-2")
-
-    assert second.prev_hash == first.row_hash
-
-
-@requires_guarded_postgres
 def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
     with audit_db() as db:
         row = _insert_audit_log(db, target_id="immutable-1")
@@ -911,6 +688,10 @@ def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
     with _temporary_app_role(audit_db) as app_role_dsn:
         with psycopg.connect(app_role_dsn, autocommit=True) as conn:
             with conn.cursor() as cur:
+                cur.execute(
+                    "INSERT INTO audit_logs (actor, action, target_type) "
+                    "VALUES ('app-role', 'create', 'run')"
+                )
                 with pytest.raises(psycopg.Error, match="permission denied"):
                     cur.execute(
                         "UPDATE audit_logs SET actor = 'tampered' WHERE id = %s",
@@ -918,6 +699,36 @@ def test_audit_log_update_and_delete_fail_for_app_role(audit_db):
                     )
                 with pytest.raises(psycopg.Error, match="permission denied"):
                     cur.execute("DELETE FROM audit_logs WHERE id = %s", (row.id,))
+
+    with audit_db() as db:
+        assert sorted(entry.actor for entry in db.query(AuditLog)) == ["app-role", "seed-actor"]
+
+
+@requires_guarded_postgres
+def test_an_open_audited_transaction_does_not_hold_back_another_append(audit_db):
+    with audit_db() as holder, audit_db() as other:
+        log_event(
+            holder,
+            ctx=_ctx("svc-open"),
+            action=AuditAction.CREATE,
+            target_type=TargetType.RUN,
+            target_id="open-1",
+            strict=True,
+        )
+        other.execute(text("SET LOCAL lock_timeout = '1s'"))
+        log_event(
+            other,
+            ctx=_ctx("svc-committed"),
+            action=AuditAction.CREATE,
+            target_type=TargetType.RUN,
+            target_id="committed-1",
+            strict=True,
+        )
+        other.commit()
+        holder.rollback()
+
+    with audit_db() as db:
+        assert [entry.target_id for entry in db.query(AuditLog)] == ["committed-1"]
 
 
 @requires_guarded_postgres
@@ -947,85 +758,6 @@ def test_app_role_repair_keeps_audit_logs_append_only(audit_db):
                 with pytest.raises(psycopg.Error, match="permission denied"):
                     cur.execute("SELECT setval('audit_logs_id_seq', 1, false)")
 
-
-def test_verify_response_rejects_impossible_valid_state():
-    with pytest.raises(ValidationError, match="broken_at_id must be None"):
-        AuditLogVerifyResponse(valid=True, broken_at_id=5)
-
-
-@pytest.mark.parametrize(
-    "checked",
-    [
-        pytest.param(None, id="no_checked"),
-        pytest.param(0, id="zero_checked"),
-        pytest.param(1, id="checked_rows"),
-    ],
-)
-def test_verify_response_requires_break_location_for_invalid_rows(checked: int | None):
-    with pytest.raises(ValidationError, match="broken_at_id must be set"):
-        AuditLogVerifyResponse(valid=False, checked=checked, broken_at_id=None)
-
-
-def test_verify_response_accepts_invalid_with_zero_checked_and_break():
-    resp = AuditLogVerifyResponse(valid=False, checked=0, broken_at_id=5)
-    assert resp.broken_at_id == 5
-
-
-def test_audit_log_entry_validates_hash_format():
-    from app.schemas.audit import AuditLogEntry
-
-    valid_hash = "a" * 64
-    entry = AuditLogEntry(
-        id=1,
-        event_time=datetime.now(),
-        actor="test",
-        action="create",
-        target_type="upload",
-        row_hash=valid_hash,
-    )
-    assert entry.row_hash == valid_hash
-
-    with pytest.raises(ValidationError):
-        AuditLogEntry(
-            id=1,
-            event_time=datetime.now(),
-            actor="test",
-            action="create",
-            target_type="upload",
-            row_hash="abc",
-        )
-
-    with pytest.raises(ValidationError):
-        AuditLogEntry(
-            id=1,
-            event_time=datetime.now(),
-            actor="test",
-            action="create",
-            target_type="upload",
-            row_hash="A" * 64,
-        )
-
-    assert entry.prev_hash is None
-
-
-def test_verify_response_validates_hash_format():
-    valid_hash = "b" * 64
-    resp = AuditLogVerifyResponse(
-        valid=False,
-        checked=1,
-        broken_at_id=1,
-        expected_hash=valid_hash,
-        actual_hash=valid_hash,
-    )
-    assert resp.expected_hash == valid_hash
-
-    with pytest.raises(ValidationError):
-        AuditLogVerifyResponse(
-            valid=False,
-            checked=1,
-            broken_at_id=1,
-            expected_hash="not-a-hash",
-        )
 
 
 def test_middleware_sets_request_context_and_header():
@@ -1124,46 +856,6 @@ def test_create_run_event_endpoint_writes_audit_log(requires_postgres, client, m
     assert audit_row.actor == actor_name
     assert audit_row.after_json["run_id"] == str(run_id)
     assert audit_row.request_id is not None
-
-
-@requires_guarded_postgres
-def test_verify_endpoint_reports_tampered_rows_over_http(audit_db):
-    with audit_db() as db:
-        _insert_audit_log(db, target_id="1")
-        tampered = _insert_audit_log(db, target_id="2", after_json={"status": "clean"})
-        _insert_audit_log(db, target_id="3")
-        db.execute(
-            text(
-                """
-                UPDATE audit_logs
-                SET after_json = '{"status":"dirty"}'::jsonb
-                WHERE id = :audit_id
-                """
-            ),
-            {"audit_id": tampered.id},
-        )
-        db.commit()
-
-    with _audit_api_client(audit_db) as client:
-        response = client.get("/api/audit-logs/verify")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["valid"] is False
-    assert body["broken_at_id"] == tampered.id
-
-
-@requires_guarded_postgres
-def test_verify_endpoint_returns_valid_for_empty_table_over_http(audit_db):
-    with _audit_api_client(audit_db) as client:
-        response = client.get("/api/audit-logs/verify")
-
-    assert response.status_code == 200
-    body = response.json()
-    assert body["valid"] is True
-    assert body["checked"] == 0
-    assert body["first_id"] is None
-    assert body["last_id"] is None
 
 
 def test_resolve_audit_actor_name_falls_back_when_not_strict():

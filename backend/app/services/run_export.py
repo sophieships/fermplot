@@ -88,8 +88,8 @@ NO_SOURCE_PATH = "no durable path recorded for the upload"
 UNSAFE_SOURCE_PATH = "recorded path resolves outside the upload storage root"
 NO_DURABLE_UPLOAD = "data source has no retained upload"
 AUDIT_SCOPE = (
-    "workspace audit rows (hash version 2) naming this run as target or subject; "
-    "pre-v2 rows are excluded, so this is not the workspace's whole history"
+    "workspace audit rows naming this run as target or subject; "
+    "this is not the workspace's whole history"
 )
 
 TIMESERIES_HEADER = (

@@ -27,9 +27,7 @@ terminate sessions or change retry state. The JSON report contains:
 - Worker backend PIDs and backend/transaction/query start times, state, transaction
   age, wait events and blocking PIDs. The warning threshold is an operator signal,
   not a newly enforced attempt deadline.
-- Blocked audit INSERTs and which blocking backends have locks on
-  `audit_chain_head`. These are contention candidates: touching that relation does
-  not alone prove that its row is the particular lock being waited on.
+- Blocked audit INSERTs and the PIDs blocking them.
 
 It omits connection targets, credentials, SQL text, bound values, source filenames
 and file contents. `full_activity_visibility=false` means the role can see its own
@@ -89,16 +87,10 @@ watchdog restart. Prove bounded transaction release, no stale publication, one
 terminal outcome, and no reassignment before release. These cases complement the
 crash suite; a crash already ends the connection and does not exercise this gap.
 
-## Measure before changing the audit chain
+## Measure audit contention
 
-The global chain-head row is held from the first audit append until transaction
-end. A worker writes its start audit event before its scientific pipeline, so other
-audited writers can wait for an entire ingestion transaction, not merely for the
-hash calculation. Independent lease/progress writes do not release that lock.
-
-The repeatable benchmark uses the real ingestion pipeline, lease/progress code,
-audit INSERT helper and PostgreSQL hash-chain trigger. Each writer has a separate
-run, source, job and database session. It records SQL audit-INSERT latency and
+The repeatable benchmark uses the real ingestion pipeline, lease/progress code and
+audit INSERT helper. Each writer has a separate run, source, job and database session. It records SQL audit-INSERT latency and
 samples blocked audit INSERTs every 25 ms. Only explicit, validated test DSNs are
 accepted; the command refuses a database containing active jobs.
 
@@ -116,11 +108,8 @@ Reset that database with the guarded target when finished. It caps source rows a
 with missing samples. The report includes table/index footprints and PostgreSQL
 and client-platform metadata; it never includes a DSN.
 
-Recorded results and their hardware/workload limits are in
-[the audit contention measurement](../performance/audit-contention.md). Keep the
-current chain until a proposed alternative is compared against those costs and
-proves equivalent append-only ordering, idempotency and verification semantics.
-No audit-chain redesign or production cancellation is included here.
+The 2026-09-05 results and their hardware/workload limits are in
+[the audit contention measurement](../performance/audit-contention.md).
 
 ## Upload cleanup and mail failures
 

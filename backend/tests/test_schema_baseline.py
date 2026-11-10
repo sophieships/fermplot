@@ -96,7 +96,6 @@ STRUCTURAL_ROW_KEYS = {
     "roles": "name",
     "workspaces": "slug",
     "system_settings": "key",
-    "audit_chain_head": "id",
 }
 
 

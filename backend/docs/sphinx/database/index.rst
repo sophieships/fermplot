@@ -25,8 +25,7 @@ Table groups
 - **Metric catalog**: ``units``, ``measurement_types``, ``metric_revisions``,
   ``metric_hierarchies``, ``metric_mappings``.
 - **Analysis**: ``analysis_runs``, ``analysis_results``, ``derived_metrics``.
-- **Audit and settings**: ``audit_logs`` (partitioned), ``audit_chain_head``,
-  ``system_settings``.
+- **Audit and settings**: ``audit_logs`` (partitioned), ``system_settings``.
 
 Workspace-owned tables carry a NOT NULL ``workspace_id``; same-workspace lineage is
 enforced by composite foreign keys and deferrable constraint triggers.

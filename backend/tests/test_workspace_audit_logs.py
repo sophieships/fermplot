@@ -1,4 +1,4 @@
-"""Integration coverage for versioned workspace audit hashes."""
+"""Workspace audit reads list and export only the active workspace's rows."""
 
 from datetime import datetime, timezone
 from uuid import uuid4
@@ -97,7 +97,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
 
         with Session(engine) as db:
             result = get_workspace_audit_logs(
-                request=http_request(path="/api/audit-logs/verify", client_ip="127.0.0.31"),
+                request=http_request(path="/api/workspace-audit-logs", client_ip="127.0.0.31"),
                 actor_filter=None,
                 action=None,
                 target_type=None,
@@ -111,7 +111,7 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
                 db=db,
             )
             export = get_workspace_audit_logs(
-                request=http_request(path="/api/audit-logs/verify", client_ip="127.0.0.32"),
+                request=http_request(path="/api/workspace-audit-logs", client_ip="127.0.0.32"),
                 actor_filter=None,
                 action=None,
                 target_type=None,
@@ -128,13 +128,11 @@ async def test_workspace_audit_list_and_export_exclude_other_scopes(
         assert result.total == 1
         assert result.logs[0].target_id == "visible-run"
         assert result.logs[0].workspace_id == workspace_a
-        assert result.logs[0].hash_version == 2
 
         body = await _streaming_body(export)
         assert "visible-run" in body
         assert "hidden-run" not in body
         assert "global-metric" not in body
         assert "workspace_id" in body.splitlines()[0]
-        assert "hash_version" in body.splitlines()[0]
     finally:
         engine.dispose()

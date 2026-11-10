@@ -1,4 +1,4 @@
-"""Operator commands record each membership they grant in the audit chain."""
+"""Operator commands record each membership they grant in the audit log."""
 
 import pytest
 from sqlalchemy import update

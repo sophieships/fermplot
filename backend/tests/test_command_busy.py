@@ -5,12 +5,15 @@ from threading import Barrier
 from time import monotonic
 
 from fastapi import HTTPException, Request
+import psycopg
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.orm import Session
 import pytest
 
 from app.api.command_routes import run_scoped_command
 from app.db.transaction_budget import TransactionBudgetExceeded, transaction_budget
+from app.kernel.database_waits import is_bounded_wait_error
 from app.kernel.refusals import Refusal
 from app.schemas.experiments import ExperimentCreate
 from app.services.command_receipts import CommandRequest
@@ -180,3 +183,79 @@ def test_transaction_budget_yields_its_deadline(guarded_database):
             connection.rollback()
     finally:
         engine.dispose()
+
+
+@pytest.fixture
+def budget_connection(guarded_database):
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with engine.connect() as connection:
+            yield connection
+            connection.rollback()
+    finally:
+        engine.dispose()
+
+
+@pytest.fixture
+def budget_clock(monkeypatch):
+    spent = [0.0]
+    monkeypatch.setattr("app.db.transaction_budget.monotonic", lambda: monotonic() + spent[0])
+    return spent
+
+
+def _sleep_is_cut_at_the_deadline(connection):
+    started = monotonic()
+    with pytest.raises(OperationalError) as refused:
+        connection.execute(text("SELECT pg_sleep(5)"))
+    assert is_bounded_wait_error(refused.value)
+    assert monotonic() - started < 2
+
+
+@pytest.mark.parametrize(("max_overrun_ms", "expected"), [(1_000, 11), (0, 21)])
+def test_the_limits_are_sent_again_only_past_the_allowed_overrun(
+    budget_connection, budget_clock, monkeypatch, max_overrun_ms, expected
+):
+    round_trips = []
+    execute = psycopg.Cursor.execute
+
+    def counted(cursor, *args, **kwargs):
+        round_trips.append(cursor)
+        return execute(cursor, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Cursor, "execute", counted)
+    monkeypatch.setattr(
+        "app.db.transaction_budget.monotonic", lambda: budget_clock[0]
+    )
+    with transaction_budget(
+        budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000,
+        max_overrun_ms=max_overrun_ms,
+    ):
+        for _ in range(10):
+            assert budget_connection.execute(text("SELECT 1")).scalar_one() == 1
+            budget_clock[0] += 0.1
+        budget_connection.commit()
+    assert len(round_trips) == expected
+
+
+def test_a_statement_late_in_the_budget_ends_at_the_deadline(budget_connection, budget_clock):
+    with transaction_budget(budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000):
+        budget_connection.execute(text("SELECT 1"))
+        budget_clock[0] = 14.7
+        _sleep_is_cut_at_the_deadline(budget_connection)
+
+
+def test_a_rolled_back_savepoint_keeps_the_deadline(budget_connection, budget_clock):
+    with transaction_budget(budget_connection, timeout_ms=15_000, lock_timeout_ms=5_000):
+        savepoint = budget_connection.begin_nested()
+        budget_clock[0] = 14.7
+        budget_connection.execute(text("SELECT 1"))
+        savepoint.rollback()
+        _sleep_is_cut_at_the_deadline(budget_connection)
+
+
+@pytest.mark.parametrize("end", ["commit", "rollback"])
+def test_the_next_transaction_under_one_budget_keeps_the_deadline(budget_connection, end):
+    with transaction_budget(budget_connection, timeout_ms=1_000, lock_timeout_ms=500):
+        budget_connection.execute(text("SELECT 1"))
+        getattr(budget_connection, end)()
+        _sleep_is_cut_at_the_deadline(budget_connection)

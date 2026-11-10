@@ -1,4 +1,4 @@
-"""Audit log read and verification endpoints."""
+"""Audit log read endpoints."""
 
 from __future__ import annotations
 
@@ -7,8 +7,6 @@ from io import StringIO
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import StreamingResponse
-from sqlalchemy import text
-from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query as SAQuery
 from sqlalchemy.orm import Session
 
@@ -19,34 +17,15 @@ from app.core.authorization import (
     require_workspace_admin,
 )
 from app.core.listing import Offset
-from app.core.rate_limit import DATA_LIMIT, VERIFY_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
 from app.models.domain import AuditAction, AuditLog, TargetType
-from app.schemas.audit import (
-    AuditLogEntry,
-    AuditLogListResponse,
-    AuditLogVerifyResponse,
-)
+from app.schemas.audit import AuditLogEntry, AuditLogListResponse
 from app.schemas.auth import Principal
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
 from app.services.csv_safety import SafeCsvWriter
 
 router = APIRouter()
-
-
-def _verification_error_detail(exc: SQLAlchemyError) -> str:
-    """Translate verification query failures into API error messages for administrators."""
-    error_text = str(exc).lower()
-    if "audit_log_compute_hash_v2" in error_text and "does not exist" in error_text:
-        return (
-            "Audit verification infrastructure unavailable: database function "
-            "'audit_log_compute_hash_v2' is missing. The schema baseline creates it; "
-            "migrate the database to head with `alembic upgrade head`."
-        )
-    return (
-        f"Audit verification infrastructure unavailable: verification query failed"
-        f" ({type(exc).__name__})."
-    )
 
 
 def _require_admin(actor: Principal) -> None:
@@ -168,7 +147,7 @@ def get_workspace_audit_logs(
     actor: Principal = Depends(require_workspace_admin),
     db: Session = Depends(get_db),
 ):
-    """List active-workspace audit rows without chain-proof claims."""
+    """List the active workspace's audit rows."""
     workspace = active_workspace(actor)
     base_query = _apply_filters(
         db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id),
@@ -200,124 +179,3 @@ def get_workspace_audit_logs(
         has_more=offset + len(logs) < total,
     )
 
-
-@router.get(
-    "/audit-logs/verify",
-    response_model=AuditLogVerifyResponse,
-    dependencies=[Depends(require_platform_admin)],
-)
-@limiter.limit(VERIFY_LIMIT)
-def verify_audit_logs(
-    request: Request,
-    from_id: int | None = Query(None, ge=1),
-    limit: int = Query(1000, ge=1, le=10000),
-    actor: Principal = Depends(require_auth),
-    db: Session = Depends(get_db),
-):
-    """Verify the immutable audit hash chain over a bounded row range."""
-    _require_admin(actor)
-
-    start_id = from_id or 1
-    try:
-        previous_row_hash = db.execute(
-            text(
-                """
-                SELECT row_hash
-                FROM audit_logs
-                WHERE id < :start_id
-                ORDER BY id DESC
-                LIMIT 1
-                """
-            ),
-            {"start_id": start_id},
-        ).scalar_one_or_none()
-
-        rows = (
-            db.execute(
-                text(
-                    """
-                SELECT
-                    id,
-                    row_hash,
-                    prev_hash,
-                    hash_version,
-                    audit_log_compute_hash_v2(
-                        event_time,
-                        actor,
-                        action,
-                        target_type,
-                        target_id,
-                        before_json,
-                        after_json,
-                        request_id,
-                        ip_address,
-                        user_agent,
-                        workspace_id,
-                        prev_hash
-                    ) AS expected_hash
-                FROM audit_logs
-                WHERE id >= :start_id
-                ORDER BY id ASC
-                LIMIT :limit
-                """
-                ),
-                {"start_id": start_id, "limit": limit},
-            )
-            .mappings()
-            .all()
-        )
-    except SQLAlchemyError as exc:
-        raise HTTPException(
-            status_code=500,
-            detail=_verification_error_detail(exc),
-        ) from exc
-
-    if not rows:
-        return AuditLogVerifyResponse(valid=True, checked=0, first_id=None, last_id=None)
-
-    first_id_checked = rows[0]["id"]
-
-    for checked, row in enumerate(rows, start=1):
-        expected_hash = row["expected_hash"]
-        if expected_hash is None or row["row_hash"] != expected_hash:
-            return AuditLogVerifyResponse(
-                valid=False,
-                checked=checked,
-                first_id=first_id_checked,
-                last_id=row["id"],
-                broken_at_id=row["id"],
-                expected_hash=expected_hash,
-                actual_hash=row["row_hash"],
-            )
-
-        # Chain link: the previous row's computed hash against this row's stored prev_hash.
-        if previous_row_hash is None:
-            if row["prev_hash"] is not None:
-                return AuditLogVerifyResponse(
-                    valid=False,
-                    checked=checked,
-                    first_id=first_id_checked,
-                    last_id=row["id"],
-                    broken_at_id=row["id"],
-                    expected_hash=None,
-                    actual_hash=row["prev_hash"],
-                )
-        elif row["prev_hash"] != previous_row_hash:
-            return AuditLogVerifyResponse(
-                valid=False,
-                checked=checked,
-                first_id=first_id_checked,
-                last_id=row["id"],
-                broken_at_id=row["id"],
-                expected_hash=previous_row_hash,
-                actual_hash=row["prev_hash"],
-            )
-
-        previous_row_hash = row["row_hash"]
-
-    return AuditLogVerifyResponse(
-        valid=True,
-        checked=len(rows),
-        first_id=first_id_checked,
-        last_id=rows[-1]["id"],
-    )

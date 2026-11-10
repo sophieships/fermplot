@@ -223,7 +223,7 @@ TEST_DATABASE_URL ?= postgresql+psycopg://fermplot:fermplot@localhost:5532/fermp
 TEST_MIGRATION_DATABASE_URL ?= $(TEST_DATABASE_URL)
 export TEST_DATABASE_URL TEST_MIGRATION_DATABASE_URL
 # RATE_LIMIT_* raised: the suite's bursty upload/verify cases 429 under the defaults.
-INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute RATE_LIMIT_VERIFY=100/minute UV_NO_SYNC=1
+INTEGRATION_ENV := DATABASE_URL="$(TEST_DATABASE_URL)" MIGRATION_DATABASE_URL="$(TEST_MIGRATION_DATABASE_URL)" RATE_LIMIT_UPLOAD=100/minute UV_NO_SYNC=1
 CI_INTEGRATION_WORKERS ?= 6
 INTEGRATION_PYTEST_ARGS := -n $(CI_INTEGRATION_WORKERS) --dist=worksteal --durations=20
 # The generative conformance sweep runs nightly (.github/workflows/contract-conformance.yml):

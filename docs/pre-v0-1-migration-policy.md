@@ -25,7 +25,7 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
 1. **A schema change is a new revision file.** From `backend/`:
    `uv run alembic revision --autogenerate -m "<what changed>"` after editing the models,
    then read and trim the generated file. `alembic/env.py` hides from autogenerate the
-   objects it cannot compare — the audit partitions and chain head (SQL-only) and
+   objects it cannot compare — the audit partitions (SQL-only) and
    `idx_runs_workspace_seed` (a CASE-expression index) — so a change to one of those
    is written by hand and is not caught by `alembic check`.
    Functions, triggers, and partitions change with `op.execute` in the same revision.

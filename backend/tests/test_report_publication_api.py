@@ -453,7 +453,7 @@ def test_strict_audit_failure_publishes_nothing(study, monkeypatch):
     from app.services import report_publication as service
 
     def refuse(*args, **kwargs):
-        raise RuntimeError("audit chain unavailable")
+        raise RuntimeError("audit write failed")
 
     monkeypatch.setattr(service, "log_event", refuse)
     with pytest.raises(RuntimeError):

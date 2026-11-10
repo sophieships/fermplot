@@ -2,15 +2,15 @@
 
 Every export request, attempt, stored HTML or PDF file and worker heartbeat is lost, with
 the three guard functions and the ``report_export`` audit rows, which the narrowed audit
-target check would otherwise refuse. Alpha holds none of these rows and needs no corpus
-reload. Report publications and their audit rows are untouched.
+target check would otherwise refuse. Alpha needs no corpus reload. Report publications
+and their audit rows are untouched.
 
 The downgrade recreates the empty export schema exactly as revisions
 ``report_exports_20260906_01`` and ``report_publication_20260906_01`` left it, so older
 revisions can still be reached; the dropped rows do not come back.
 
 Revision ID: drop_report_exports_20261109_01
-Revises: screening_running_20261108_01
+Revises: audit_chain_drop_20261109_01
 Create Date: 2026-11-09
 """
 
@@ -20,7 +20,7 @@ from pathlib import Path
 from alembic import op
 
 revision = "drop_report_exports_20261109_01"
-down_revision = "screening_running_20261108_01"
+down_revision = "audit_chain_drop_20261109_01"
 branch_labels = None
 depends_on = None
 

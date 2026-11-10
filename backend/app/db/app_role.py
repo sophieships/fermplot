@@ -143,8 +143,7 @@ def _revoke_audit_mutation_privileges(cur, role_name: str) -> None:
         FROM pg_tables
         WHERE schemaname = 'public'
           AND (
-            tablename = 'audit_chain_head'
-            OR tablename = 'audit_idempotency_keys'
+            tablename = 'audit_idempotency_keys'
             OR tablename = 'audit_logs'
             OR tablename LIKE 'audit_logs\\_%' ESCAPE '\\'
           )

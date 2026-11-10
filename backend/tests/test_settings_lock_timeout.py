@@ -60,8 +60,8 @@ def test_setting_update_past_the_total_budget_is_busy_and_commits_nothing(
 
 @pytest.mark.parametrize(
     "held",
-    [_HOLD_ROW, "SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"],
-    ids=["setting_row", "audit_chain_head"],
+    [_HOLD_ROW, "LOCK TABLE audit_logs IN SHARE MODE"],
+    ids=["setting_row", "audit_append"],
 )
 def test_setting_update_waiting_past_the_lock_timeout_is_busy_and_commits_nothing(
     admin_client, guarded_database, monkeypatch, held

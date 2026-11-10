@@ -276,7 +276,6 @@ jobs:
             echo "DATABASE_URL=$DSN"
             echo "MIGRATION_DATABASE_URL=$DSN"
             echo "RATE_LIMIT_UPLOAD=100/minute"
-            echo "RATE_LIMIT_VERIFY=100/minute"
           } >> "$GITHUB_ENV"
         env:
           PG_PORT: ${{ job.services.postgres.ports['5432'] }}

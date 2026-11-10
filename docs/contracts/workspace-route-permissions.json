@@ -31,7 +31,6 @@
   "GET /api/docs/schema": "platform_admin",
   "GET /api/docs/schema/tables": "platform_admin",
   "GET /api/audit-logs": "platform_admin",
-  "GET /api/audit-logs/verify": "platform_admin",
   "GET /api/workspace-audit-logs": "workspace_admin",
   "GET /api/metrics": "authenticated",
   "GET /api/metrics/{code}": "authenticated",

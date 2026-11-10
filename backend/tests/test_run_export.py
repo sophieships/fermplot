@@ -179,9 +179,6 @@ def test_default_bundle_carries_every_component(principal_factory):
                 ip_address="127.0.0.1",
                 user_agent="pytest",
                 workspace_id=run.workspace_id,
-                hash_version=2,
-                row_hash="hash",
-                prev_hash=None,
             )
         ],
         data_source_uploads=[],

@@ -332,7 +332,7 @@ def test_ingestion_audit_lock_returns_bounded_busy_and_same_key_retry(
         with monkeypatch.context() as budget, owner.connect() as blocker:
             budget.setenv("COMMAND_LOCK_TIMEOUT_MS", "150")
             budget.setenv("COMMAND_STATEMENT_TIMEOUT_MS", "1000")
-            blocker.execute(text("SELECT id FROM audit_chain_head WHERE id = 1 FOR UPDATE"))
+            blocker.execute(text("LOCK TABLE audit_logs IN SHARE MODE"))
             busy = _create(client)
             assert busy.status_code == 409, busy.text
             assert busy.json()["detail"]["code"] == "command_busy"
