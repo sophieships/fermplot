@@ -78,7 +78,6 @@
     "eslint-config-next": "15.5.28",
     "eslint-plugin-unicorn": "^59.0.1",
     "happy-dom": "^21.0.4",
-    "jscpd": "4.0.5",
     "knip": "6.41.0",
     "madge": "8.0.0",
     "puppeteer": "^25.14.0",
