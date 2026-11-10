@@ -59,7 +59,7 @@ an area does not enable its [capability gate](../ops/workbench-capabilities.md).
 | D17 | New versioned edits require `If-Match`: missing 428, stale 412. Input, binding, lifecycle and idempotency conflicts use 409. Preserve existing endpoint codes, including `comparison_revision_mismatch` and retry conflicts. |
 | D18 | New durable domain, history, result and publication writes commit with their required audit atomically. Audit failure aborts the new command regardless of existing ingestion strict/non-strict settings. |
 | D19 | Reuse fenced attempts through separate typed response/materialization/export/import jobs and actual deadlines. Do not fabricate source-bound ingestion jobs or migrate existing ingestion into a generic queue. |
-| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, study design, catalogue or membership, publish, enqueue report exports or mint credentials. |
+| D20 | Delegation uses hash-only expiring human-issued credentials and local stdio MCP. Agents may discover/read/query/preview and author draft evidence, never mutate science, study design, catalogue or membership, publish or mint credentials. |
 | D21 | The pilot catalogue is a small platform-admin-approved global set. Unknown private imports cannot create global definitions. Private metric authoring and a general dimensional expression language remain deferred. |
 | D22 | Configured row, byte, payload, concurrency and time ceilings are enforced policy limits, not capacity claims. Measure the supported envelope on identified hardware before activation and lower limits when needed; never silently truncate. |
 

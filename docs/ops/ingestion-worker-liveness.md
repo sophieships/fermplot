@@ -132,14 +132,12 @@ WHERE (target_type = 'upload' AND after_json->>'outcome' = 'cleanup_failed')
 
 ## A dead background thread ends the worker (2026-11-08)
 
-Decided for #1943. The ingestion worker process (`python -m app.workers`) and the export
-worker (`python -m app.workers.export_runtime`) install one `threading.excepthook`: an
-exception that escapes any thread logs at critical level with the thread's name and
-traceback and ends the process with exit code 70, the code a failed lease renewal already
-uses. Compose's `restart: unless-stopped` starts a fresh process; lease reaping and
-`expire_lost_attempts` recover the interrupted work, and the export worker registers anew.
-This covers the screening, session-purge and reservation-sweep threads and the export
-worker heartbeat. A loop that can recover from one failed iteration logs and continues:
-the purge and sweep retry database and storage errors on their next interval, screening
-rolls back a failed attempt, and the export heartbeat retries a database error on its
-next beat. Only an unexpected exception, such as a failed rollback, ends the process.
+Decided for #1943. The ingestion worker process (`python -m app.workers`) installs one
+`threading.excepthook`: an exception that escapes any thread logs at critical level with
+the thread's name and traceback and ends the process with exit code 70, the code a failed
+lease renewal already uses. Compose's `restart: unless-stopped` starts a fresh process,
+and lease reaping recovers the interrupted work. This covers the screening, session-purge
+and reservation-sweep threads. A loop that can recover from one failed iteration logs and
+continues: the purge and sweep retry database and storage errors on their next interval,
+and screening rolls back a failed attempt. Only an unexpected exception, such as a failed
+rollback, ends the process.

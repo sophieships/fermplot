@@ -547,22 +547,6 @@ completion returns 409 `completion_responses_unavailable` for matrix export whil
 its design remains readable. The [response jobs contract](../../docs/contracts/scientific-response-jobs.md)
 owns cohort, CSV, historical selection and payload limits.
 
-### Report exports
-
-| Routes | Role and protocol |
-| --- | --- |
-| `POST /api/report-publications/{id}/exports` | Human technician; reports capability, `Idempotency-Key`, immutable publication `If-Match`; 202 receipt |
-| `GET /api/report-publications/{id}/exports` | Viewer; one edition's exports newest first, repeatable `state` filter, cursor paging |
-| `GET /api/report-exports/{id}` | Viewer; durable state and stored-file metadata |
-| `GET /api/report-exports/{id}/content` | Viewer; authorized attachment of immutable HTML/PDF bytes |
-
-Responses are private/no-store; hidden objects return generic 404. Missing/stale
-preconditions return 428/412, changed idempotent input 409, an unavailable compatible
-worker 503 `export_unavailable` with `Retry-After: 30`, and content before success 409
-`export_not_ready`. Service and delegated identities cannot enqueue.
-[Report export](../../docs/contracts/report-export.md) owns frozen input, byte-identical
-downloads, limits and contained rendering.
-
 ## Example session
 
 ```bash

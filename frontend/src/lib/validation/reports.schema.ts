@@ -10,8 +10,8 @@ import {
 } from './artifacts.schema';
 
 /**
- * An edition is frozen: the manifest read here is the exact document the export renderer draws, so
- * every field is read from it and nothing is recovered from a current artifact.
+ * An edition is frozen: the manifest read here is the exact document the edition renders, so every
+ * field is read from it and nothing is recovered from a current artifact.
  */
 const PUBLICATION_ITEM_MAX = 24;
 export const CHART_PANEL_MAX = 24;
