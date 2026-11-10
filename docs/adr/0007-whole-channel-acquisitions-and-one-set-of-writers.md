@@ -32,16 +32,15 @@ identity status `recorded`.
 - `whole_channel` stays the only time-series acquisition shape.
 - An assay result sits on an assay acquisition through an `assay_results` segment of its own
   source. The database enforces it with the same trigger shape as the raw-row guard.
-- The corpus loader (`db/corpus/loader.py`) writes generations through the ingestion
-  pipeline (`IngestionPipeline(db).run`) and moves its run from `draft` to `completed`
-  through `publish_run_status`, so a corpus run carries the same status audit row as an
-  uploaded one. Samples and assay results go through `sample_writes`, each assay result on
-  an assay acquisition as the rule above requires. The loader inserts its run, events and
-  phases itself. It keeps its own transaction fence, the point where it commits one loaded
-  entry.
-- The assay path is the one place the loader departs from this rule:
-  `_create_samples_and_assays` builds its own sample and assay rows and puts each assay
-  result on a `parser_column` segment, whose acquisition is a time-series one.
+- The corpus loader (`db/corpus/loader.py`) writes through the product writers: the
+  ingestion pipeline for generations, `publish_run_status` for the run's move from `draft`
+  to `completed`, and `sample_writes` for samples and assay results. A corpus run then
+  carries the same status audit row as an uploaded one. The loader inserts its run, events
+  and phases itself and keeps its own transaction fence, the point where it commits one
+  loaded entry.
+- The loader does not yet follow the rule for samples and assay results:
+  `_create_samples_and_assays` builds the rows itself and puts each assay result on a
+  `parser_column` segment, whose acquisition is a time-series one (#1984).
 - Alpha's existing assay rows are not repaired in place. Alpha is rebuildable and is
   reloaded with the corrected loader.
 

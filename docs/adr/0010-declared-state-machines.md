@@ -77,9 +77,9 @@ the job and the attempt; finalizing an attempt locks the job and then the attemp
    the response schemas, so the golden OpenAPI snapshot carries each vocabulary and the
    generated types refuse a state the backend does not declare. Polling a job goes
    through one hook.
-9. **The scheme is not extended.** No new machine is declared. A machine that exists only
-   to guard job, attempt, lease or containment machinery is removed with that machinery,
-   not kept as a declaration or a guard trigger.
+9. **The scheme is not extended.** A state column it does not cover today is not brought
+   under it. A machine that exists only to guard job, attempt, lease or containment
+   machinery is removed with that machinery, not kept as a declaration or a guard trigger.
 
 ## Rejected alternatives
 

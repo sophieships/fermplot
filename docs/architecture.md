@@ -264,8 +264,8 @@ Every command that changes data appends one row to the audit ledger with the cha
 fields before and after. The ledger is **append-only by privilege**: the application
 role cannot update or delete its rows. The ledger is evidence. No product read joins it.
 
-Facts that change without a new generation, such as unit evidence, are held once per
-channel, not copied into each row's JSON.
+Facts that change without a new generation are held once per channel, not copied into
+each row's JSON. Unit evidence is still in each normalized row's JSON (#1990).
 
 Decisions: ADR-0005 and ADR-0009.
 
@@ -343,8 +343,8 @@ preparation slot is released in the release transaction, after the attempt row
 `make stuck-states` lists, in one read-only transaction, the rows of each machine in
 `db/stuck_states.py` that are past their deadline or whose owner is absent.
 
-No new machine is declared. A machine that exists only to guard job, attempt or
-containment machinery goes when that machinery goes.
+The scheme is not extended to other state columns. A machine that exists only to guard
+job, attempt or containment machinery goes when that machinery goes.
 
 Decisions: ADR-0010 and `docs/ops/stuck-states.md`.
 
@@ -353,7 +353,8 @@ Decisions: ADR-0010 and `docs/ops/stuck-states.md`.
 A bulk load of synthetic or historical data writes each generation through the ingestion
 pipeline, one whole channel at a time, and moves its run to `completed` through the same
 publication step as an upload, with the same audit row. Samples and assay results go
-through the product's sample writers. A loader with its own row-building code would bypass
+through the product's sample writers; the loader does not do this yet (#1984). A loader
+with its own row-building code would bypass
 every guard, and rows whose run, source or acquisition disagree come from exactly that. An
 assay result belongs to an assay acquisition, never to a time-series acquisition. The
 database enforces this.
