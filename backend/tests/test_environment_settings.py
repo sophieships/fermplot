@@ -3,6 +3,7 @@
 import math
 import os
 import re
+from types import SimpleNamespace
 from unittest.mock import MagicMock
 
 import pytest
@@ -11,7 +12,7 @@ from app.core import capabilities, delegated_credentials, demo_access, performan
 from app.mcp.settings import AdapterConfigurationError, AdapterSettings
 from app.services import audit_context, command_receipts, retained_storage_operations
 from app.workers import __main__ as workers
-from app.workers import response_runtime
+from app.workers import job_threads
 from tests.test_database import load_database_module
 
 
@@ -134,45 +135,46 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     _check(read, expected, name)
 
 
-@pytest.mark.parametrize("name,builder,target,key,default,integer", [
-    ("RESPONSE_MAX_RETAINED_BYTES", "build_supervisor", "response_consumer", 1, 2147483648, True),
-    ("RESPONSE_ATTEMPT_LEASE_SECONDS", "build_supervisor", "ResponseSupervisor", "lease_seconds", 120, True),
-    ("RESPONSE_HEARTBEAT_SECONDS", "build_supervisor", "ResponseSupervisor", "heartbeat_seconds", 20, False),
-    ("RESPONSE_SQL_DEADLINE_SECONDS", "build_supervisor", "ResponseSupervisor", "sql_deadline_seconds", 300, True),
-    ("RESPONSE_WALL_DEADLINE_SECONDS", "build_supervisor", "ResponseSupervisor", "wall_deadline_seconds", 600, True),
-    ("RESPONSE_ADDRESS_SPACE_BYTES", "build_supervisor", "ResponseSupervisor", "work_address_space_bytes", 536870912, True),
-    ("RESPONSE_SUPERVISOR_POLL_SECONDS", "build_supervisor", None, None, 5.0, False),
-    ("RESPONSE_PREVIEW_ADDRESS_SPACE_BYTES", "build_preview_supervisor", "PreviewSupervisor", "work_address_space_bytes", 1073741824, True),
-    ("RESPONSE_PREVIEW_HANDSHAKE_SECONDS", "build_preview_supervisor", "PreviewSupervisor", "handshake_seconds", 5.0, False),
-    ("RESPONSE_PREVIEW_POLL_SECONDS", "build_preview_supervisor", None, None, 0.2, False),
-    ("ARTIFACT_ADDRESS_SPACE_BYTES", "build_artifact_supervisor", "ResponseSupervisor", "work_address_space_bytes", 1073741824, True),
-    ("ARTIFACT_SUPERVISOR_POLL_SECONDS", "build_artifact_supervisor", None, None, 2.0, False),
-    ("RESPONSE_WATCHDOG_INTERVAL_SECONDS", "build_watchdog", None, None, 5.0, False),
+@pytest.mark.parametrize("name,family,key,default,integer", [
+    ("RESPONSE_MAX_RETAINED_BYTES", "response-jobs", "max_retained_bytes", 2147483648, True),
+    ("RESPONSE_ATTEMPT_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
+    ("RESPONSE_HEARTBEAT_SECONDS", "response-jobs", "heartbeat_seconds", 20, False),
+    ("RESPONSE_SQL_DEADLINE_SECONDS", "response-jobs", "sql_deadline_seconds", 300, True),
+    ("RESPONSE_WALL_DEADLINE_SECONDS", "response-jobs", "wall_deadline_seconds", 600, True),
+    ("RESPONSE_SUPERVISOR_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
+    ("RESPONSE_PREVIEW_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
+    ("ARTIFACT_SUPERVISOR_POLL_SECONDS", "artifact-jobs", "poll_seconds", 2.0, False),
+    ("RESPONSE_WATCHDOG_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
 ])
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
-def test_response_runtime_setting_policy(monkeypatch, tmp_path, name, builder, target, key, default, integer, raw):
+def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, default, integer, raw):
     for variable in tuple(os.environ):
         if variable.startswith(("RESPONSE_", "ARTIFACT_")):
             monkeypatch.delenv(variable)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     if raw is not None:
         monkeypatch.setenv(name, raw)
-    monkeypatch.setattr(response_runtime, "_host", MagicMock())
-    monkeypatch.setattr(response_runtime, "control_engine", MagicMock())
-    supervisor = MagicMock()
-    preview = MagicMock()
-    consumer = MagicMock(wraps=response_runtime.response_consumer)
-    monkeypatch.setattr(response_runtime, "ResponseSupervisor", supervisor)
-    monkeypatch.setattr(response_runtime, "PreviewSupervisor", preview)
-    monkeypatch.setattr(response_runtime, "ResponseWatchdog", MagicMock())
-    monkeypatch.setattr(response_runtime, "response_consumer", consumer)
+    monkeypatch.setattr(job_threads, "local_identity", lambda: (MagicMock(), 0))
+    monkeypatch.setattr(job_threads, "control_engine", MagicMock())
+    monkeypatch.setattr(job_threads, "ResponseWatchdog", MagicMock())
+    monkeypatch.setattr(job_threads, "PreviewLoop", MagicMock())
+    attempt_loop = MagicMock()
+    monkeypatch.setattr(job_threads, "AttemptLoop", attempt_loop)
+    monkeypatch.setattr(
+        job_threads, "threading", SimpleNamespace(
+            Thread=lambda **kwargs: SimpleNamespace(**kwargs, start=lambda: None)
+        )
+    )
 
     def read():
-        _, poll, _ = getattr(response_runtime, builder)()
-        if target is None:
-            return poll
-        call = getattr(response_runtime, target).call_args
-        return call.args[key] if isinstance(key, int) else call.kwargs[key]
+        threads, _ = job_threads.start_job_threads(MagicMock())
+        thread = next(thread for thread in threads if thread.name == family)
+        if key == "poll_seconds":
+            return thread.kwargs["poll_seconds"]
+        if key == "interval":
+            return thread.args[2]
+        response = attempt_loop.call_args_list[0].kwargs
+        return response["body"].keywords[key] if key == "max_retained_bytes" else response[key]
 
     invalid = "must be an integer" if integer else "must be a number"
     expected = {

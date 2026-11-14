@@ -1,11 +1,9 @@
-"""Contained preview contracts: bounds, closed DTOs, framing, admission and zero writes."""
+"""Preview contracts: bounds, closed DTOs, admission and zero writes."""
 
 import os
 import threading
-from contextlib import nullcontext
 from datetime import datetime, timedelta, timezone
 from time import monotonic
-from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -31,10 +29,8 @@ from app.models.domain import (
     ScientificStorageReservation,
 )
 from app.schemas.response_preview import (
-    PREVIEW_PAYLOAD_BYTES,
     PreviewChildFailure,
     PreviewClaim,
-    PreviewDescriptor,
     ResponsePreview,
     ResponsePreviewRequest,
 )
@@ -48,22 +44,18 @@ from app.services.scientific_admission import (
     expire_preparations,
 )
 from app.services.scientific_methods import Outcome
-from app.workers import preview_child, preview_supervisor
-from app.workers.preview_child import _read_bounded_line
+from app.workers import preview_child
 from app.workers.preview_control import (
     PreviewGuard,
     claim_next_preview,
     finalize_preview,
-    record_preview_child,
     storage_refusal_code,
 )
-from app.workers import child_process
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import AttemptRefused
 from app.workers.response_watchdog import ResponseWatchdog
 
 from tests.preview_fixtures import (
-    _claim_of,
     _admit,
     _age_admissions,
     _claim_with_backend,
@@ -96,10 +88,7 @@ DOMAIN_TABLES = (
 )
 
 
-FROZEN_NOW = datetime(2026, 1, 1, tzinfo=timezone.utc)
-
-
-def _claim(seconds: float = 10, *, now: datetime | None = None) -> PreviewClaim:
+def _claim(seconds: float = 10) -> PreviewClaim:
     return PreviewClaim(
         preview_id=uuid4(),
         admission_id=uuid4(),
@@ -107,7 +96,7 @@ def _claim(seconds: float = 10, *, now: datetime | None = None) -> PreviewClaim:
         workspace_id=uuid4(),
         experiment_id=uuid4(),
         run_id=uuid4(),
-        deadline_at=(now or datetime.now(timezone.utc)) + timedelta(seconds=seconds),
+        deadline_at=datetime.now(timezone.utc) + timedelta(seconds=seconds),
     )
 
 
@@ -190,27 +179,6 @@ def test_the_request_names_exactly_one_run_and_one_closed_spec():
         ResponsePreviewRequest(run_id=uuid4(), spec=SPEC, workspace_id=str(uuid4()))
 
 
-def test_the_child_descriptor_carries_no_scientific_payload():
-    descriptor = PreviewDescriptor(
-        claim=_claim(), storage_root="/srv/storage", work_address_space_bytes=1024**3,
-        deadline_monotonic=0.0,
-    )
-    assert set(descriptor.claim.model_dump()) == {
-        "preview_id",
-        "admission_id",
-        "token",
-        "workspace_id",
-        "experiment_id",
-        "run_id",
-        "deadline_at",
-    }
-    with pytest.raises(ValidationError):
-        PreviewDescriptor(
-            claim=_claim(), storage_root="/srv", work_address_space_bytes=1024,
-            deadline_monotonic=0.0, spec=SPEC,
-        )
-
-
 def test_the_guard_refuses_on_cancellation_and_on_the_original_deadline():
     stop = threading.Event()
     guard = PreviewGuard(None, _claim(), stop=stop, deadline_monotonic=monotonic() + 60)
@@ -261,206 +229,6 @@ def test_every_refusal_is_uncacheable_and_carries_only_its_code(code, status):
     assert refusal.status == status
     assert refusal.detail == {"code": code}
     assert refusal.headers["Cache-Control"] == "private, no-store"
-
-
-def _pipes():
-    output_read, output_write = os.pipe()
-    exit_read, exit_write = os.pipe()
-    return output_read, output_write, exit_read, exit_write
-
-
-def _read_report(monkeypatch, output_fd, exit_fd, *, timeout, limit, refused=None):
-    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
-    supervisor._engine = object()
-    claim = None
-    if refused is not None:
-        monkeypatch.setattr(preview_supervisor, "Session", lambda *_: nullcontext(object()))
-        monkeypatch.setattr(preview_supervisor, "bound_control_session", lambda *_: None)
-        monkeypatch.setattr(preview_supervisor, "preview_refused", lambda *_: refused())
-        claim = _claim()
-    reader = child_process.FramedReader(
-        output_fd, chunk_bytes=preview_supervisor.READ_CHUNK_BYTES
-    )
-    return supervisor._read_line(
-        reader, SimpleNamespace(fd=exit_fd), timeout, limit, claim=claim
-    )
-
-
-def test_a_report_is_framed_on_its_newline_and_trailing_bytes_are_not_consumed(monkeypatch):
-    output_read, output_write, exit_read, _exit_write = _pipes()
-    os.write(output_write, b'{"outcome":"refused"}\nrest')
-    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=1.0, limit=1024)
-    assert (line, refusal) == (b'{"outcome":"refused"}', None)
-
-
-@pytest.mark.parametrize("size", [7, 8, 9])
-@pytest.mark.parametrize("chunk_bytes", [3, 64 * 1024])
-def test_a_terminated_report_obeys_the_payload_ceiling(monkeypatch, size, chunk_bytes):
-    monkeypatch.setattr(preview_supervisor, "READ_CHUNK_BYTES", chunk_bytes)
-    descriptors = _pipes()
-    output_read, output_write, exit_read, _exit_write = descriptors
-    try:
-        payload = b"x" * size
-        os.write(output_write, payload + b"\n")
-        result = _read_report(monkeypatch, output_read, exit_read, timeout=1.0, limit=8)
-        expected = (payload, None) if size <= 8 else (None, "preview_payload_too_large")
-        assert result == expected
-    finally:
-        for descriptor in descriptors:
-            os.close(descriptor)
-
-
-def test_a_child_that_never_frames_its_report_is_refused_at_the_payload_ceiling(monkeypatch):
-    output_read, output_write, exit_read, _exit_write = _pipes()
-    os.set_blocking(output_write, False)
-    written = 0
-    while written < 300_000:
-        try:
-            written += os.write(output_write, b"x" * 65536)
-        except BlockingIOError:
-            break
-    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=2.0, limit=1024)
-    assert line is None and refusal == "preview_payload_too_large"
-
-
-def test_a_closed_pipe_and_a_readable_exit_both_end_the_read_without_a_report(monkeypatch):
-    output_read, output_write, exit_read, _exit_write = _pipes()
-    os.close(output_write)
-    assert _read_report(
-        monkeypatch, output_read, exit_read, timeout=1.0, limit=1024
-    ) == (None, None)
-    output_read, _output_write, exit_read, exit_write = _pipes()
-    os.write(exit_write, b"\0")
-    assert _read_report(
-        monkeypatch, output_read, exit_read, timeout=1.0, limit=1024
-    ) == (None, None)
-
-
-def test_a_silent_child_is_refused_at_the_original_deadline(monkeypatch):
-    output_read, _output_write, exit_read, _exit_write = _pipes()
-    line, refusal = _read_report(monkeypatch, output_read, exit_read, timeout=0.05, limit=1024)
-    assert line is None and refusal == "preview_deadline_exceeded"
-
-
-def test_a_cancellation_seen_while_waiting_stops_the_read_before_the_deadline(monkeypatch):
-    output_read, _output_write, exit_read, _exit_write = _pipes()
-    started = monotonic()
-    line, refusal = _read_report(
-        monkeypatch, output_read, exit_read, timeout=30.0, limit=1024,
-        refused=lambda: "preview_cancelled",
-    )
-    assert (line, refusal) == (None, "preview_cancelled")
-    assert monotonic() - started < 5.0
-
-
-def test_a_steadily_writing_child_is_still_cancelled_and_still_hits_its_deadline(monkeypatch):
-    """A readable pipe must not defer cancellation until the payload ceiling is reached."""
-    output_read, output_write, exit_read, _exit_write = _pipes()
-    os.set_blocking(output_write, False)
-
-    def keep_writing():
-        while True:
-            try:
-                os.write(output_write, b"x" * 4096)
-            except (BlockingIOError, OSError):
-                return
-
-    writer = threading.Thread(target=keep_writing, daemon=True)
-    writer.start()
-    polls = []
-    line, refusal = _read_report(
-        monkeypatch,
-        output_read,
-        exit_read,
-        timeout=30.0,
-        limit=PREVIEW_PAYLOAD_BYTES,
-        refused=lambda: (polls.append(1), "preview_cancelled")[1],
-    )
-    assert (line, refusal) == (None, "preview_cancelled")
-    assert polls
-    output_read2, output_write2, exit_read2, _e2 = _pipes()
-    os.set_blocking(output_write2, False)
-    threading.Thread(target=keep_writing, daemon=True).start()
-    started = monotonic()
-    line, refusal = _read_report(
-        monkeypatch, output_read2, exit_read2, timeout=0.2, limit=PREVIEW_PAYLOAD_BYTES
-    )
-    assert (line, refusal) == (None, "preview_deadline_exceeded")
-    assert monotonic() - started < 5.0
-
-
-def test_a_read_without_a_poll_callback_never_spins_on_a_zero_timeout(monkeypatch):
-    """The handshake read has no poll, so its interval must still advance between waits."""
-
-    waits = []
-    real_select = child_process.select.select
-
-    def record(readable, writable, exceptional, timeout):
-        waits.append(timeout)
-        if len(waits) > 6:
-            return ([readable[1]], [], [])
-        return real_select(readable, writable, exceptional, min(timeout, 0.05))
-
-    monkeypatch.setattr(child_process.select, "select", record)
-    monkeypatch.setattr(preview_supervisor, "REFUSAL_POLL_SECONDS", 0.01)
-    output_read, _output_write, exit_read, _exit_write = _pipes()
-    assert _read_report(
-        monkeypatch, output_read, exit_read, timeout=30.0, limit=1024
-    ) == (None, None)
-    assert len(waits) > 3
-    assert all(wait > 0 for wait in waits)
-
-
-def test_the_child_timer_never_grants_time_past_the_deadline(monkeypatch):
-    """signal.alarm rounds a sub-second remainder up to a whole second; setitimer does not."""
-
-    armed = []
-    monkeypatch.setattr(
-        preview_child.signal, "setitimer", lambda which, seconds: armed.append(seconds)
-    )
-    monkeypatch.setattr(
-        preview_child.signal,
-        "alarm",
-        lambda _seconds: pytest.fail("alarm cannot express a sub-second deadline"),
-    )
-    monkeypatch.setattr(preview_child.signal, "signal", lambda *_: None)
-    monkeypatch.setattr(preview_child, "cap_address_space", lambda _bytes: None)
-    monkeypatch.setattr(
-        preview_child, "process_start_ticks", lambda _pid: 11
-    )
-    monkeypatch.setattr(preview_child, "monotonic", lambda: 1000.0)
-    descriptor = PreviewDescriptor(
-        claim=_claim(seconds=0.25, now=FROZEN_NOW),
-        storage_root="/srv",
-        work_address_space_bytes=1024**3,
-        deadline_monotonic=1000.25,
-    )
-    monkeypatch.setattr(
-        preview_child.sys, "stdin", _script(descriptor.model_dump_json() + "\n")
-    )
-    monkeypatch.setattr(preview_child.sys, "stdout", _sink())
-    assert preview_child.main(run=lambda *_a, **_k: pytest.fail("GO was never sent")) == 3
-    assert armed == [0.25]
-
-
-def _script(text_value: str) -> SimpleNamespace:
-    data = iter(text_value)
-    return SimpleNamespace(read=lambda _n: next(data, ""))
-
-
-def _sink() -> SimpleNamespace:
-    return SimpleNamespace(write=lambda _value: None, flush=lambda: None)
-
-
-def test_the_child_frames_its_stdin_lines_and_refuses_an_oversized_descriptor():
-    stream = SimpleNamespace(_data=iter("hello\nworld\n"))
-    stream.read = lambda _n: next(stream._data, "")
-    assert _read_bounded_line(stream, 32) == "hello"
-    assert _read_bounded_line(stream, 32) == "world"
-    assert _read_bounded_line(stream, 32) is None
-    long = SimpleNamespace(_data=iter("x" * 100 + "\n"))
-    long.read = lambda _n: next(long._data, "")
-    assert _read_bounded_line(long, 8) is None
 
 
 @pytest.mark.integration
@@ -773,22 +541,8 @@ def test_a_prepared_preview_is_withheld_until_containment_is_proven(previewable)
 
 
 @pytest.mark.integration
-def test_a_cancelled_preview_is_never_sent_go(previewable):
-
-    engine = previewable.engine
-    _admit(previewable)
-    with Session(engine) as db:
-        row = db.scalars(select(ScientificPreviewAttempt)).one()
-        cancel_preview(db, row.id, row.token)
-        db.commit()
-        claim = _claim_of(row)
-        assert record_preview_child(db, claim, child_pid=4242, child_start_ticks=7) is False
-        assert db.get(ScientificPreviewAttempt, row.id).child_pid is None
-
-
-@pytest.mark.integration
-def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
-    """Without this pass a claimed preview whose supervisor died stays occupied for ever."""
+def test_the_watchdog_ends_a_preview_whose_owner_is_gone(previewable):
+    """Without this pass a claimed preview whose owner died stays occupied for ever."""
 
     engine = previewable.engine
     boot, inode = uuid4(), 4026531836
@@ -796,38 +550,17 @@ def test_the_watchdog_ends_a_preview_whose_supervisor_is_gone(previewable):
     with Session(engine) as db:
         _claim_with_backend(db, boot=boot, inode=inode)
         db.commit()
-    host = HostIdentity(boot, inode, uuid4())
     with Session(engine) as db:
         stranded = db.scalars(select(ScientificPreviewAttempt)).one()
         assert stranded.released_at is None and stranded.finished_at is None
     assert ResponseWatchdog(
-        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
+        engine, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
     ).run_once() == 1
     with Session(engine) as db:
         recovered = db.scalars(select(ScientificPreviewAttempt)).one()
         assert recovered.terminal_reason == "preview_deadline_exceeded"
         assert recovered.exit_confirmed_at is not None
         assert recovered.released_at is not None and recovered.backend_pid is None
-
-
-@pytest.mark.integration
-@pytest.mark.containment
-def test_the_watchdog_leaves_a_preview_its_own_supervisor_still_owns(previewable):
-    """Liveness comes from /proc, so only a real Linux host can prove the owner is alive."""
-
-    engine = previewable.engine
-    boot, inode = uuid4(), 4026531836
-    _admit(previewable)
-    with Session(engine) as db:
-        _claim_with_backend(db, boot=boot, inode=inode, supervisor_pid=os.getpid())
-        db.commit()
-    host = HostIdentity(boot, inode, uuid4())
-    assert ResponseWatchdog(
-        engine, host=host, now=clock_after(FAMILY_POLICIES["preview"].wall_deadline_seconds + 1)
-    ).run_once() == 0
-    with Session(engine) as db:
-        held = db.scalars(select(ScientificPreviewAttempt)).one()
-        assert held.released_at is None and held.finished_at is None
 
 
 @pytest.mark.integration
@@ -842,7 +575,7 @@ def test_a_watchdog_pass_expires_stale_admissions_and_keeps_occupied_ones(previe
         db.commit()
     assert _rows(engine, ScientificPreviewAttempt) == 2
     assert _rows(engine, ScientificPreparationAdmission) == 2
-    ResponseWatchdog(engine, host=HostIdentity(uuid4(), 4026531836, uuid4())).run_once()
+    ResponseWatchdog(engine).run_once()
     assert _rows(engine, ScientificPreviewAttempt) == 1
     assert _rows(engine, ScientificPreparationAdmission) == 1
     with Session(engine) as db:
@@ -894,64 +627,6 @@ def test_a_successful_preview_reaches_its_caller_exactly_once(
         assert taken.released_at is not None
         again = service.release_preview_payload(db, previewable.actor, taken.id, taken.token)
         assert again == (None, "preview_internal_error")
-
-
-@pytest.mark.parametrize(
-    ("remaining", "expected"), [(60.0, 1005.0), (1.5, 1001.5), (0.0, 1000.0)]
-)
-def test_the_handshake_wait_is_taken_from_the_original_deadline(
-    monkeypatch, remaining, expected
-):
-    """A cold start may spend the caller's budget; it may never extend it."""
-
-    deadlines = []
-
-    def record(_reader, *, deadline, **kwargs):
-        deadlines.append(deadline)
-        return None, "frame_deadline_exceeded"
-
-    monkeypatch.setattr(child_process.FramedReader, "read", record)
-    monkeypatch.setattr(preview_supervisor, "monotonic", lambda: 1000.0)
-    monkeypatch.setattr(preview_supervisor, "Session", lambda *_: nullcontext(object()))
-    monkeypatch.setattr(preview_supervisor, "database_now", lambda _db: FROZEN_NOW)
-    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
-    supervisor._engine = object()
-    supervisor._handshake_seconds = 5.0
-    supervisor._storage_root = "/srv"
-    supervisor._work_address_space_bytes = 1024**3
-    written = []
-    process = SimpleNamespace(
-        stdout=SimpleNamespace(fileno=lambda: 0),
-        stdin=SimpleNamespace(write=written.append, flush=lambda: None),
-    )
-    report, refusal = supervisor._gate_and_monitor(
-        process,
-        SimpleNamespace(fd=1, pid=1, start_ticks=1),
-        _claim(seconds=remaining, now=FROZEN_NOW),
-    )
-    assert (report, refusal) == (None, "preview_deadline_exceeded")
-    assert deadlines == [expected]
-    assert written, "the descriptor is sent before the child is waited on"
-
-
-@pytest.mark.parametrize(
-    ("remaining", "expected"),
-    [(0.0, "preview_deadline_exceeded"), (60.0, "preview_internal_error")],
-)
-def test_a_child_that_exits_without_a_report_is_classified_by_the_original_deadline(
-    monkeypatch, remaining, expected
-):
-    """The child's wall timer can end it before the supervisor's own read reaches the deadline."""
-
-    monkeypatch.setattr(child_process.FramedReader, "read", lambda *_a, **_k: (None, None))
-    supervisor = object.__new__(preview_supervisor.PreviewSupervisor)
-    outcome = supervisor._monitor(
-        child_process.FramedReader(0),
-        SimpleNamespace(fd=1),
-        _claim(seconds=remaining, now=FROZEN_NOW),
-        monotonic() + remaining,
-    )
-    assert outcome == (None, expected)
 
 
 @pytest.mark.integration

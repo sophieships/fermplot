@@ -2997,14 +2997,6 @@
         "lineCount": 1
       }
     ],
-    "app/workers/artifact_supervisor.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 40,
-        "lineCount": 1
-      }
-    ],
     "app/workers/attempt_updates.py": [
       {
         "rule": "missing-attribute",
@@ -3065,6 +3057,30 @@
     ],
     "app/workers/job_threads.py": [
       {
+        "rule": "invalid-parameter-default",
+        "startColumn": 8,
+        "endColumn": 70,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-parameter-default",
+        "startColumn": 8,
+        "endColumn": 80,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-parameter-default",
+        "startColumn": 8,
+        "endColumn": 84,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-parameter-default",
+        "startColumn": 8,
+        "endColumn": 86,
+        "lineCount": 1
+      },
+      {
         "rule": "invalid-argument-type",
         "startColumn": 53,
         "endColumn": 90,
@@ -3074,6 +3090,30 @@
         "rule": "invalid-argument-type",
         "startColumn": 54,
         "endColumn": 92,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 16,
+        "endColumn": 52,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 16,
+        "endColumn": 60,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 16,
+        "endColumn": 66,
+        "lineCount": 1
+      },
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 16,
+        "endColumn": 68,
         "lineCount": 1
       }
     ],
@@ -3088,56 +3128,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 35,
         "endColumn": 44,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 29,
-        "endColumn": 73,
-        "lineCount": 1
-      }
-    ],
-    "app/workers/preview_supervisor.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 30,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 8,
-        "endColumn": 22,
         "lineCount": 1
       }
     ],
@@ -3207,112 +3197,6 @@
         "lineCount": 4
       }
     ],
-    "app/workers/response_runtime.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 45,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 46,
-        "endColumn": 82,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 50,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 56,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 8,
-        "endColumn": 58,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 8,
-        "endColumn": 22,
-        "lineCount": 1
-      }
-    ],
-    "app/workers/response_supervisor.py": [
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 70,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 80,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 84,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 8,
-        "endColumn": 86,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 30,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 27,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 15,
-        "endColumn": 31,
-        "lineCount": 1
-      }
-    ],
     "app/workers/response_watchdog.py": [
       {
         "rule": "invalid-return-type",
@@ -3324,12 +3208,6 @@
         "rule": "invalid-return-type",
         "startColumn": 19,
         "endColumn": 42,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 8,
-        "endColumn": 22,
         "lineCount": 1
       }
     ],

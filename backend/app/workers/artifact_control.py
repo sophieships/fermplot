@@ -229,22 +229,6 @@ def _admit_next_request(
         return request, admission
 
 
-def record_child_identity(
-    db: Session, claim: ArtifactClaim, *, child_pid: int, child_start_ticks: int
-) -> bool:
-    """Persist the verified child identity before the child is allowed to start work."""
-    bound_control_session(db)
-    matched = update_unfinished_attempt(
-        db,
-        ArtifactMaterializationAttempt,
-        claim.attempt_id,
-        claim.token,
-        {"child_pid": child_pid, "child_start_ticks": child_start_ticks},
-    )
-    db.commit()
-    return matched
-
-
 def heartbeat_attempt(
     db: Session, claim: ArtifactClaim, *, lease_seconds: int = _POLICY.lease_seconds
 ) -> bool:

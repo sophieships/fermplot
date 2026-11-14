@@ -16,9 +16,7 @@ from app.models.domain import (
     RetainedStorageCapacity,
     ScientificStorageReservation,
 )
-from app.workers import response_control
-from app.workers.process_identity import HostIdentity
-from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
+from tests.response_fixtures import HOST, _queued_jobs, claim_under, responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
@@ -59,55 +57,33 @@ def _snapshot(engine):
     return [sorted(map(tuple, table)) for table in rows]
 
 
-def _report(database_url, live, monkeypatch, capsys):
+def _report(database_url, monkeypatch, capsys):
     monkeypatch.setenv("DATABASE_URL", database_url)
-    monkeypatch.setattr(sys, "argv", [
-        "stuck_states", "--boot-id", str(live.boot_id),
-        "--pid-namespace-inode", str(live.pid_namespace_inode),
-    ])
+    monkeypatch.setattr(sys, "argv", ["stuck_states"])
     assert stuck_states.main() == 0
     return json.loads(capsys.readouterr().out)
 
 
-def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
+def test_report_lists_an_overdue_reservation_and_leaves_attempts_inside_their_bounds(
     responses, guarded_database, monkeypatch, capsys
 ):
     client, engine, actor, catalogue = responses
-    _queued_jobs(client, engine, catalogue, runs=3)
-    monkeypatch.setattr(response_control, "ACTIVE_LIMIT_PER_WORKSPACE", 3)
-    live = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026532001, service_instance_id=uuid4())
-    local = claim_under(engine, live)
-    other_namespace = claim_under(engine, HostIdentity(live.boot_id, 4026532002, uuid4()))
-    other_boot = claim_under(engine, HostIdentity(uuid4(), live.pid_namespace_inode, uuid4()))
+    _queued_jobs(client, engine, catalogue, runs=1)
+    claim_under(engine, HOST)
     workspace_id = actor.active_workspace.id
     overdue = _reservation_aged(engine, workspace_id, timedelta(days=2))
     _reservation_aged(engine, workspace_id, timedelta(0))
     before = _snapshot(engine)
 
-    report = _report(guarded_database.database_url, live, monkeypatch, capsys)
+    report = _report(guarded_database.database_url, monkeypatch, capsys)
 
     reservations = [row for row in report["rows"] if row["machine"] == "storage_reservation"]
     assert [(row["reservation_id"], row["stuck"]) for row in reservations] == [
         (str(overdue), "past_deadline")
     ]
-    attempts = {
-        row["attempt_id"]: row for row in report["rows"] if row["machine"] == "contained_attempt"
-    }
-    assert set(attempts) == {str(other_namespace.attempt_id), str(other_boot.attempt_id)}
-    assert str(local.attempt_id) not in attempts
-    assert {row["stuck"] for row in attempts.values()} == {"owner_absent"}
-    assert attempts[str(other_namespace.attempt_id)]["differs"] == "pid_namespace"
-    assert attempts[str(other_boot.attempt_id)]["differs"] == "boot"
-    assert attempts[str(other_boot.attempt_id)]["owner_id"] == str(other_boot.job_id)
-    other_boot_id = attempts[str(other_boot.attempt_id)]["host_boot_id"]
-    assert report["release_commands"] == [
-        'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
-        f"make release-stranded-attempts RELEASE_ARGS='{option}'"
-        for option in ("--pid-namespace-inode 4026532002", f"--host-boot-id {other_boot_id}")
-    ]
     assert report["counts"] == {
         "storage_reservation": 1,
-        "contained_attempt": 2,
+        "contained_attempt": 0,
         "corpus_load": 0,
         "ingestion_job": 0,
         "uploaded_file": 0,
@@ -116,15 +92,6 @@ def test_report_lists_an_overdue_reservation_and_attempts_without_their_runtime(
         "preparation_admission": 0,
     }
     assert _snapshot(engine) == before
-
-
-def test_report_requires_both_identity_options_or_neither(guarded_database, monkeypatch, capsys):
-    monkeypatch.setenv("DATABASE_URL", guarded_database.database_url)
-    monkeypatch.setattr(sys, "argv", ["stuck_states", "--boot-id", str(uuid4())])
-    with pytest.raises(SystemExit) as refused:
-        stuck_states.main()
-    assert refused.value.code == 2
-    assert "together" in capsys.readouterr().err
 
 
 def _source(db, workspace_id, upload_status=None):
@@ -180,9 +147,7 @@ def test_report_lists_ingestion_jobs_and_uploads_that_no_owner_will_move(
         _ingestion_job(db, owned_source, "pending")
         _source(db, workspace_id, "failed")
         db.commit()
-    live = HostIdentity(boot_id=uuid4(), pid_namespace_inode=4026532001, service_instance_id=uuid4())
-
-    report = _report(guarded_database.database_url, live, monkeypatch, capsys)
+    report = _report(guarded_database.database_url, monkeypatch, capsys)
 
     jobs = {row["job_id"]: row["stuck"] for row in report["rows"] if row["machine"] == "ingestion_job"}
     assert jobs == {

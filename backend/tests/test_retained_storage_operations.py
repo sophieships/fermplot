@@ -6,6 +6,7 @@ import stat
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import MagicMock
@@ -572,6 +573,22 @@ def test_duplicate_admission_cannot_share_one_writers_reservation(upload_capacit
     assert refused.value.code == "retained_reservation_already_used"
     assert _upload_state(upload_capacity, reservation) == (200, 200, "active")
     with Session(upload_capacity[0]) as db:
+        assert db.query(ScientificStorageReservation).count() == 1
+
+
+@pytest.mark.integration
+def test_same_volume_device_admits_and_a_different_device_is_refused(upload_capacity):
+    engine, workspace_id, root = upload_capacity
+    other = Path("/dev")
+    assert other.stat().st_dev != root.stat().st_dev
+    assert isinstance(_reserve_upload(upload_capacity), UUID)
+    with pytest.raises(RetainedStorageError) as refused:
+        storage.reserve_retained_upload(
+            engine, workspace_id=workspace_id, request_id=uuid4(),
+            max_bytes=200, storage_root=other,
+        )
+    assert refused.value.code == "retained_capacity_volume_mismatch"
+    with Session(engine) as db:
         assert db.query(ScientificStorageReservation).count() == 1
 
 

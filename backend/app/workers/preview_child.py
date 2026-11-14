@@ -1,25 +1,19 @@
-"""Contained child process that evaluates one unsaved response specification.
+"""Evaluate one unsaved response specification on a worker thread.
 
-The child arms its non-renewable wall timer and caps its own address space before it
-reports its identity; an EOF before ``GO`` ends it without any work. It then rereads the
-ephemeral control row, restores and rechecks the initiating authority, and runs the same
-streaming evaluator core the durable path uses. It writes no domain row of any kind and
-reports one JSON line: a detached preview, or a closed refusal that carries no payload.
+The evaluation rereads the ephemeral control row, restores and rechecks the initiating
+authority, and runs the same streaming evaluator core the durable path uses. It writes
+no domain row of any kind and returns a detached preview, or a closed refusal that
+carries no payload.
 """
 
 from __future__ import annotations
 
 import logging
-import os
-import signal
-import sys
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 
 from fastapi import HTTPException
-from pydantic import ValidationError
 from sqlalchemy import Engine, select
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
@@ -32,10 +26,8 @@ from app.models.domain import Experiment, ScientificPreviewAttempt
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.response_preview import (
     PreviewChildFailure,
-    PreviewChildIdentity,
     PreviewChildSuccess,
     PreviewClaim,
-    PreviewDescriptor,
     ResponsePreview,
     ResponsePreviewRequest,
 )
@@ -49,21 +41,17 @@ from app.services.response_preview import request_digest
 from app.services.retained_execution import prepare_scalar_preview
 from app.services.retained_storage import RetainedStorageError
 from app.services.scientific_catalog import CatalogueEpochChanged
-from app.workers.address_space import cap_address_space
 from app.workers.attempt_updates import bound_control_session
 from app.workers.preview_control import (
     PreviewGuard,
     storage_refusal_code,
 )
-from app.workers.process_identity import process_start_ticks
 from app.workers.response_control import (
     AttemptRefused,
     control_engine,
 )
 
 logger = logging.getLogger(__name__)
-EXIT_BEFORE_GO = 3
-MAX_DESCRIPTOR_BYTES = 8192
 
 
 def _study(db: Session, claim: PreviewClaim) -> ResponseInputStudy:
@@ -197,75 +185,3 @@ def _input_digest(selected_count: int, sources) -> str:
 
 def _context_digest(context) -> str:
     return canonical_digest(context.model_dump(mode="json"), ASCII_COMPACT_FINITE)
-
-
-def _read_bounded_line(stream, limit: int) -> str | None:
-    chunks, size = [], 0
-    while True:
-        character = stream.read(1)
-        if character == "":
-            return None
-        if character == "\n":
-            return "".join(chunks)
-        size += 1
-        if size > limit:
-            return None
-        chunks.append(character)
-
-
-def main(
-    run: Callable[..., PreviewChildSuccess | PreviewChildFailure] = run_preview,
-) -> int:
-    """Handshake with the preview supervisor, evaluate after GO and report one outcome line.
-
-    ``run`` receives the claim and keyword arguments ``database_url``, ``storage_root``,
-    ``stop`` and ``deadline_monotonic``; the containment suite substitutes scripted work
-    while keeping this exact handshake, address-space cap and timer.
-    """
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
-    line = _read_bounded_line(sys.stdin, MAX_DESCRIPTOR_BYTES)
-    if line is None:
-        return EXIT_BEFORE_GO
-    try:
-        descriptor = PreviewDescriptor.model_validate_json(line)
-    except ValidationError:
-        return EXIT_BEFORE_GO
-    claim = descriptor.claim
-    remaining = descriptor.deadline_monotonic - monotonic()
-    if remaining <= 0:
-        return EXIT_BEFORE_GO
-    # The cap is applied here, not in the work itself, so a scripted child cannot run
-    # without it.
-    cap_address_space(descriptor.work_address_space_bytes)
-    # setitimer, not alarm: alarm rounds up to a whole second and would let the child
-    # outlive its deadline. SIGALRM keeps its default disposition, so this ends the
-    # process even when both control processes are gone; nothing rearms it.
-    signal.setitimer(signal.ITIMER_REAL, remaining)
-    stop = threading.Event()
-    signal.signal(signal.SIGTERM, lambda *_: stop.set())
-    sys.stdout.write(
-        PreviewChildIdentity(
-            pid=os.getpid(), start_ticks=process_start_ticks(os.getpid())
-        ).model_dump_json()
-        + "\n"
-    )
-    sys.stdout.flush()
-    if _read_bounded_line(sys.stdin, 8) != "GO":
-        return EXIT_BEFORE_GO
-    report = run(
-        claim,
-        database_url=os.environ["DATABASE_URL"],
-        storage_root=Path(descriptor.storage_root),
-        stop=stop,
-        deadline_monotonic=descriptor.deadline_monotonic,
-    )
-    sys.stdout.write(report.model_dump_json() + "\n")
-    sys.stdout.flush()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

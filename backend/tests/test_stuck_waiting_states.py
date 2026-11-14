@@ -22,7 +22,7 @@ HOUR_AGO = timedelta(hours=1)
 
 
 def _stuck(database_url, machine):
-    report = stuck_states.stuck_states(database_url, LIVE)
+    report = stuck_states.stuck_states(database_url)
     return [row for row in report["rows"] if row["machine"] == machine]
 
 
@@ -40,7 +40,7 @@ def _unproven_retry(engine, backdate_attempt, *, age):
     return claimed
 
 
-def test_a_live_namespace_attempt_whose_exit_is_unproven_past_its_lease_is_listed(
+def test_an_attempt_whose_exit_is_unproven_past_its_lease_is_listed(
     responses, guarded_database, backdate_attempt
 ):
     client, engine, _actor, catalogue = responses

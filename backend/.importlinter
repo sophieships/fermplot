@@ -126,8 +126,6 @@ type = forbidden
 source_modules = app.db
 forbidden_modules = app.workers
 allow_indirect_imports = True
-ignore_imports =
-    app.db.response_containment -> app.workers.process_identity
 
 [importlinter:contract:mcp-models-schemas]
 name = mcp never imports models or schemas

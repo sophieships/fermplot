@@ -219,7 +219,7 @@ def test_a_migration_or_gate_definition_change_runs_its_full_lanes_before_merge(
         "backend/uv.lock",
         "frontend/bun.lock",
         "docker-compose.base.yml",
-        "backend/app/workers/response_supervisor.py",
+        "backend/app/workers/job_threads.py",
         "backend/app/services/scientific_methods.py",
         "brand-new-toolchain.toml",
     ],

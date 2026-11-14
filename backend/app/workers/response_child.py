@@ -1,20 +1,15 @@
-"""Contained child process that prepares and publishes one response attempt.
+"""Prepare and publish one response attempt on a worker thread.
 
-The child installs its non-renewable wall timer and reports its identity before it is
-allowed to start; an EOF before ``GO`` ends it without any work. It then reserves
-retained storage, runs the retained-execution service under the attempt guard, and
-publishes the execution, current pointer, job state and audit in one transaction. The
-outcome is reported to the supervisor as one JSON line; every failure is a closed code.
+The attempt reserves retained storage, runs the retained-execution service under the
+attempt guard, and publishes the execution, current pointer, job state and audit in one
+transaction. Every failure it reports is a closed code.
 """
 
 from __future__ import annotations
 
 import json
 import logging
-import os
-import sys
 import threading
-from collections.abc import Callable
 from pathlib import Path
 from time import monotonic
 
@@ -57,7 +52,6 @@ from app.services.retained_storage import (
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.workers.attempt_updates import CONTROL_LOCK_TIMEOUT_MS, bound_control_session
-from app.workers.child_handshake import await_go
 from app.workers.response_control import (
     AttemptRefused,
     ClaimedAttempt,
@@ -69,7 +63,6 @@ from app.workers.response_control import (
 
 logger = logging.getLogger(__name__)
 PUBLICATION_BUDGET_MS = 60_000
-EXIT_BEFORE_GO = 3
 
 
 def lease_and_heartbeat_seconds() -> tuple[int, float]:
@@ -272,38 +265,3 @@ def _resolve_attempt(control: Engine, claimed: ClaimedAttempt):
         )
         db.rollback()
     return actor, spec, catalogue_plan, dependencies
-
-
-def main(run: Callable[..., dict] = run_attempt) -> int:
-    """Handshake with the supervisor, run the attempt after GO and report one outcome line.
-
-    ``run`` receives the claimed attempt and keyword arguments ``database_url``,
-    ``storage_root``, ``max_retained_bytes``, ``stop`` and ``wall_deadline_monotonic``;
-    the containment suite substitutes scripted work while keeping this exact handshake,
-    address-space cap and timer.
-    """
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
-    descriptor = json.loads(sys.stdin.readline())
-    claimed = ClaimedAttempt.from_dict(descriptor["attempt"])
-    deadline = float(descriptor["wall_deadline_monotonic"])
-    stop = await_go(deadline, int(descriptor["work_address_space_bytes"]))
-    if stop is None:
-        return EXIT_BEFORE_GO
-    outcome = run(
-        claimed,
-        database_url=os.environ["DATABASE_URL"],
-        storage_root=Path(descriptor["storage_root"]),
-        max_retained_bytes=int(descriptor["max_retained_bytes"]),
-        stop=stop,
-        wall_deadline_monotonic=deadline,
-    )
-    sys.stdout.write(json.dumps(outcome) + "\n")
-    sys.stdout.flush()
-    return 0
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

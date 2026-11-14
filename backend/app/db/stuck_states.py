@@ -1,10 +1,6 @@
 """Report rows past their deadline and rows whose owner is absent, for every declared machine.
 
-Contained attempts are compared with the live runtime's boot and PID namespace. Run this
-inside the runtime container so the local identity is the runtime's, or pass both
-identity options. It reads in a read-only transaction and writes nothing. For each other
-PID namespace on the live boot, and each other boot, it prints the host command that
-releases its attempts.
+It reads in a read-only transaction and writes nothing.
 """
 
 from __future__ import annotations
@@ -13,9 +9,7 @@ import argparse
 import json
 import os
 from collections.abc import Callable
-from dataclasses import dataclass
 from datetime import datetime, timedelta
-from pathlib import Path
 from uuid import UUID
 
 import psycopg
@@ -28,19 +22,10 @@ from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
-from app.db.stranded_attempts import FAMILIES, stranded_attempts
 from app.models.domain import IngestionJob, ResponseJobAttempt, ScientificPreviewAttempt
 from app.services.attempt_state import occupies_slot
 from app.services.reservation_sweep import reservation_deadline
 from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY_SWEEP_AGE
-
-
-@dataclass(frozen=True)
-class LiveRuntime:
-    """The boot and PID namespace whose watchdog owns contained attempts."""
-
-    boot_id: UUID
-    pid_namespace_inode: int
 
 
 _INGESTION = FAMILY_POLICIES["ingestion"]
@@ -52,12 +37,13 @@ CLAIM_DEADLINES = {
     )
     for family in ("response", "artifact")
 }
-RELEASE_COMMAND = (
-    'sudo env "PATH=$PATH" "DATABASE_URL=$DATABASE_URL" '
-    "make release-stranded-attempts RELEASE_ARGS='{option} {value}'"
+FAMILIES = (
+    ("response", "response_job_attempts", "job_id", "TRUE"),
+    ("preview", "scientific_preview_attempts", "admission_id", "claimed_at IS NOT NULL"),
+    ("artifact", "artifact_materialization_attempts", "request_id", "TRUE"),
 )
 
-type Finder = Callable[[psycopg.Cursor, LiveRuntime], list[dict[str, object]]]
+type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
 
 
 def _compiled(clause: ColumnElement[bool]) -> str:
@@ -82,7 +68,7 @@ def _records(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     ]
 
 
-def _storage_reservations(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _storage_reservations(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT id, purpose, workspace_id, request_id, attempt_id, byte_ceiling,
@@ -112,13 +98,8 @@ def _storage_reservations(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[di
     ]
 
 
-def _contained_attempts(cursor: psycopg.Cursor, live: LiveRuntime) -> list[dict[str, object]]:
-    rows: list[dict[str, object]] = [
-        {"stuck": "owner_absent", **attempt}
-        for attempt in stranded_attempts(
-            cursor, boot_id=live.boot_id, pid_namespace_inode=live.pid_namespace_inode
-        )
-    ]
+def _contained_attempts(cursor: psycopg.Cursor) -> list[dict[str, object]]:
+    rows: list[dict[str, object]] = []
     for family, table, owner, claimed in FAMILIES:
         bound = "deadline_at" if family == "preview" else _LEASED_BOUND
         cursor.execute(
@@ -129,20 +110,16 @@ def _contained_attempts(cursor: psycopg.Cursor, live: LiveRuntime) -> list[dict[
                    backend_pid IS NOT NULL AS backend_registered
             FROM {table}
             WHERE released_at IS NULL AND {claimed}
-              AND host_boot_id = %(boot)s AND pid_namespace_inode = %(inode)s
               AND {bound} < now() - %(grace)s
             ORDER BY claimed_at, id
             """,
-            {
-                "family": family, "boot": live.boot_id, "inode": live.pid_namespace_inode,
-                "grace": watchdog_pass(),
-            },
+            {"family": family, "grace": watchdog_pass()},
         )
         rows.extend(_records(cursor))
     return rows
 
 
-def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _corpus_loads(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT id, workspace_id, corpus_name, actor_label, updated_at
@@ -177,7 +154,7 @@ def _corpus_loads(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, 
     ]
 
 
-def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _ingestion_jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     exhausted = sql.SQL(_compiled(IngestionJob.attempts_exhausted()))
     cursor.execute(
         sql.SQL(
@@ -212,7 +189,7 @@ def _ingestion_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str
     ]
 
 
-def _uploaded_files(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _uploaded_files(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     cursor.execute(
         """
         SELECT u.id, u.workspace_id, u.created_at
@@ -271,7 +248,7 @@ def _queued(
     return _records(cursor)
 
 
-def _response_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _response_jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     return _queued(
         cursor, "response", "response_jobs", "response_job_attempts", "job_id",
         claimable=f"""r.cancel_requested_at IS NULL AND (
@@ -282,7 +259,7 @@ def _response_jobs(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str,
     )
 
 
-def _artifact_requests(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[str, object]]:
+def _artifact_requests(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     return _queued(
         cursor, "artifact", "artifact_materialization_requests",
         "artifact_materialization_attempts", "request_id",
@@ -291,9 +268,7 @@ def _artifact_requests(cursor: psycopg.Cursor, _live: LiveRuntime) -> list[dict[
     )
 
 
-def _preparation_admissions(
-    cursor: psycopg.Cursor, _live: LiveRuntime
-) -> list[dict[str, object]]:
+def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     cursor.execute(
         f"""
         SELECT 'past_deadline' AS stuck, p.id AS admission_id, p.workspace_id, p.principal_id,
@@ -327,7 +302,7 @@ MACHINES: tuple[tuple[str, Finder], ...] = (
 )
 
 
-def stuck_states(database_url: str, live: LiveRuntime) -> dict[str, object]:
+def stuck_states(database_url: str) -> dict[str, object]:
     """List every declared machine's stuck rows in one read-only transaction."""
     dsn = make_url(database_url).set(drivername="postgresql").render_as_string(
         hide_password=False
@@ -336,54 +311,20 @@ def stuck_states(database_url: str, live: LiveRuntime) -> dict[str, object]:
     counts: dict[str, int] = {}
     with bounded_read_cursor(dsn) as cursor:
         for machine, find in MACHINES:
-            found = find(cursor, live)
+            found = find(cursor)
             counts[machine] = len(found)
             rows.extend({"machine": machine, **row} for row in found)
-    stranded = [row for row in rows if row["machine"] == "contained_attempt"]
-    targets = sorted(
-        {("--pid-namespace-inode", str(row["pid_namespace_inode"]))
-         for row in stranded if row.get("differs") == "pid_namespace"}
-    ) + sorted(
-        {("--host-boot-id", row["host_boot_id"])
-         for row in stranded if row.get("differs") == "boot"}
-    )
-    return {
-        "release_commands": [
-            RELEASE_COMMAND.format(option=option, value=value) for option, value in targets
-        ],
-        "live": {
-            "host_boot_id": str(live.boot_id),
-            "pid_namespace_inode": live.pid_namespace_inode,
-        },
-        "counts": counts,
-        "rows": rows,
-    }
+    return {"counts": counts, "rows": rows}
 
 
 def main() -> int:
     """Print the stuck-state report as JSON."""
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--boot-id", type=UUID, help="live runtime boot id (default: local)")
-    parser.add_argument(
-        "--pid-namespace-inode", type=int, help="live runtime PID namespace (default: local)"
-    )
-    args = parser.parse_args()
+    parser.parse_args()
     database_url = os.environ.get("DATABASE_URL")
     if not database_url:
         parser.error("DATABASE_URL is required")
-    if (args.boot_id is None) != (args.pid_namespace_inode is None):
-        parser.error("--boot-id and --pid-namespace-inode are given together or not at all")
-    if args.boot_id is None:
-        try:
-            live = LiveRuntime(
-                UUID(Path("/proc/sys/kernel/random/boot_id").read_text().strip()),
-                os.stat("/proc/self/ns/pid").st_ino,
-            )
-        except OSError as exc:
-            parser.error(f"cannot read the local identity ({exc}); pass both identity options")
-    else:
-        live = LiveRuntime(args.boot_id, args.pid_namespace_inode)
-    print(json.dumps(stuck_states(database_url, live), indent=2, sort_keys=True))
+    print(json.dumps(stuck_states(database_url), indent=2, sort_keys=True))
     return 0
 
 

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
-from uuid import uuid4
 
 import pytest
 from sqlalchemy import create_engine, func, select
@@ -19,7 +18,6 @@ from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
 pytestmark = pytest.mark.integration
 
 EARLIER = datetime(2026, 1, 1, tzinfo=timezone.utc)
-LIVE = stuck_states.LiveRuntime(uuid4(), 4026532001)
 
 
 class LoaderCrashed(Exception):
@@ -133,7 +131,7 @@ def test_a_completed_item_whose_run_fails_adoption_keeps_no_completion_field(
 
 
 def _corpus_load_rows(database_url):
-    report = stuck_states.stuck_states(database_url, LIVE)
+    report = stuck_states.stuck_states(database_url)
     return report["counts"]["corpus_load"], [
         row for row in report["rows"] if row["machine"] == "corpus_load"
     ]

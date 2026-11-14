@@ -31,7 +31,7 @@ def test_the_full_gate_runs_every_lane_main_validates_after_its_environment():
     assert set(order) == {
         "backend-env", "frontend-env", "ci-compose", "ci-conflict-markers", "ci-security",
         "ci-backend-docstyle", "ci-backend-docs-validate", "ci-backend-unit", "ci-integration",
-        "ci-response-containment", "ci-docs", "ci-frontend-static",
+        "ci-docs", "ci-frontend-static",
         "ci-frontend-test", "ci-frontend-build", "lint-imports", "lint-session-commits",
     }
     assert order.index("backend-env") < order.index("ci-backend-docstyle")
@@ -103,9 +103,9 @@ def test_scientific_invocation_is_stable_and_inherited_by_child_make(tmp_path, s
         assert tokens[0] == supplied
 
 
-@pytest.mark.parametrize("failed", ["ci-integration", "ci-response-containment", "backend-env", "ci-frontend-static"])
+@pytest.mark.parametrize("failed", ["test-integration", "ci-integration", "backend-env", "ci-frontend-static"])
 def test_independent_lanes_complete_after_failure_and_required_preparation_blocks(tmp_path, failed):
-    names = ["ci-integration", "ci-response-containment", "ci-compose",
+    names = ["test-integration", "ci-integration", "ci-compose",
              "ci-frontend-build", "ci-frontend-test"]
     all_names = [*names, "backend-env", "frontend-env", "ci-frontend-static"]
     (tmp_path / "Makefile").write_text(
@@ -135,7 +135,7 @@ raise SystemExit(gate.run_all())
     )
     assert set(executed) == set(all_names) - blocked
     if failed != "backend-env":
-        assert executed.index("ci-integration") < executed.index("ci-response-containment")
+        assert executed.index("test-integration") < executed.index("ci-integration")
     if "ci-frontend-build" in executed:
         assert executed.index("ci-frontend-static") < executed.index("ci-frontend-build")
 

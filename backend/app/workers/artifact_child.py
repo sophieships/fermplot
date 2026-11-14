@@ -1,25 +1,16 @@
-"""Contained child process that prepares and publishes one artifact materialization.
+"""Prepare and publish one artifact materialization on a worker thread.
 
-The child installs its non-renewable wall timer and reports its identity before it is
-allowed to start; an EOF before ``GO`` ends it without any work. Preparation happens in a
-read-only scientific snapshot with no write transaction open, whose database backend it
-registers by exact identity so a supervisor or the watchdog can end it. Publication is a
+Preparation happens in a read-only scientific snapshot with no write transaction open,
+whose database backend it registers so the watchdog can end it. Publication is a
 separate short transaction that reauthorizes, fences the head and re-checks the input
 vector.
 """
 
 from __future__ import annotations
 
-import json
 import logging
-import os
-import sys
 import threading
-from collections.abc import Callable
-from dataclasses import asdict
-from datetime import datetime
 from time import monotonic
-from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy.exc import DBAPIError
@@ -39,14 +30,9 @@ from app.workers.artifact_control import (
     publish_materialization,
     reauthorize,
 )
-from app.workers.child_handshake import await_go
 from app.workers.response_control import AttemptRefused, control_engine
 
 logger = logging.getLogger(__name__)
-EXIT_BEFORE_GO = 3
-# The preview consumer's 1 GiB work budget: an artifact payload is capped at
-# 5 MiB, so a child needing more than this is accumulating something it should not.
-CHILD_WORK_ADDRESS_SPACE_BYTES = 1024**3
 
 
 def _failure(code: str) -> dict:
@@ -108,57 +94,3 @@ def run_attempt(
     finally:
         science.dispose()
         control.dispose()
-
-
-def main(run: Callable[..., dict] = run_attempt) -> int:
-    """Handshake with the supervisor, run the attempt after GO and report one outcome line."""
-    logging.basicConfig(
-        level=os.getenv("LOG_LEVEL", "INFO").upper(),
-        format="%(asctime)s %(levelname)s %(name)s %(message)s",
-    )
-    descriptor = json.loads(sys.stdin.readline())
-    claim = ArtifactClaim(**_decoded(descriptor["claim"]))
-    deadline = float(descriptor["wall_deadline_monotonic"])
-    stop = await_go(deadline, int(descriptor["work_address_space_bytes"]))
-    if stop is None:
-        return EXIT_BEFORE_GO
-    outcome = run(
-        claim, database_url=os.environ["DATABASE_URL"], stop=stop, wall_deadline_monotonic=deadline
-    )
-    sys.stdout.write(json.dumps(outcome) + "\n")
-    sys.stdout.flush()
-    return 0
-
-
-def encode_claim(claim: ArtifactClaim) -> dict:
-    """Render one claim as the JSON the supervisor hands to its child."""
-    encoded = asdict(claim)
-    for key, value in encoded.items():
-        if isinstance(value, (datetime,)):
-            encoded[key] = value.isoformat()
-        elif key.endswith("_id") or key == "token":
-            encoded[key] = None if value is None else str(value)
-    return encoded
-
-
-def _decoded(document: dict) -> dict:
-    decoded = dict(document)
-    for key in (
-        "request_id",
-        "attempt_id",
-        "token",
-        "workspace_id",
-        "artifact_id",
-        "target_version_id",
-        "expected_head_materialization_id",
-        "admission_id",
-    ):
-        value = decoded.get(key)
-        decoded[key] = None if value is None else UUID(value)
-    for key in ("sql_deadline_at", "wall_deadline_at"):
-        decoded[key] = datetime.fromisoformat(decoded[key])
-    return decoded
-
-
-if __name__ == "__main__":
-    raise SystemExit(main())

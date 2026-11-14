@@ -12,14 +12,11 @@ from app.services.scientific_admission import (
     PREPARATION_CONCURRENT_LIMITS,
     AdmissionRefused,
     admit_preparation,
-    expire_preparations,
     occupied_slot_count,
 )
 from app.workers import response_watchdog
-from app.workers.preview_control import record_preview_child
-from app.workers.process_identity import HostIdentity
-from app.workers.response_control import finalize_attempt, record_child_identity
-from tests.preview_fixtures import _admit, _claim_of, _claim_with_backend, _dead_pid
+from app.workers.response_control import finalize_attempt
+from tests.preview_fixtures import _admit, _claim_with_backend, _dead_pid
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import HOST, claimed_job, clock_after
 from tests.response_fixtures import backdate_attempt as backdate_attempt
@@ -57,10 +54,6 @@ def _preview_state(db, state: str) -> None:
         _clear_backend(db)
 
 
-def _children_gone(monkeypatch) -> None:
-    monkeypatch.setattr(response_watchdog.ChildHandle, "open", lambda *_: None)
-
-
 def _principal_is_full(fixture) -> bool:
     with Session(fixture.engine) as db:
         try:
@@ -88,17 +81,16 @@ def _principal_is_full(fixture) -> bool:
     ],
 )
 def test_the_watchdog_releases_every_preview_admission_counts(
-    previewable, monkeypatch, state, occupies
+    previewable, state, occupies
 ):
     _admit_long_ago(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
     with Session(previewable.engine) as db:
         _preview_state(db, state)
         db.commit()
     assert _principal_is_full(previewable) is occupies
-    _children_gone(monkeypatch)
 
     response_watchdog.ResponseWatchdog(
-        previewable.engine, host=HOST, now=clock_after(ADMITTED_AGO.total_seconds())
+        previewable.engine, now=clock_after(ADMITTED_AGO.total_seconds())
     ).run_once()
 
     assert _principal_is_full(previewable) is False
@@ -118,14 +110,12 @@ def _lapsed_response_attempt(responses, backdate_attempt):
     return engine, claimed
 
 
-@pytest.mark.parametrize("state", ["claimed", "child", "finished_unproven"])
+@pytest.mark.parametrize("state", ["claimed", "finished_unproven"])
 def test_the_watchdog_releases_every_response_attempt_admission_counts(
-    responses, backdate_attempt, monkeypatch, state
+    responses, backdate_attempt, state
 ):
     engine, claimed = _lapsed_response_attempt(responses, backdate_attempt)
     with Session(engine) as db:
-        if state != "claimed":
-            assert record_child_identity(db, claimed, child_pid=_dead_pid(), child_start_ticks=1)
         if state == "finished_unproven":
             finalize_attempt(
                 db, job_id=claimed.job_id, attempt_id=claimed.attempt_id, token=claimed.token,
@@ -134,42 +124,8 @@ def test_the_watchdog_releases_every_response_attempt_admission_counts(
             )
             db.commit()
         assert occupied_slot_count(db, claimed.workspace_id) == 1
-    monkeypatch.setattr(response_watchdog, "supervisor_alive", lambda *_: False)
-    _children_gone(monkeypatch)
-
-    response_watchdog.ResponseWatchdog(engine, host=HOST).run_once()
+    response_watchdog.ResponseWatchdog(engine).run_once()
 
     with Session(engine) as db:
         assert occupied_slot_count(db, claimed.workspace_id) == 0
         assert db.get_one(ResponseJobAttempt, claimed.attempt_id).released_at is not None
-
-
-def test_expiry_of_a_claimed_preview_before_its_child_is_recorded_refuses_that_child_go(
-    previewable,
-):
-    _admit_long_ago(previewable, 1)
-    with Session(previewable.engine) as db:
-        _preview_state(db, "claimed")
-        db.commit()
-        row = db.scalars(select(ScientificPreviewAttempt)).one()
-        claim = _claim_of(row)
-        assert expire_preparations(db) == 1
-        db.commit()
-
-        assert record_preview_child(db, claim, child_pid=4242, child_start_ticks=7) is False
-        assert db.get(ScientificPreviewAttempt, claim.preview_id) is None
-
-
-def test_a_foreign_watchdog_leaves_a_held_preview_held(previewable):
-    _admit_long_ago(previewable, PREPARATION_CONCURRENT_LIMITS["principal"])
-    with Session(previewable.engine) as db:
-        _preview_state(db, "backend")
-        db.commit()
-
-    response_watchdog.ResponseWatchdog(
-        previewable.engine,
-        host=HostIdentity(BOOT, INODE + 1, HOST.service_instance_id),
-        now=clock_after(ADMITTED_AGO.total_seconds()),
-    ).run_once()
-
-    assert _principal_is_full(previewable) is True

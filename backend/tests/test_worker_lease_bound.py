@@ -1,10 +1,10 @@
-"""The response runtime refuses a lease that a publication and one heartbeat could outlast."""
+"""The worker refuses a lease that a publication and one heartbeat could outlast."""
 
 from unittest.mock import MagicMock
 
 import pytest
 
-from app.workers import response_runtime
+from app.workers import __main__ as workers
 from app.workers.response_child import PUBLICATION_BUDGET_MS
 
 HEARTBEAT_SECONDS = 15
@@ -17,16 +17,17 @@ class _Started(Exception):
 
 @pytest.fixture
 def start(monkeypatch):
-    watchdog = MagicMock(side_effect=_Started)
-    monkeypatch.setattr(response_runtime, "build_watchdog", watchdog)
-    monkeypatch.delenv(response_runtime.SERVICE_INSTANCE_VARIABLE, raising=False)
+    engine = MagicMock(side_effect=_Started)
+    monkeypatch.setattr(workers.threading, "excepthook", workers.threading.excepthook)
+    monkeypatch.setattr(workers.signal, "signal", MagicMock())
+    monkeypatch.setattr(workers, "create_worker_engine", engine)
 
     def start(lease_seconds: int) -> None:
         monkeypatch.setenv("RESPONSE_ATTEMPT_LEASE_SECONDS", str(lease_seconds))
         monkeypatch.setenv("RESPONSE_HEARTBEAT_SECONDS", str(HEARTBEAT_SECONDS))
-        response_runtime.main()
+        workers.main()
 
-    start.watchdog = watchdog
+    start.engine = engine
     return start
 
 
@@ -37,7 +38,7 @@ def test_a_lease_no_longer_than_a_publication_and_a_heartbeat_refuses_to_start(s
     assert f"RESPONSE_ATTEMPT_LEASE_SECONDS {lease_seconds}" in str(refused.value)
     assert f"{PUBLICATION_BUDGET_MS // 1000} s" in str(refused.value)
     assert f"RESPONSE_HEARTBEAT_SECONDS {HEARTBEAT_SECONDS}" in str(refused.value)
-    assert not start.watchdog.called
+    assert not start.engine.called
 
 
 def test_a_lease_longer_than_a_publication_and_a_heartbeat_starts(start):
