@@ -84,19 +84,21 @@ Clearing the backend registration is not exit evidence.
 
 A job thread in the worker (`workers/job_threads.py`) claims under the workspace control
 row, recording the worker's own identity, and calls the job body in the worker process. A
-watch thread heartbeats on its own connection and sets the body's stop event when the
-lease, a cancellation or a stopping worker refuses work; the body's guard refuses at its
-next checkpoint and the body returns its outcome. A body still running at its wall
-deadline plus 5 s ends the worker process with exit code 70; that timer is separate from
-the heartbeat, so a heartbeat blocked on its connection does not delay it. When the body
-returns, the thread cancels then terminates the registered backend by PID, start time and
-application name and finalises the attempt with its exit confirmed. The worker's reaper thread
-finalises an attempt from any host or namespace once its lease or deadline has lapsed,
-except those its own job threads are running. Until then a cancelled or finished attempt
-is left to the worker that claimed it, and a child PID recorded by another runtime is
-never probed. A lapsed lease means the owner stopped renewing, and the publication fence
-refuses any owner whose lease or deadline has lapsed, so a body that outlives its lapsed
-lease in another worker publishes nothing.
+watch thread (`workers/job_watch.py`) heartbeats on its own connection. When the lease, a
+cancellation or a stopping worker refuses work, it sets the body's stop event and cancels
+the registered backend's running statement, then terminates that backend if the body is
+still running 5 s later; the body's guard refuses at its next checkpoint and the body
+returns its outcome. A body still running at its wall deadline plus 5 s ends the worker
+process with exit code 70; that timer is separate from the heartbeat, so a heartbeat
+blocked on its connection does not delay it. When the body returns, the thread terminates
+the registered backend by PID, start time and application name, proves it absent and
+finalises the attempt with its exit confirmed. The worker's reaper thread finalises an
+attempt from any host or namespace once its lease or deadline has lapsed, except those its
+own job threads are running. Until then a cancelled or finished attempt is left to the
+worker that claimed it, and a child PID recorded by another runtime is never probed. A
+lapsed lease means the owner stopped renewing, and the publication fence refuses any owner
+whose lease or deadline has lapsed, so a body that outlives its lapsed lease in another
+worker publishes nothing.
 
 Publication runs in the job body: retained file exclusion → live authority, capacity, budget
 and reservation (retained-execution service) → Experiment (share) → sources, uploads and

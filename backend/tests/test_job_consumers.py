@@ -11,7 +11,7 @@ import pytest
 
 from app.workers import artifact_control, job_consumers
 from app.workers.job_consumers import ARTIFACT_CONSUMER, RESPONSE_CONSUMER
-from app.workers.job_threads import run_watched
+from app.workers.job_watch import run_watched
 
 
 @pytest.fixture
@@ -72,6 +72,7 @@ def test_a_published_response_attempt_is_renewed_no_further(sessions, monkeypatc
         heartbeat_seconds=0,
         stopping=Event(),
         stopped_code="worker_stopped",
+        stop_backend=lambda **_: None,
         exit_process=lambda code: None,
     )
 

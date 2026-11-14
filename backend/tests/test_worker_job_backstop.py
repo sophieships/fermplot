@@ -1,13 +1,14 @@
 """A job body that outlives its wall deadline by the grace period ends the worker."""
 
 from threading import Event
-from time import monotonic
+from time import monotonic, sleep
 
 import pytest
 from sqlalchemy.exc import OperationalError
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
-from app.workers.job_threads import run_watched
+from app.workers import job_watch
+from app.workers.job_watch import run_watched
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
 
@@ -38,6 +39,7 @@ def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_7
         heartbeat_seconds=60,
         stopping=Event(),
         stopped_code="worker_stopped",
+        stop_backend=lambda **_: None,
         exit_process=exit_process,
     )
 
@@ -46,7 +48,9 @@ def test_a_body_that_ignores_stop_past_its_deadline_ends_the_process_with_code_7
     assert (result, refusal) == ("returned", None)
 
 
-def test_a_refused_heartbeat_sets_stop_and_is_reported():
+def test_a_refused_heartbeat_sets_stop_cancels_the_backend_and_is_reported():
+    stops: list[bool] = []
+
     def body(stop: Event) -> bool:
         return stop.wait(10)
 
@@ -57,10 +61,38 @@ def test_a_refused_heartbeat_sets_stop_and_is_reported():
         heartbeat_seconds=60,
         stopping=Event(),
         stopped_code="worker_stopped",
+        stop_backend=lambda *, terminate: stops.append(terminate),
         exit_process=lambda code: None,
     )
 
     assert (result, refusal) == (True, "cancelled")
+    assert stops == [False]
+
+
+def test_a_body_still_running_a_grace_after_its_refusal_has_its_backend_terminated(
+    monkeypatch,
+):
+    monkeypatch.setattr(job_watch, "TERMINATE_GRACE_SECONDS", 0.3)
+    stops: list[bool] = []
+
+    def body(stop: Event) -> bool:
+        stopped = stop.wait(10)
+        sleep(1)
+        return stopped
+
+    result, refusal = run_watched(
+        body,
+        deadline=monotonic() + 60,
+        heartbeat=lambda: "cancelled",
+        heartbeat_seconds=60,
+        stopping=Event(),
+        stopped_code="worker_stopped",
+        stop_backend=lambda *, terminate: stops.append(terminate),
+        exit_process=lambda code: None,
+    )
+
+    assert (result, refusal) == (True, "cancelled")
+    assert stops == [False, True]
 
 
 def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():
@@ -77,6 +109,7 @@ def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():
         heartbeat_seconds=0.2,
         stopping=Event(),
         stopped_code="worker_stopped",
+        stop_backend=lambda **_: None,
         exit_process=lambda code: None,
     )
 
