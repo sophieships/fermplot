@@ -27,7 +27,7 @@ import {
 import { Input } from '@/components/ui/input';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { logError } from '@/lib/error-utils';
-import { readStoredJson, writeStoredJson } from '@/lib/storage';
+import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { cn } from '@/lib/utils';
 import type { RunFacets } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -36,7 +36,6 @@ import { countLabel } from '@/lib/count-label';
 const RUN_RESULT_LIMIT = 8;
 const FILTER_RESULT_LIMIT = 5;
 const SEARCH_DEBOUNCE_MS = 250;
-const RECENT_STORAGE_KEY = 'fermplot.palette.recent';
 const RECENT_LIMIT = 5;
 
 // Not derived from app-sidebar's nav data, which hides feature-flagged surfaces. A new
@@ -90,8 +89,8 @@ interface PaletteSection {
 }
 
 /** Stored jump history, newest first; malformed storage yields none rather than throwing. */
-function readRecentSelections(): RecentSelection[] {
-  const stored = readStoredJson(RECENT_STORAGE_KEY);
+function readRecentSelections(scopeKey: string): RecentSelection[] {
+  const stored = readStoredJson(signedInStorageKey(scopeKey, 'palette.recent'));
   if (stored === null) return [];
   const parsed = RecentSelectionsSchema.safeParse(stored);
   if (!parsed.success) {
@@ -101,9 +100,12 @@ function readRecentSelections(): RecentSelection[] {
   return parsed.data.slice(0, RECENT_LIMIT);
 }
 
-function rememberSelection(selection: RecentSelection): void {
-  const previous = readRecentSelections().filter((entry) => entry.href !== selection.href);
-  writeStoredJson(RECENT_STORAGE_KEY, [selection, ...previous].slice(0, RECENT_LIMIT));
+function rememberSelection(scopeKey: string, selection: RecentSelection): void {
+  const previous = readRecentSelections(scopeKey).filter((entry) => entry.href !== selection.href);
+  writeStoredJson(
+    signedInStorageKey(scopeKey, 'palette.recent'),
+    [selection, ...previous].slice(0, RECENT_LIMIT)
+  );
 }
 
 function optionDomId(index: number): string {
@@ -135,7 +137,7 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
   const [query, setQuery] = React.useState('');
   const [activeIndex, setActiveIndex] = React.useState(0);
   const [debouncedQuery] = useDebounce(query.trim(), SEARCH_DEBOUNCE_MS);
-  const [recent] = React.useState(readRecentSelections);
+  const [recent] = React.useState(() => readRecentSelections(scopeKey));
 
   // Overrides the app-wide staleTime: a cached hit for a renamed or deleted run 404s on selection.
   const runsQuery = useQuery({
@@ -224,11 +226,11 @@ function CommandPalette({ onClose }: { onClose: () => void }): React.ReactElemen
 
   const select = React.useCallback(
     (item: PaletteItem) => {
-      rememberSelection({ label: item.label, href: item.href });
+      rememberSelection(scopeKey, { label: item.label, href: item.href });
       onClose();
       router.push(item.href);
     },
-    [onClose, router]
+    [onClose, router, scopeKey]
   );
 
   // ⌘K is re-bound here: the global handler skips keydown from inputs (`isInputElement`).

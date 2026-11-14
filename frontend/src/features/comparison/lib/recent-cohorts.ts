@@ -1,9 +1,7 @@
 import { z } from 'zod';
 import { CountSchema } from '@/lib/validation/common.schema';
-import { readStoredJson, writeStoredJson } from '@/lib/storage';
+import { readStoredJson, signedInStorageKey, writeStoredJson } from '@/lib/storage';
 import { countLabel } from '@/lib/count-label';
-
-const STORAGE_KEY = 'fermplot.compare.recent-cohorts';
 
 export const MAX_RECENT_COHORTS = 5;
 
@@ -26,18 +24,22 @@ function cohortKey(cohort: Pick<RecentCohort, 'runIds'>): string {
   return [...cohort.runIds].sort().join(',');
 }
 
-export function readRecentCohorts(): RecentCohort[] {
-  const parsed = RecentCohortListSchema.safeParse(readStoredJson(STORAGE_KEY));
+function storageKey(scopeKey: string): string {
+  return signedInStorageKey(scopeKey, 'compare.recent-cohorts');
+}
+
+export function readRecentCohorts(scopeKey: string): RecentCohort[] {
+  const parsed = RecentCohortListSchema.safeParse(readStoredJson(storageKey(scopeKey)));
   return parsed.success ? parsed.data : [];
 }
 
-export function rememberCohort(cohort: RecentCohort): RecentCohort[] {
+export function rememberCohort(scopeKey: string, cohort: RecentCohort): RecentCohort[] {
   const key = cohortKey(cohort);
-  const next = [cohort, ...readRecentCohorts().filter((entry) => cohortKey(entry) !== key)].slice(
-    0,
-    MAX_RECENT_COHORTS
-  );
-  writeStoredJson(STORAGE_KEY, next);
+  const next = [
+    cohort,
+    ...readRecentCohorts(scopeKey).filter((entry) => cohortKey(entry) !== key),
+  ].slice(0, MAX_RECENT_COHORTS);
+  writeStoredJson(storageKey(scopeKey), next);
   return next;
 }
 
