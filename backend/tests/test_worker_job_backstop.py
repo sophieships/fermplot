@@ -1,7 +1,7 @@
 """A job body that outlives its wall deadline by the grace period ends the worker."""
 
 from threading import Event
-from time import monotonic, sleep
+from time import monotonic
 
 import pytest
 from sqlalchemy.exc import OperationalError
@@ -69,30 +69,37 @@ def test_a_refused_heartbeat_sets_stop_cancels_the_backend_and_is_reported():
     assert stops == [False]
 
 
-def test_a_body_still_running_a_grace_after_its_refusal_has_its_backend_terminated(
-    monkeypatch,
+@pytest.mark.parametrize("confirmations", [[True], [False, True]])
+def test_a_refused_body_has_its_backend_terminated_each_grace_until_confirmed(
+    monkeypatch, confirmations: list[bool]
 ):
     monkeypatch.setattr(job_watch, "TERMINATE_GRACE_SECONDS", 0.3)
     stops: list[bool] = []
+    answers = iter(confirmations)
+    confirmed = Event()
 
-    def body(stop: Event) -> bool:
-        stopped = stop.wait(10)
-        sleep(1)
-        return stopped
+    def stop_backend(*, terminate: bool) -> bool:
+        stops.append(terminate)
+        if not terminate:
+            return False
+        answer = next(answers)
+        if answer:
+            confirmed.set()
+        return answer
 
     result, refusal = run_watched(
-        body,
+        lambda stop: stop.wait(10) and confirmed.wait(10),
         deadline=monotonic() + 60,
         heartbeat=lambda: "cancelled",
         heartbeat_seconds=60,
         stopping=Event(),
         stopped_code="worker_stopped",
-        stop_backend=lambda *, terminate: stops.append(terminate),
+        stop_backend=stop_backend,
         exit_process=lambda code: None,
     )
 
     assert (result, refusal) == (True, "cancelled")
-    assert stops == [False, True]
+    assert stops == [False, *[True] * len(confirmations)]
 
 
 def test_a_heartbeat_the_database_cannot_answer_is_a_missed_beat():

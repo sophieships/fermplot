@@ -1,10 +1,10 @@
 """Run one job body on the calling thread with a watch thread and a deadline timer beside it.
 
 The watch renews the job's lease. When the database refuses the job or the worker is
-stopping, it sets the body's ``stop``, cancels the registered backend's statement and
-terminates that backend if the body is still running after the grace period. A timer of
-its own ends the process with exit code 70 when the body outlives its wall deadline by
-the grace period.
+stopping, it sets the body's ``stop``, cancels the registered backend's statement and,
+while the body runs on, terminates that backend once each grace period until its absence
+is confirmed. A timer of its own ends the process with exit code 70 when the body
+outlives its wall deadline by the grace period.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ logger = logging.getLogger(__name__)
 WATCH_POLL_SECONDS = 0.2
 
 type ExitProcess = Callable[[int], object]
-type StopBackend = Callable[..., object]
+type StopBackend = Callable[..., bool]
 
 
 class _Watch:
@@ -57,8 +57,10 @@ class _Watch:
         while not self.done.wait(WATCH_POLL_SECONDS):
             if self.refusal is not None:
                 if self._terminate_at is not None and monotonic() >= self._terminate_at:
-                    self._terminate_at = None
-                    self._stop_backend(terminate=True)
+                    confirmed = self._stop_backend(terminate=True)
+                    self._terminate_at = (
+                        None if confirmed else monotonic() + TERMINATE_GRACE_SECONDS
+                    )
                 continue
             if self._stopped_code is not None and self._stopping.is_set():
                 self._refuse(self._stopped_code)
@@ -108,9 +110,10 @@ def run_watched(
 
     Returns the body's result and the refusal the watch recorded, if any. The watch sets
     ``stop`` on a refusal, or with ``stopped_code`` once ``stopping`` is set, and calls
-    ``stop_backend(terminate=False)`` at once and ``stop_backend(terminate=True)`` if the
-    body has not returned within the grace period. A timer calls ``exit_process(70)`` once
-    ``deadline`` plus the grace period has passed.
+    ``stop_backend(terminate=False)`` at once, then ``stop_backend(terminate=True)`` once
+    each grace period the body has not returned in, until that call confirms the backend
+    absent. A timer calls ``exit_process(70)`` once ``deadline`` plus the grace period
+    has passed.
     """
     watch = _Watch(
         heartbeat=heartbeat,
