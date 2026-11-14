@@ -25,10 +25,16 @@ import {
   setDevPersonaCookie,
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
-import { readStored, removeSignedInStorage, removeStored, writeStored } from '@/lib/storage';
+import { removeSignedInStorage } from '@/lib/storage';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';
+import {
+  forgetLastPrincipal,
+  forgetRememberedWorkspace,
+  readRememberedSession,
+  rememberValidatedWorkspace,
+} from './remembered-workspace';
 
 interface CurrentUser {
   principal: Principal | null;
@@ -82,46 +88,11 @@ function RouteObserver({
   return null;
 }
 
-function workspaceStorageKey(principalId: string): string {
-  return `fermplot.workspace.${principalId}`;
-}
-
-const LAST_PRINCIPAL_STORAGE_KEY = 'fermplot.workspace.last-principal';
-
-interface RememberedSession {
-  principalId: string;
-  workspaceId: string;
-}
-
-function readRememberedSession(): RememberedSession | null {
-  const principalId = readStored(LAST_PRINCIPAL_STORAGE_KEY);
-  if (!principalId) return null;
-  const workspaceId = readStored(workspaceStorageKey(principalId));
-  return workspaceId ? { principalId, workspaceId } : null;
-}
-
 function throwIfTransitionAborted(signal: AbortSignal): void {
   if (!signal.aborted) return;
   throw signal.reason instanceof Error
     ? signal.reason
     : new DOMException('Workspace transition cancelled', 'AbortError');
-}
-
-function rememberValidatedWorkspace(principal: Principal): void {
-  if (!principal.active_workspace) return;
-  writeStored(workspaceStorageKey(principal.id), principal.active_workspace.id);
-  writeStored(LAST_PRINCIPAL_STORAGE_KEY, principal.id);
-}
-
-function forgetLastPrincipal(): void {
-  removeStored(LAST_PRINCIPAL_STORAGE_KEY);
-}
-
-function forgetRememberedWorkspace(principalId: string): void {
-  removeStored(workspaceStorageKey(principalId));
-  if (readStored(LAST_PRINCIPAL_STORAGE_KEY) === principalId) {
-    removeStored(LAST_PRINCIPAL_STORAGE_KEY);
-  }
 }
 
 function isValidatedWorkspace(
@@ -136,6 +107,9 @@ function isValidatedWorkspace(
   );
 }
 
+// Holds the transition lock between `retry` and the identity load it schedules.
+const retryTransition = {};
+
 export function AuthProvider({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -148,7 +122,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [observedHref, setObservedHref] = useState<string | null>(null);
   const [pendingScopeTransition, setPendingScopeTransition] =
     useState<PendingScopeTransition | null>(null);
-  const transitionInProgressRef = useRef(false);
+  // The operation holding the scope-transition lock: a scope transition's controller, a
+  // retry waiting for its identity load, or that load's controller. Only the holder
+  // releases it, so a superseded load cannot leave it held and an old completion cannot
+  // release a newer transition.
+  const transitionOwnerRef = useRef<object | null>(null);
   const scopeTransitionControllerRef = useRef<AbortController | null>(null);
   const currentRouteRef = useRef<ObservedRoute>({ pathname, href: pathname });
   const pendingScopeTransitionRef = useRef<PendingScopeTransition | null>(null);
@@ -159,6 +137,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Lets signIn cancel the mount-time load: on /login it 401s, and its rejection must
   // not land after sign-in and wipe the principal back out.
   const identityLoadControllerRef = useRef<AbortController | null>(null);
+
+  const releaseTransition = useCallback((owner: object) => {
+    if (transitionOwnerRef.current === owner) transitionOwnerRef.current = null;
+  }, []);
 
   const applyPrincipal = useCallback((resolvedPrincipal: Principal) => {
     const ownWorkspaces = resolvedPrincipal.workspaces.filter(
@@ -299,6 +281,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     const controller = new AbortController();
     identityLoadControllerRef.current = controller;
+    if (transitionOwnerRef.current === retryTransition) {
+      transitionOwnerRef.current = controller;
+    }
     apiClient.setActiveWorkspace(null);
     setIsLoading(true);
     setError(null);
@@ -331,30 +316,36 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       })
       .finally(() => {
         if (!controller.signal.aborted) {
-          transitionInProgressRef.current = false;
+          releaseTransition(controller);
           setIsLoading(false);
         }
       });
 
     return () => {
       controller.abort();
+      // A re-run (Strict Mode remount) hands the retry's lock to the next load.
+      if (transitionOwnerRef.current === controller) {
+        transitionOwnerRef.current = retryTransition;
+      }
       if (identityLoadControllerRef.current === controller) {
         identityLoadControllerRef.current = null;
       }
     };
-  }, [applyPrincipal, reloadToken, resolvePrincipal]);
+  }, [applyPrincipal, releaseTransition, reloadToken, resolvePrincipal]);
 
   const signIn = useCallback(
     (nextPrincipal: Principal) => {
-      identityLoadControllerRef.current?.abort(
-        new DOMException('Superseded by sign-in', 'AbortError')
-      );
+      const identityLoad = identityLoadControllerRef.current;
+      if (identityLoad) {
+        identityLoad.abort(new DOMException('Superseded by sign-in', 'AbortError'));
+        releaseTransition(identityLoad);
+      }
       identityLoadControllerRef.current = null;
       setError(null);
       applyPrincipal(nextPrincipal);
       setIsLoading(false);
     },
-    [applyPrincipal]
+    [applyPrincipal, releaseTransition]
   );
 
   const signOut = useCallback(async () => {
@@ -381,9 +372,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [principal, queryClient, router]);
 
   const recoverLostWorkspace = useCallback(async () => {
-    if (!principal || transitionInProgressRef.current) return;
-    transitionInProgressRef.current = true;
+    if (!principal || transitionOwnerRef.current) return;
     const controller = new AbortController();
+    transitionOwnerRef.current = controller;
     scopeTransitionControllerRef.current = controller;
     forgetRememberedWorkspace(principal.id);
     apiClient.setActiveWorkspace(null);
@@ -412,17 +403,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } finally {
       if (scopeTransitionControllerRef.current === controller) {
         scopeTransitionControllerRef.current = null;
-        transitionInProgressRef.current = false;
+        releaseTransition(controller);
         setIsSwitching(false);
       }
     }
-  }, [activatePrincipal, applyPrincipal, clearWorkspaceState, principal, router, signOut]);
+  }, [
+    activatePrincipal,
+    applyPrincipal,
+    clearWorkspaceState,
+    principal,
+    releaseTransition,
+    router,
+    signOut,
+  ]);
 
   const selectWorkspace = useCallback(
     async (workspaceId: string) => {
-      if (!principal || transitionInProgressRef.current) return;
-      transitionInProgressRef.current = true;
+      if (!principal || transitionOwnerRef.current) return;
       const controller = new AbortController();
+      transitionOwnerRef.current = controller;
       scopeTransitionControllerRef.current = controller;
       setIsSwitching(true);
       setError(null);
@@ -449,12 +448,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } finally {
         if (scopeTransitionControllerRef.current === controller) {
           scopeTransitionControllerRef.current = null;
-          transitionInProgressRef.current = false;
+          releaseTransition(controller);
           setIsSwitching(false);
         }
       }
     },
-    [activatePrincipal, clearWorkspaceState, principal]
+    [activatePrincipal, clearWorkspaceState, principal, releaseTransition]
   );
 
   const selectDevPersona = useCallback(
@@ -464,14 +463,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (
         !principal ||
-        transitionInProgressRef.current ||
+        transitionOwnerRef.current ||
         devPersonaKeyForPrincipal(principal.id) === personaKey
       ) {
         return;
       }
 
-      transitionInProgressRef.current = true;
       const controller = new AbortController();
+      transitionOwnerRef.current = controller;
       scopeTransitionControllerRef.current = controller;
       const previousPersonaKey = devPersonaKeyForPrincipal(principal.id);
       setIsSwitching(true);
@@ -501,17 +500,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } finally {
         if (scopeTransitionControllerRef.current === controller) {
           scopeTransitionControllerRef.current = null;
-          transitionInProgressRef.current = false;
+          releaseTransition(controller);
           setIsSwitching(false);
         }
       }
     },
-    [activatePrincipal, clearWorkspaceState, principal, resolvePrincipal]
+    [activatePrincipal, clearWorkspaceState, principal, releaseTransition, resolvePrincipal]
   );
 
   const retry = useCallback(() => {
-    if (transitionInProgressRef.current) return;
-    transitionInProgressRef.current = true;
+    if (transitionOwnerRef.current) return;
+    transitionOwnerRef.current = retryTransition;
     setReloadToken((current) => current + 1);
   }, []);
 

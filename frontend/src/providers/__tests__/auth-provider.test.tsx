@@ -88,8 +88,16 @@ function rememberWorkspace(forPrincipalId: string, workspaceId: string): void {
 }
 
 function AuthProbe(): React.ReactElement {
-  const { error, isLoading, isSwitching, principal, retry, selectDevPersona, selectWorkspace } =
-    useCurrentUser();
+  const {
+    error,
+    isLoading,
+    isSwitching,
+    principal,
+    retry,
+    selectDevPersona,
+    selectWorkspace,
+    signIn,
+  } = useCurrentUser();
   return (
     <div>
       <span>{isLoading ? 'loading' : (principal?.active_workspace?.name ?? 'choose')}</span>
@@ -113,6 +121,9 @@ function AuthProbe(): React.ReactElement {
       </button>
       <button type="button" onClick={retry}>
         Retry identity
+      </button>
+      <button type="button" onClick={() => signIn(adminPrincipal(sandboxId))}>
+        Sign in
       </button>
       <button
         type="button"
@@ -263,6 +274,27 @@ describe('AuthProvider workspace resolution', () => {
     expect(apiClient.getActiveWorkspace()).toBe(companyId);
     expect(queryClient.getQueryData(['runs', sandboxId])).toBeUndefined();
     expect(navigation.replace).toHaveBeenCalledWith('/analytics/compare');
+  });
+
+  it('switches workspaces after signing in during a retried identity load', async () => {
+    vi.mocked(authAPI.me)
+      .mockRejectedValueOnce(new Error('Identity unavailable'))
+      .mockReturnValueOnce(new Promise<Principal>(() => undefined))
+      .mockResolvedValueOnce(adminPrincipal(companyId));
+    const user = userEvent.setup();
+    renderProvider();
+    await screen.findByText('Identity unavailable');
+
+    await user.click(screen.getByRole('button', { name: 'Retry identity' }));
+    await waitFor(() => expect(authAPI.me).toHaveBeenCalledTimes(2));
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    await screen.findByText('Development Sandbox');
+
+    await user.click(screen.getByRole('button', { name: 'Select company' }));
+
+    await screen.findByText('Fictional Company History');
+    expect(authAPI.me).toHaveBeenLastCalledWith(companyId, expect.anything());
+    expect(apiClient.getActiveWorkspace()).toBe(companyId);
   });
 
   it('re-resolves and isolates state after selecting a development persona', async () => {
