@@ -37,3 +37,25 @@ export function readStoredJson(key: string): unknown {
 export function writeStoredJson(key: string, value: unknown): void {
   writeStored(key, JSON.stringify(value));
 }
+
+const SIGNED_IN_PREFIX = 'fermplot.signed-in.';
+
+/**
+ * Key for history that names runs or studies: one list per principal and workspace
+ * (`scopeKey` from `useCurrentUser`), so another sign-in on the browser never reads it.
+ */
+export function signedInStorageKey(scopeKey: string, name: string): string {
+  return `${SIGNED_IN_PREFIX}${scopeKey}.${name}`;
+}
+
+/** Remove every `signedInStorageKey` entry on this browser; called on sign-out. */
+export function removeSignedInStorage(): void {
+  tolerating<void>('removeSignedInStorage', undefined, () => {
+    const keys: string[] = [];
+    for (let index = 0; index < window.localStorage.length; index += 1) {
+      const key = window.localStorage.key(index);
+      if (key?.startsWith(SIGNED_IN_PREFIX)) keys.push(key);
+    }
+    for (const key of keys) window.localStorage.removeItem(key);
+  });
+}

@@ -32,9 +32,13 @@ vi.mock('@/components/keyboard-shortcuts-provider', () => ({
   }),
 }));
 
-vi.mock('@/lib/api/endpoints/runs', () => ({
-  runsAPI: { list: vi.fn(), facets: vi.fn() },
-}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
+vi.mock(
+  '@/lib/api/endpoints/runs',
+  () =>
+    ({
+      runsAPI: { list: vi.fn(), facets: vi.fn() },
+    }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
+);
 
 const { runsAPI } = await import('@/lib/api/endpoints/runs');
 const listRuns = vi.mocked(runsAPI.list);
@@ -321,8 +325,11 @@ describe('SearchModal command palette', () => {
     fireEvent.click(recent);
 
     expect(navigation.push).toHaveBeenCalledWith('/runs/run-1');
+    expect(window.localStorage.getItem).toHaveBeenCalledWith(
+      'fermplot.signed-in.principal:workspace.palette.recent'
+    );
     expect(window.localStorage.setItem).toHaveBeenCalledWith(
-      'fermplot.palette.recent',
+      'fermplot.signed-in.principal:workspace.palette.recent',
       JSON.stringify([{ label: 'Fermentation 12', href: '/runs/run-1' }])
     );
 

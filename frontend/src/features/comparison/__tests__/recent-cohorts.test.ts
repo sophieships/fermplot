@@ -54,7 +54,7 @@ describe('recent cohorts', () => {
 });
 
 describe('recent cohorts in storage', () => {
-  const STORAGE_KEY = 'fermplot.compare.recent-cohorts';
+  const STORAGE_KEY = 'fermplot.signed-in.alice:ws-1.compare.recent-cohorts';
   const entry = (runIds: string[], openedAt = 1) => ({
     runIds,
     metrics: null,
@@ -77,33 +77,42 @@ describe('recent cohorts in storage', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('puts the newest first and caps the list at five', () => {
-    for (let index = 0; index < 7; index += 1) rememberCohort(entry([`run-${index}`, 'run-x']));
+    for (let index = 0; index < 7; index += 1)
+      rememberCohort('alice:ws-1', entry([`run-${index}`, 'run-x']));
 
-    const stored = readRecentCohorts();
+    const stored = readRecentCohorts('alice:ws-1');
     expect(stored).toHaveLength(MAX_RECENT_COHORTS);
     expect(stored[0].runIds).toEqual(['run-6', 'run-x']);
     expect(stored.at(-1)?.runIds).toEqual(['run-2', 'run-x']);
   });
 
   it('treats the same run set as one row, however it is ordered', () => {
-    rememberCohort(entry(['a', 'b']));
-    rememberCohort(entry(['b', 'a']));
+    rememberCohort('alice:ws-1', entry(['a', 'b']));
+    rememberCohort('alice:ws-1', entry(['b', 'a']));
 
-    expect(readRecentCohorts()).toHaveLength(1);
+    expect(readRecentCohorts('alice:ws-1')).toHaveLength(1);
   });
 
   it('drops a stored value it cannot read rather than throwing', () => {
     window.localStorage.setItem(STORAGE_KEY, 'not json at all');
-    expect(readRecentCohorts()).toEqual([]);
+    expect(readRecentCohorts('alice:ws-1')).toEqual([]);
 
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{ runIds: [], label: 42 }]));
-    expect(readRecentCohorts()).toEqual([]);
+    expect(readRecentCohorts('alice:ws-1')).toEqual([]);
 
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ nope: true }));
-    expect(readRecentCohorts()).toEqual([]);
+    expect(readRecentCohorts('alice:ws-1')).toEqual([]);
+  });
+
+  it("shows one principal's cohorts to no other principal or workspace", () => {
+    rememberCohort('alice:ws-1', entry(['a', 'b']));
+
+    expect(readRecentCohorts('bob:ws-1')).toEqual([]);
+    expect(readRecentCohorts('alice:ws-2')).toEqual([]);
+    expect(readRecentCohorts('alice:ws-1')).toHaveLength(1);
   });
 
   it('answers with the list as it now stands, so a caller need not read it back', () => {
-    expect(rememberCohort(entry(['a', 'b']))[0].runIds).toEqual(['a', 'b']);
+    expect(rememberCohort('alice:ws-1', entry(['a', 'b']))[0].runIds).toEqual(['a', 'b']);
   });
 });

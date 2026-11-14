@@ -25,7 +25,7 @@ import {
   setDevPersonaCookie,
 } from '@/lib/dev-auth';
 import { logError } from '@/lib/error-utils';
-import { readStored, removeStored, writeStored } from '@/lib/storage';
+import { readStored, removeSignedInStorage, removeStored, writeStored } from '@/lib/storage';
 import type { Principal, WorkspaceAccess } from '@/lib/validation/auth.schema';
 import type { UserRole } from '@/lib/validation/user.schema';
 import { workspaceSafeHref } from '@/lib/workspace-safe-href';
@@ -372,6 +372,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     if (previousPrincipal) {
       forgetRememberedWorkspace(previousPrincipal.id);
     }
+    removeSignedInStorage();
     await queryClient.cancelQueries();
     queryClient.removeQueries();
     setPrincipal(null);

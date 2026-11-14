@@ -18,6 +18,7 @@ import { MetricChipBar } from '@/features/runs/components/metric-chip-bar';
 import { parseMetricPreset, presetForSelection } from '@/features/runs/lib/metric-presets';
 import { useSlotColor } from '@/lib/chart-theme';
 import { MAX_COMPARISON_RUNS } from '@/lib/validation/runs.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { SaveEvidenceDialog } from '@/features/artifacts/components/save-evidence-dialog';
 import { compareEvidenceDraft } from '@/features/artifacts/lib/save-evidence';
 import { AddRunsSheet } from './components/add-runs-sheet';
@@ -57,6 +58,7 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
+  const { scopeKey } = useCurrentUser();
   const {
     selectedRunIds,
     selectedMetrics,
@@ -133,7 +135,7 @@ export default function CompareView() {
   );
 
   // Read on the client only: browser storage is not available during the server render.
-  useEffect(() => setRecent(readRecentCohorts()), []);
+  useEffect(() => setRecent(readRecentCohorts(scopeKey)), [scopeKey]);
 
   const recentEntry = useMemo(() => {
     const runs = selectedRunIds.map((runId) => ({
@@ -154,7 +156,7 @@ export default function CompareView() {
   useEffect(() => {
     if (!comparison || selectedRunIds.length < 2) return;
     setRecent(
-      rememberCohort({
+      rememberCohort(scopeKey, {
         runIds: [...selectedRunIds],
         metrics: selectedMetrics ? [...selectedMetrics] : null,
         preset,
@@ -163,7 +165,7 @@ export default function CompareView() {
         ...recentEntryRef.current,
       })
     );
-  }, [comparison, selectedRunIds, selectedMetrics, preset, alignment]);
+  }, [comparison, selectedRunIds, selectedMetrics, preset, alignment, scopeKey]);
 
   const [shareError, setShareError] = useState<string | null>(null);
   const provenance = useMemo(

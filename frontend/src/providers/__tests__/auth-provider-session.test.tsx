@@ -183,6 +183,37 @@ describe('AuthProvider sessions', () => {
     expect(navigation.replace).toHaveBeenCalledWith('/login');
   });
 
+  it('removes the search and compare recents on sign-out, so the next user never sees them', async () => {
+    const recentKeys = [
+      'fermplot.signed-in.user-1:ws-1.palette.recent',
+      'fermplot.signed-in.user-1:ws-1.compare.recent-cohorts',
+    ];
+    Object.defineProperty(localStorage, 'length', { value: 2, configurable: true });
+    Object.defineProperty(localStorage, 'key', {
+      value: (index: number) => recentKeys[index] ?? null,
+      configurable: true,
+    });
+    try {
+      vi.mocked(authAPI.me).mockResolvedValue(principal());
+      vi.mocked(authAPI.logout).mockResolvedValue(null);
+      renderProvider();
+      expect(await screen.findByText('signed in as Ada')).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+
+      await waitFor(() => expect(screen.getByText('anonymous')).toBeInTheDocument());
+      expect(localStorage.removeItem).toHaveBeenCalledWith(
+        'fermplot.signed-in.user-1:ws-1.palette.recent'
+      );
+      expect(localStorage.removeItem).toHaveBeenCalledWith(
+        'fermplot.signed-in.user-1:ws-1.compare.recent-cohorts'
+      );
+    } finally {
+      Reflect.deleteProperty(localStorage, 'length');
+      Reflect.deleteProperty(localStorage, 'key');
+    }
+  });
+
   it('keeps the session and says so when logout fails', async () => {
     vi.mocked(authAPI.me).mockResolvedValue(principal());
     vi.mocked(authAPI.logout).mockRejectedValue(new APIError(503, 'Unavailable'));
