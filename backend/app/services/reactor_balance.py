@@ -229,22 +229,20 @@ class _Species:
         end_mass = self.online(self.delivered, Channel.DELIVERED, end)
         return end_mass - self.online(self.delivered, Channel.DELIVERED, start)
 
-    def withdrawn(self, times: Sequence[float]) -> list[float]:
-        """Cumulative amount withdrawn in samples from ``times[0]`` to each time.
+    def withdrawn(self, start: float, end: float) -> float:
+        """Amount withdrawn in samples between two times.
 
         Concentration is linear between observations and sampled volume linear between
         online readings, so the integral is exact on the merged knots of both clocks.
         """
         if self.sampled is None:
-            return [0.0] * len(times)
-        total, cumulative = 0.0, [0.0]
-        for start, end in pairwise(times):
-            knots = _knots(start, end, self.sampled.times_hours, self.concentration.times_hours)
-            sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
-            for (t_a, s_a), (t_b, s_b) in pairwise(zip(knots, sampled, strict=True)):
-                total += (self.concentration_at(t_a) + self.concentration_at(t_b)) / 2 * (s_b - s_a)
-            cumulative.append(total)
-        return cumulative
+            return 0.0
+        knots = _knots(start, end, self.sampled.times_hours, self.concentration.times_hours)
+        sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
+        return math.fsum(
+            (self.concentration_at(t_a) + self.concentration_at(t_b)) / 2 * (s_b - s_a)
+            for (t_a, s_a), (t_b, s_b) in pairwise(zip(knots, sampled, strict=True))
+        )
 
     def dilution(self, times: Sequence[float]) -> list[float]:
         """Cumulative integral of sampled over working volume from ``times[0]`` to each time.
@@ -268,7 +266,7 @@ class _Species:
     def balance(self, start: float, end: float) -> SpeciesBalance:
         start_amount, end_amount = self.amount(start), self.amount(end)
         delivered = self.delivered_between(start, end)
-        withdrawn = self.withdrawn((start, end))[-1]
+        withdrawn = self.withdrawn(start, end)
         return SpeciesBalance(
             species=self.species,
             start_hours=start,
