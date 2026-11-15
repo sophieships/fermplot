@@ -467,3 +467,50 @@ A method named on such an edit is ignored, not refused: neither the web client n
 local MCP adapter sends one. An edit that changes neither the metric nor the unit
 records the method its body names, and a reprocess re-resolves it unless it is
 confirmed or `manual`.
+
+## Quantity kind and species (2026-11-15)
+
+A metric states what **kind** of quantity it reports and, for an amount, the **species** it
+is a quantity of. Both are nullable columns of `measurement_types` (revision
+`metric_quantity_20261115_01`), edited like every other metric field: a platform command,
+a `metric_revisions` snapshot of the previous values and a version bump.
+
+`quantity_kind` is one of:
+
+- `concentration`: amount of a species per volume of broth;
+- `amount_in_vessel`: amount of a species in the vessel at that time;
+- `cumulative_amount_delivered`: amount of a species fed since the start of the record;
+- `volume`: working volume of broth;
+- `cumulative_volume_withdrawn`: broth removed by sampling since the start of the record.
+
+`species` is a lower-case code matching `^[a-z][a-z0-9_]*$`, at most 50 characters, such
+as `glucose`, `ethanol` or `biomass`. There is no species table: a species is a code, and
+`molar_mass` stays on the metric.
+
+The database enforces the pairing with CHECK constraints: the three amount kinds require a
+species, the two volume kinds have none, and a metric with no kind has none. The metrics
+API refuses a write that breaks the pairing with `422 metric_species_required` or
+`422 metric_species_not_allowed`, whose detail carries `field: "species"` and the
+`quantity_kind` the species was checked against; an edit is checked against the stored
+half of the pair, so changing a concentration to a volume names `species: null` in the
+same request. A kind outside the vocabulary or a malformed species is FastAPI's
+validation error on that field.
+
+A metric with no kind is unclassified. That is the default and not an error: a reader of
+the classification does not read it. `od_600` (a proxy, not an amount), `feed_delivered`
+(a solution, not a species), the weights, the gas channels and the calculated metrics are
+unclassified in the seed. `rate` is not a kind.
+
+Two metrics may share a species and a kind, such as glucose by HPLC and by enzymatic
+assay. Nothing in the catalogue ranks them; choosing between two that both have data in
+one run is the reader's refusal.
+
+The classification is not part of the per-metric unit-evidence fingerprint
+(`unit_evidence_fingerprints`): it does not change what a value converts to, so editing it
+stales no normalized row. It is part of `scientific_catalog_fingerprint` and of the
+`catalogue_digest` a pilot catalogue plan pins, as every metric column is, so editing it
+stales every plan registration and every pinned catalogue fingerprint.
+
+`product` is the product mass in the vessel, concentration times volume, and falls when
+broth is sampled. Its former name "Cumulative product mass" is one of its alternative
+names, so a header carrying it resolves to `product`.
