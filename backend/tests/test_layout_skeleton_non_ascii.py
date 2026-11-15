@@ -1,21 +1,18 @@
-"""The layout skeleton script (scripts/layout_skeleton.py) on text that is not ASCII.
+"""The layout skeleton script (scripts/layout_skeleton/) on text that is not ASCII.
 
 Every replacement the script writes is ASCII, so no character at or above U+0080 may
 reach the skeleton outside the text it lists, under any codec a reader might use.
 """
 
-import importlib.util
 import sys
 from pathlib import Path
 
 import pytest
 
-SCRIPT_PATH = Path(__file__).resolve().parents[2] / "scripts" / "layout_skeleton.py"
-SPEC = importlib.util.spec_from_file_location("layout_skeleton", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-layout_skeleton = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = layout_skeleton
-SPEC.loader.exec_module(layout_skeleton)
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts/layout_skeleton"))
+import skeleton_reading  # noqa: E402
+import skeleton_rewrite  # noqa: E402
+import skeleton_values  # noqa: E402
 
 SEEDS = (0, 1, 2, 3, 4)
 
@@ -31,7 +28,7 @@ SEEDS = (0, 1, 2, 3, 4)
 def test_legacy_text_that_reads_as_symbols_is_replaced(cell):
     data = b"Time,Vessel\n0," + cell + b"\n1," + cell + b"\n"
 
-    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
 
     assert all(byte < 0x80 for byte in skeleton.data)
     assert "unchanged cell" not in {role for role, _ in skeleton.report.kept}
@@ -59,13 +56,13 @@ def test_legacy_text_that_reads_as_symbols_is_replaced(cell):
     ],
 )
 def test_non_ascii_spaces_and_digits_are_replaced(data, mask_headers, seed):
-    skeleton = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+    skeleton = skeleton_rewrite.skeletonize(data, mask_headers=mask_headers, seed=seed)
 
     assert skeleton.data.isascii()
 
 
 def test_non_ascii_text_left_in_a_changed_field_is_refused(monkeypatch):
-    monkeypatch.setattr(layout_skeleton.TextColumn, "get", lambda self, token: token + "x")
+    monkeypatch.setattr(skeleton_values.TextColumn, "get", lambda self, token: token + "x")
 
-    with pytest.raises(layout_skeleton.SkeletonRefused):
-        layout_skeleton.skeletonize("Time,Vessel\n0,Ätlas\n1,Ätlas\n".encode(), seed=0)
+    with pytest.raises(skeleton_reading.SkeletonRefused):
+        skeleton_rewrite.skeletonize("Time,Vessel\n0,Ätlas\n1,Ätlas\n".encode(), seed=0)

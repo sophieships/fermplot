@@ -1,4 +1,4 @@
-"""The layout skeleton script (scripts/layout_skeleton.py) against the intake stress fixtures.
+"""The layout skeleton script (scripts/layout_skeleton/) against the intake stress fixtures.
 
 A value "appears" in the skeleton when, after both files are decoded with the input's
 encoding and split on its delimiter, it equals an output cell or the value part of an
@@ -7,10 +7,10 @@ a letter or digit; header cells, units cells and preamble keys are structure and
 """
 
 import csv
-import importlib.util
 import itertools
 import re
 import shutil
+import subprocess
 import sys
 from dataclasses import dataclass
 from datetime import datetime, timedelta
@@ -20,12 +20,11 @@ from pathlib import Path
 import pytest
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
-SCRIPT_PATH = REPO_ROOT / "scripts" / "layout_skeleton.py"
-SPEC = importlib.util.spec_from_file_location("layout_skeleton", SCRIPT_PATH)
-assert SPEC is not None and SPEC.loader is not None
-layout_skeleton = importlib.util.module_from_spec(SPEC)
-sys.modules[SPEC.name] = layout_skeleton
-SPEC.loader.exec_module(layout_skeleton)
+SCRIPT_DIR = REPO_ROOT / "scripts/layout_skeleton"
+sys.path.insert(0, str(SCRIPT_DIR))
+import skeleton_cli  # noqa: E402
+import skeleton_rewrite  # noqa: E402
+import skeleton_values  # noqa: E402
 
 FIXTURES = Path(__file__).parent / "fixtures" / "intake_stress"
 SEEDS = (0, 1, 2, 3, 4)
@@ -97,7 +96,7 @@ def _visible(rows: list[list[str]]) -> set[str]:
 
 def _skeleton(name: str, seed: int, mask_headers: bool = False) -> tuple[bytes, bytes]:
     data = (FIXTURES / f"{name}.csv").read_bytes()
-    result = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+    result = skeleton_rewrite.skeletonize(data, mask_headers=mask_headers, seed=seed)
     return data, result.data
 
 
@@ -214,7 +213,7 @@ def test_command_writes_next_to_the_input_and_prints_the_kept_text(tmp_path, cap
     shutil.copyfile(FIXTURES / "metadata_6_rectangular.csv", source)
     original = source.read_bytes()
 
-    assert layout_skeleton.main([str(source), "--seed", "5"]) == 0
+    assert skeleton_cli.main([str(source), "--seed", "5"]) == 0
 
     assert source.read_bytes() == original
     written = tmp_path / "export.skeleton.csv"
@@ -226,12 +225,29 @@ def test_command_writes_next_to_the_input_and_prints_the_kept_text(tmp_path, cap
     assert "B42" not in printed
 
 
+def test_the_directory_runs_as_one_command_without_the_checkout_on_the_path(tmp_path):
+    source = tmp_path / "export.csv"
+    shutil.copyfile(FIXTURES / "control_tidy.csv", source)
+
+    result = subprocess.run(
+        [sys.executable, "-I", str(SCRIPT_DIR), str(source), "--seed", "0"],
+        capture_output=True,
+        check=False,
+        cwd=tmp_path,
+        text=True,
+    )
+
+    assert result.returncode == 0, result.stderr
+    assert (tmp_path / "export.skeleton.csv").is_file()
+    assert "Kept text" in result.stdout
+
+
 def test_command_refuses_to_overwrite_its_input(tmp_path, capsys):
     source = tmp_path / "export.csv"
     shutil.copyfile(FIXTURES / "control_tidy.csv", source)
     original = source.read_bytes()
 
-    assert layout_skeleton.main([str(source), "-o", str(source)]) == 2
+    assert skeleton_cli.main([str(source), "-o", str(source)]) == 2
 
     assert source.read_bytes() == original
     assert "overwrite" in capsys.readouterr().err
@@ -243,7 +259,7 @@ def test_preamble_text_holding_a_digit_is_never_kept_as_a_key():
         "Time (h),Temp\n0,37\n1,37.5\n"
     ).encode()
 
-    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
     preamble = skeleton.data.decode().splitlines()[:4]
 
     assert not {"2026", "08", "117", "B-117"} & set(re.findall(r"[\w-]+", "\n".join(preamble)))
@@ -254,7 +270,7 @@ def test_preamble_text_holding_a_digit_is_never_kept_as_a_key():
 def _unlisted_survivors(
     data: bytes, encoding: str, delimiter: str, seed: int = 0, mask_headers: bool = False
 ) -> tuple[set[str], list[list[str]]]:
-    skeleton = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+    skeleton = skeleton_rewrite.skeletonize(data, mask_headers=mask_headers, seed=seed)
     listed = {text for _, text in skeleton.report.kept}
     before = list(csv.reader(data.decode(encoding).splitlines(), delimiter=delimiter))
     after = list(csv.reader(skeleton.data.decode(encoding).splitlines(), delimiter=delimiter))
@@ -279,7 +295,7 @@ def test_a_placeholder_changes_every_letter_and_digit(seed):
     tokens = [f"B{n:02d}x" for n in range(40)]
     data = ("Time,Sample\n" + "".join(f"0,{token}\n" for token in tokens)).encode()
 
-    skeleton = layout_skeleton.skeletonize(data, seed=seed)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=seed)
     outputs = [line.split(",")[1] for line in skeleton.data.decode().splitlines()[1:]]
 
     for token, output in zip(tokens, outputs, strict=True):
@@ -301,7 +317,7 @@ def test_a_preamble_with_semicolons_does_not_steal_the_delimiter():
         b'"Time","Temp"\n"0","37"\n"1","38"\n'
     )
 
-    text = layout_skeleton.skeletonize(data, seed=0).data.decode()
+    text = skeleton_rewrite.skeletonize(data, seed=0).data.decode()
 
     words = set(re.findall(r"\w+", text))
     assert not {"Smith", "Alice", "Falcon", "East", "Controller", "Alpha"} & words
@@ -324,7 +340,7 @@ def test_a_file_that_still_holds_nul_characters_is_refused(tmp_path, capsys):
     source = tmp_path / "export.csv"
     source.write_bytes(b"Time,Vessel\x00\n0,1\n")
 
-    assert layout_skeleton.main([str(source)]) == 2
+    assert skeleton_cli.main([str(source)]) == 2
 
     assert not (tmp_path / "export.skeleton.csv").exists()
     assert "UTF-8" in capsys.readouterr().err
@@ -342,7 +358,7 @@ def test_vulgar_fractions_are_replaced_by_digits():
 def test_a_timestamp_offset_is_kept_and_listed():
     data = b"Time,Temp\n2026-11-01T13:00:00+09:00,37\n2026-11-01T14:00:00+09:00,38\n"
 
-    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
 
     assert skeleton.data.decode().splitlines()[1].split(",")[0].endswith("+09:00")
     assert ("UTC offset", "+09:00") in skeleton.report.kept
@@ -351,7 +367,7 @@ def test_a_timestamp_offset_is_kept_and_listed():
 def test_a_footer_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
 
-    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
     survivors, after = _unlisted_survivors(data, "utf-8", ",")
 
     assert after[0] == ["Vessel", "Time", "Temp"]
@@ -362,7 +378,7 @@ def test_a_footer_is_not_taken_for_the_header():
 def test_a_sparse_table_row_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,,\nAtlas,1,38\n"
 
-    skeleton = layout_skeleton.skeletonize(data, mask_headers=True, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, mask_headers=True, seed=0)
     survivors, after = _unlisted_survivors(data, "utf-8", ",", mask_headers=True)
 
     assert not survivors
@@ -427,7 +443,7 @@ def test_digits_inside_text_do_not_choose_the_delimiter(data, delimiter):
 def test_the_header_is_the_row_with_the_most_values_below_it():
     data = b"Operator,Alice\nCalibration,1\nCalibration,2\nTime,Temp\n0,37\n"
 
-    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    skeleton = skeleton_rewrite.skeletonize(data, seed=0)
     survivors, after = _unlisted_survivors(data, "utf-8", ",")
 
     assert not survivors
@@ -465,9 +481,9 @@ def test_a_value_that_would_survive_is_refused_and_nothing_is_written(
 ):
     source = tmp_path / "export.csv"
     source.write_bytes(b"Time,Vessel\n0,Atlas\n1,Atlas\n")
-    monkeypatch.setattr(layout_skeleton.TextColumn, "get", lambda self, token: token)
+    monkeypatch.setattr(skeleton_values.TextColumn, "get", lambda self, token: token)
 
-    assert layout_skeleton.main([str(source)]) == 2
+    assert skeleton_cli.main([str(source)]) == 2
 
     assert not (tmp_path / "export.skeleton.csv").exists()
     assert "could not be skeletonized safely" in capsys.readouterr().err

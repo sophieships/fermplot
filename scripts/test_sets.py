@@ -19,8 +19,10 @@ CONFORMANCE_SELECTION_CAP = 6
 
 
 def script_tests(paths: list[str]) -> list[str]:
-    """Return the backend tests that load a changed root ``scripts/`` file by name."""
-    names = [Path(path).name for path in paths if path.startswith("scripts/")]
+    """Return the backend tests that name a changed root ``scripts/`` file or its directory."""
+    scripts = [Path(path) for path in paths if path.startswith("scripts/")]
+    names = [path.name for path in scripts]
+    names += ["/".join(path.parts[:2]) for path in scripts if len(path.parts) > 2]
     if not names:
         return []
     return sorted(

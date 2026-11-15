@@ -1,0 +1,271 @@
+"""Shift timestamps and durations by one random amount per file, in their own format."""
+
+from __future__ import annotations
+
+import random
+import re
+from collections.abc import Iterable
+from datetime import datetime, timedelta, timezone
+from decimal import Decimal
+
+from skeleton_values import ATTEMPTS
+
+ISO_RE = re.compile(
+    r"(?a)(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})"
+    r"(?:(?P<sp>[T ])(?P<H>\d{2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>[.,])(?P<f>\d+))?)?)?"
+    r"(?P<tz>Z|[+-]\d{2}(?::?\d{2})?)?"
+)
+DOTTED_RE = re.compile(
+    r"(?a)(?P<a>\d{1,2})\.(?P<b>\d{1,2})\.(?P<y>\d{4})"
+    r"(?:(?P<sp> +)(?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>[.,])(?P<f>\d+))?)?)?"
+)
+SLASHED_RE = re.compile(
+    r"(?a)(?P<a>\d{1,2})/(?P<b>\d{1,2})/(?P<y>\d{4})"
+    r"(?:(?P<sp> +)(?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>\.)(?P<f>\d+))?)?"
+    r"(?:(?P<apsp> ?)(?P<ap>[AaPp][Mm]))?)?"
+)
+DURATION_RE = re.compile(r"(?a)(?P<H>\d+):(?P<M>[0-5]\d):(?P<S>[0-5]\d)(?:(?P<fs>[.,])(?P<f>\d+))?")
+
+
+def time_match(token: str) -> tuple[str, re.Match[str]] | None:
+    """Return the timestamp or duration family of a token and its match."""
+    for family, pattern in (
+        ("iso", ISO_RE),
+        ("dotted", DOTTED_RE),
+        ("slashed", SLASHED_RE),
+        ("duration", DURATION_RE),
+    ):
+        match = pattern.fullmatch(token)
+        if match:
+            return (family, match) if is_valid_moment(family, match) else None
+    return None
+
+
+def is_valid_moment(family: str, match: re.Match[str]) -> bool:
+    """Tell whether a matched timestamp names a real date and time."""
+    if family == "duration":
+        return True
+    year = int(match.group("y"))
+    orders = {month_day(family, match, day_first) for day_first in (True, False)}
+    hour = minute = second_of_minute = 0
+    if match.group("H") is not None:
+        hour, minute = int(match.group("H")), int(match.group("M"))
+        second_of_minute = int(match.group("S") or 0)
+        if family == "slashed" and match.group("ap"):
+            if not 1 <= hour <= 12:
+                return False
+            hour %= 12
+    return any(is_date(year, month, day, hour, minute, second_of_minute) for month, day in orders)
+
+
+def month_day(family: str, match: re.Match[str], day_first: bool) -> tuple[int, int]:
+    """Return the month and day of a matched date."""
+    if family == "iso":
+        return int(match.group("m")), int(match.group("d"))
+    first, second = int(match.group("a")), int(match.group("b"))
+    return (second, first) if family == "dotted" or day_first else (first, second)
+
+
+def is_date(year: int, month: int, day: int, hour: int = 0, minute: int = 0, sec: int = 0) -> bool:
+    """Tell whether the fields name a real moment."""
+    try:
+        datetime(year, month, day, hour, minute, sec, tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    return True
+
+
+def pad(number: int, padded: bool) -> str:
+    """Write a date or time field, zero-padded when the file pads it."""
+    return f"{number:02d}" if padded else str(number)
+
+
+def fraction_text(microseconds: int, digits: int) -> str:
+    """Write the first `digits` fractional-second digits of `microseconds`."""
+    return f"{microseconds:06d}"[:digits].ljust(digits, "0")
+
+
+class TimeShifter:
+    """One random shift per file for timestamps and durations, written in their format."""
+
+    def __init__(self, tokens: Iterable[str], rng: random.Random, exclude: set[str]) -> None:
+        """Choose shifts under which no token becomes an input value."""
+        self.rng = rng
+        self.matches = {token: found for token in set(tokens) if (found := time_match(token))}
+        self.padding = self._padding()
+        self.order = self._slash_order()
+        self.year_shift, self.second_shift = 0, 0
+        for _ in range(ATTEMPTS * 4):
+            self._choose()
+            try:
+                shifted = {self.shift(token) for token in self.matches}
+            except OverflowError:
+                continue
+            if not shifted & exclude:
+                return
+        raise RuntimeError("could not shift the timestamps away from every input value")
+
+    def _padding(self) -> dict[tuple[str, str], bool]:
+        padding: dict[tuple[str, str], bool] = {}
+        for family, match in self.matches.values():
+            for name in ("a", "b", "H"):
+                if name not in match.re.groupindex or match.group(name) is None:
+                    continue
+                text = match.group(name)
+                key = (family, name)
+                if len(text) == 1:
+                    padding[key] = False
+                elif key not in padding:
+                    padding[key] = True
+        return padding
+
+    def _slash_order(self) -> str:
+        slashed = [m for family, m in self.matches.values() if family == "slashed"]
+        day_first = any(int(m.group("a")) > 12 for m in slashed)
+        month_first = any(int(m.group("b")) > 12 for m in slashed)
+        if day_first != month_first:
+            return "day-first" if day_first else "month-first"
+        return "unknown"
+
+    def _choose(self) -> None:
+        rng = self.rng
+        self.offset = timedelta(
+            days=rng.choice((-1, 1)) * rng.randint(200, 4000),
+            seconds=rng.randint(1, 86399),
+            microseconds=rng.randint(0, 999999),
+        )
+        self.duration_offset = Decimal(rng.randint(60, 48 * 3600)) + Decimal(
+            rng.randint(0, 999999)
+        ).scaleb(-6)
+        durations = [m for family, m in self.matches.values() if family == "duration"]
+        if durations:
+            room = min(
+                10 ** max(len(m.group("H")), 2) * 3600 - 1 - self._duration_seconds(m)
+                for m in durations
+            )
+            if room >= 60:
+                self.duration_offset = min(self.duration_offset, Decimal(room))
+        slashed = [m for family, m in self.matches.values() if family == "slashed"]
+        ambiguous = slashed if self.order == "unknown" else []
+        years = [int(m.group("y")) for m in ambiguous]
+        if years:
+            choices = [
+                shift
+                for shift in range(-40, 41, 4)
+                if shift
+                and 1 <= min(years) + shift
+                and max(years) + shift <= 9999
+                and all(self._same_dates(m, shift) for m in ambiguous)
+            ]
+            self.year_shift = rng.choice(choices) if choices else 0
+            seconds = [self._second_of_day(m) for m in ambiguous if m.group("H") is not None]
+            if seconds:
+                low, high = -min(seconds), 86399 - max(seconds)
+                options = [value for value in (rng.randint(low, high) for _ in range(5)) if value]
+                self.second_shift = options[0] if options else 0
+
+    @staticmethod
+    def _same_dates(match: re.Match[str], shift: int) -> bool:
+        year, a, b = int(match.group("y")), int(match.group("a")), int(match.group("b"))
+        return all(
+            is_date(year, month, day) == is_date(year + shift, month, day)
+            for month, day in ((a, b), (b, a))
+        )
+
+    @staticmethod
+    def _duration_seconds(match: re.Match[str]) -> int:
+        return int(match.group("H")) * 3600 + int(match.group("M")) * 60 + int(match.group("S"))
+
+    @staticmethod
+    def _second_of_day(match: re.Match[str]) -> int:
+        hour = int(match.group("H")) % 12 if match.group("ap") else int(match.group("H"))
+        if match.group("ap") and match.group("ap").lower() == "pm":
+            hour += 12
+        return hour * 3600 + int(match.group("M")) * 60 + int(match.group("S") or 0)
+
+    def shift(self, token: str) -> str:
+        """Return the shifted form of a timestamp or duration token."""
+        family, match = self.matches[token]
+        if family == "duration":
+            return self._shift_duration(match)
+        if family == "slashed" and self.order == "unknown":
+            return self._shift_ambiguous(match)
+        return self._shift_date(family, match)
+
+    def _shift_duration(self, match: re.Match[str]) -> str:
+        fraction = match.group("f") or ""
+        total = Decimal(self._duration_seconds(match)) + Decimal(f"0.{fraction or '0'}")
+        total += self.duration_offset
+        whole = int(total)
+        hours, rest = divmod(whole, 3600)
+        minutes, seconds = divmod(rest, 60)
+        text = str(hours).zfill(len(match.group("H"))) + f":{minutes:02d}:{seconds:02d}"
+        if fraction:
+            micro = int((total - whole).scaleb(6))
+            text += match.group("fs") + fraction_text(micro, len(fraction))
+        return text
+
+    def _parse(self, family: str, match: re.Match[str]) -> datetime:
+        month, day = month_day(family, match, self.order == "day-first")
+        hour = 0
+        if match.group("H") is not None:
+            hour = (
+                self._second_of_day(match) // 3600 if family == "slashed" else int(match.group("H"))
+            )
+        micro = int((match.group("f") or "")[:6].ljust(6, "0"))
+        return datetime(
+            int(match.group("y")),
+            month,
+            day,
+            hour,
+            int(match.group("M") or 0),
+            int(match.group("S") or 0),
+            micro,
+            tzinfo=timezone.utc,
+        )
+
+    def _shift_date(self, family: str, match: re.Match[str]) -> str:
+        moment = self._parse(family, match) + self.offset
+        if family == "iso":
+            text = f"{moment.year:04d}-{moment.month:02d}-{moment.day:02d}"
+        else:
+            first, second = (
+                (moment.day, moment.month)
+                if family == "dotted" or self.order == "day-first"
+                else (moment.month, moment.day)
+            )
+            mark = "." if family == "dotted" else "/"
+            first_text = pad(first, self.padding.get((family, "a"), True))
+            second_text = pad(second, self.padding.get((family, "b"), True))
+            text = f"{first_text}{mark}{second_text}{mark}{moment.year:04d}"
+        if match.group("H") is not None:
+            text += match.group("sp") + self._clock(family, match, moment)
+        if family == "iso" and match.group("tz"):
+            text += match.group("tz")
+        return text
+
+    def _clock(self, family: str, match: re.Match[str], moment: datetime) -> str:
+        hour = moment.hour
+        meridiem = match.group("ap") if family == "slashed" else None
+        if meridiem:
+            hour = hour % 12 or 12
+        text = pad(hour, self.padding.get((family, "H"), True)) + f":{moment.minute:02d}"
+        if match.group("S") is not None:
+            text += f":{moment.second:02d}"
+            if match.group("f"):
+                text += match.group("fs") + fraction_text(moment.microsecond, len(match.group("f")))
+        if meridiem:
+            label = "am" if moment.hour < 12 else "pm"
+            text += match.group("apsp") + (label if meridiem.islower() else label.upper())
+        return text
+
+    def _shift_ambiguous(self, match: re.Match[str]) -> str:
+        text = (
+            f"{match.group('a')}/{match.group('b')}/{int(match.group('y')) + self.year_shift:04d}"
+        )
+        if match.group("H") is None:
+            return text
+        second = self._second_of_day(match) + self.second_shift
+        micro = int((match.group("f") or "")[:6].ljust(6, "0"))
+        moment = datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(0, second, micro)
+        return text + match.group("sp") + self._clock("slashed", match, moment)
