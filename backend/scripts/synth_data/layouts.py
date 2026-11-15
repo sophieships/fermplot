@@ -1,15 +1,13 @@
 """Layout writers: generated runs rendered as the exports other software writes.
 
 A layout writer is the inverse of a layout profile. ``render`` writes the runs one file
-holds; ``answers`` returns, for each of them, the grammar 1 profile that reads it back and
-the channels that profile reads, which is the answer key a reading is compared with.
+holds; ``answers`` returns, for each of them, the grammar 1 profile that reads it back.
 """
 
 from __future__ import annotations
 
 import csv
 import io
-from collections import Counter
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -46,8 +44,6 @@ _DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t"}
 _ACTUATORS = {"pH": "Base Weight (kg)", "DO (%)": "Agitation (RPM)"}
 _PATTERNS = {"dd.mm.yyyy hh:mm:ss": "%d.%m.%Y %H:%M:%S", "iso8601": "%Y-%m-%d %H:%M:%S"}
 
-Reading = tuple[str, str | None, float | datetime, float]
-
 
 class Layout(StrEnum):
     """A layout a run can be rendered in."""
@@ -64,11 +60,11 @@ class Layout(StrEnum):
 
 
 @dataclass(frozen=True)
-class Channel:
-    """One channel an answer profile reads.
+class _Channel:
+    """One column a writer writes for a metric.
 
     Attributes:
-        label: The column name the executor reports: the header text, or a long table's tag.
+        label: The column's header text.
         unit: The unit as the file writes it.
         metric: The run's metric whose readings, or whose recorded setpoint, it carries.
         setpoint: Whether it carries the metric's recorded setpoint instead of its readings.
@@ -82,48 +78,17 @@ class Channel:
 
 @dataclass(frozen=True)
 class Answer:
-    """The answer key for one run of a rendered file.
+    """The answer profile for one run of a rendered file.
 
     Attributes:
         run: The run the profile reads.
         profile: The grammar 1 profile that reads it.
         timezone: The upload zone that places the file's naive timestamps.
-        channels: Every channel the profile reads.
     """
 
     run: RunTable
     profile: LayoutProfile
     timezone: str | None
-    channels: tuple[Channel, ...]
-
-    def when(self, hours: float) -> float | datetime:
-        """Return what the executor must report for an elapsed time: an instant or hours.
-
-        An elapsed column holds the number of its unit nearest the run's hours, so the
-        hours it gives back are that number times the unit, which for days can differ from
-        the run's hours in the last bit.
-        """
-        column = self.profile.columns[self.profile.positions("time")[0]]
-        assert isinstance(column, TimeColumn)
-        if isinstance(column.time, Timestamp):
-            return self.run.instant(hours)
-        assert isinstance(column.time, Elapsed)
-        multiplier, divisor = _HOURS_PER_UNIT[column.time.unit]
-        return _in_unit(hours, column.time.unit) * multiplier / divisor
-
-    def readings(self) -> Counter[Reading]:
-        """Return the run's known values as the executor must read them under the profile."""
-        expected: Counter[Reading] = Counter()
-        for channel in self.channels:
-            clock = self.run.clock_of(channel.metric)
-            if channel.setpoint:
-                points = [
-                    (hours, self.run.setpoint(channel.metric, hours)) for hours in clock.times
-                ]
-            else:
-                points = clock.readings(channel.metric)
-            expected.update((channel.label, channel.unit, self.when(h), v) for h, v in points)
-        return expected
 
 
 def _in_unit(hours: float, unit: str) -> float:
@@ -196,12 +161,12 @@ class _SideBySide:
         """Return the file's encoding and delimiter."""
         return Container(kind="delimited", encoding=self.encoding, delimiter=self.delimiter)
 
-    def _channel(self, metric: str) -> Channel:
+    def _channel(self, metric: str) -> _Channel:
         name, unit = split_unit(metric)
         written = None if unit is None else self.respell.get(unit, unit)
         if self.units == "row_below_header":
-            return Channel(name, written, metric)
-        return Channel(_bracketed(name, written, self.brackets), written, metric)
+            return _Channel(name, written, metric)
+        return _Channel(_bracketed(name, written, self.brackets), written, metric)
 
     def _time(self, run: RunTable, hours: float) -> str:
         if isinstance(self.time, Elapsed):
@@ -244,7 +209,7 @@ class _SideBySide:
         return [self._channel(metric).unit or "" for metric in clock.metrics]
 
     def answer(self, run: RunTable) -> Answer:
-        """Return the profile that reads one run of the file, and its channels."""
+        """Return the profile that reads one run of the file."""
         columns: list[Column] = [] if self.key is None else [SeriesKeyColumn(role="series_key")]
         for clock in run.clocks:
             position = len(columns)
@@ -258,8 +223,7 @@ class _SideBySide:
             decimal=self.decimal,
             select=None if self.key is None else run.name,
         )
-        channels = tuple(self._channel(m) for clock in run.clocks for m in clock.metrics)
-        return Answer(run, profile, self.zone, channels)
+        return Answer(run, profile, self.zone)
 
 
 class _Long:
@@ -285,7 +249,7 @@ class _Long:
         return rows
 
     def answer(self, run: RunTable) -> Answer:
-        """Return the profile that reads the file, and its channels."""
+        """Return the profile that reads the file."""
         columns = (
             IdentifierColumn(role="identifier"),
             TimeColumn(role="time", time=Timestamp(kind="timestamp", format="iso8601")),
@@ -294,10 +258,7 @@ class _Long:
             UnitColumn(role="unit"),
         )
         profile = _profile(self.container, self.header, columns, units="none", long=True)
-        channels = tuple(
-            Channel(*split_unit(metric), metric) for clock in run.clocks for metric in clock.metrics
-        )
-        return Answer(run, profile, None, channels)
+        return Answer(run, profile, None)
 
 
 class _Vendor:
@@ -311,7 +272,7 @@ class _Vendor:
     container = Container(kind="delimited", encoding="utf-8", delimiter="comma")
     zone = "America/Chicago"
 
-    def _channels(self, run: RunTable) -> list[Channel]:
+    def _channels(self, run: RunTable) -> list[_Channel]:
         clock = run.clock_of(TEMPERATURE)
         actuators = {loop: out for loop, out in _ACTUATORS.items() if out in clock.metrics}
         channels = []
@@ -319,13 +280,13 @@ class _Vendor:
             if metric in actuators.values():
                 continue
             name, unit = split_unit(metric)
-            channels.append(Channel(_bracketed(f"{name}.PV", unit, "[]"), unit, metric))
+            channels.append(_Channel(_bracketed(f"{name}.PV", unit, "[]"), unit, metric))
             if metric in CONTROLLED:
-                channels.append(Channel(_bracketed(f"{name}.SP", unit, "[]"), unit, metric, True))
+                channels.append(_Channel(_bracketed(f"{name}.SP", unit, "[]"), unit, metric, True))
             if metric in actuators:
                 out_unit = split_unit(actuators[metric])[1]
                 label = _bracketed(f"{name}.Out", out_unit, "[]")
-                channels.append(Channel(label, out_unit, actuators[metric]))
+                channels.append(_Channel(label, out_unit, actuators[metric]))
         return channels
 
     def rows(self, runs: Sequence[RunTable]) -> list[list[str]]:
@@ -345,14 +306,14 @@ class _Vendor:
         return rows
 
     def answer(self, run: RunTable) -> Answer:
-        """Return the profile that reads the file, and its channels."""
-        channels = tuple(self._channels(run))
+        """Return the profile that reads the file."""
+        channels = self._channels(run)
         columns: list[Column] = [
             TimeColumn(role="time", time=Timestamp(kind="timestamp", format="iso8601"))
         ]
         columns.extend(ValueColumn(role="value", time_column=0) for _ in channels)
         find = ["Timestamp", *(channel.label for channel in channels)]
-        return Answer(run, _profile(self.container, find, columns), self.zone, channels)
+        return Answer(run, _profile(self.container, find, columns), self.zone)
 
 
 def _elapsed(unit: ElapsedUnit) -> Elapsed:

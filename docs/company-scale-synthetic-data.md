@@ -263,10 +263,11 @@ expected validation flag.
 
 `scripts/synth_data/layouts.py` writes a generated run in the layouts other software
 exports. `render(runs, layout)` returns the file, and `answers(runs, layout)` returns, for
-each run in it, the grammar 1 layout profile that reads it back and the channels that
-profile reads. `tests/test_synth_layouts.py` runs every layout over the preview corpus
-through the layout-profile executor and requires the run's own values, units and times
-back, apart from the layout's own conversion (decimal comma, timestamps, elapsed units).
+each run in it, the grammar 1 layout profile that reads it back. `tests/test_synth_layouts.py`
+runs every layout over the preview corpus through the layout-profile executor. It compares
+the reading with the run's own values, units and times through an answer key per layout
+that is declared apart from the writers: the elapsed unit's hours, the unit spellings, and
+which columns hold readings and which hold setpoints.
 
 `make intake-public-set` downloads the public third-party files that
 `scripts/intake_public_set.jsonl` lists into `backend/generated-data/intake-public-set/`,
