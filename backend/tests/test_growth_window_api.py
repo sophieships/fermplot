@@ -7,18 +7,22 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, insert
+from sqlalchemy import create_engine, func, insert, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
+    AnalysisResult,
+    AnalysisRun,
+    DerivedMetric,
     Measurement,
     MeasurementType,
     Run,
 )
 from app.schemas.scientific_specs import ScientificSpecV1
+from app.services.derived_metrics import DerivedMetricService
 from app.services.scientific_methods import (
     Observation,
     ResolvedAcquisition,
@@ -189,3 +193,76 @@ def test_biomass_that_never_doubles_reports_no_growth_rate(guarded_database, mon
     assert [warning["code"] for warning in growth["value_json"]["warnings"]] == [
         "no_exponential_window"
     ]
+
+
+def _materialize_under_method_version(database_url: str, run_id: UUID, method_version: str) -> None:
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            analysis_run = AnalysisRun(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                run_id=run_id,
+                analysis_type="growth_yield_productivity_peak",
+                method_version=method_version,
+                input_measurement_ids=[],
+                quality_filter=["good", "suspect"],
+                status="completed",
+            )
+            db.add(analysis_run)
+            db.flush()
+            db.add(
+                AnalysisResult(
+                    id=uuid4(),
+                    analysis_run_id=analysis_run.id,
+                    result_type="growth_rate",
+                    variable_code="growth_window_biomass",
+                    variable_display_name="Growth window biomass",
+                    scalar_outputs={"growth_rate": 0.9},
+                    warnings=[],
+                )
+            )
+            db.flush()
+            DerivedMetricService().materialize_analysis_run(
+                db, analysis_run=analysis_run, lineage_hash="0" * 64
+            )
+    finally:
+        engine.dispose()
+
+
+def test_derived_metrics_of_an_earlier_method_version_are_not_listed(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id = _seed_biomass_run(guarded_database.database_url, [1, 2, 4, 8, 16, 16, 16])
+    _materialize_under_method_version(
+        guarded_database.database_url, run_id, "bioprocess-calculator:v2"
+    )
+
+    with TestClient(app) as client:
+        before = client.get(f"/api/runs/{run_id}/derived-metrics")
+        recomputed = _recomputed_growth(client, run_id)
+        after = client.get(f"/api/runs/{run_id}/derived-metrics")
+
+    assert before.status_code == 200, before.text
+    assert before.json()["metrics"] == []
+    assert before.json()["computed_quality_filters"] == []
+    assert after.status_code == 200, after.text
+    listed = [m for m in after.json()["metrics"] if m["result_type"] == "growth_rate"]
+    assert [metric["id"] for metric in listed] == [recomputed["id"]]
+    assert after.json()["computed_quality_filters"] == [["good", "suspect"]]
+    engine = create_engine(guarded_database.database_url)
+    try:
+        with Session(engine) as db:
+            stored = db.scalar(
+                select(func.count())
+                .select_from(DerivedMetric)
+                .where(
+                    DerivedMetric.run_id == run_id,
+                    DerivedMetric.result_type == "growth_rate",
+                )
+            )
+    finally:
+        engine.dispose()
+    assert stored == 2

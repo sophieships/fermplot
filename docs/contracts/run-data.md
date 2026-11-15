@@ -855,13 +855,22 @@ excluded.
 ## Derived metric quality filters (2026-10-15)
 
 `GET /api/runs/{run_id}/derived-metrics` also returns `computed_quality_filters`: every
-quality filter the run has derived metrics under, normalized, newest first by the newest
-row computed under each, with ties ordered by the filter text. Rows with no recorded
-filter are not listed. The field does not depend on the requested filter, and an omitted
+quality filter the run has current derived metrics under, normalized, newest first by the
+newest row computed under each, with ties ordered by the filter text. Rows with no
+recorded filter are not listed. The field does not depend on the requested filter, and an omitted
 `quality` still reads the shared default.
 
 With no quality selected, the run Analysis tab opens on the first listed filter, so the
 filter it opens on never depends on how many analysis runs the run has.
+
+## Derived metric method version (2026-11-14)
+
+A run's current derived metrics are the rows computed by the current analysis method
+version (`METHOD_VERSION`, `services/analysis_results.py`), one per result type and
+variable under the requested quality filter. Rows an earlier method version computed
+stay stored and are neither returned nor counted in `computed_quality_filters`, so a
+run that has only such rows reads as a run with no derived metrics until it is
+recomputed. A change to what an analysis method computes bumps the method version.
 
 ## Growth rate window (2026-11-14)
 

@@ -171,7 +171,7 @@ class AnalysisVariableState(TypedDict):
 class AnalysisMethodVersion(StrEnum):
     """Stable method-version identifiers for persisted analysis artifacts."""
 
-    BIOPROCESS_CALCULATOR_V2 = "bioprocess-calculator:v2"
+    BIOPROCESS_CALCULATOR_V3 = "bioprocess-calculator:v3"
 
 
 class AnalysisWarningCode(StrEnum):
