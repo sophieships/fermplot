@@ -259,6 +259,15 @@ viscosity, VCD and so on). Family minimums are halved for `underperforming` runs
 reading in a `pathology` run is reported as a warning because the truth file declares it as an
 expected validation flag.
 
+## Layouts
+
+`scripts/synth_data/layouts.py` writes a generated run in the layouts other software
+exports. `render(runs, layout)` returns the file, and `answers(runs, layout)` returns, for
+each run in it, the grammar 1 layout profile that reads it back and the channels that
+profile reads. `tests/test_synth_layouts.py` runs every layout over the preview corpus
+through the layout-profile executor and requires the run's own values, units and times
+back, apart from the layout's own conversion (decimal comma, timestamps, elapsed units).
+
 ## Simulators
 
 Every family runs on one mechanistic reactor core (`backend/scripts/synth_data/organisms/core.py`):
