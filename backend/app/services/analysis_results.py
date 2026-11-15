@@ -1,5 +1,6 @@
 """Service boundary for running and persisting analysis results."""
 
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -267,7 +268,7 @@ class AnalysisService:
             )
             if not quality_matches_filter(row.quality, allowed_qualities):
                 continue
-            if row.time_hours is None or row.value_numeric is None:
+            if not _finite(row.time_hours) or not _finite(row.value_numeric):
                 continue
             variable["times"].append(row.time_hours)
             variable["values"].append(row.value_numeric)
@@ -340,6 +341,10 @@ class AnalysisService:
         if commit:
             db.commit()
         return analysis_run
+
+
+def _finite(value: float | None) -> bool:
+    return value is not None and math.isfinite(value)
 
 
 def _select_role_series(

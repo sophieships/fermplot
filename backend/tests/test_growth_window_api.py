@@ -266,3 +266,87 @@ def test_derived_metrics_of_an_earlier_method_version_are_not_listed(
     finally:
         engine.dispose()
     assert stored == 2
+
+
+def _seed_analysed_run(database_url: str, series: dict[str, list[tuple[float, float]]]) -> UUID:
+    """Create a run with one metric per analysis role holding that role's ``(hour, value)`` rows."""
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            metrics = {
+                role: MeasurementType(
+                    id=uuid4(),
+                    code=f"finite_{role}_{uuid4().hex[:8]}",
+                    name=f"Finite {role}",
+                    current_version=1,
+                    analysis_role=role,
+                )
+                for role in series
+            }
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Finite readings run",
+                status="completed",
+            )
+            db.add_all([*metrics.values(), run])
+            db.flush()
+            db.execute(
+                insert(Measurement),
+                [
+                    {
+                        "id": uuid4(),
+                        "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                        "run_id": run.id,
+                        "measurement_type_id": metrics[role].id,
+                        "measurement_type_version": 1,
+                        "quality": "good",
+                        "time_hours": hour,
+                        "value_numeric": value,
+                        "value_condition": "nan" if math.isnan(value) else "finite",
+                    }
+                    for role, points in series.items()
+                    for hour, value in points
+                ],
+            )
+            establish_scientific_read_fixture(db, run_ids=[run.id])
+            db.commit()
+            return run.id
+    finally:
+        engine.dispose()
+
+
+def test_a_nan_reading_leaves_the_growth_rate_and_peaks_unchanged(guarded_database, monkeypatch):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    biomass = [(float(hour), 2.0**hour) for hour in range(5)] + [(5.0, 16.0), (6.0, 16.0)]
+    peak = [(float(hour), 5.0 if hour in (3, 9) else 1.0) for hour in range(12)]
+    finite_run = _seed_analysed_run(
+        guarded_database.database_url, {"biomass": biomass, "peak": peak}
+    )
+    nan_run = _seed_analysed_run(
+        guarded_database.database_url,
+        {
+            "biomass": [*biomass, (2.5, math.nan)],
+            "peak": [*peak, (6.5, math.nan)],
+        },
+    )
+
+    with TestClient(app) as client:
+        results = []
+        for run_id in (finite_run, nan_run):
+            response = client.post(f"/api/runs/{run_id}/derived-metrics/recompute", json={})
+            assert response.status_code == 200, response.text
+            results.append(
+                {
+                    metric["result_type"]: (metric["value_numeric"], metric["value_json"])
+                    for metric in response.json()["metrics"]
+                }
+            )
+
+    finite, with_nan = results
+    assert set(finite) == {"growth_rate", "peaks"}
+    assert finite["growth_rate"][0] == pytest.approx(math.log(2), rel=1e-12)
+    assert finite["peaks"][1]["series_outputs"]["peak_times"] == [3.0, 9.0]
+    assert with_nan == finite
