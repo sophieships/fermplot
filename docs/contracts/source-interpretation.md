@@ -484,8 +484,9 @@ storing, the adapter also refuses a record its storage cannot hold: a channel na
 255 characters, a time cell over 100 or a value cell over 500 is
 `layout_bound_exceeded` with `bound` `channel_chars`, `time_chars` or `value_chars`
 at that cell. A wide table's channel name is its header cell, so that refusal names the
-header row; a long table's is its tag cell. A long-table channel whose unit cell differs
-from the one in its first row, a blank among them, is `layout_unit_changed`, naming the
-channel and that row.
+header row; a long table's is its tag cell. A long-table channel whose unit changes
+between two of its readings, a blank unit among them, is `layout_unit_changed`, naming
+the channel and the row of its first reading. A row with no reading has no unit to
+compare.
 Each refusal fails the job on its first attempt, and its safe message names the row,
 the column and the value.
