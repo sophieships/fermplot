@@ -104,7 +104,7 @@ fails the job under the rule's code, naming the row, column and cell text
 
 - The file is comma-separated UTF-8, with or without a byte-order mark. A line that
   splits into more fields than the header is `csv_parse_invalid`, and so is a file
-  that does not tokenize.
+  that does not tokenize or that holds a NUL byte.
 - A header `Time (h)` names elapsed hours and a header `Timestamp` names an instant,
   in any case and with surrounding whitespace. A header with no such column is
   `csv_time_column_missing`, and the detail lists the headers it found.

@@ -1,10 +1,12 @@
 """CSV parsing utilities for multi-frequency bioprocess measurements."""
 
 import hashlib
+import io
 import logging
 import re
 from collections.abc import Sequence
 from datetime import datetime
+from pathlib import Path
 from typing import Any, Optional
 
 import pandas as pd
@@ -252,8 +254,19 @@ class CSVProcessor:
         if not self.interpretation.is_current:
             return unsupported_interpretation_result(self.interpretation)
         try:
+            data = Path(file_path).read_bytes()
+            # pandas ends a cell at a NUL byte and reads the cell's remainder as absent.
+            if b"\x00" in data:
+                raise CsvRefusal(
+                    "The file holds a NUL byte",
+                    code=CSV_PARSE_INVALID,
+                    context={
+                        "failure": "nul_byte",
+                        "line": data.count(b"\n", 0, data.index(b"\x00")) + 1,
+                    },
+                )
             texts = pd.read_csv(
-                file_path,
+                io.BytesIO(data),
                 dtype=str,
                 keep_default_na=False,
                 encoding="utf-8-sig",

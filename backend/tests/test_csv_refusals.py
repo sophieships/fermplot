@@ -174,6 +174,11 @@ def test_every_stress_fixture_has_an_expected_outcome():
             {"row": 3, "row_index": 1, "column": "OD", "field": "value", "value": "sensor fault"},
         ),
         (
+            "Time (h),OD\n0,1\n1,\x002\n",
+            "csv_parse_invalid",
+            {"failure": "nul_byte", "line": 3},
+        ),
+        (
             "Time (h),OD\n0,1\n2,2\n1,\n",
             "clock_restart",
             {
