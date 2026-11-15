@@ -205,7 +205,10 @@ The bytes settle:
   cells numbers or times. A units
   row is a header-width row whose cells are short non-values naming a time unit, under
   a row that is not one.
-- The decimal separator, each time column's encoding, wide or long, and `units`.
+- The decimal separator, each time column's encoding, wide or long, and `units`. A
+  table is long only when one text column named as a tag (`Parameter`, `Channel`, …)
+  sits beside one column named as a value (`Value`, `Wert`, …) and any unit is in a
+  `Unit` column, not the value header; a constant tag or unit column keeps that role.
 - A column that is not numbers is `unread`: `comment` by its header name, else `text`.
 
 Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
@@ -215,20 +218,22 @@ question.
 | Kind | Asked when |
 | --- | --- |
 | `decimal` | A file writes both `,` and `.` numbers, or every fraction has three digits |
-| `time_encoding` | A time column's cells fit no one encoding, `h:mm:ss` could be a time of day, or numbers sit under a date header |
+| `time_encoding` | A time column's cells fit no one encoding or hold no number of hours, `h:mm:ss` under 24 hours could be a time of day, or numbers sit under a date header |
 | `date_order` | Day-first and month-first both read every cell |
 | `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
 | `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
-| `identifier` | A column holds one value in every row |
-| `series` | A clock restarts, or a column would split its repeated times into series |
-| `shape` | A column named like a tag sits beside several numeric columns |
+| `identifier` | A column not named as a tag or unit holds one value in every row |
+| `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change |
+| `shape` | A column named like a tag, or text beside one value column, does not settle a long table |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a
-series key of two columns. Series and time encoding options carry `explains`, the
-clock breaks or cells the reading accounts for. A series question offers each value of
-every column that removes all breaks; when none does, it offers the pairs that do and
-each column alone, with the breaks each explains. A replicate kind is never inferred.
+series key of two columns, a long table whose unit is in the value header. Series and
+time encoding options carry `explains`, the clock breaks or cells the reading accounts
+for. A series question offers each value of every column that removes all breaks; when
+none does, it offers the pairs that do and each column alone, with the breaks each
+explains. Its `none` reads the file as one series when no clock restarts, and has no
+`sets` when one does. A replicate kind is never inferred.
 
 `answer(proposal, answers)` returns the profile once every question is answered. An
 answer is an option id; a `per_column` question also takes a mapping from each of its
@@ -242,4 +247,7 @@ columns to an option id.
 
 A proposal also refuses with the container's codes, and an answer whose fields are not
 grammar 1 with `layout_profile_invalid`. `make proposer-score` scores the drafts and the
-answers against the synthetic layouts' and the stress fixtures' answer profiles.
+answers against the synthetic layouts' and the stress fixtures' answer profiles. A file
+with an answer profile is `right`, drafted with no question, or `answered`, its answers
+give the profile; anything else is `missed` and fails the command. `flagged` is a
+refusal or question on a file grammar 1 cannot read.
