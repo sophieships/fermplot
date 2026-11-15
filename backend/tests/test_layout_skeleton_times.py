@@ -40,9 +40,7 @@ def test_dates_that_read_both_ways_move_and_still_read_both_ways_in_order(seed):
         assert b != old_b or ("date part", old_b) in kept
         assert clock.rsplit(".", 1)[1] not in ("123456", "654321")
     for first, second in ((0, 1), (1, 0)):
-        early, late = (
-            (int(p[2]), int(p[first]), int(p[second]), _clock_key(p[3])) for p in parts
-        )
+        early, late = ((int(p[2]), int(p[first]), int(p[second]), _clock_key(p[3])) for p in parts)
         assert early < late
 
 

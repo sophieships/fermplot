@@ -11,7 +11,6 @@ from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
 
 
-
 NUMBER_RE = re.compile(r"(?a)([+-]?)(\d+)(?:([.,])(\d+))?(?:([eE][+-]?)(\d+))?")
 ATTEMPTS = 60
 

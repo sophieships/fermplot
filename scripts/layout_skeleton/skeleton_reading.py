@@ -21,7 +21,6 @@ class SkeletonRefused(Exception):
     """The export cannot be skeletonized safely."""
 
 
-
 @dataclass
 class Cell:
     """One field of a record, as written (`raw`) and unquoted (`value`)."""
