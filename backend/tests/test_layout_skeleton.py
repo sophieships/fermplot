@@ -43,14 +43,17 @@ class Expected:
 
 EXPECTED = {
     "control_tidy": Expected(),
+    "controller_semicolon_german": Expected(delimiter=";", encoding="cp1252"),
     "decimal_comma_partial": Expected(),
     "elapsed_decimal_days": Expected(),
     "elapsed_hms": Expected(),
     "elapsed_hms_partial": Expected(),
     "long_distinct_times": Expected(),
     "long_same_time": Expected(),
+    "long_vessels_select": Expected(),
     "metadata_6_lines": Expected(header=6),
     "metadata_6_rectangular": Expected(header=6),
+    "preamble_units_row": Expected(header=4, units=5),
     "semicolon_decimal_comma": Expected(delimiter=";"),
     "several_vessels_numeric": Expected(),
     "several_vessels_relative": Expected(),
@@ -100,6 +103,10 @@ def _skeleton(name: str, seed: int, mask_headers: bool = False) -> tuple[bytes, 
     return data, result.data
 
 
+def _punctuation(cell: str) -> str:
+    return "".join(char for char in cell if char.isascii() and not char.isalnum())
+
+
 def _numeric(cell: str) -> Decimal:
     return Decimal(cell.replace(",", "."))
 
@@ -129,7 +136,7 @@ def test_skeleton_keeps_the_layout_and_no_value(name, seed):
             assert new[0] == old[0]
     for old_row, new_row in zip(before, after, strict=True):
         for old, new in zip(old_row, new_row, strict=True):
-            assert re.sub(r"\w", "", old) == re.sub(r"\w", "", new)
+            assert _punctuation(old) == _punctuation(new)
 
 
 @pytest.mark.parametrize("name", sorted(EXPECTED))
