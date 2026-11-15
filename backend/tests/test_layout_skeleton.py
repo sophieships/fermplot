@@ -1,0 +1,236 @@
+"""The layout skeleton script (scripts/layout_skeleton.py) against the intake stress fixtures.
+
+A value "appears" in the skeleton when, after both files are decoded with the input's
+encoding and split on its delimiter, it equals an output cell or the value part of an
+output `Key: value` cell. The values are every table cell and preamble value that holds
+a letter or digit; header cells, units cells and preamble keys are structure and kept.
+"""
+
+import csv
+import importlib.util
+import itertools
+import re
+import shutil
+import sys
+from dataclasses import dataclass
+from decimal import Decimal
+from pathlib import Path
+
+import pytest
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+SCRIPT_PATH = REPO_ROOT / "scripts" / "layout_skeleton.py"
+SPEC = importlib.util.spec_from_file_location("layout_skeleton", SCRIPT_PATH)
+assert SPEC is not None and SPEC.loader is not None
+layout_skeleton = importlib.util.module_from_spec(SPEC)
+sys.modules[SPEC.name] = layout_skeleton
+SPEC.loader.exec_module(layout_skeleton)
+
+FIXTURES = Path(__file__).parent / "fixtures" / "intake_stress"
+SEEDS = (0, 1, 2, 3, 4)
+
+
+@dataclass(frozen=True)
+class Expected:
+    """The layout a person reads in a fixture."""
+
+    delimiter: str = ","
+    encoding: str = "utf-8"
+    bom: bytes = b""
+    header: int = 0
+    units: int | None = None
+
+
+EXPECTED = {
+    "control_tidy": Expected(),
+    "decimal_comma_partial": Expected(),
+    "elapsed_decimal_days": Expected(),
+    "elapsed_hms": Expected(),
+    "elapsed_hms_partial": Expected(),
+    "long_distinct_times": Expected(),
+    "long_same_time": Expected(),
+    "metadata_6_lines": Expected(header=6),
+    "metadata_6_rectangular": Expected(header=6),
+    "semicolon_decimal_comma": Expected(delimiter=";"),
+    "several_vessels_numeric": Expected(),
+    "several_vessels_relative": Expected(),
+    "several_vessels_timestamp": Expected(),
+    "side_by_side": Expected(),
+    "timestamp_german": Expected(),
+    "timestamp_us_ampm": Expected(),
+    "units_row": Expected(units=1),
+    "utf16le_bom_tab": Expected(delimiter="\t", encoding="utf-16-le", bom=b"\xff\xfe"),
+    "utf8_tab": Expected(delimiter="\t"),
+    "vendor_headers": Expected(),
+}
+
+
+def _rows(data: bytes, expected: Expected) -> list[list[str]]:
+    assert data.startswith(expected.bom)
+    text = data[len(expected.bom) :].decode(expected.encoding)
+    return list(csv.reader(text.splitlines(), delimiter=expected.delimiter))
+
+
+def _key_value(cell: str) -> tuple[str, str] | None:
+    key, separator, value = cell.partition(": ")
+    return (key, value) if separator else None
+
+
+def _values(rows: list[list[str]], expected: Expected) -> set[str]:
+    values = set()
+    for index, row in enumerate(rows):
+        if index in (expected.header, expected.units):
+            continue
+        cells = row
+        if index < expected.header:
+            split = _key_value(row[0]) if len(row) == 1 else None
+            cells = [split[1]] if split else row[1:]
+        values.update(cell for cell in cells if any(char.isalnum() for char in cell))
+    return values
+
+
+def _visible(rows: list[list[str]]) -> set[str]:
+    cells = {cell for row in rows for cell in row}
+    return cells | {split[1] for cell in cells if (split := _key_value(cell))}
+
+
+def _skeleton(name: str, seed: int, mask_headers: bool = False) -> tuple[bytes, bytes]:
+    data = (FIXTURES / f"{name}.csv").read_bytes()
+    result = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+    return data, result.data
+
+
+def _numeric(cell: str) -> Decimal:
+    return Decimal(cell.replace(",", "."))
+
+
+def test_every_stress_fixture_has_an_expected_layout():
+    assert sorted(EXPECTED) == sorted(path.stem for path in FIXTURES.glob("*.csv"))
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_skeleton_keeps_the_layout_and_no_value(name, seed):
+    expected = EXPECTED[name]
+    data, skeleton = _skeleton(name, seed)
+    before, after = _rows(data, expected), _rows(skeleton, expected)
+
+    assert _values(before, expected).isdisjoint(_visible(after))
+    assert [len(row) for row in after] == [len(row) for row in before]
+    assert re.findall(rb"\r\n|\n|\r", skeleton) == re.findall(rb"\r\n|\n|\r", data)
+    assert skeleton.count(b'"') == data.count(b'"')
+    assert after[expected.header] == before[expected.header]
+    if expected.units is not None:
+        assert after[expected.units] == before[expected.units]
+    for old, new in zip(before[: expected.header], after[: expected.header], strict=True):
+        if len(old) == 1:
+            assert _key_value(new[0])[0] == _key_value(old[0])[0]
+        else:
+            assert new[0] == old[0]
+    for old_row, new_row in zip(before, after, strict=True):
+        for old, new in zip(old_row, new_row, strict=True):
+            assert re.sub(r"\w", "", old) == re.sub(r"\w", "", new)
+
+
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_mask_headers_replaces_every_header_cell(name):
+    expected = EXPECTED[name]
+    data, skeleton = _skeleton(name, seed=7, mask_headers=True)
+    before, after = _rows(data, expected), _rows(skeleton, expected)
+
+    old_header, new_header = before[expected.header], after[expected.header]
+    assert len(new_header) == len(old_header)
+    assert not set(old_header) & set(new_header)
+    assert len(set(new_header)) == len(set(old_header))
+    assert [len(row) for row in after] == [len(row) for row in before]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_vessel_and_time_columns_keep_their_patterns(seed):
+    for name in ("several_vessels_numeric", "several_vessels_relative"):
+        _, skeleton = _skeleton(name, seed)
+        rows = _rows(skeleton, EXPECTED[name])[1:]
+        times = [row[0] for row in rows]
+        vessels = [row[1] for row in rows]
+        assert times[0] == times[1] and times[2] == times[3]
+        assert _numeric(times[0]) < _numeric(times[2])
+        assert vessels[0] == vessels[2] and vessels[1] == vessels[3]
+        assert vessels[0] != vessels[1]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize("name", sorted(EXPECTED))
+def test_a_sorted_numeric_column_stays_sorted(name, seed):
+    expected = EXPECTED[name]
+    data, skeleton = _skeleton(name, seed)
+    before = _rows(data, expected)[expected.header + 1 + (expected.units is not None) :]
+    after = _rows(skeleton, expected)[expected.header + 1 + (expected.units is not None) :]
+    pattern = re.compile(r"\d+(?:[.,]\d+)?")
+    for column in range(len(before[0])):
+        old = [row[column] for row in before if row[column]]
+        if not all(pattern.fullmatch(cell) for cell in old):
+            continue
+        old_values = [_numeric(cell) for cell in old]
+        if old_values != sorted(old_values):
+            continue
+        new_values = [_numeric(row[column]) for row in after if row[column]]
+        assert new_values == sorted(new_values)
+        assert [a == b for a, b in itertools.pairwise(old_values)] == [
+            a == b for a, b in itertools.pairwise(new_values)
+        ]
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_timestamps_keep_their_format_and_order(seed):
+    for name, pattern in (
+        ("long_distinct_times", r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"),
+        ("timestamp_german", r"\d{2}\.\d{2}\.\d{4} \d{1,2}:\d{2}:\d{2}"),
+        ("timestamp_us_ampm", r"11/1/\d{4} \d{1,2}:\d{2}:\d{2} [AP]M"),
+        ("elapsed_hms", r"\d{2}:\d{2}:\d{2}"),
+    ):
+        _, skeleton = _skeleton(name, seed)
+        stamps = [row[0] for row in _rows(skeleton, EXPECTED[name])[1:]]
+        assert all(re.fullmatch(pattern, stamp) for stamp in stamps), stamps
+        assert stamps[0] != stamps[1]
+    _, skeleton = _skeleton("long_same_time", seed)
+    stamps = [row[0] for row in _rows(skeleton, EXPECTED["long_same_time"])[1:]]
+    assert stamps[0] == stamps[1]
+
+
+def test_numbers_keep_their_decimal_separator_and_digit_counts():
+    _, skeleton = _skeleton("semicolon_decimal_comma", seed=3)
+    rows = _rows(skeleton, EXPECTED["semicolon_decimal_comma"])
+    assert [re.sub(r"\d", "9", cell) for row in rows[1:] for cell in row] == ["9", "99,9"] * 2
+
+
+def test_same_seed_gives_the_same_skeleton_and_another_seed_does_not():
+    assert _skeleton("metadata_6_lines", 11)[1] == _skeleton("metadata_6_lines", 11)[1]
+    assert _skeleton("metadata_6_lines", 11)[1] != _skeleton("metadata_6_lines", 12)[1]
+
+
+def test_command_writes_next_to_the_input_and_prints_the_kept_text(tmp_path, capsys):
+    source = tmp_path / "export.csv"
+    shutil.copyfile(FIXTURES / "metadata_6_rectangular.csv", source)
+    original = source.read_bytes()
+
+    assert layout_skeleton.main([str(source), "--seed", "5"]) == 0
+
+    assert source.read_bytes() == original
+    written = tmp_path / "export.skeleton.csv"
+    assert written.read_bytes() != original
+    printed = capsys.readouterr().out
+    assert str(written) in printed
+    assert "preamble key: Instrument | Batch | Operator | Export | Date | Mode" in printed
+    assert "header: Time (h) | Temperature (°C) | DO (%)" in printed
+    assert "B42" not in printed
+
+
+def test_command_refuses_to_overwrite_its_input(tmp_path, capsys):
+    source = tmp_path / "export.csv"
+    shutil.copyfile(FIXTURES / "control_tidy.csv", source)
+    original = source.read_bytes()
+
+    assert layout_skeleton.main([str(source), "-o", str(source)]) == 2
+
+    assert source.read_bytes() == original
+    assert "overwrite" in capsys.readouterr().err
