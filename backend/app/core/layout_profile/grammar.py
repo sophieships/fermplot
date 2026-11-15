@@ -12,13 +12,17 @@ from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusa
 
 MAX_COLUMNS = 4_096
 REPORTED_PROBLEM_LIMIT = 20
+METRIC_CODE_CHARS = 50
+UNIT_CHARS = 50
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
 Units = Literal["none", "in_header", "row_below_header"]
 ElapsedUnit = Literal["s", "min", "h", "d"]
 UnreadReason = Literal["text", "comment", "other"]
-TimestampFormat = Literal["iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm"]
+TimestampFormat = Literal[
+    "iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm", "mm/dd/yyyy hh:mm"
+]
 
 
 class _Closed(BaseModel):
@@ -125,6 +129,27 @@ class UnitColumn(_Closed):
     role: Literal["unit"]
 
 
+class SampleCodeColumn(_Closed):
+    """In a samples table, the column that names each row's sample."""
+
+    role: Literal["sample_code"]
+
+
+class AnalyteColumn(_Closed):
+    """In a samples table, a numeric column of one metric, with the unit the file omits."""
+
+    role: Literal["analyte"]
+    metric: str = Field(min_length=1, max_length=METRIC_CODE_CHARS)
+    unit: str | None = Field(default=None, min_length=1, max_length=UNIT_CHARS)
+
+    @field_validator("metric", "unit")
+    @classmethod
+    def _trimmed(cls, text: str | None) -> str | None:
+        if text is not None and text != text.strip():
+            raise ValueError("has surrounding whitespace")
+        return text
+
+
 class UnreadColumn(_Closed):
     """A column that cannot be read as numbers, with the reason."""
 
@@ -139,6 +164,8 @@ Column = Annotated[
     | SeriesKeyColumn
     | TagColumn
     | UnitColumn
+    | SampleCodeColumn
+    | AnalyteColumn
     | UnreadColumn,
     Field(discriminator="role"),
 ]
@@ -172,7 +199,7 @@ class LayoutProfile(_Closed):
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
     series: Series | None = None
-    target: Literal["timeseries"]
+    target: Literal["timeseries", "samples"]
 
     def positions(self, role: str) -> list[int]:
         """Return the header positions of the columns with ``role``."""
@@ -203,7 +230,11 @@ class LayoutProfile(_Closed):
             raise ValueError("more than one column has the series_key role")
         if self.series is not None and not self.positions("series_key"):
             raise ValueError("series selects a value but no column has the series_key role")
-        if self.shape == "wide":
+        if self.target == "samples":
+            self._samples_fit(times, values)
+        elif self.positions("sample_code") or self.positions("analyte"):
+            raise ValueError("only a samples target has sample_code or analyte columns")
+        elif self.shape == "wide":
             self._wide_fits(values)
         else:
             self._long_fits(values)
@@ -218,6 +249,20 @@ class LayoutProfile(_Closed):
         repeated = sorted(name for name, count in names.items() if count > 1)
         if repeated:
             raise ValueError(f"value columns repeat the header text {repeated}")
+
+    def _samples_fit(self, times: set[int], values: list[int]) -> None:
+        if self.shape != "wide":
+            raise ValueError("a samples table is wide")
+        if len(times) != 1 or len(self.positions("sample_code")) != 1:
+            raise ValueError("a samples table has exactly one time and one sample_code column")
+        if values or self.positions("tag") or self.positions("unit"):
+            raise ValueError("a samples table reads analyte columns, not value, tag or unit ones")
+        metrics = Counter(c.metric for c in self.columns if isinstance(c, AnalyteColumn))
+        if not metrics:
+            raise ValueError("a samples table has no analyte column")
+        repeated = sorted(metric for metric, count in metrics.items() if count > 1)
+        if repeated:
+            raise ValueError(f"analyte columns repeat the metric {repeated}")
 
     def _long_fits(self, values: list[int]) -> None:
         if len(values) != 1 or len(self.positions("tag")) != 1:

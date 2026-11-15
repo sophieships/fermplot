@@ -1402,6 +1402,7 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
         (execution._observation(record) for record in records))))
     assert result.value == pytest.approx(0.6931471805599453, abs=1e-15)
     assert result.fit.n == 3 and result.fit.r_squared == pytest.approx(1, abs=1e-15)
+    assert result.evaluator_version == 2 and result.fit.standard_error_reason is None
     unit = Unit(id=basis_id, symbol="basis", base_unit_id=None)
     payload = execution.retained_units({basis_id: unit})[0].model_dump(mode="json")
     assert set(payload) == {"id", "symbol", "base_unit_id", "factor_numerator", "factor_denominator",
@@ -1443,6 +1444,8 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
     prepared, guard = prepare(fixture)
     assert context.result == prepared.context.result
     assert context.result.value == 2 / 7 and context.result.fit.r_squared == 4 / 7
+    assert context.result.fit.standard_error == pytest.approx(3**0.5 / 7, rel=1e-15)
+    assert context.result.fit.degrees_of_freedom == 1
     assert context.rate.relation == pin and context.rate.approval == rate
     assert context.result.accounting.included == 3 and context.result.accounting.missing_value == 1
     published = publish(fixture, prepared, guard)

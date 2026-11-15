@@ -154,6 +154,14 @@ def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_cell(
     assert (context["row"], context["column"], context["value"]) == (row, column, text)
 
 
+def test_a_timestamp_refusal_names_the_rule_the_cell_broke():
+    layout = profile(["t", "v"], [timestamp("dd.mm.yyyy hh:mm:ss"), value()], units="none")
+
+    _, context = _refusal(b"t,v\n2026-11-01 13:00:00,1\n", layout, BERLIN)
+
+    assert context["rule"] == "does not match the declared format 'dd.mm.yyyy hh:mm:ss'"
+
+
 def test_a_restart_names_the_earlier_row():
     _, context = _refusal(b"Time (h),T\n0,1\n2,2\n1,3\n", TIDY)
 

@@ -662,61 +662,6 @@
         "title": "AnalysisResultRead",
         "type": "object"
       },
-      "AnalysisRunCreate": {
-        "description": "Request to run and persist analysis for an uploaded file.",
-        "properties": {
-          "file_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "File Id"
-          },
-          "parameters": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Parameters"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Comma-separated quality values: good, suspect, bad.",
-            "title": "Quality"
-          },
-          "run_id": {
-            "anyOf": [
-              {
-                "format": "uuid",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Run Id"
-          }
-        },
-        "title": "AnalysisRunCreate",
-        "type": "object"
-      },
       "AnalysisRunListResponse": {
         "description": "Paginated list of analysis runs.",
         "properties": {
@@ -3888,6 +3833,17 @@
             "default": false,
             "title": "Force Reprocess",
             "type": "boolean"
+          },
+          "layout_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Profile"
           },
           "run_id": {
             "anyOf": [
@@ -12821,6 +12777,16 @@
             ],
             "title": "Plan Registration Id"
           },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "refresh": {
             "anyOf": [
               {
@@ -15568,6 +15534,40 @@
         "title": "RateCalculation",
         "type": "object"
       },
+      "RateInterval": {
+        "additionalProperties": false,
+        "description": "Bounds of ``slope ± t(0.975, n - 2) × standard error``, null when withheld.\n\nThe interval covers the scatter of the observations about the fit. It does not\ncover calibration, model form or the choice of window.",
+        "properties": {
+          "interval_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval High"
+          },
+          "interval_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Low"
+          }
+        },
+        "required": [
+          "interval_low",
+          "interval_high"
+        ],
+        "title": "RateInterval",
+        "type": "object"
+      },
       "RateParameters": {
         "additionalProperties": false,
         "description": "The reviewed numeric input basis and natural-log or linear fit.",
@@ -16849,6 +16849,16 @@
           "metadata": {
             "$ref": "#/components/schemas/ResponseHistoryMetadata"
           },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "science": {
             "$ref": "#/components/schemas/ResponseHistoryScience"
           },
@@ -17716,7 +17726,7 @@
       },
       "ResponsePreview": {
         "additionalProperties": false,
-        "description": "Uncommitted scalar evidence with real input identities and no domain result IDs.\n\nAttributes:\n    study: Experiment identity with the record and context revisions that were read.\n    spec_digest: Canonical digest of the effective spec that was evaluated.\n    plan_registration_id: Trusted catalogue plan registration the evaluation consumed.\n    input_digest: Digest of the verified source evidence and the selected row count.\n    context_digest: Digest of the whole detached snapshot context.\n    snapshot: Every identity, interpretation and scalar outcome of the snapshot.\n    sources: Verified source artifacts, with their real checksums and byte lengths.",
+        "description": "Uncommitted scalar evidence with real input identities and no domain result IDs.\n\nAttributes:\n    study: Experiment identity with the record and context revisions that were read.\n    spec_digest: Canonical digest of the effective spec that was evaluated.\n    plan_registration_id: Trusted catalogue plan registration the evaluation consumed.\n    input_digest: Digest of the verified source evidence and the selected row count.\n    context_digest: Digest of the whole detached snapshot context.\n    snapshot: Every identity, interpretation and scalar outcome of the snapshot.\n    rate_interval: 95% interval of a rate slope, derived when the preview is released.\n    sources: Verified source artifacts, with their real checksums and byte lengths.",
         "properties": {
           "committed": {
             "const": false,
@@ -17744,6 +17754,16 @@
             "format": "uuid",
             "title": "Plan Registration Id",
             "type": "string"
+          },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "schema_version": {
             "const": 1,
@@ -18504,7 +18524,133 @@
       },
       "RetainedRateFit": {
         "additionalProperties": false,
-        "description": "Full-resolution fit cardinality, actual bounds and defined determination.",
+        "description": "Full-resolution fit cardinality, bounds, determination and slope uncertainty.\n\nThe 95% interval is not retained: ``schemas/rate_interval.py`` derives it on read.",
+        "properties": {
+          "actual_end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual End Hours"
+          },
+          "actual_start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Start Hours"
+          },
+          "degrees_of_freedom": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degrees Of Freedom"
+          },
+          "n": {
+            "minimum": 0.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "r_squared": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Squared"
+          },
+          "r_squared_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "constant_response",
+                  "fit_unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Squared Reason"
+          },
+          "residual_autocorrelation": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Autocorrelation"
+          },
+          "standard_error": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error"
+          },
+          "standard_error_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "autocorrelated_residuals",
+                  "fit_unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error Reason"
+          }
+        },
+        "required": [
+          "n",
+          "r_squared",
+          "r_squared_reason",
+          "actual_start_hours",
+          "actual_end_hours",
+          "standard_error",
+          "degrees_of_freedom",
+          "residual_autocorrelation",
+          "standard_error_reason"
+        ],
+        "title": "RetainedRateFit",
+        "type": "object"
+      },
+      "RetainedRateFitV1": {
+        "additionalProperties": false,
+        "description": "Fit evidence as retained by evaluator version 1, before slope uncertainty.",
         "properties": {
           "actual_end_hours": {
             "anyOf": [
@@ -18569,7 +18715,7 @@
           "actual_start_hours",
           "actual_end_hours"
         ],
-        "title": "RetainedRateFit",
+        "title": "RetainedRateFitV1",
         "type": "object"
       },
       "RetainedScalarResult": {
@@ -18591,7 +18737,10 @@
             "title": "Distance Hours"
           },
           "evaluator_version": {
-            "const": 1,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Evaluator Version",
             "type": "integer"
           },
@@ -18612,9 +18761,13 @@
                 "$ref": "#/components/schemas/RetainedRateFit"
               },
               {
+                "$ref": "#/components/schemas/RetainedRateFitV1"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Fit"
           },
           "implementation_digest": {
             "pattern": "^[0-9a-f]{64}$",
@@ -25823,6 +25976,25 @@
             "title": "Accepted Media Types",
             "type": "array"
           },
+          "layout_profile_extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layout Profile Extensions",
+            "type": "array"
+          },
+          "layout_profile_max_bytes": {
+            "minimum": 1.0,
+            "title": "Layout Profile Max Bytes",
+            "type": "integer"
+          },
+          "layout_profile_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layout Profile Media Types",
+            "type": "array"
+          },
           "max_file_size_bytes": {
             "minimum": 1.0,
             "title": "Max File Size Bytes",
@@ -25832,7 +26004,10 @@
         "required": [
           "max_file_size_bytes",
           "accepted_extensions",
-          "accepted_media_types"
+          "accepted_media_types",
+          "layout_profile_extensions",
+          "layout_profile_media_types",
+          "layout_profile_max_bytes"
         ],
         "title": "UploadLimits",
         "type": "object"
@@ -26658,96 +26833,6 @@
           }
         },
         "summary": "List Analysis Runs",
-        "tags": [
-          "analysis"
-        ]
-      },
-      "post": {
-        "description": "Run and persist analysis for an uploaded file.",
-        "operationId": "create_analysis_run_api_analysis_runs_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/AnalysisRunCreate"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AnalysisRunRead"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Create Analysis Run",
         "tags": [
           "analysis"
         ]
@@ -44582,7 +44667,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``).\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
+        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
         "operationId": "upload_file_api_upload_post",
         "parameters": [
           {

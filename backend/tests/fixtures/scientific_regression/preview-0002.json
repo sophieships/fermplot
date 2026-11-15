@@ -701,7 +701,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -871,7 +871,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -1051,7 +1051,7 @@
         },
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -1135,7 +1135,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1198,7 +1198,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1271,7 +1271,7 @@
           },
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1339,7 +1339,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       }
     }
   }

@@ -1,0 +1,200 @@
+"""A drafted layout profile, the typed questions it leaves open, and the profile answers give."""
+
+from __future__ import annotations
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from typing import Any, Literal
+
+from app.core.digests import UTF8_COMPACT, canonical_bytes
+from app.core.layout_profile.grammar import LayoutProfile, parse_profile
+from app.core.layout_profile.refusal import (
+    LAYOUT_ANSWER_INVALID,
+    LAYOUT_ANSWER_UNREADABLE,
+    LayoutRefusal,
+    echo,
+)
+
+QuestionKind = Literal[
+    "decimal",
+    "time_encoding",
+    "date_order",
+    "elapsed_unit",
+    "time_column",
+    "identifier",
+    "series",
+    "shape",
+]
+Answer = str | Mapping[int, str]
+_NESTED = ("container", "header", "number")
+
+
+@dataclass(frozen=True)
+class Cell:
+    """A cell shown as evidence: its one-based line, zero-based column and text."""
+
+    row: int
+    column: int
+    text: str
+
+
+@dataclass(frozen=True)
+class Option:
+    """One answer to a question and the profile fields it sets.
+
+    Attributes:
+        id: The answer's identifier within its question.
+        label: The answer as a person reads it.
+        sets: Profile field paths and the values the answer gives them. Empty when
+            grammar 1 has no profile that reads the file this way.
+        explains: How many of the question's cases the answer accounts for: clock
+            breaks for a series option, cells for a time encoding option.
+    """
+
+    id: str
+    label: str
+    sets: Mapping[str, Any]
+    explains: int | None = None
+
+
+@dataclass(frozen=True)
+class Question:
+    """A fact the bytes leave open, the answers that settle it and the cells that show why.
+
+    Attributes:
+        id: The question's identifier within its proposal.
+        kind: What the question asks.
+        columns: The header positions it concerns.
+        options: The answers it takes.
+        evidence: The cells behind it.
+        per_column: Whether each column takes its own answer.
+    """
+
+    id: str
+    kind: QuestionKind
+    columns: tuple[int, ...]
+    options: tuple[Option, ...]
+    evidence: tuple[Cell, ...]
+    per_column: bool = False
+
+    def option(self, option_id: str) -> Option:
+        """Return the option with ``option_id``.
+
+        Raises:
+            LayoutRefusal: ``layout_answer_invalid`` when the question has no such option.
+        """
+        for option in self.options:
+            if option.id == option_id:
+                return option
+        raise _invalid(
+            f"Question {self.id} has no option {echo(option_id)!r}",
+            question=self.id,
+            option=echo(option_id),
+        )
+
+
+@dataclass(frozen=True)
+class Proposal:
+    """A grammar 1 profile drafted from a file's bytes, with what it could not settle.
+
+    Attributes:
+        fields: The settled profile fields, by the paths ``profile_fields`` uses. An
+            answer's ``sets`` replace them.
+        questions: The questions whose answers complete the profile.
+        evidence: The cells behind settled fields, by path.
+    """
+
+    fields: Mapping[str, Any]
+    questions: tuple[Question, ...]
+    evidence: Mapping[str, tuple[Cell, ...]]
+
+
+def _invalid(message: str, **context: object) -> LayoutRefusal:
+    return LayoutRefusal(LAYOUT_ANSWER_INVALID, message, dict(context))
+
+
+def profile_fields(profile: LayoutProfile) -> dict[str, Any]:
+    """Return a profile's JSON fields by path: ``container.encoding``, ``columns.3``, ``series``."""
+    fields: dict[str, Any] = {}
+    for name, value in profile.model_dump(mode="json").items():
+        if name == "columns":
+            fields.update({f"columns.{index}": column for index, column in enumerate(value)})
+        elif name in _NESTED:
+            fields.update({f"{name}.{key}": item for key, item in value.items()})
+        else:
+            fields[name] = value
+    return fields
+
+
+def _applied(question: Question, given: Answer) -> Mapping[str, Any]:
+    if not question.per_column:
+        if not isinstance(given, str):
+            raise _invalid(f"Question {question.id} takes one option", question=question.id)
+        option = question.option(given)
+        if not option.sets:
+            raise LayoutRefusal(
+                LAYOUT_ANSWER_UNREADABLE,
+                f"No grammar 1 profile reads the file as {echo(option.label)!r}",
+                {"question": question.id, "option": option.id},
+            )
+        return option.sets
+    chosen = dict.fromkeys(question.columns, given) if isinstance(given, str) else dict(given)
+    if set(chosen) != set(question.columns):
+        raise _invalid(
+            f"Question {question.id} takes one answer for each of columns {list(question.columns)}",
+            question=question.id,
+        )
+    sets: dict[str, Any] = {}
+    for column, option_id in chosen.items():
+        option = question.option(option_id)
+        path = f"columns.{column}"
+        if path not in option.sets:
+            raise LayoutRefusal(
+                LAYOUT_ANSWER_UNREADABLE,
+                f"No grammar 1 profile reads column {column} as {echo(option.label)!r}",
+                {"question": question.id, "option": option.id, "column_position": column},
+            )
+        sets[path] = option.sets[path]
+    return sets
+
+
+def _document(fields: Mapping[str, Any]) -> dict[str, Any]:
+    document: dict[str, Any] = {}
+    for path, value in fields.items():
+        head, _, tail = path.partition(".")
+        if head == "columns":
+            continue
+        if tail:
+            document.setdefault(head, {})[tail] = value
+        else:
+            document[head] = value
+    width = len(fields.get("header.find") or ())
+    unset = [position for position in range(width) if f"columns.{position}" not in fields]
+    if unset:
+        raise _invalid(f"Columns {unset} have no role", columns=unset)
+    document["columns"] = [fields[f"columns.{position}"] for position in range(width)]
+    return document
+
+
+def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
+    """Return the profile a proposal gives once each of its questions is answered.
+
+    An answer is an option id, or for a ``per_column`` question a mapping from each of
+    its columns to an option id.
+
+    Raises:
+        LayoutRefusal: ``layout_answer_invalid`` when a question is unanswered or an
+            answer names no option; ``layout_answer_unreadable`` when the chosen option
+            has no grammar 1 profile; ``layout_profile_invalid`` when the answered
+            fields are not a grammar 1 profile.
+    """
+    known = {question.id for question in proposal.questions}
+    unknown = sorted(set(answers) - known)
+    if unknown:
+        raise _invalid(f"No question has the id {echo(unknown[0])!r}", question=echo(unknown[0]))
+    fields = dict(proposal.fields)
+    for question in proposal.questions:
+        if question.id not in answers:
+            raise _invalid(f"Question {question.id} is not answered", question=question.id)
+        fields.update(_applied(question, answers[question.id]))
+    return parse_profile(canonical_bytes(_document(fields), UTF8_COMPACT))
