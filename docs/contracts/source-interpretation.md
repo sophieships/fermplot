@@ -30,6 +30,9 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   DST fall-back transition — is rejected unless the source itself supplies an
   offset that disambiguates it. Neither the earlier nor the later instant may be
   chosen by default.
+- A timestamp whose instant, by its own offset or in the upload timezone, falls
+  outside the years 1 to 9999 is rejected (`timestamp_format_invalid`), so
+  `0001-01-01T00:00:00+01:00` refuses rather than failing the job unexplained.
 - The accepted timestamp formats are an explicit, enumerated contract rather
   than whatever the underlying date library happens to parse. A string that is
   locale-ambiguous under that enumeration — a bare numeric date that could be
