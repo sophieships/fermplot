@@ -16,7 +16,7 @@ _COUNTS = {
     "rows": "rows",
     "cell_elements": "cells",
     "merges": "merged ranges",
-    "column_spans": "hidden column spans",
+    "column_spans": "column spans",
 }
 
 
