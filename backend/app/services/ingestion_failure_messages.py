@@ -161,9 +161,10 @@ def _quoted(text: object) -> str:
 
 def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
     """Name the row, column and text a parse refusal came from, when it recorded them."""
-    if code == "csv_time_column_missing" and isinstance(detail.get("headers"), list):
-        headers = ", ".join(_quoted(header) for header in detail["headers"])
-        return f"The file has no 'Time (h)' or 'Timestamp' column. Its headers are {headers}."
+    headers = detail.get("headers")
+    if code == "csv_time_column_missing" and isinstance(headers, list):
+        named = ", ".join(_quoted(header) for header in headers)
+        return f"The file has no 'Time (h)' or 'Timestamp' column. Its headers are {named}."
     if code == "csv_column_before_time" and detail.get("column") is not None:
         return (
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
