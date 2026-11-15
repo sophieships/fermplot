@@ -109,11 +109,9 @@ def test_a_third_field_is_kept_as_the_record_annotation(ambr_station_zip):
 
 
 def test_units_come_from_the_catalog_not_the_sanitized_file_name(ambr_station_zip):
-    producer, result = _parse(ambr_station_zip(), ["OUR (simple) (mmol/L/h)"])
-    token = result["raw_records"][0]["column_name"]
+    _, result = _parse(ambr_station_zip(), ["OUR (simple) (mmol/L/h)"])
 
     assert {r["unit_raw"] for r in result["raw_records"]} == {"mmol/L/h"}
-    assert producer.extract_unit(token) == "mmol/L/h"
     assert result["raw_records"][0]["channel_descriptor"]["path"] == OUR_MEMBER
     assert result["metadata"]["variables"][0]["variable_key"] == "OUR (simple) (mmol/L/h)"
 

@@ -80,10 +80,6 @@ class RecordProducer(Protocol):
         """Resolve a record's ``column_name`` to a metric code, status and candidates."""
         ...
 
-    def extract_unit(self, column_name: str) -> str | None:
-        """Return the reported unit symbol for a record's ``column_name``."""
-        ...
-
     def column_label(self, column_name: str) -> str:
         """Return the source's own name for a record's ``column_name``."""
         ...

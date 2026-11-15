@@ -30,6 +30,11 @@ _CODE_SOURCES = (
     "core/duplicate_timestamps.py",
     "core/parse_refusal_codes.py",
     "core/attempt_policies.py",
+    "core/layout_profile/cells.py",
+    "core/layout_profile/container.py",
+    "core/layout_profile/executor.py",
+    "core/layout_profile/refusal.py",
+    "core/profiled_table.py",
     "core/strict_timestamp.py",
     "services/acquisitions.py",
     "services/assay_csv.py",
@@ -64,17 +69,24 @@ def _string_constants(trees: dict[str, ast.Module]) -> dict[str, str]:
 
 
 def _code_parameter_positions(trees: dict[str, ast.Module]) -> dict[str, int]:
-    """Map each callable that takes a `code` parameter to that parameter's index."""
+    """Map each callable that takes a `code` parameter to that parameter's index in a call.
+
+    A class maps through its `__init__`. A method maps as `.name`, the way a call spells it.
+    """
     positions: dict[str, int] = {}
     for tree in trees.values():
+        methods: set[ast.FunctionDef] = set()
         for node in ast.walk(tree):
             if isinstance(node, ast.ClassDef):
                 for statement in node.body:
-                    if isinstance(statement, ast.FunctionDef) and statement.name == "__init__":
-                        names = [argument.arg for argument in statement.args.args[1:]]
-                        if "code" in names:
-                            positions[node.name] = names.index("code")
-            elif isinstance(node, ast.FunctionDef):
+                    if not isinstance(statement, ast.FunctionDef):
+                        continue
+                    methods.add(statement)
+                    names = [argument.arg for argument in statement.args.args[1:]]
+                    if "code" in names:
+                        callee = node.name if statement.name == "__init__" else f".{statement.name}"
+                        positions[callee] = names.index("code")
+            elif isinstance(node, ast.FunctionDef) and node not in methods:
                 names = [argument.arg for argument in node.args.args]
                 if "code" in names:
                     positions[node.name] = names.index("code")
@@ -116,7 +128,13 @@ def _declared_codes() -> dict[str, set[str]]:
                 for keyword in node.keywords:
                     if keyword.arg in _CODE_FIELDS:
                         record(resolve(keyword.value), path)
-                callee = node.func.id if isinstance(node.func, ast.Name) else None
+                callee = (
+                    node.func.id
+                    if isinstance(node.func, ast.Name)
+                    else f".{node.func.attr}"
+                    if isinstance(node.func, ast.Attribute)
+                    else None
+                )
                 index = positions.get(callee or "")
                 if index is not None and len(node.args) > index:
                     record(resolve(node.args[index]), path)
@@ -170,6 +188,8 @@ def test_the_scan_finds_the_codes_the_pipeline_is_known_to_raise():
         "curation_failed",
         "duplicate_timestamp",
         "invalid_worker_payload",
+        "layout_tag_missing",
+        "layout_unit_changed",
         "no_columns_matched_metric_catalog",
         "no_rows_parsed",
         "non_finite_value",

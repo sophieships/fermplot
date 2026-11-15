@@ -5,6 +5,8 @@
 
 A layout profile declares the facts a delimited export cannot settle about itself.
 `app.core.layout_profile` validates a profile and executes it over a file's bytes.
+`app.core.profiled_table` reads a stored file under the profile its source's
+interpretation holds (`source-interpretation.md`, "Profiled table adapter").
 The executor reads every cell of every declared column, or refuses the whole file with
 a code that names the rule and a context that names the cell. Nothing is inferred, and
 no model is called. The package imports nothing from `app.api`, `app.models`, `app.db`
@@ -74,6 +76,10 @@ records. The same bytes, profile and arguments give the same result.
 - The bytes decode in the declared encoding with no fallback. A byte that does not
   decode, or `utf-16` without a BOM, refuses with `csv_parse_invalid`
   (`failure` `decode`, `offset`).
+- A NUL character anywhere in the decoded text, preamble included, refuses with
+  `csv_parse_invalid` (`failure` `nul_character`): no stored text can hold one. The
+  context names its `row` and `column_position`, and below the header the `column`'s
+  header text. A UTF-16 file's NUL bytes are not NUL characters.
 - Lines split at `\r\n`, `\r` and `\n`. A line over 131,072 characters refuses, and so
   does any row of more than 4,096 fields, preamble rows included.
 - The header is the first row whose trimmed cells equal `header.find`, so a preamble
@@ -155,12 +161,13 @@ header, the units row, and the rows read, excluded and blank sum to `total_rows`
 ### Refusals
 
 A cell refusal's context holds `row`, `row_index`, `column`, `column_position`,
-`field`, `value` (the source text, at most 200 characters) and the rule's own fields. A
-bound refusal's context holds `bound`, `limit` and `found`.
+`field`, `value` (the source text, at most 200 characters), `rule` (what the value
+broke, worded to follow it) and the rule's own fields. A bound refusal's context holds
+`bound`, `limit` and `found`.
 
 | Code | Rule |
 | --- | --- |
-| `csv_parse_invalid` | Decode, tokenize, a line break in a field, a field count |
+| `csv_parse_invalid` | Decode, a NUL character, tokenize, a line break in a field, a field count |
 | `value_not_numeric`, `non_finite_value` | A value cell |
 | `time_not_numeric`, `time_missing`, `clock_restart` | A time cell |
 | `duplicate_timestamp` | One channel, one instant, two values |
