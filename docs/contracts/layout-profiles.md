@@ -1,0 +1,174 @@
+# Layout Profile Contract
+
+**Related contracts:** `docs/contracts/source-interpretation.md`,
+`docs/contracts/run-data.md`
+
+A layout profile declares the facts a delimited export cannot settle about itself.
+`app.core.layout_profile` validates a profile and executes it over a file's bytes.
+The executor reads every cell of every declared column, or refuses the whole file with
+a code that names the rule and a context that names the cell. Nothing is inferred, and
+no model is called. The package imports nothing from `app.api`, `app.models`, `app.db`
+or `app.services` (`backend/.importlinter`).
+
+## Grammar version 1
+
+The schema is closed and frozen. An unknown field, a value of the wrong JSON type
+(`true` or `"1"` for a number) or a value outside its list refuses the profile with
+`layout_profile_invalid`. Its context lists up to 20 problems, each with its location.
+
+| Field | Values |
+| --- | --- |
+| `grammar_version` | `1` |
+| `container` | `kind` `delimited`; `encoding` `utf-8` (a BOM is optional), `utf-16` (a BOM is required), `cp1252` or `latin-1`; `delimiter` `comma`, `semicolon`, `tab` or `pipe` |
+| `header.find` | The ordered header cells: 1 to 4,096 of them, none with surrounding whitespace |
+| `units` | `none`, `in_header` (a trailing `(…)` or `[…]` in the header cell) or `row_below_header` |
+| `number` | `decimal` `.` or `,`; `missing`, extra missing markers added to `read_cell`'s set, none blank, padded or repeated ignoring case |
+| `columns` | One role per header cell, in header order: `columns[i]` is the role of `header.find[i]` |
+| `shape` | `wide` or `long` |
+| `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column picks |
+| `target` | `timeseries` |
+
+Column roles:
+
+- `time`, with `time` one of `{"kind": "timestamp", "format": …}`,
+  `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}` or `{"kind": "elapsed_hms"}`.
+- `value`, with `time_column`: the zero-based position, in `columns`, of its time
+  column. Side-by-side tables name their time columns; nothing is "nearest on the left".
+- `identifier`, `series_key`, `tag` and `unit`.
+- `unread`, with `reason` `text`, `comment` or `other`, for a column that cannot be
+  read as numbers. A numeric channel nobody wants is a `value` column.
+
+Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `dd.mm.yyyy hh:mm`,
+`dd/mm/yyyy hh:mm:ss`, `dd/mm/yyyy hh:mm`, `mm/dd/yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm`,
+`mm/dd/yyyy hh:mm:ss am/pm`, `mm/dd/yyyy hh:mm am/pm` and `yyyy/mm/dd hh:mm:ss`.
+Outside `iso8601`, day, month and hour take one or two digits and minutes and seconds
+take two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a
+space and then `AM` or `PM` in either case, with an hour from 1 to 12. `iso8601` is
+`YYYY-MM-DD`, `T` or a space, `hh:mm`, optional `:ss` and fraction, and an optional `Z`
+or `±hh:mm`. The declared format settles day-first against month-first.
+
+A profile also refuses when:
+
+- `columns` and `header.find` differ in length.
+- No column is a time column, or a value column names a position that is not one.
+- Time columns mix `timestamp` with `elapsed` or `elapsed_hms`, which share no zero.
+- A blank header cell is not `unread`.
+- More than one column is a `series_key`, or `series` is set without one.
+- A `wide` profile has no value column, has a `tag` or `unit` column, or repeats a value
+  column's header text.
+- A `long` profile has other than one `tag` and one `value` column, more than one
+  `unit` column, or `units` other than `none`.
+
+`canonical_json` is the profile's full JSON-mode dump, defaults included, with sorted
+keys, no whitespace and non-ASCII kept (`UTF8_COMPACT`, the form the ambr250 options
+use). Missing markers are stored sorted, so key order, marker order and a spelled-out
+default do not change it. `profile_digest` is the SHA-256 hex digest of its UTF-8 bytes.
+
+## Executor
+
+`execute(data, profile, *, timezone, origin_ts_utc=None, origin_kind=None)` returns a
+`ParseResult`. A refusal has `success` false, `error_code`, `error_context` and no
+records. The same bytes, profile and arguments give the same result.
+
+### Container
+
+- A file over 50 MiB refuses.
+- The bytes decode in the declared encoding with no fallback. A byte that does not
+  decode, or `utf-16` without a BOM, refuses with `csv_parse_invalid`
+  (`failure` `decode`, `offset`).
+- Lines split at `\r\n`, `\r` and `\n`. A line over 131,072 characters refuses, and so
+  does any row of more than 4,096 fields, preamble rows included.
+- The header is the first row whose trimmed cells equal `header.find`, so a preamble
+  that grows still matches. Rows above it are the preamble: counted, never read. When no
+  row matches but one starts with those cells and has more, `layout_header_cell_unnamed`
+  names the first extra cell; otherwise `layout_header_not_found`.
+- With `row_below_header`, the row after the header is the units row.
+- A data row that does not tokenize refuses with `csv_parse_invalid` (`tokenize`). A
+  quoted field that spans lines refuses (`line_break_in_field`), so a row is one line.
+  A row whose cells are all blank is a blank row. Any other row has exactly the header's
+  field count or refuses (`field_count`).
+
+### Cells
+
+- A cell is missing when, trimmed and case-folded, it is one of `read_cell`'s markers or
+  a declared one. This holds for every read cell.
+- A value cell is read by `read_cell`. Under decimal `,`, a cell containing `.` is not a
+  number, and `,` becomes `.` before reading. A non-finite number refuses with
+  `non_finite_value`, anything else unread with `value_not_numeric`.
+- An `elapsed` cell is a number read the same way, times its unit in hours, or
+  `time_not_numeric`. An `elapsed_hms` cell is `h:mm:ss` with an optional `.` fraction,
+  minutes and seconds below 60, or `layout_elapsed_hms_invalid`.
+- A `timestamp` cell matches its declared format or refuses with
+  `timestamp_format_invalid`, as does a date that does not exist, an AM/PM hour outside
+  1 to 12, or an offset beyond `±23:59`. An offset or `Z` keeps its instant. A naive
+  wall time is placed in `timezone` by `localize_strict`; with no `timezone` it refuses
+  with `timestamp_timezone_required`, and a nonexistent or ambiguous local time refuses
+  with `strict_timestamp`'s codes.
+- A column that writes its times in two encodings refuses at the first cell that does
+  not fit the declared one.
+
+### Rows
+
+- An `identifier` column holds one trimmed value across all data rows, missing cells
+  aside; a second value refuses with `layout_identifier_changed`.
+- A row with a missing series key refuses with `layout_series_key_missing`. With
+  `select`, a row of another series is excluded: counted, not read. When no row is
+  selected the file refuses with `layout_series_not_found`, listing up to 20 keys.
+  Without `select`, a second key refuses with `layout_several_series`.
+- Every time cell of a read row is read. A wide table keeps one clock per time column; a
+  long table one per tag. A time earlier than the last on its clock refuses with
+  `clock_restart`, naming the earlier row. An equal time does not.
+- A value cell whose time cell is missing refuses with `time_missing`.
+- In a long table a missing tag refuses with `layout_tag_missing`, and a tag whose unit
+  changes refuses with `layout_unit_changed`.
+- Two values of one channel at the same instant refuse with `duplicate_timestamp`. A
+  repeated relative time is read.
+- More than 2,000,000 records refuse.
+
+### Records
+
+There is one `RawRecord` per non-missing value cell.
+
+- `row_index` is the zero-based physical line, preamble included. A refusal's `row` is
+  the same line, one-based.
+- `column_name` is the header text, or in a long table the tag.
+- `column_position` and `time_column_position` are header positions.
+- `time_raw` and `value_raw` are the cells as written.
+- `unit_raw` comes from the header's trailing bracket, from the units-row cell without
+  one enclosing bracket pair, or from the unit column. It is null when blank and holds
+  at most 50 characters.
+- `channel_descriptor` holds `header`, `tag` (long tables) and `unit`.
+- An elapsed record is `source_relative` with its `time_hours`. With a declared origin,
+  its `ts_utc` is projected and `time_source` is `projected`.
+- A timestamp record is `absolute_utc` with `ts_utc`, `timestamp_timezone` and
+  `source_offset`. Its `time_hours` is measured from `elapsed_origin`: the declared
+  origin, otherwise the earliest instant.
+
+`metadata.accounting` holds `preamble_rows`, `header_row` and `units_row` (one-based),
+`rows_read`, `rows_excluded`, `blank_rows` and `records_per_channel`. The preamble, the
+header, the units row, and the rows read, excluded and blank sum to `total_rows`.
+`metadata.identifiers` gives each identifier column's value.
+
+### Refusals
+
+A cell refusal's context holds `row`, `row_index`, `column`, `column_position`,
+`field`, `value` (the source text, at most 200 characters) and the rule's own fields. A
+bound refusal's context holds `bound`, `limit` and `found`.
+
+| Code | Rule |
+| --- | --- |
+| `csv_parse_invalid` | Decode, tokenize, a line break in a field, a field count |
+| `value_not_numeric`, `non_finite_value` | A value cell |
+| `time_not_numeric`, `time_missing`, `clock_restart` | A time cell |
+| `duplicate_timestamp` | One channel, one instant, two values |
+| `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
+| `layout_profile_invalid` | The profile is not grammar 1 |
+| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns` or `records` |
+| `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
+| `layout_elapsed_hms_invalid` | An `elapsed_hms` cell |
+| `layout_identifier_changed` | An identifier column |
+| `layout_series_key_missing`, `layout_series_not_found`, `layout_several_series` | The series key |
+| `layout_tag_missing`, `layout_unit_changed` | A long table |
+
+Where the plain CSV parser keeps the same rule, it uses the same code. Here a cell's
+`row` is its physical line, not its data-row number.
