@@ -4,29 +4,10 @@ from datetime import datetime
 from typing import Any, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field
 
 from app.core.listing import OffsetPage
 from app.models.domain import AnalysisRunStatus
-
-
-class AnalysisRunCreate(BaseModel):
-    """Request to run and persist analysis for an uploaded file."""
-
-    file_id: Optional[UUID] = None
-    run_id: Optional[UUID] = None
-    quality: Optional[str] = Field(
-        default=None,
-        description="Comma-separated quality values: good, suspect, bad.",
-    )
-    parameters: Optional[dict[str, Any]] = None
-
-    @model_validator(mode="after")
-    def require_one_input(self) -> "AnalysisRunCreate":
-        """Require exactly one analysis input selector."""
-        if (self.file_id is None) == (self.run_id is None):
-            raise ValueError("Provide exactly one of file_id or run_id")
-        return self
 
 
 class AnalysisResultRead(BaseModel):
