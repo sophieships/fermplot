@@ -286,6 +286,23 @@ def test_copy_rejects_another_workers_snapshot_without_connecting(monkeypatch, d
         copy_test_database(target=pair[0], source=pair[1])
 
 
+@pytest.mark.parametrize("worker_name", ["fermplot_test_gw0", "fermplot_test_gw0_template"])
+@pytest.mark.parametrize("direction", ["into base", "from base"])
+def test_copy_rejects_base_and_worker_databases_without_connecting(
+    monkeypatch, worker_name, direction
+):
+    config = validate_test_database_environment(_environment())
+    worker = config.for_sibling_database(worker_name)
+    pair = (config, worker) if direction == "into base" else (worker, config)
+    monkeypatch.setattr(
+        "psycopg.connect",
+        lambda *args, **kwargs: pytest.fail("unsafe copy opened a socket"),
+    )
+
+    with pytest.raises(DatabaseSafetyError, match="must extend"):
+        copy_test_database(target=pair[0], source=pair[1])
+
+
 def test_direct_lifecycle_scrubs_and_restores_libpq_routing(monkeypatch):
     config = validate_test_database_environment(_environment())
     monkeypatch.setenv("PGHOSTADDR", "203.0.113.10")

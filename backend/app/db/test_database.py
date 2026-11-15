@@ -207,12 +207,14 @@ def rebuild_template_database(config: TestDatabaseConfig) -> None:
 def copy_test_database(*, target: TestDatabaseConfig, source: TestDatabaseConfig) -> None:
     """Replace ``target`` with an exact copy of ``source``.
 
-    One name must extend the other with an underscore suffix, so a copy only moves
-    between a worker database and its own template or snapshots.
+    One name must extend the other with an underscore suffix that does not start with a
+    worker id, so a copy only moves between a database and its own template or
+    snapshots, never between the base database and a worker's.
     """
     _require_sibling_targets(target, source)
-    names = (target.target.database, source.target.database)
-    if not (names[0].startswith(f"{names[1]}_") or names[1].startswith(f"{names[0]}_")):
+    shorter, longer = sorted((target.target.database, source.target.database), key=len)
+    suffix = longer.removeprefix(f"{shorter}_")
+    if suffix == longer or _PYTEST_WORKER_ID.fullmatch(suffix.split("_", 1)[0]):
         raise TestDatabaseSafetyError(
             "Copied database names must extend the working database"
         )
