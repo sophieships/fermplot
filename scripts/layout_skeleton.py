@@ -20,7 +20,7 @@ import sys
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta, timezone
-from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal
+from decimal import ROUND_CEILING, ROUND_FLOOR, Decimal, localcontext
 from pathlib import Path
 
 BOMS = (
@@ -52,6 +52,7 @@ UNIT_MARKERS = re.compile(
 )
 MAX_KEY_LENGTH = 60
 ATTEMPTS = 60
+DELIMITER_SAMPLE = 2000
 
 
 @dataclass
@@ -97,24 +98,32 @@ class Report:
             self.kept.append((role, text))
 
 
+class UnreadableExport(Exception):
+    """The export is not delimited text the skeleton can read safely."""
+
+
 def decode(data: bytes) -> tuple[str, str, bytes]:
     """Return the text, the codec and the byte order mark of an export."""
     for bom, codec in BOMS:
         if data.startswith(bom):
             return data[len(bom) :].decode(codec), codec, bom
+    candidates = ["utf-8", "cp1252", "latin-1"]
     if len(data) >= 2 and len(data) % 2 == 0:
         odd_zeros = data[1::2].count(0)
         even_zeros = data[0::2].count(0)
-        if odd_zeros > len(data) // 4 and even_zeros == 0:
-            return data.decode("utf-16-le"), "utf-16-le", b""
-        if even_zeros > len(data) // 4 and odd_zeros == 0:
-            return data.decode("utf-16-be"), "utf-16-be", b""
-    for codec in ("utf-8", "cp1252"):
+        if odd_zeros > len(data) // 8 and even_zeros * 4 < odd_zeros:
+            candidates.insert(0, "utf-16-le")
+        elif even_zeros > len(data) // 8 and odd_zeros * 4 < even_zeros:
+            candidates.insert(0, "utf-16-be")
+    for codec in candidates:
         try:
-            return data.decode(codec), codec, b""
+            text = data.decode(codec)
         except UnicodeDecodeError:
             continue
-    return data.decode("latin-1"), "latin-1", b""
+        if "\x00" in text:
+            break
+        return text, codec, b""
+    raise UnreadableExport("the file holds NUL characters; save it as UTF-8 text and try again")
 
 
 def parse_cell(raw: str) -> Cell:
@@ -162,14 +171,18 @@ def split_records(text: str, delimiter: str) -> list[Record]:
 
 
 def detect_delimiter(text: str) -> str:
-    """Pick the delimiter that gives the most non-blank records the same field count."""
-    best, best_score = ",", 0
+    """Pick the delimiter that yields the most numbers and times, then the steadiest width."""
+    best, best_score = ",", (0, 0)
     for delimiter in DELIMITERS:
+        records = split_records(text, delimiter)[:DELIMITER_SAMPLE]
         counts: dict[int, int] = {}
-        for record in split_records(text, delimiter):
+        for record in records:
             if len(record.cells) > 1:
                 counts[len(record.cells)] = counts.get(len(record.cells), 0) + 1
-        score = max(counts.values(), default=0)
+        values = sum(
+            kind(cell.value.strip()) in ("number", "time") for r in records for cell in r.cells
+        )
+        score = (values, max(counts.values(), default=0))
         if score > best_score:
             best, best_score = delimiter, score
     return best
@@ -318,17 +331,17 @@ class NumberColumn:
 
 
 def shape_placeholder(text: str, rng: random.Random) -> str:
-    """Replace every letter and digit, keeping case, punctuation and spacing."""
+    """Replace every letter and digit by another of its class, keeping case and punctuation."""
     out = []
     for char in text:
-        if char.isdigit():
-            out.append(rng.choice(string.digits))
-        elif char.isalpha():
-            out.append(
-                rng.choice(string.ascii_uppercase if char.isupper() else string.ascii_lowercase)
-            )
+        if char.isalpha():
+            pool = string.ascii_uppercase if char.isupper() else string.ascii_lowercase
+        elif char.isalnum():
+            pool = string.digits
         else:
             out.append(char)
+            continue
+        out.append(rng.choice(pool.replace(char, "")))
     return "".join(out)
 
 
@@ -345,13 +358,13 @@ class TextColumn:
         """Return the placeholder for `token`, drawing one the first time."""
         if token not in self.mapping:
             used = set(self.mapping.values())
-            candidate = token
-            for attempt in range(ATTEMPTS * 2):
-                candidate = shape_placeholder(token, self.rng)
-                if attempt >= ATTEMPTS:
-                    candidate += self.rng.choice(string.ascii_lowercase)
-                if candidate != token and candidate not in self.exclude and candidate not in used:
-                    break
+            candidate = shape_placeholder(token, self.rng)
+            attempt = 0
+            while candidate == token or candidate in self.exclude or candidate in used:
+                attempt += 1
+                candidate = shape_placeholder(token, self.rng) + "".join(
+                    self.rng.choice(string.ascii_lowercase) for _ in range(attempt // ATTEMPTS)
+                )
             self.mapping[token] = candidate
         return self.mapping[token]
 
@@ -371,8 +384,39 @@ def time_match(token: str) -> tuple[str, re.Match[str]] | None:
     ):
         match = pattern.fullmatch(token)
         if match:
-            return family, match
+            return (family, match) if is_valid_moment(family, match) else None
     return None
+
+
+def is_valid_moment(family: str, match: re.Match[str]) -> bool:
+    """Tell whether a matched timestamp names a real date and time between 1901 and 2099."""
+    if family == "duration":
+        return True
+    year = int(match.group("y"))
+    if family == "iso":
+        orders = [(int(match.group("m")), int(match.group("d")))]
+    elif family == "dotted":
+        orders = [(int(match.group("b")), int(match.group("a")))]
+    else:
+        first, second = int(match.group("a")), int(match.group("b"))
+        orders = [(first, second), (second, first)]
+    hour = minute = second_of_minute = 0
+    if match.group("H") is not None:
+        hour, minute = int(match.group("H")), int(match.group("M"))
+        second_of_minute = int(match.group("S") or 0)
+        if family == "slashed" and match.group("ap"):
+            if not 1 <= hour <= 12:
+                return False
+            hour %= 12
+    if not 1901 <= year <= 2099:
+        return False
+    for month, day in orders:
+        try:
+            datetime(year, month, day, hour, minute, second_of_minute, tzinfo=timezone.utc)
+        except ValueError:
+            continue
+        return True
+    return False
 
 
 def kind(token: str) -> str:
@@ -614,39 +658,57 @@ def is_units_row(record: Record) -> bool:
     )
 
 
-def find_layout(records: Sequence[Record]) -> Layout:
-    """Find the header, units row and preamble by walking up from the last record.
+def filled_count(record: Record) -> int:
+    """Count the fields of a record that hold something."""
+    return sum(bool(cell.value.strip()) for cell in record.cells)
 
-    The table is the run of records at the bottom that hold a number, timestamp or
-    duration. The first record above it with no such value is the header when it has
-    as many fields as the table row below it. When the record above that header is also
-    all text with the same field count and every filled field of the lower one looks
-    like a unit, the lower one is the units row and the upper one the header. Records
-    above the header are the preamble.
+
+def find_layout(records: Sequence[Record]) -> Layout:
+    """Find the header, units row and preamble.
+
+    A header candidate is an all-text record whose next filled record, after an
+    optional units record, holds a number, timestamp or duration, has the same field
+    count and fills no more fields than the candidate. A units record is all text, has
+    the candidate's field count and every filled field looks like a unit. The header is
+    the candidate with the most such data records before the next candidate, the lowest
+    on a tie. Records above it are the preamble, records below it the table. With no
+    candidate the whole file is table.
     """
-    data_start = len(records)
-    seen_data = False
-    for index in range(len(records) - 1, -1, -1):
+    rows = [index for index, record in enumerate(records) if not is_blank(record)]
+    data = [is_data_row(record) for record in records]
+    candidates: list[tuple[int, int | None]] = []
+    units_rows: set[int] = set()
+    for position, index in enumerate(rows):
         record = records[index]
-        if is_blank(record):
+        if data[index] or index in units_rows:
             continue
-        if is_data_row(record) or not seen_data:
-            seen_data = seen_data or is_data_row(record)
-            data_start = index
-            continue
-        if len(record.cells) != len(records[data_start].cells):
-            return Layout(header=None, units=None, data_start=index + 1)
-        above = records[index - 1] if index > 0 else None
+        following = rows[position + 1 : position + 3]
+        units = None
         if (
-            above is not None
-            and not is_blank(above)
-            and not is_data_row(above)
-            and len(above.cells) == len(record.cells)
-            and is_units_row(record)
+            len(following) == 2
+            and not data[following[0]]
+            and len(records[following[0]].cells) == len(record.cells)
+            and is_units_row(records[following[0]])
         ):
-            return Layout(header=index - 1, units=index, data_start=index + 1)
-        return Layout(header=index, units=None, data_start=index + 1)
-    return Layout(header=None, units=None, data_start=data_start if seen_data else 0)
+            units, following = following[0], following[1:]
+        if not following or not data[following[0]]:
+            continue
+        below = records[following[0]]
+        if len(below.cells) == len(record.cells) and filled_count(below) <= filled_count(record):
+            candidates.append((index, units))
+            if units is not None:
+                units_rows.add(units)
+    best: tuple[int, int | None] | None = None
+    best_count = -1
+    for position, (header, units) in enumerate(candidates):
+        end = candidates[position + 1][0] if position + 1 < len(candidates) else len(records)
+        count = sum(data[header:end])
+        if count >= best_count:
+            best, best_count = (header, units), count
+    if best is None:
+        return Layout(header=None, units=None, data_start=0)
+    header, units = best
+    return Layout(header=header, units=units, data_start=(header if units is None else units) + 1)
 
 
 def is_key(text: str) -> bool:
@@ -672,7 +734,13 @@ class Skeleton:
 
 def skeletonize(data: bytes, *, mask_headers: bool = False, seed: int | None = None) -> Skeleton:
     """Return the skeleton of a delimited export."""
-    rng = random.Random(seed)
+    with localcontext() as context:
+        context.prec = max(context.prec, 2 * max(map(len, data.split()), default=0) + 10)
+        return rewrite(data, mask_headers, random.Random(seed))
+
+
+def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
+    """Rewrite an export with every value replaced, recording the text it kept."""
     text, codec, bom = decode(data)
     delimiter = detect_delimiter(text)
     records = split_records(text, delimiter)
@@ -802,7 +870,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     if output.resolve() == args.input.resolve():
         print("refusing to overwrite the input; pass another -o PATH", file=sys.stderr)
         return 2
-    skeleton = skeletonize(args.input.read_bytes(), mask_headers=args.mask_headers, seed=args.seed)
+    try:
+        skeleton = skeletonize(
+            args.input.read_bytes(), mask_headers=args.mask_headers, seed=args.seed
+        )
+    except UnreadableExport as error:
+        print(f"nothing written: {error}", file=sys.stderr)
+        return 2
     output.write_bytes(skeleton.data)
     print_report(output, skeleton.report)
     return 0

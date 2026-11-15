@@ -248,3 +248,133 @@ def test_preamble_text_holding_a_digit_is_never_kept_as_a_key():
     assert not {"2026", "08", "117", "B-117"} & set(re.findall(r"[\w-]+", "\n".join(preamble)))
     assert preamble[2].startswith("Operator: ")
     assert [text for role, text in skeleton.report.kept if role == "preamble key"] == ["Operator"]
+
+
+def _unlisted_survivors(
+    data: bytes, encoding: str, delimiter: str, seed: int = 0, mask_headers: bool = False
+) -> tuple[set[str], list[list[str]]]:
+    skeleton = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+    listed = {text for _, text in skeleton.report.kept}
+    before = list(csv.reader(data.decode(encoding).splitlines(), delimiter=delimiter))
+    after = list(csv.reader(skeleton.data.decode(encoding).splitlines(), delimiter=delimiter))
+    values = {cell for row in before for cell in row if any(c.isalnum() for c in cell)}
+    return (values - listed) & _visible(after), after
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_crowded_text_column_never_keeps_an_input_code(seed):
+    letters = "abcdefghijklmnopqrstuvwxyz"
+    codes = [*letters, *(a + b for a in letters for b in letters)]
+    data = ("Time,Sample\n" + "".join(f"0,{code}\n" for code in codes)).encode()
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ",", seed)
+
+    assert not survivors
+    assert len({row[1] for row in after[1:]}) == len(codes)
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_placeholder_changes_every_letter_and_digit(seed):
+    tokens = [f"B{n:02d}x" for n in range(40)]
+    data = ("Time,Sample\n" + "".join(f"0,{token}\n" for token in tokens)).encode()
+
+    skeleton = layout_skeleton.skeletonize(data, seed=seed)
+    outputs = [line.split(",")[1] for line in skeleton.data.decode().splitlines()[1:]]
+
+    for token, output in zip(tokens, outputs, strict=True):
+        assert all(old != new for old, new in zip(token, output, strict=False))
+
+
+def test_a_ragged_semicolon_file_is_split_on_semicolons():
+    data = b"Time;Vessel;Value\n0;Atlas;37,5\n1;Atlas;38,2;extra\n2;Atlas;39,2;extra;more\n"
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ";")
+
+    assert not survivors
+    assert [len(row) for row in after] == [3, 3, 4, 5]
+
+
+def test_a_preamble_with_semicolons_does_not_steal_the_delimiter():
+    data = (
+        b"Operator: Smith; Alice\nProject: Falcon; East\nInstrument: Controller; Alpha\n"
+        b'"Time","Temp"\n"0","37"\n"1","38"\n'
+    )
+
+    text = layout_skeleton.skeletonize(data, seed=0).data.decode()
+
+    words = set(re.findall(r"\w+", text))
+    assert not {"Smith", "Alice", "Falcon", "East", "Controller", "Alpha"} & words
+    assert text.splitlines()[3] == '"Time","Temp"'
+    assert [len(row) for row in csv.reader(text.splitlines())][3:] == [2, 2, 2]
+    assert not _unlisted_survivors(data, "utf-8", ",")[0]
+
+
+def test_utf16_without_a_bom_is_read_as_utf16():
+    data = "Time\tVessel\n0\tĀ\n1\tĀ\n".encode("utf-16-le")
+
+    survivors, after = _unlisted_survivors(data, "utf-16-le", "\t")
+
+    assert not survivors
+    assert after[0] == ["Time", "Vessel"]
+    assert [len(row) for row in after] == [2, 2, 2]
+
+
+def test_a_file_that_still_holds_nul_characters_is_refused(tmp_path, capsys):
+    source = tmp_path / "export.csv"
+    source.write_bytes(b"Time,Vessel\x00\n0,1\n")
+
+    assert layout_skeleton.main([str(source)]) == 2
+
+    assert not (tmp_path / "export.skeleton.csv").exists()
+    assert "UTF-8" in capsys.readouterr().err
+
+
+def test_vulgar_fractions_are_replaced_by_digits():
+    data = b"Time,Volume\n0,\xbd\n1,\xbc\n"
+
+    survivors, after = _unlisted_survivors(data, "cp1252", ",")
+
+    assert not survivors
+    assert all(row[1].isdigit() for row in after[1:])
+
+
+def test_a_footer_is_not_taken_for_the_header():
+    data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
+
+    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert after[0] == ["Vessel", "Time", "Temp"]
+    assert not survivors
+    assert {text for _, text in skeleton.report.kept} == {"Vessel", "Time", "Temp"}
+
+
+def test_a_sparse_table_row_is_not_taken_for_the_header():
+    data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,,\nAtlas,1,38\n"
+
+    skeleton = layout_skeleton.skeletonize(data, mask_headers=True, seed=0)
+    survivors, after = _unlisted_survivors(data, "utf-8", ",", mask_headers=True)
+
+    assert not survivors
+    assert not skeleton.report.kept
+    assert [len(row) for row in after] == [3, 3, 3, 3]
+
+
+def test_numbers_longer_than_the_default_decimal_precision_are_replaced():
+    data = (
+        b"Time,Sample\n0,123456789012345678901234567890123\n1,123456789012345678901234567890124\n"
+    )
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert not survivors
+    assert [len(row[1]) for row in after[1:]] == [33, 33]
+
+
+def test_date_shaped_identifiers_that_name_no_date_are_replaced_as_text():
+    data = b"Time,Lot\n0,2026-13-01\n1,2026-14-01\n"
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert not survivors
+    assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[1]) for row in after[1:])
