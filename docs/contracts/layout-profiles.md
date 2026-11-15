@@ -8,9 +8,10 @@ A layout profile declares the facts a delimited export cannot settle about itsel
 drafts one from them for a person to review. An upload carries one in its
 `layout_profile` field, and `app.core.profiled_table` reads a stored file under the
 profile its source's interpretation holds (`source-interpretation.md`, "Profiled table
-adapter"). The executor reads every cell of every declared column, or refuses the whole
-file with a code that names the rule and a context that names the cell; it infers
-nothing. No model is called. The package imports nothing from `app.api`, `app.models`,
+adapter"). A `samples` profile on an assay upload is read by `app.core.profiled_samples`
+instead (`source-interpretation.md`, "Profiled samples adapter"). The executor reads
+every cell of every declared column, or refuses the whole file with a code that names
+the rule and a context that names the cell; it infers nothing. No model is called. The package imports nothing from `app.api`, `app.models`,
 `app.db` or `app.services` (`backend/.importlinter`).
 
 ## Grammar version 1
@@ -29,7 +30,7 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 | `columns` | One role per header cell, in header order: `columns[i]` is the role of `header.find[i]` |
 | `shape` | `wide` or `long` |
 | `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column picks |
-| `target` | `timeseries` |
+| `target` | `timeseries`, or `samples` for an assay upload ("Samples") |
 
 Column roles:
 
@@ -40,13 +41,17 @@ Column roles:
 - `identifier`, `series_key`, `tag` and `unit`.
 - `unread`, with `reason` `text`, `comment` or `other`, for a column that cannot be
   read as numbers. A numeric channel nobody wants is a `value` column.
+- `sample_code` and `analyte`, only under `target` `samples`. An `analyte` names its
+  `metric` code (1 to 50 characters) and may declare its `unit` (1 to 50 characters),
+  neither with surrounding whitespace.
 
-Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss` and `mm/dd/yyyy hh:mm:ss am/pm`.
-`iso8601` is `strict_timestamp`'s ISO-8601 policy (`parse_iso`), the plain CSV parser's.
-In the other two, day, month and hour take one or two digits and minutes and seconds
-take two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a
-space and then `AM` or `PM` in either case, with an hour from 1 to 12. The declared
-format settles day-first against month-first.
+Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm:ss am/pm` and
+`mm/dd/yyyy hh:mm`. `iso8601` is `strict_timestamp`'s ISO-8601 policy (`parse_iso`), the
+plain CSV parser's. In the others, one or more spaces separate the date from the clock,
+day, month and hour take one or two digits and minutes and seconds take two. Seconds may
+carry a fraction of one to six digits after `.`. `am/pm` is a space and then `AM` or
+`PM` in either case, with an hour from 1 to 12. `mm/dd/yyyy hh:mm` has no seconds and a
+24-hour clock from 0 to 23. The declared format settles day-first against month-first.
 
 A profile also refuses when:
 
@@ -59,6 +64,10 @@ A profile also refuses when:
   column's header text.
 - A `long` profile has other than one `tag` and one `value` column, more than one
   `unit` column, or `units` other than `none`.
+- A `timeseries` profile has a `sample_code` or `analyte` column.
+- A `samples` profile is not `wide`, has other than one time column and one
+  `sample_code` column, has a `value`, `tag` or `unit` column, has no `analyte` column,
+  or names one metric in two analyte columns.
 
 `canonical_json` is the profile's full JSON-mode dump, defaults included, with sorted
 keys, no whitespace and non-ASCII kept (`UTF8_COMPACT`, the form the ambr250 options
@@ -159,6 +168,32 @@ There is one `RawRecord` per non-missing value cell.
 `rows_read`, `rows_excluded`, `blank_rows` and `records_per_channel`. The preamble, the
 header, the units row, and the rows read, excluded and blank sum to `total_rows`.
 
+### Samples
+
+`read_samples(data, profile, *, timezone)` reads a `samples` profile into one
+`ParsedAssayRow` per non-missing analyte cell, or raises the first refusal. The
+container, the cells, the identifier and the series key are read as above. The clock
+rules and `duplicate_timestamp` do not apply: samples come in any order.
+
+- Each analyte column's unit is the file's (the header's trailing bracket, or the
+  units-row cell, as for `unit_raw`) or the profile's `unit`. When both are present and
+  differ as written, `layout_unit_conflict` names the header or units-row cell (`field`
+  `unit`, with `metric` and `declared_unit`). When neither is, `layout_unit_missing`
+  names the header cell (`field` `header`) or the units-row cell (`field` `unit`),
+  with `metric`. Both refuse before any row is read. No unit is inferred.
+- Every read row has a sample code, or refuses with `layout_sample_code_missing`. The
+  trimmed code holds at most 100 characters, the width of a sample's code.
+- Every read row's time cell is read. A value cell whose time cell is missing refuses
+  with `time_missing`.
+- More than 2,000,000 assay rows refuse (`bound` `records`).
+
+A row's `row_number` is its one-based physical line, `sample_code` the trimmed code,
+`analyte` the column's metric, `unit` the unit above and `source_field` the header
+text. A timestamp gives `sample_ts_utc`, `sample_ts_raw`, `timestamp_timezone` and
+`source_offset`; an elapsed time gives `sample_time_hours`. The assay pipeline then
+refuses a repeated sample and analyte, and a sample whose fields disagree across its
+rows, as it does a plain assay CSV.
+
 ### Refusals
 
 A cell refusal's context holds `row`, `row_index`, `column`, `column_position`,
@@ -174,12 +209,14 @@ broke, worded to follow it) and the rule's own fields. A bound refusal's context
 | `duplicate_timestamp` | One channel, one instant, two values |
 | `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
 | `layout_profile_invalid` | The profile is not grammar 1 |
-| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns` or `records` |
+| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records` or `sample_code_chars` |
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
 | `layout_elapsed_hms_invalid` | An `elapsed_hms` cell |
 | `layout_identifier_changed` | An identifier column |
 | `layout_series_key_missing`, `layout_several_series` | The series key |
 | `layout_tag_missing` | A long table |
+| `layout_sample_code_missing` | A samples row with no sample code |
+| `layout_unit_missing`, `layout_unit_conflict` | A samples analyte column's unit |
 
 Where the plain CSV parser keeps the same rule, it uses the same code. In a file with no
 preamble or blank lines both count the header's line as row 1. The plain parser numbers
