@@ -114,6 +114,13 @@ def test_a_tidy_stress_file_reads_in_full(fixture, readings):
             {"headers": ["Time (h)\tTemperature (°C)"]},
         ),
         ("utf16le_bom_tab", "csv_parse_invalid", {}),
+        ("controller_semicolon_german", "csv_parse_invalid", {}),
+        (
+            "preamble_units_row",
+            "csv_time_column_missing",
+            {"headers": ["Instrument", "Controller 7", "Unnamed: 2", "Unnamed: 3"]},
+        ),
+        ("long_vessels_select", "value_not_numeric", {"column": "Vessel", "value": "V1"}),
     ],
 )
 def test_a_stress_file_the_parser_cannot_read_in_full_is_refused(fixture, code, context):
@@ -132,7 +139,8 @@ def test_every_stress_fixture_has_an_expected_outcome():
         "timestamp_german", "timestamp_us_ampm", "elapsed_hms", "elapsed_hms_partial",
         "decimal_comma_partial", "elapsed_decimal_days", "long_distinct_times",
         "long_same_time", "several_vessels_relative", "several_vessels_timestamp", "utf8_tab",
-        "utf16le_bom_tab",
+        "utf16le_bom_tab", "controller_semicolon_german", "preamble_units_row",
+        "long_vessels_select",
     }
 
     assert {path.stem for path in STRESS.glob("*.csv")} == covered
