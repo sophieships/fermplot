@@ -128,9 +128,9 @@ class SpeciesYield:
 
 @dataclass(frozen=True, slots=True)
 class GrowthOnAmounts:
-    """Least-squares slope of ln(amount + amount withdrawn since the first observation).
+    """Least-squares slope of ln(amount) plus the sampled-over-working-volume integral.
 
-    ``r_squared`` is ``None`` when every fitted amount is equal.
+    ``r_squared`` is ``None`` when every fitted value is equal.
     """
 
     species: str
@@ -159,6 +159,15 @@ def _linear(series: Series, time: float, right: int) -> float:
         return values[right]
     t_a, t_b, v_a, v_b = times[right - 1], times[right], values[right - 1], values[right]
     return v_a + (v_b - v_a) * (time - t_a) / (t_b - t_a)
+
+
+def _knots(start: float, end: float, *clocks: Sequence[float]) -> list[float]:
+    inner = {
+        time
+        for clock in clocks
+        for time in clock[bisect_right(clock, start) : bisect_left(clock, end)]
+    }
+    return [start, *sorted(inner), end]
 
 
 class _Species:
@@ -226,17 +235,31 @@ class _Species:
         """
         if self.sampled is None:
             return [0.0] * len(times)
-        readings, observed = self.sampled.times_hours, self.concentration.times_hours
         total, cumulative = 0.0, [0.0]
         for start, end in pairwise(times):
-            inner = {
-                *readings[bisect_right(readings, start) : bisect_left(readings, end)],
-                *observed[bisect_right(observed, start) : bisect_left(observed, end)],
-            }
-            knots = [start, *sorted(inner), end]
+            knots = _knots(start, end, self.sampled.times_hours, self.concentration.times_hours)
             sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
             for (t_a, s_a), (t_b, s_b) in pairwise(zip(knots, sampled, strict=True)):
                 total += (self.concentration_at(t_a) + self.concentration_at(t_b)) / 2 * (s_b - s_a)
+            cumulative.append(total)
+        return cumulative
+
+    def dilution(self, times: Sequence[float]) -> list[float]:
+        """Cumulative integral of sampled over working volume from ``times[0]`` to each time.
+
+        Both volumes are linear between online readings, so on the merged knots of both
+        clocks each piece is exactly the sampled change times ln(V1/V0) over the volume change.
+        """
+        if self.sampled is None:
+            return [0.0] * len(times)
+        total, cumulative = 0.0, [0.0]
+        for start, end in pairwise(times):
+            knots = _knots(start, end, self.sampled.times_hours, self.volume.times_hours)
+            volumes = [self.volume_at(t) for t in knots]
+            sampled = [self.online(self.sampled, Channel.SAMPLED_VOLUME, t) for t in knots]
+            for (v_a, s_a), (v_b, s_b) in pairwise(zip(volumes, sampled, strict=True)):
+                change = v_b - v_a
+                total += (s_b - s_a) * (math.log1p(change / v_a) / change if change else 1 / v_a)
             cumulative.append(total)
         return cumulative
 
@@ -347,9 +370,11 @@ def growth_rate_on_amounts(
 ) -> GrowthOnAmounts | Refusal:
     """Return a species' specific growth rate from its amounts, not its concentrations.
 
-    Each observation inside the request contributes ln(amount + amount withdrawn in samples
-    since the first observation), so feed dilution does not hide growth and sampling does
-    not look like death. Clock alignment is as in ``species_balance``.
+    Each observation inside the request contributes ln(amount) plus the integral of sampled
+    volume over working volume from the first observation: the amount the culture would hold
+    had nothing been withdrawn, so feed dilution does not hide growth and sampling does not
+    look like death. Delivered mass is not subtracted; a feed that carries the species reads
+    as growth. Clock alignment is as in ``species_balance``.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.
@@ -358,16 +383,18 @@ def growth_rate_on_amounts(
     try:
         amounts = _Species(record, species, max_bracket_gap_hours)
         times = amounts.observed(start_hours, end_hours, MIN_GROWTH_OBSERVATIONS)
-        totals = [
-            amounts.amount(time) + withdrawn
-            for time, withdrawn in zip(times, amounts.withdrawn(times), strict=True)
+        for time in times:
+            if amounts.concentration_at(time) <= 0:
+                raise _Refused(
+                    Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=species, time_hours=time)
+                )
+        corrected = [
+            math.log(amounts.amount(time)) + dilution
+            for time, dilution in zip(times, amounts.dilution(times), strict=True)
         ]
     except _Refused as refused:
         return refused.refusal
-    for time, total in zip(times, totals, strict=True):
-        if total <= 0:
-            return Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=species, time_hours=time)
-    slope, r_squared = _least_squares(times, [math.log(total) for total in totals])
+    slope, r_squared = _least_squares(times, corrected)
     return GrowthOnAmounts(
         species=species,
         rate_per_hour=slope,

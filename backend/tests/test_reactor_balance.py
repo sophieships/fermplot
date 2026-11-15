@@ -159,17 +159,52 @@ def test_growth_on_amounts_sees_through_feed_dilution():
     assert (growth.n, growth.start_hours, growth.end_hours) == (11, 0, 10)
 
 
-def test_sampling_before_the_window_does_not_bend_the_growth_rate():
-    online = [t / 2 for t in range(21)]
+def test_withdrawing_half_the_broth_inside_the_window_does_not_look_like_death():
+    online = [t / 4 for t in range(41)]
     record = _record(
         online=online,
-        volume=lambda t: 1.0 if t < 2 else 0.5,
-        sampled=lambda t: 0.0 if t < 2 else 0.5,
+        volume=lambda t: 1.0 if t < 5 else 0.5,
+        sampled=lambda t: 0.0 if t < 5 else 0.5,
         concentrations={"x": _series(HOURS, lambda t: math.exp(0.1 * t))},
     )
-    growth = _value(growth_rate_on_amounts(record, "x", 5, 10, max_bracket_gap_hours=GAP),
+    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
                     GrowthOnAmounts)
     assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
+    assert growth.r_squared == pytest.approx(1, rel=1e-12)
+
+
+@pytest.mark.parametrize(("volume", "sampled", "concentration"), [
+    (lambda t: 2.0, lambda t: 0.2 * t, lambda t: math.exp((0.25 - 0.1) * t)),
+    (lambda t: 1 + 0.2 * t, lambda t: 0.1 * t,
+     lambda t: math.exp(0.25 * t) * (1 + 0.2 * t) ** -1.5),
+])
+def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(
+    volume, sampled, concentration
+):
+    record = _record(volume=volume, sampled=sampled,
+                     concentrations={"x": _series(HOURS, concentration)})
+    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
+                    GrowthOnAmounts)
+    assert growth.rate_per_hour == pytest.approx(0.25, rel=1e-12)
+
+
+def test_the_dilution_integral_bends_at_every_reading_of_either_online_clock():
+    dilution = {0: 0.0, 2: 1 / 4 + math.log(2) / 2}
+    dilution[4] = dilution[2] + 1 / 2 + math.log(2)
+    volume = {0: 1.0, 1: 1.0, 2: 0.5, 3: 0.5, 4: 0.25}
+    record = ReactorRecord(
+        volume_l=Series(list(volume), list(volume.values())),
+        concentrations_g_per_l={"x": Series(
+            [0, 2, 4], [math.exp(0.1 * t - dilution[t]) / volume[t] for t in (0, 2, 4)]
+        )},
+        sampled_volume_l=Series([0, 2, 4], [0.0, 0.5, 1.0]),
+    )
+    growth = _value(growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=2),
+                    GrowthOnAmounts)
+    assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
+    assert growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
+        RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME, None, 1
+    )
 
 
 def test_bounds_are_the_observations_inside_the_request():
