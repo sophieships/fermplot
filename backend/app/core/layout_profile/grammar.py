@@ -15,6 +15,7 @@ MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
 METRIC_CODE_CHARS = 50
 UNIT_CHARS = 50
+SERIES_LABEL_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
@@ -114,10 +115,28 @@ class TimeColumn(_Closed):
 
 
 class ValueColumn(_Closed):
-    """A numeric column read against the time column at ``time_column``."""
+    """A numeric column read against the time column at ``time_column``.
+
+    ``series`` labels the series the column belongs to, where a file writes several side by
+    side; the label need not appear in the header text.
+    """
 
     role: Literal["value"]
     time_column: int = Field(ge=0)
+    # Absent from the dump when undeclared, so a profile without labels keeps its digest.
+    series: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=SERIES_LABEL_CHARS,
+        exclude_if=lambda series: series is None,
+    )
+
+    @field_validator("series")
+    @classmethod
+    def _trimmed(cls, series: str | None) -> str | None:
+        if series is not None and series != series.strip():
+            raise ValueError("the series label has surrounding whitespace")
+        return series
 
 
 class IdentifierColumn(_Closed):
@@ -188,7 +207,7 @@ MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
 
 
 class Series(_Closed):
-    """The one series a file with a series key column is read for."""
+    """The one series a file is read for: a series key's value or a value column's label."""
 
     select: str = Field(min_length=1)
 
@@ -221,6 +240,29 @@ class LayoutProfile(_Closed):
         """Return the header positions of the columns with ``role``."""
         return [index for index, column in enumerate(self.columns) if column.role == role]
 
+    def _labels(self) -> dict[int, str]:
+        return {
+            index: column.series
+            for index, column in enumerate(self.columns)
+            if isinstance(column, ValueColumn) and column.series is not None
+        }
+
+    def outside_selection(self) -> frozenset[int]:
+        """Return the positions of the time and value columns the selected series does not read.
+
+        Under value column labels, these are the value columns of other series and the time
+        columns no selected value column reads; any other profile reads every column.
+        """
+        labels = self._labels()
+        if self.series is None or not labels:
+            return frozenset()
+        read: set[int] = set()
+        for index, column in enumerate(self.columns):
+            if isinstance(column, ValueColumn) and column.series == self.series.select:
+                read.update((index, column.time_column))
+        measured = (*self.positions("time"), *labels)
+        return frozenset(index for index in measured if index not in read)
+
     @model_validator(mode="after")
     def _roles_fit(self) -> Self:
         find = self.header.find
@@ -244,8 +286,13 @@ class LayoutProfile(_Closed):
             raise ValueError(f"blank header cells {blank} are not unread")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
-        if self.series is not None and not self.positions("series_key"):
-            raise ValueError("series selects a value but no column has the series_key role")
+        labels = self._labels()
+        if labels:
+            self._labels_fit(values, labels)
+        elif self.series is not None and not self.positions("series_key"):
+            raise ValueError(
+                "series selects a value but no column has the series_key role or a series label"
+            )
         if self.target == "samples":
             self._samples_fit(times, values)
         elif self.positions("sample_code") or self.positions("analyte"):
@@ -255,6 +302,29 @@ class LayoutProfile(_Closed):
         else:
             self._long_fits(values)
         return self
+
+    def _labels_fit(self, values: list[int], labels: dict[int, str]) -> None:
+        first = min(labels)
+        unlabelled = [index for index in values if index not in labels]
+        if unlabelled:
+            raise ValueError(
+                f"value column {unlabelled[0]} declares no series, but value column {first} does"
+            )
+        if self.shape != "wide" or self.target != "timeseries":
+            raise ValueError(
+                f"value column {first} declares a series, which only a wide timeseries table reads"
+            )
+        keys = self.positions("series_key")
+        if keys:
+            raise ValueError(
+                f"column {keys[0]} has the series_key role, but value columns declare their series"
+            )
+        if self.series is None:
+            raise ValueError(f"value column {first} declares a series, but series selects none")
+        if self.series.select not in labels.values():
+            raise ValueError(
+                f"series selects {self.series.select!r}, which no value column declares"
+            )
 
     def _wide_fits(self, values: list[int]) -> None:
         if not values:

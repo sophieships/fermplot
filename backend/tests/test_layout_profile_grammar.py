@@ -14,9 +14,24 @@ from app.core.layout_profile.grammar import (
     profile_digest,
 )
 from app.core.layout_profile.refusal import LayoutRefusal
-from tests.layout_profile_fixtures import HOURS, SERIES_KEY, TAG, document, timestamp, value
+from tests.layout_profile_fixtures import (
+    HOURS,
+    SERIES_KEY,
+    TAG,
+    document,
+    labelled,
+    timestamp,
+    value,
+)
 
 TIDY = document(["Time (h)", "Temperature (°C)"], [HOURS, value()])
+STORED = (
+    '{"columns":[{"role":"time","time":{"kind":"elapsed","unit":"h"}},{"role":"series_key"},'
+    '{"role":"value","time_column":0},{"reason":"comment","role":"unread"}],'
+    '"container":{"header_rows":1,"kind":"workbook","sheet":"Vessel 1"},"grammar_version":1,'
+    '"header":{"find":["Time (h)","Vessel","pH","Note"]},"number":{"decimal":".","missing":["-"]},'
+    '"series":{"select":"R1"},"shape":"wide","target":"timeseries","units":"none"}'
+)
 NOV_1 = "2026-11-01T"
 TIMESTAMP_EXAMPLES = {
     "iso8601": ("2026-11-01T13:05:09.5+01:00", f"{NOV_1}12:05:09.500000+00:00"),
@@ -145,6 +160,23 @@ def test_the_canonical_form_reads_back_to_the_same_profile():
     layout = parse_profile(json.dumps(TIDY))
 
     assert parse_profile(canonical_json(layout)) == layout
+
+
+def test_a_stored_profile_without_series_labels_reads_back_to_its_own_bytes():
+    layout = parse_profile(STORED)
+
+    assert canonical_json(layout) == STORED
+    assert profile_digest(layout) == hashlib.sha256(STORED.encode()).hexdigest()
+
+
+def test_a_profile_with_series_labels_reads_back_to_itself_under_another_digest():
+    columns = [HOURS, labelled("R1"), labelled("R2")]
+    find = ["Time (h)", "pH R1", "pH R2"]
+    labels = parse_profile(json.dumps(document(find, columns, series="R1")))
+    plain = parse_profile(json.dumps(document(find, [HOURS, value(), value()])))
+
+    assert parse_profile(canonical_json(labels)) == labels
+    assert profile_digest(labels) != profile_digest(plain)
 
 
 def test_the_digest_is_the_sha256_of_the_canonical_form():

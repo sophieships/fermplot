@@ -121,6 +121,7 @@ class SheetTable:
             check("merged_cells", filled, sheet=self.sheet)
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
+        self.unselected = profile.outside_selection()
         self.flagged: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged.setdefault(row, set()).add(column)
@@ -290,6 +291,8 @@ class SheetTable:
                 )
 
     def _cell(self, row: int, position: int) -> Cell:
+        if position in self.unselected:
+            return self._text(row, self.left + position)
         column = self.columns[position]
         text = self._checked(row, position, _field(column))
         value = self._value(row, self.left + position)
