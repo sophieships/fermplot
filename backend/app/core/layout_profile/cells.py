@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta, timezone
+from datetime import datetime
 
 from app.core.layout_profile.grammar import (
     Elapsed,
@@ -22,9 +21,10 @@ from app.core.layout_profile.refusal import (
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
 from app.core.strict_timestamp import (
     TIMESTAMP_FORMAT_INVALID,
-    TIMESTAMP_TIMEZONE_REQUIRED,
+    ParsedTimestamp,
     TimestampParseError,
-    localize_strict,
+    parse_iso,
+    place_timestamp,
 )
 
 _HOURS_PER_UNIT: dict[ElapsedUnit, tuple[int, int]] = {
@@ -41,13 +41,6 @@ _CLOCK = r" (?P<hour>\d{1,2}):(?P<minute>\d{2})"
 _SECONDS = r":(?P<second>\d{2})(?P<fraction>\.\d{1,6})?"
 _MERIDIEM = r" (?P<meridiem>[AaPp][Mm])"
 _TIMESTAMPS: dict[TimestampFormat, re.Pattern[str]] = {
-    "iso8601": re.compile(
-        r"(?P<year>\d{4})-(?P<month>\d{2})-(?P<day>\d{2})[T ]"
-        r"(?P<hour>\d{2}):(?P<minute>\d{2})"
-        r"(?::(?P<second>\d{2})(?P<fraction>\.\d{1,6})?)?"
-        r"(?P<offset>Z|[+-]\d{2}:\d{2})?",
-        re.ASCII,
-    ),
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "dd.mm.yyyy hh:mm": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}", re.ASCII),
     "dd/mm/yyyy hh:mm:ss": re.compile(rf"{_DAY}/{_MONTH}/{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
@@ -83,21 +76,12 @@ class CellRejected(ValueError):
         self.rule = rule
 
 
-@dataclass(frozen=True)
-class Instant:
-    """A timestamp cell's UTC instant and the zone or offset that placed it."""
-
-    utc: datetime
-    timezone: str | None
-    source_offset: str | None
-
-
-When = float | Instant
+When = float | ParsedTimestamp
 
 
 def moment(when: When) -> float:
     """Return a comparable number for a time: hours, or seconds since the epoch."""
-    return when.utc.timestamp() if isinstance(when, Instant) else when
+    return when.utc.timestamp() if isinstance(when, ParsedTimestamp) else when
 
 
 def _read_number(text: str, decimal: str) -> tuple[CellReading, float | None]:
@@ -143,7 +127,7 @@ def _hms_hours(text: str) -> float:
 
 
 def _wall_time(text: str, form: TimestampFormat) -> datetime:
-    match = _TIMESTAMPS[form].fullmatch(text.strip())
+    match = _TIMESTAMPS[form].fullmatch(text)
     if match is None:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, f"does not match the declared format {form!r}")
     parts = match.groupdict()
@@ -166,16 +150,7 @@ def _wall_time(text: str, form: TimestampFormat) -> datetime:
         )
     except ValueError:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, "names no real date and time") from None
-    offset = parts.get("offset")
-    if offset is None:
-        return stamp
-    if offset == "Z":
-        return stamp.replace(tzinfo=UTC)
-    hours, minutes = int(offset[1:3]), int(offset[4:6])
-    if hours > 23 or minutes > 59:
-        raise CellRejected(TIMESTAMP_FORMAT_INVALID, "has an invalid UTC offset")
-    sign = -1 if offset[0] == "-" else 1
-    return stamp.replace(tzinfo=timezone(sign * timedelta(hours=hours, minutes=minutes)))
+    return stamp
 
 
 def read_time(
@@ -199,22 +174,15 @@ def read_time(
         return _elapsed_hours(text, encoding, decimal)
     if isinstance(encoding, ElapsedHms):
         return _hms_hours(text)
-    stamp = _wall_time(text, encoding.format)
-    offset = stamp.utcoffset()
-    if offset is not None:
-        minutes = int(offset.total_seconds() // 60)
-        sign = "+" if minutes >= 0 else "-"
-        hours, minutes = divmod(abs(minutes), 60)
-        return Instant(stamp.astimezone(UTC), None, f"{sign}{hours:02d}:{minutes:02d}")
-    if zone is None:
-        raise CellRejected(
-            TIMESTAMP_TIMEZONE_REQUIRED, "is naive but the upload declared no IANA timezone"
-        )
+    raw = text.strip()
     try:
-        utc = localize_strict(stamp, zone, raw=text, row_number=row_number, column_name=column_name)
+        if encoding.format == "iso8601":
+            stamp = parse_iso(raw, row_number=row_number, column_name=column_name)
+        else:
+            stamp = _wall_time(raw, encoding.format)
+        return place_timestamp(stamp, zone, raw=raw, row_number=row_number, column_name=column_name)
     except TimestampParseError as exc:
         raise CellRejected(exc.code, exc.rule) from exc
-    return Instant(utc, zone, None)
 
 
 def bare_unit(text: str) -> str | None:

@@ -8,7 +8,6 @@ from typing import Any
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
 from app.core.layout_profile.cells import (
     CellRejected,
-    Instant,
     When,
     bare_unit,
     is_missing,
@@ -41,6 +40,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.record_producers import OriginKind, ParseResult, RawRecord
+from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_RECORDS = 2_000_000
 UNIT_RAW_LIMIT = 50
@@ -254,7 +254,7 @@ class _Execution:
                 value_column=echo(self.find[position]),
             )
         name, unit = self._channel(index, cells, position, time_position, when)
-        if isinstance(when, Instant):
+        if isinstance(when, ParsedTimestamp):
             first = self.first_at_instant.setdefault((name, when.utc), index)
             if first != index:
                 raise LayoutRefusal(
@@ -343,7 +343,7 @@ class _Execution:
                 "unit": unit,
             },
         }
-        if isinstance(when, Instant):
+        if isinstance(when, ParsedTimestamp):
             record["coordinate_frame"] = "absolute_utc"
             record["ts_utc"] = when.utc
             record["timestamp_timezone"] = when.timezone

@@ -67,6 +67,15 @@ CELL_CASES = [
         "",
     ),
     (
+        b"timestamp,T\n01/11/2026 13:00:00,1\n",
+        STAMP,
+        BERLIN,
+        "timestamp_locale_ambiguous",
+        2,
+        "timestamp",
+        "01/11/2026 13:00:00",
+    ),
+    (
         b"timestamp,T\n2026/11/01 13:00:00,1\n",
         STAMP,
         BERLIN,

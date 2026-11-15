@@ -41,11 +41,11 @@ Column roles:
 Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `dd.mm.yyyy hh:mm`,
 `dd/mm/yyyy hh:mm:ss`, `dd/mm/yyyy hh:mm`, `mm/dd/yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm`,
 `mm/dd/yyyy hh:mm:ss am/pm`, `mm/dd/yyyy hh:mm am/pm` and `yyyy/mm/dd hh:mm:ss`.
-Outside `iso8601`, day, month and hour take one or two digits and minutes and seconds
-take two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a
-space and then `AM` or `PM` in either case, with an hour from 1 to 12. `iso8601` is
-`YYYY-MM-DD`, `T` or a space, `hh:mm`, optional `:ss` and fraction, and an optional `Z`
-or `±hh:mm`. The declared format settles day-first against month-first.
+`iso8601` is `strict_timestamp`'s ISO-8601 policy (`parse_iso`), the plain CSV parser's.
+In the others, day, month and hour take one or two digits and minutes and seconds take
+two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a space and
+then `AM` or `PM` in either case, with an hour from 1 to 12. The declared format settles
+day-first against month-first.
 
 A profile also refuses when:
 
@@ -100,10 +100,11 @@ records. The same bytes, profile and arguments give the same result.
   minutes and seconds below 60, or `layout_elapsed_hms_invalid`.
 - A `timestamp` cell matches its declared format or refuses with
   `timestamp_format_invalid`, as does a date that does not exist, an AM/PM hour outside
-  1 to 12, or an offset beyond `±23:59`. An offset or `Z` keeps its instant. A naive
-  wall time is placed in `timezone` by `localize_strict`; with no `timezone` it refuses
-  with `timestamp_timezone_required`, and a nonexistent or ambiguous local time refuses
-  with `strict_timestamp`'s codes.
+  1 to 12, an invalid offset or an instant outside the dates a datetime holds. A numeric
+  date in an `iso8601` column refuses with `timestamp_locale_ambiguous`. An offset or `Z`
+  keeps its instant. A naive wall time is placed in `timezone` by `place_timestamp`;
+  with no `timezone` it refuses with `timestamp_timezone_required`, and a nonexistent or
+  ambiguous local time refuses with `strict_timestamp`'s codes.
 - A column that writes its times in two encodings refuses at the first cell that does
   not fit the declared one.
 
