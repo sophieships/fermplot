@@ -16,6 +16,7 @@ pytestmark = pytest.mark.synth
 class InertFamily:
     product_compound = "protein"
     biomass_g_per_unit = 1.0
+    biomass_amount_unit = "g"
     dead_species = "biomass"
     hidden_species: ClassVar[set[str]] = set()
     species_compounds: ClassVar[dict[str, str]] = {}

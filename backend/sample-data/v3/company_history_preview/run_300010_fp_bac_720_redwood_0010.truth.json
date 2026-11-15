@@ -35,6 +35,72 @@
     "maximum_working_volume_l": 1.372342249108702,
     "sampled_volume_l": 0.296,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "acetate": {
+        "consumed_g": 1.653194078,
+        "delivered_g": 0.0,
+        "final_g": 1.822847616,
+        "formed_g": 3.866747476,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.3907057818
+      },
+      "acetoin": {
+        "consumed_g": 1.984300028,
+        "delivered_g": 0.0,
+        "final_g": 0.1056228982,
+        "formed_g": 2.148193042,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.05827011624
+      },
+      "biomass": {
+        "consumed_g": 14.46700455,
+        "delivered_g": 0.0,
+        "final_g": 29.02269561,
+        "formed_g": 48.10843,
+        "initial_g": 0.03869379698,
+        "withdrawn_g": 4.657423634
+      },
+      "glucose": {
+        "consumed_g": 210.1183015,
+        "delivered_g": 179.343801,
+        "final_g": 2.905624319,
+        "formed_g": 0.0,
+        "initial_g": 36.0,
+        "withdrawn_g": 2.319875218
+      },
+      "lysate": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 13.14165445,
+        "formed_g": 14.46700455,
+        "initial_g": 0.0,
+        "withdrawn_g": 1.325350098
+      },
+      "peptides": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 2.968111382,
+        "formed_g": 3.143009341,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.1748979587
+      },
+      "product": {
+        "consumed_g": 3.143009341,
+        "delivered_g": 0.0,
+        "final_g": 4.742549465,
+        "formed_g": 8.576614682,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.6910558765
+      },
+      "protease": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 0.2618848131,
+        "formed_g": 0.2871437461,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.02525893292
+      }
+    },
     "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
@@ -261,6 +327,8 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
+    "Yxs_formed_g_per_g": 0.229,
+    "Yxs_net_g_per_g": 0.1601,
     "Yxs_observed_g_per_g": 0.1364,
     "final_product_g_per_L": 3.476,
     "max_acetate_g_per_L": 3.28,
