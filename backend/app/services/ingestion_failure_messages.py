@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from app.services.bio_ht_failure_messages import bio_ht_message
+from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.workbook_failure_messages import workbook_message
 
 GENERIC_FAILURE_MESSAGE = (
@@ -73,6 +74,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "bio_ht_version_unsupported": (
             "The Cedex Bio HT export is from a software version the reader does not support."
         ),
+        **REPORT_FAILURE_MESSAGES,
         "channel_token_collision": (
             "Two source channels share one channel token with different descriptions."
         ),
@@ -111,6 +113,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_cell_type_mismatch": (
             "The workbook has a cell whose type does not fit its column."
         ),
+        "layout_container_mismatch": (
+            "The file's type is not the one its layout profile reads."
+        ),
         "layout_display_scaled": "The workbook shows a number in a format that scales it.",
         "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
         "layout_formula_uncached": "The workbook has a formula with no saved result.",
@@ -135,7 +140,13 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_unit_missing": (
             "An analyte column has no unit in the file or in the layout profile."
         ),
+        "layout_workbook_format_unsupported": (
+            "Only .xlsx workbooks can be read. Save the file as .xlsx and upload it again."
+        ),
         "layout_workbook_invalid": "The file is not an xlsx workbook that can be read.",
+        "layout_workbook_profile_required": (
+            "An .xlsx workbook is read only with a layout profile."
+        ),
         "no_columns_matched_metric_catalog": ("No uploaded columns matched the metric catalog."),
         "no_rows_parsed": "No measurement rows could be read from the file.",
         "non_finite_value": "The file contains a value that is not a finite number.",
@@ -204,7 +215,11 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
         )
-    whole = _whole_file_message(code, detail) or workbook_message(code, detail, _quoted)
+    whole = (
+        _whole_file_message(code, detail)
+        or workbook_message(code, detail, _quoted)
+        or report_message(code, detail, _quoted)
+    )
     if whole is not None:
         return whole
     row, column = detail.get("row"), detail.get("column")

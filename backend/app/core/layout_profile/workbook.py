@@ -8,7 +8,7 @@ from collections.abc import Iterator
 from python_calamine import CalamineError, CalamineWorkbook
 
 from app.core.layout_profile.cells import trailing_unit
-from app.core.layout_profile.container import MAX_BYTES
+from app.core.layout_profile.container import MAX_BYTES, NUL
 from app.core.layout_profile.grammar import (
     Column,
     Elapsed,
@@ -357,7 +357,8 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
 
     Raises:
         LayoutRefusal: When the workbook exceeds a bound, cannot be read, has no such
-            worksheet, or the sheet holds no header the profile declares.
+            worksheet, holds a NUL character in a text cell, or the sheet holds no header
+            the profile declares.
     """
     if len(data) > MAX_BYTES:
         raise bound_refusal("bytes", MAX_BYTES, len(data))
@@ -377,4 +378,19 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
             sheet=container.sheet,
         ) from exc
     offset = 0 if start is None else start[1]
+    _refuse_nul(container.sheet, grid, offset)
     return SheetTable(profile, container, parts, grid, offset, merges)
+
+
+def _refuse_nul(sheet: str, grid: list[list[Value]], offset: int) -> None:
+    for row, cells in enumerate(grid):
+        for index, value in enumerate(cells):
+            if isinstance(value, str) and NUL in value:
+                cell = reference(sheet, row, offset + index)
+                raise invalid(
+                    "nul_character",
+                    f"Cell {cell} holds a NUL character, which no stored text can",
+                    sheet=sheet,
+                    cell=cell,
+                    row=row + 1,
+                )

@@ -18,7 +18,7 @@ from app.api.endpoints.metric_reads import (
     get_metric_by_id_or_404,
     get_metric_or_404,
 )
-from app.api.refusals import coded_validation_responses
+from app.api.refusals import coded_refusal, validation_responses
 from app.core.auth import require_auth
 from app.core.authorization import require_platform_admin
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -28,6 +28,7 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, MeasurementType, MetricHierarchy, TargetType
 from app.schemas.auth import Principal
 from app.schemas.metrics import (
+    SPECIES_KINDS,
     MetricCreate,
     MetricResponse,
     MetricUpdate,
@@ -89,6 +90,29 @@ def _generate_code(
     if len(code) > CODE_LENGTH:
         raise Refusal(RefusalKind.INVALID, "metric_code_too_long", limit=CODE_LENGTH)
     return code
+
+
+_SPECIES_REFUSALS = tuple(
+    coded_refusal(
+        code,
+        field={"type": "string", "const": "species"},
+        quantity_kind={"type": ["string", "null"]},
+    )
+    for code in ("metric_species_required", "metric_species_not_allowed")
+)
+
+
+def _require_species_pairing(quantity_kind: str | None, species: str | None) -> None:
+    if quantity_kind in SPECIES_KINDS and species is None:
+        raise Refusal(
+            RefusalKind.INVALID, "metric_species_required",
+            field="species", quantity_kind=quantity_kind,
+        )
+    if quantity_kind not in SPECIES_KINDS and species is not None:
+        raise Refusal(
+            RefusalKind.INVALID, "metric_species_not_allowed",
+            field="species", quantity_kind=quantity_kind,
+        )
 
 
 @contextmanager
@@ -256,8 +280,9 @@ def update_metric_quality_rules(
     response_model=MetricResponse,
     response_model_by_alias=False,
     status_code=status.HTTP_201_CREATED,
-    responses=coded_validation_responses(
-        "metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}
+    responses=validation_responses(
+        coded_refusal("metric_code_too_long", limit={"type": "integer", "const": CODE_LENGTH}),
+        *_SPECIES_REFUSALS,
     ),
     dependencies=[Depends(require_platform_admin)],
 )
@@ -279,6 +304,7 @@ def create_metric(
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    _require_species_pairing(metric_data.quantity_kind, metric_data.species)
     audit = AuditContext.from_request(request, actor)
     duplicate = f"Metric with code '{code}' already exists"
 
@@ -296,6 +322,8 @@ def create_metric(
             basis=metric_data.basis,
             wavelength=metric_data.wavelength,
             assay_type=metric_data.assay_type,
+            quantity_kind=metric_data.quantity_kind,
+            species=metric_data.species,
             is_timeseries=metric_data.is_timeseries,
             alternative_names=metric_data.alternative_names,
             valid_range_min=metric_data.validation_min,
@@ -361,6 +389,7 @@ def _stage_metric_update(
             detail=f"Schema/model field mapping error: {unmapped}",
         )
 
+    _require_species_pairing(metric.quantity_kind, metric.species)
     has_changes = db.is_modified(metric)
     if metric_data.sub_metrics is not None:
         has_changes = _apply_sub_metrics(db, metric, metric_data.sub_metrics) or has_changes
@@ -374,6 +403,7 @@ def _stage_metric_update(
     "/metrics/{code}",
     response_model=MetricResponse,
     response_model_by_alias=False,
+    responses=validation_responses(*_SPECIES_REFUSALS),
     dependencies=[Depends(require_platform_admin)],
 )
 @limiter.limit(WRITE_LIMIT)

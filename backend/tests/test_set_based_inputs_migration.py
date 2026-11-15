@@ -46,7 +46,7 @@ def _seed(engine) -> dict[str, object]:
     )}
     with Session(engine) as db:
         metric = uuid4()
-        db.add(MeasurementType(id=metric, code="set-inputs-probe", name="Probe"))
+        db.execute(insert(MeasurementType).values(id=metric, code="set-inputs-probe", name="Probe"))
         for suffix in ("a", "b"):
             db.add(Workspace(id=ids[f"workspace_{suffix}"], slug=f"inputs-{suffix}",
                              name=f"Inputs {suffix.upper()}"))

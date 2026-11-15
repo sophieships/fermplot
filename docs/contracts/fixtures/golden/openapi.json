@@ -10442,6 +10442,37 @@
             ],
             "title": "Molar Mass"
           },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
           "sub_metrics": {
             "items": {
               "$ref": "#/components/schemas/SubMetricInput"
@@ -10591,6 +10622,37 @@
               }
             ],
             "title": "Method"
+          },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
           },
           "updated_at": {
             "format": "date-time",
@@ -11486,6 +11548,37 @@
             ],
             "title": "Molar Mass"
           },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
           "sub_metrics": {
             "items": {
               "$ref": "#/components/schemas/SubMetricResponse"
@@ -11698,6 +11791,37 @@
               }
             ],
             "title": "Molar Mass"
+          },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
           },
           "sub_metrics": {
             "anyOf": [
@@ -38401,6 +38525,70 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_required",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -38702,7 +38890,75 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_required",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },
@@ -44422,7 +44678,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file. An ``assay`` upload may instead carry an ``assay_reader``\nJSON object that names an analyser reader and its analyte map, which then reads a\n``.txt`` export.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
+        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under\na workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object\nthat names an analyser reader and its analyte map, which then reads that analyser's\nexport.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
         "operationId": "upload_file_api_upload_post",
         "parameters": [
           {

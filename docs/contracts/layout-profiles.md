@@ -107,7 +107,10 @@ records. The same bytes, profile and arguments give the same result.
 ### Workbook container
 
 A workbook is an xlsx file, read by python-calamine from parts the standard library has
-read first.
+read first. An upload reaches it only as an `.xlsx` name under a `workbook` profile,
+after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.tsv` and
+`.txt` names, and `.xls`, `.xlsm` and `.xlsb` are refused by name
+(`source-interpretation.md`, "Profiled table adapter").
 
 - Every list the reader builds from the workbook is counted as it grows, and every area it
   walks is checked before the walk. Past a bound the file refuses with
@@ -147,6 +150,10 @@ read first.
   names no part, or a sheet calamine cannot read refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
   `member_missing`, `member_duplicate`, `encrypted`, `xml`, `dtd`, `structure`,
   `reference`, `attribute`, `sheet_part` or `calamine`.
+- A text cell anywhere in the sheet that holds a NUL character once calamine decodes it,
+  as Excel's `_x0000_` escape does, refuses with `layout_workbook_invalid` (`failure`
+  `nul_character`) naming the cell: no stored text can hold one. The refusal never
+  repeats the cell's text.
 - The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
   No such sheet, or a chart or dialog sheet by that name, refuses with
   `layout_sheet_not_found`; the context lists up to 20 of the workbook's sheet names.
@@ -333,6 +340,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records` or `sample_code_chars`, or a workbook bound in the table under "Workbook container" |
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
 | `layout_workbook_invalid` | The file is not an xlsx workbook that can be read |
+| `layout_container_mismatch`, `layout_workbook_profile_required`, `layout_workbook_format_unsupported` | The upload's name, refused before anything is stored |
 | `layout_sheet_not_found`, `layout_sheet_transposed` | The declared sheet |
 | `layout_merged_data_cell`, `layout_cell_outside_table` | The table's cells in a sheet |
 | `layout_formula_uncached`, `layout_cell_error` | A workbook cell's cached value |

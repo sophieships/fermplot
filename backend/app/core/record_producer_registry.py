@@ -9,13 +9,15 @@ from sqlalchemy.orm import Session
 from app.core.ambr.producer import Ambr250Producer
 from app.core.cedex_bio_ht import CedexBioHtReader
 from app.core.csv_processor import CSVProcessor
+from app.core.nucleoview import NucleoViewReader
 from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.record_producers import OriginKind, RecordProducer, SampleReader
 from app.core.source_interpretation import SourceInterpretation
+from app.core.vi_cell_xr import ViCellXrReader
 
 _PRODUCER_TYPES = (CSVProcessor, Ambr250Producer, ProfiledTableProducer)
-_SAMPLE_READER_TYPES = (ProfiledSamplesReader, CedexBioHtReader)
+_SAMPLE_READER_TYPES = (ProfiledSamplesReader, CedexBioHtReader, ViCellXrReader, NucleoViewReader)
 _PRODUCERS: dict[str, type[RecordProducer]] = {
     producer.parser_version: producer for producer in _PRODUCER_TYPES
 }

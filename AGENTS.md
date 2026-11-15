@@ -42,11 +42,16 @@ needs fixing.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
-  Merge a PR as soon as its `CI success` is green, whatever main's state. Resolve
+  A PR merges as soon as its `CI success` is green, whatever main's state. Once only CI
+  stands before the merge, run `gh pr merge --auto --merge`; GitHub merges the PR when
+  the check passes. Leave auto-merge off while the PR's review is unfinished, its parent
+  PR is unmerged or a decision of Sophie's is open, and run `gh pr merge --disable-auto`
+  before pushing a change that needs another review. Resolve
   overlapping edits against current main and rerun affected tests; keep independent
   work moving.
   When only CI is running, use `notify-when-done` with `gh run watch --interval 60
-  --exit-status`, report its log path, and end the turn.
+  --exit-status`, report its log path, and end the turn. A red run is yours to fix; a
+  green one has already merged.
 - The self-hosted runners on the runner host are the only CI environment. Agents never
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
