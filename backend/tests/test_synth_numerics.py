@@ -308,6 +308,7 @@ def _one_interval_inventory(monkeypatch, glucose, glucose_rate, feed_concentrati
     family = SimpleNamespace(
         product_compound="ethanol",
         biomass_g_per_unit=1.0,
+        biomass_amount_unit="g",
         dead_species="dead_cells",
         hidden_species=set(),
         species_compounds={"dead_cells": "biomass"},

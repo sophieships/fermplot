@@ -26,6 +26,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
@@ -252,6 +253,7 @@ class YeastFamily:
     initial_volume_l: float
     product_compound: str = "ethanol"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "dead_cells"
     hidden_species: frozenset[str] = frozenset({"dead_cells"})
     species_compounds: dict[str, str] = field(default_factory=lambda: {"dead_cells": "biomass"})
@@ -580,6 +582,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "final_viability_percent": signatures["final_viability_percent"],
         "peak_OUR_mmol_per_L_per_h": signatures["peak_our_mmol_per_l_h"],
         "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
+        **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
     return CleanSimulation(
         rows=round_rows(rows),
