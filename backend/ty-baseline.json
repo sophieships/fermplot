@@ -88,12 +88,6 @@
     "app/api/endpoints/analysis.py": [
       {
         "rule": "invalid-argument-type",
-        "startColumn": 49,
-        "endColumn": 64,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 38,
         "endColumn": 62,
         "lineCount": 1
@@ -642,14 +636,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 74,
         "endColumn": 77,
-        "lineCount": 1
-      }
-    ],
-    "app/core/record_producer_registry.py": [
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 36,
         "lineCount": 1
       }
     ],

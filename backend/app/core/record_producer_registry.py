@@ -13,19 +13,24 @@ from app.core.profiled_table import ProfiledTableProducer
 from app.core.record_producers import OriginKind, RecordProducer, SampleReader
 from app.core.source_interpretation import SourceInterpretation
 
+_PRODUCER_TYPES = (CSVProcessor, Ambr250Producer, ProfiledTableProducer)
+_SAMPLE_READER_TYPES = (ProfiledSamplesReader,)
 _PRODUCERS: dict[str, type[RecordProducer]] = {
-    producer.parser_version: producer
-    for producer in (CSVProcessor, Ambr250Producer, ProfiledTableProducer)
+    producer.parser_version: producer for producer in _PRODUCER_TYPES
 }
 _SAMPLE_READERS: dict[str, type[SampleReader]] = {
-    reader.parser_version: reader for reader in (ProfiledSamplesReader,)
+    reader.parser_version: reader for reader in _SAMPLE_READER_TYPES
+}
+_TIMESTAMP_POLICIES: dict[str, str] = {
+    implementation.parser_version: implementation.timestamp_policy
+    for implementation in (*_PRODUCER_TYPES, *_SAMPLE_READER_TYPES)
 }
 
 
-def declared_timestamp_policy(parser_version: str) -> str | None:
-    """Return the timestamp policy the producer or reader for ``parser_version`` declares."""
-    producer = _PRODUCERS.get(parser_version) or _SAMPLE_READERS.get(parser_version)
-    return producer.timestamp_policy if producer is not None else None
+def is_current(interpretation: SourceInterpretation) -> bool:
+    """Return whether a registered producer or reader implements this exact profile."""
+    declared = _TIMESTAMP_POLICIES.get(interpretation.parser_version)
+    return declared == interpretation.timestamp_policy
 
 
 def sample_reader_type(interpretation: SourceInterpretation) -> type[SampleReader] | None:
@@ -40,7 +45,7 @@ def record_producer_type(interpretation: SourceInterpretation) -> type[RecordPro
         ValueError: If no registered producer implements the interpretation.
     """
     producer = _PRODUCERS.get(interpretation.parser_version)
-    if producer is None or not interpretation.is_current:
+    if producer is None or not is_current(interpretation):
         raise ValueError(
             "No record producer implements parser profile "
             f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}"

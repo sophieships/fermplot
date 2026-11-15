@@ -103,6 +103,19 @@ class SampleReader(Protocol):
         ...
 
 
+class _Implementation(Protocol):
+    parser_version: str
+    timestamp_policy: str
+
+
+def implements(implementation: _Implementation, interpretation: SourceInterpretation) -> bool:
+    """Return whether ``interpretation`` is the exact profile ``implementation`` reproduces."""
+    return (
+        interpretation.parser_version == implementation.parser_version
+        and interpretation.timestamp_policy == implementation.timestamp_policy
+    )
+
+
 def unsupported_interpretation_result(interpretation: SourceInterpretation) -> ParseResult:
     """Reject a stored parser profile this runtime cannot reproduce."""
     return {

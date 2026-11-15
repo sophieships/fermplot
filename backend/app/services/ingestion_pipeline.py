@@ -29,7 +29,11 @@ from app.core.ingestion_status import (
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
-from app.core.record_producer_registry import record_producer, record_producer_type
+from app.core.record_producer_registry import (
+    is_current,
+    record_producer,
+    record_producer_type,
+)
 from app.core.record_producers import unsupported_interpretation_result
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -893,7 +897,7 @@ class IngestionPipeline:
 
         data_source, run = self._source_and_run(data_source_id)
         profile = interpretation or current_interpretation("timeseries", None)
-        if profile.is_current:
+        if is_current(profile):
             producer = record_producer(self._db, profile, run.origin_ts_utc, run.origin_kind)
             result = producer.parse_to_raw(file_path)
         else:
