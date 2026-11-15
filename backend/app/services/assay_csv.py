@@ -10,6 +10,7 @@ from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import sha256_hex
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
+from app.core.record_producer_registry import sample_reader_type
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import TimestampParseError, parse_timestamp
 from app.kernel.refusals import CodedError
@@ -247,8 +248,8 @@ def _parse_row(
     )
 
 
-def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[str, str]:
-    """Read retained bytes once and verify their identity before CSV parsing."""
+def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[bytes, str]:
+    """Read retained bytes once and verify their identity before parsing."""
     try:
         with open(file_path, "rb") as handle:
             payload = handle.read()
@@ -268,8 +269,12 @@ def _read_source_bytes(file_path: str, expected_checksum: str | None) -> tuple[s
                 "actual_checksum": actual_checksum,
             },
         )
+    return payload, actual_checksum
+
+
+def _decoded(payload: bytes) -> str:
     try:
-        return payload.decode("utf-8-sig"), actual_checksum
+        return payload.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
         raise AssayCSVError(
             "Assay CSV is not valid UTF-8",
@@ -328,12 +333,16 @@ def _rows_from_records(
     """Validate read records into typed rows using their physical line numbers."""
     column_set = set(columns)
     _require_columns(column_set)
-    if not records:
-        raise AssayCSVError("Assay CSV contains no data rows")
-    rows = [
+    return [
         _parse_row(record, column_set, row_number=line_number, interpretation=interpretation)
         for line_number, record in records
     ]
+
+
+def _validate_results(rows: Sequence[ParsedAssayRow]) -> None:
+    """Refuse a read with no result, a repeated sample/analyte or conflicting sample fields."""
+    if not rows:
+        raise AssayCSVError("Assay CSV contains no data rows")
     seen_results: dict[tuple[str, str], int] = {}
     for row in rows:
         identity = (row.sample_code, row.analyte)
@@ -349,7 +358,6 @@ def _rows_from_records(
             )
         seen_results[identity] = row.row_number
     _validate_sample_metadata(rows)
-    return rows
 
 
 def _validate_sample_metadata(rows: Sequence[ParsedAssayRow]) -> None:
@@ -440,16 +448,29 @@ def parse_assay_csv(
     *,
     expected_checksum: str | None = None,
 ) -> AssayParseResult:
-    """Read, verify, parse, and validate an assay CSV.
+    """Read, verify, parse, and validate an assay source with its interpretation's reader.
+
+    A plain assay CSV is parsed here; an interpretation with a registered assay reader,
+    such as a layout profile's, is read by that reader.
 
     Raises:
         AssayCSVError: On unreadable files, missing required columns, an empty
-            data section, a ragged row, or any per-row validation failure.
+            data section, a ragged row, any per-row validation failure, or a reader's
+            refusal under the reader's code and context.
     """
-    text, checksum = _read_source_bytes(file_path, expected_checksum)
-    original_columns, columns, records = _read_assay_rows(text)
+    payload, checksum = _read_source_bytes(file_path, expected_checksum)
     profile = interpretation or current_interpretation("assay", None)
-    rows = _rows_from_records(columns, records, profile)
+    reader = sample_reader_type(profile)
+    if reader is None:
+        original_columns, columns, records = _read_assay_rows(_decoded(payload))
+        rows = _rows_from_records(columns, records, profile)
+    else:
+        try:
+            read = reader.read(payload, profile)
+        except CodedError as exc:
+            raise AssayCSVError(str(exc), code=exc.code, context=exc.context) from exc
+        original_columns, rows = list(read.columns), read.rows
+    _validate_results(rows)
     return AssayParseResult(
         rows=tuple(rows),
         original_columns=tuple(original_columns),

@@ -29,3 +29,10 @@ class ParsedAssayRow:
     quality: str = "good"
     source_field: str = "value"
 
+
+@dataclass(frozen=True)
+class AssayRead:
+    """One assay reader's pass over a file: the columns it names and the rows it read."""
+
+    columns: tuple[str, ...]
+    rows: list[ParsedAssayRow]

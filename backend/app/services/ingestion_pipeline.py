@@ -1624,7 +1624,10 @@ class IngestionPipeline:
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
-            result_metadata = {"source_row_number": row.row_number, "source_field": "value"}
+            result_metadata = {
+                "source_row_number": row.row_number,
+                "source_field": row.source_field,
+            }
             if row.deviation_note:
                 result_metadata["deviation_note"] = row.deviation_note
             create_assay_result(

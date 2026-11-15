@@ -7,6 +7,7 @@ from typing import Any, Literal, NotRequired, Protocol, Self, TypedDict
 
 from sqlalchemy.orm import Session
 
+from app.core.assay_rows import AssayRead
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
@@ -82,6 +83,23 @@ class RecordProducer(Protocol):
 
     def column_label(self, column_name: str) -> str:
         """Return the source's own name for a record's ``column_name``."""
+        ...
+
+
+class SampleReader(Protocol):
+    """An assay export format registered under the ``parser_version`` it implements.
+
+    Attributes:
+        parser_version: The stored ``data_sources.parser_version`` this reader reads.
+        timestamp_policy: The only ``timestamp_policy`` this reader reproduces.
+    """
+
+    parser_version: str
+    timestamp_policy: str
+
+    @classmethod
+    def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
+        """Read a stored file into assay rows, or raise a coded refusal that names the cell."""
         ...
 
 

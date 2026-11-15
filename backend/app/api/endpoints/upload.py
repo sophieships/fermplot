@@ -47,6 +47,7 @@ from app.core.authorization import (
 from app.core.commands import require_idempotency_key
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
@@ -98,6 +99,7 @@ AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_EXTENSIONS = (".csv", ".tsv", ".txt")
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
+_PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
 
 
@@ -308,8 +310,9 @@ def upload_file(
     omitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or
     ``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name
     ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``
-    upload may carry a grammar 1 ``layout_profile`` JSON document, which then reads a
-    ``.csv``, ``.tsv`` or ``.txt`` file.
+    or ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose
+    ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
+    ``.tsv`` or ``.txt`` file.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
     is_ambr = file_kind == AMBR_FILE_KIND
@@ -319,15 +322,16 @@ def upload_file(
     key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
-    if layout_profile is not None and file_kind != "timeseries":
+    profile = None if layout_profile is None else _parse_layout_profile(layout_profile)
+    if profile is not None and _PROFILE_FILE_KINDS[profile.target] != file_kind:
         raise _coded_refusal(
             LayoutRefusal(
                 LAYOUT_PROFILE_INVALID,
-                "layout_profile applies only to file_kind 'timeseries'",
-                {},
+                f"a {profile.target} layout_profile applies only to file_kind "
+                f"{_PROFILE_FILE_KINDS[profile.target]!r}",
+                {"target": profile.target, "file_kind": file_kind},
             )
         )
-    profile = None if layout_profile is None else _parse_layout_profile(layout_profile)
 
     ambr_request = None
     if is_ambr:
@@ -409,6 +413,8 @@ def upload_file(
                 interpretation = _ambr_interpretation(
                     temp_file_path, effective_timezone, ambr_request
                 )
+            elif profile is not None and profile.target == "samples":
+                interpretation = samples_interpretation(profile, effective_timezone)
             elif profile is not None:
                 interpretation = profiled_interpretation(profile, effective_timezone)
             else:
