@@ -246,7 +246,7 @@ def upload_file(
     ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
     ``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under
     a workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object
-    that names an analyser reader and its analyte map, which then reads a ``.txt``
+    that names an analyser reader and its analyte map, which then reads that analyser's
     export.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """

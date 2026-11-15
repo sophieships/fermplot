@@ -5,6 +5,12 @@ e634381a9c94b6ed759a10b2e6fa5e6e8153bba6:
   Beckman_Vi-Cell-BLU_example01_utf16.csv
     tests/parsers/beckman_vi_cell_blu/testdata/Beckman_Vi-Cell-BLU_example01_utf16.csv
     sha256 32cc284971604f9642836bdca34e1c12e58859e90e5c72ea8597c80809f4217a
+  Beckman_Vi-Cell-XR_example07_instrumentOutput.txt
+    tests/parsers/beckman_vi_cell_xr/testdata/v2.06/Beckman_Vi-Cell-XR_example07_instrumentOutput.txt
+    sha256 6f9dde017c2ebcb1773002d03833b3290b1d31666e2ce239e815993b2067ffed
+  Beckman_Vi-Cell-XR_example08_instrumentOutput.txt
+    tests/parsers/beckman_vi_cell_xr/testdata/v2.06/Beckman_Vi-Cell-XR_example08_instrumentOutput.txt
+    sha256 1db17e1fdbe21ace1197405bacd39bcb28247fd697f491813c1c0308a1a6e0eb
   SampleResultsDEVICE1232021-02-18_104838.csv
     tests/parsers/novabio_flex2/testdata/SampleResultsDEVICE1232021-02-18_104838.csv
     sha256 25ad1fa4f166e20a411311505004afd1cd8e7b21332e9a9e687426d242cd56d8

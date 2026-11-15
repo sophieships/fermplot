@@ -1,9 +1,10 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
 from pathlib import Path
+from typing import Annotated
 
 from fastapi import HTTPException, status
-from pydantic import BaseModel, ConfigDict, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
 
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
@@ -12,11 +13,15 @@ from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.source_interpretation import SourceInterpretation
+from app.core.vi_cell_xr import ViCellXrOptions
 from app.kernel.refusals import CodedError
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
+_ASSAY_READERS = TypeAdapter(
+    Annotated[CedexBioHtOptions | ViCellXrOptions, Field(discriminator="reader")]
+)
 
 
 class AmbrInterval(BaseModel):
@@ -122,11 +127,11 @@ def parse_assay_reader(
             limit=ASSAY_READER_MAX_BYTES,
         )
     try:
-        return CedexBioHtOptions.model_validate_json(raw)
+        return _ASSAY_READERS.validate_json(raw)
     except ValidationError as exc:
         raise _assay_reader_invalid(
-            'assay_reader must be {"reader": "cedex_bio_ht", "analytes": {test code: '
-            "metric code or null}}",
+            'assay_reader must be {"reader": "cedex_bio_ht" or "vi_cell_xr", "analytes": '
+            "{test code or result key: metric code or null}}",
             errors=[error["msg"] for error in exc.errors()[:20]],
         ) from exc
 

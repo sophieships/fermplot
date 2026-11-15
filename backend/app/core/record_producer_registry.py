@@ -13,9 +13,10 @@ from app.core.profiled_samples import ProfiledSamplesReader
 from app.core.profiled_table import ProfiledTableProducer
 from app.core.record_producers import OriginKind, RecordProducer, SampleReader
 from app.core.source_interpretation import SourceInterpretation
+from app.core.vi_cell_xr import ViCellXrReader
 
 _PRODUCER_TYPES = (CSVProcessor, Ambr250Producer, ProfiledTableProducer)
-_SAMPLE_READER_TYPES = (ProfiledSamplesReader, CedexBioHtReader)
+_SAMPLE_READER_TYPES = (ProfiledSamplesReader, CedexBioHtReader, ViCellXrReader)
 _PRODUCERS: dict[str, type[RecordProducer]] = {
     producer.parser_version: producer for producer in _PRODUCER_TYPES
 }

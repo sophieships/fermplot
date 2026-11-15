@@ -569,7 +569,7 @@ as a Roche Cedex Bio HT result export under `source_kind = assay`, `parser_versi
 fermplot_cedex_bio_ht_v1` and `timestamp_policy = strict_iso8601_v1`. Nothing reads
 the file to choose this reader. The route takes a `.txt` file whose MIME type is CSV
 or plain text. `assay_reader` sent with another `file_kind` or with a `layout_profile`,
-or one that does not validate (an unknown key, another reader, an empty map, a test
+or one that does not validate (an unknown key, an unknown reader, an empty map, a test
 code with whitespace or a control character, a metric code with a control character),
 is `422 assay_reader_invalid` and creates no data source.
 `interpretation_options` holds the object's canonical JSON, so the same bytes with
@@ -631,3 +631,86 @@ value:
   identifier over 100 characters, or more than 2,000,000 results).
 - the `timestamp_*` codes for a measurement time, and `csv_parse_invalid` for a file
   that is not UTF-8 or holds a NUL character.
+
+## Analyser report readers
+
+An `assay` upload whose `assay_reader` names `vi_cell_xr` is read as one
+cell-counter report: a single sample's results, written one key and value per line. The
+form field, its 64 KiB bound, `422 assay_reader_invalid`, the canonical
+`interpretation_options`, `409 source_interpretation_conflict` and reprocess follow
+"Cedex Bio HT reader". Each key of `analytes` must be a result key of that format, listed
+below; any other key does not validate. Nothing reads the file to choose a reader.
+
+| `reader` | `parser_version` | `timestamp_policy` | File |
+| --- | --- | --- | --- |
+| `vi_cell_xr` | `fermplot_vicell_xr_v1` | `vi_cell_xr_local_time_v1` | `.txt` |
+
+**Every line is accounted for.** The reader skips blank lines and the format's
+headings. Every other line is a key and a value, and its key is one of:
+
+- the sample, time or dilution key, which the reader reads;
+- a result key, which must be in the analyte map. A null sets the result aside unread;
+  a metric code reads the value as that metric, which then takes the plain assay path
+  (`unknown_analyte`, `unknown_unit`, `assay_unit_incompatible`, and
+  `assay_duplicate_result` for two results mapped to one metric);
+- a metadata key the reader does not read. A numeric setting must still be a number.
+
+Any other key, a key stated twice, or a line that is not a key and a value refuses the
+file at that line.
+
+**Units.** Each result key states its unit, scale included, and the reader maps it to
+exactly one catalogue symbol: Vi-CELL XR's `cells / ml (x 10^6)` is `10^6 cells/mL`.
+No value is multiplied, and a percent stays a `%` value. A result key that states no
+unit (a count, a circularity) may only be set aside; mapped to a metric it refuses.
+
+**Numbers.** A read value is a plain finite number in `.` decimal notation (`1.12E+06`
+reads). The format documents no empty or censored marker, so a blank value, `10.00%`, a
+value carrying a scale or unit such as `87.4 x10^6 cells/ml`, and any other text all
+refuse with `value_not_numeric` at their line. A result set aside is not read.
+
+**A read result keeps** the trimmed sample value as its sample code, the number and the
+unit its key states, the dilution as `dilution_factor` (not applied to the value),
+`metadata.source_row_number` (the physical line), `metadata.source_field` (the key) and
+`metadata.measured_at`, the measurement time in ISO 8601 UTC. Method and preparation
+are null and quality is `good`. A report states no draw time, so the reader gives no
+sample a time, with the consequences "Cedex Bio HT reader" lists.
+
+**Vi-CELL XR.** A UTF-8 text report. Line 1 is `Vi-CELL XR 2.06.3`, the only version read.
+Other lines are `key : value`, or `key :` with an empty value; `Results:` and
+`Settings:` are headings.
+
+- Sample: `Sample ID`. Dilution: `Dilution`, a number above 0. `Time` must be blank.
+- Measurement time: `RunDate`, a wall time written `29 Sep 2023  5:21:32 AM` (an English
+  month, one or two spaces, a 12-hour clock) and placed in the interpretation timezone
+  under "Timestamp interpretation", so a report with no declared timezone is refused.
+  `LogDate` and `FileDate` must read in the same writing.
+- Results with a unit: `Viability (%)` in `%`; `Total cells / ml (x 10^6)` and
+  `Total viable cells / ml (x 10^6)` in `10^6 cells/mL`; `Average diameter (microns)` in
+  `um`. Results without one: `Images`, `Saved images`, `Total cells`, `Viable cells`,
+  `Nonviable cells`, `Average circularity`, `Average cells / image`,
+  `Total diameter sum`, `Total circularity sum`, `Background intensity sum`.
+- The brightness, diameter, spot-area, circularity, frame, sharpness, cycle,
+  internal-dilution, decluster, bin, pixel-ratio, depth and probe-volume settings must be
+  numbers. The file name, serial number, user, analysis version, cell type, field of
+  view, image size, comment, per-image data arrays and image paths are not read.
+
+**Refusals.** The file is refused whole at the first rule it breaks, each failing the
+job on its first attempt with a safe message that names the row, the key and the value,
+or the line the file lacks:
+
+- `report_format_unknown`: line 1 is not the format's title.
+- `report_line_invalid`: a line that is not a key and a value.
+- `report_key_unknown`: a key the format does not have.
+- `report_key_repeated`: a key stated a second time.
+- `report_key_missing`: no sample line or no time line.
+- `report_result_unmapped`: a result key the analyte map does not name.
+- `report_unit_missing`: a result without a unit mapped to a metric.
+- `report_value_unexpected`: a Vi-CELL XR `Time` that is not blank, or a dilution not
+  above 0.
+- `value_not_numeric` or `non_finite_value`: a read result or numeric setting that is not
+  a finite number.
+- `layout_sample_code_missing` (a blank sample value) and `layout_bound_exceeded` (a file
+  over 50 MiB, a line over 131,072 characters, or a sample code over 100 characters).
+- `timestamp_format_invalid` for a time not in the format's writing or not a calendar
+  date, the other `timestamp_*` codes for placing a Vi-CELL XR `RunDate`, and
+  `csv_parse_invalid` for a file that is not UTF-8 or holds a NUL character.
