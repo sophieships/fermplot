@@ -358,6 +358,10 @@ versioning rules: `docs/contracts/metric-identity.md`.
 `POST /api/metric-mappings/{id}/confirm`. Both writes take a technician and
 `Idempotency-Key`. Confirmed mappings survive reprocessing.
 
+`PUT /api/data-sources/{id}/clock-alignment` with `{"kind": "run_zero"}` declares that
+an elapsed-time-only source starts at the run's zero; `DELETE` withdraws it. Both take
+a technician and `Idempotency-Key` (`docs/contracts/source-interpretation.md`).
+
 `/api/curation/measurements/{mark-invalid,mark-suspect,restore-quality,deviation-note}`,
 `/api/curation/measurements/{id}/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
 `/api/curation/data-sources/{id}/columns/remap-metric`,

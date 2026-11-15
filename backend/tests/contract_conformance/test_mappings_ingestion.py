@@ -17,7 +17,7 @@ from tests.contract_conformance._harness import (
 from tests.upload_fixtures import _plain_upload, _upload_capacity
 
 pytestmark = pytest.mark.integration
-OPERATIONS = [op for tag in ("metric-mappings", "ingestion", "data", "catalogue")
+OPERATIONS = [op for tag in ("metric-mappings", "data-sources", "ingestion", "data", "catalogue")
               for op in operations(tag=tag)]
 
 
@@ -137,6 +137,7 @@ def _known(identifiers):
         return (operation_key(case.operation) in {
             "PATCH /api/metric-mappings/{mapping_id}",
             "POST /api/metric-mappings/{mapping_id}/confirm",
+            "PUT /api/data-sources/{data_source_id}/clock-alignment",
         } and isinstance(case.body, bytes)
             and _invalid_utf8(case.body)
             and response.status_code == 400
@@ -151,14 +152,14 @@ def _known(identifiers):
 
 @pytest.mark.parametrize("operation", [registered(op, marks=pytest.mark.xfail(
     strict=True, reason=f"#{MISSING_ISSUES[operation_key(op)]}: undeclared missing resource 404",
-)) for op in MISSING_OPERATIONS])
+) if operation_key(op) in MISSING_ISSUES else ()) for op in MISSING_OPERATIONS])
 def test_pin_missing_resource(operation, ingestion_study, authed_client, ids):
     study = ingestion_study
     identifiers = ids(study, run_id=study.run_id, metric_id=study.metric_id)
     kwargs = {"path_parameters": {p.name: identifiers[p.name][1] for p in operation.path_parameters},
               "headers": {**authorized_headers(study.actor), "Idempotency-Key": str(uuid4())}}
-    if operation.method == "patch":
-        kwargs["body"] = {}
+    if operation.method in {"patch", "put"}:
+        kwargs["body"] = {"kind": "run_zero"} if operation.method == "put" else {}
         kwargs["media_type"] = "application/json"
     check_case(operation.Case(**kwargs), authed_client(study))
 
