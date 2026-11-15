@@ -193,7 +193,7 @@ inline string cell. A `str` formula's empty `v` is a cached empty text, a blank 
 read as a delimited cell is. A typed cell, as python-calamine types it from its value
 and number format, is read by its column's kind:
 
-- A value column takes a number, the stored double, not its display. A boolean, a date
+- A value or analyte column takes a number, the stored double, not its display. A boolean, a date
   or a duration refuses with `layout_cell_type_mismatch`.
 - A `timestamp` column takes a date and time, or a date at midnight, under the
   workbook's 1900 or 1904 epoch. It is a naive wall time placed in `timezone` like a
@@ -201,8 +201,8 @@ and number format, is read by its column's kind:
 - An `elapsed` column takes a duration or a time of day as its length, or a number in
   the declared unit. An `elapsed_hms` column takes a duration or a time of day only.
 - A cell's format is its own style, else its row's when the row sets `customFormat`,
-  else its column's, as Excel shows it. A number in a time or value column whose format
-  scales its display refuses with `layout_display_scaled`: a percent (built-in formats
+  else its column's, as Excel shows it. A number in a time, value or analyte column whose
+  format scales its display refuses with `layout_display_scaled`: a percent (built-in formats
   9 and 10, or a `%` outside quotes, escapes and brackets) or a trailing thousands comma
   (`0,`, `#,##0,"k"`). So does a number with no style of its own whose row or column
   format is a date or a duration, which calamine reads as the stored number. Other
@@ -218,10 +218,11 @@ and number format, is read by its column's kind:
 
 The rules below hold for both containers.
 
-- A cell is missing when, trimmed and case-folded, it is one of `read_cell`'s markers or
-  a declared one. This holds for every read cell.
-- A value cell is read by `read_cell`. Under decimal `,`, a cell containing `.` is not a
-  number, and `,` becomes `.` before reading. A non-finite number refuses with
+- A text cell is missing when, trimmed and case-folded, it is one of `read_cell`'s
+  markers or a declared one. This holds for every read cell. A typed cell is never
+  missing, and a typed number is read as stored whatever `decimal` says.
+- A value or analyte text cell is read by `read_cell`. Under decimal `,`, a cell
+  containing `.` is not a number, and `,` becomes `.` before reading. A non-finite number refuses with
   `non_finite_value`, anything else unread with `value_not_numeric`.
 - An `elapsed` cell is a number read the same way, times its unit in hours, or
   `time_not_numeric`; hours that are not finite refuse with `non_finite_value`. An

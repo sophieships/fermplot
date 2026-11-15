@@ -184,6 +184,7 @@ Column = Annotated[
     | UnreadColumn,
     Field(discriminator="role"),
 ]
+MeasuredColumn = TimeColumn | ValueColumn | AnalyteColumn
 
 
 class Series(_Closed):

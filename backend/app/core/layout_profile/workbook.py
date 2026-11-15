@@ -14,6 +14,7 @@ from app.core.layout_profile.grammar import (
     Elapsed,
     ElapsedHms,
     LayoutProfile,
+    MeasuredColumn,
     TimeColumn,
     WorkbookContainer,
 )
@@ -38,7 +39,6 @@ from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
 GROUP_SEPARATOR = " / "
-_TYPED_ROLES = frozenset({"time", "value"})
 
 Value = str | TypedValue
 Merge = tuple[tuple[int, int], tuple[int, int]]
@@ -293,7 +293,7 @@ class SheetTable:
         column = self.columns[position]
         text = self._checked(row, position, _field(column))
         value = self._value(row, self.left + position)
-        if isinstance(value, str) or column.role not in _TYPED_ROLES:
+        if isinstance(value, str) or not isinstance(column, MeasuredColumn):
             return text
         shown = self.facts.shown.get((row, self.left + position))
         if shown is not None:
