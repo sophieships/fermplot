@@ -11,8 +11,10 @@ profile its source's interpretation holds (`source-interpretation.md`, "Profiled
 adapter"). A `samples` profile on an assay upload is read by `app.core.profiled_samples`
 instead (`source-interpretation.md`, "Profiled samples adapter"). The executor reads
 every cell of every declared column, or refuses the whole file with a code that names
-the rule and a context that names the cell; it infers nothing. No model is called. The package imports nothing from `app.api`, `app.models`,
-`app.db` or `app.services` (`backend/.importlinter`).
+the rule and a context that names the cell; it infers nothing. Under series labels it
+reads only the selected series' columns ("Series labels"). No model is called. The
+package imports nothing from `app.api`, `app.models`, `app.db` or `app.services`
+(`backend/.importlinter`).
 
 ## Grammar version 1
 
@@ -30,7 +32,7 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 | `number` | `decimal` `.` or `,`; `missing`, extra missing markers added to `read_cell`'s set, none blank, padded or repeated ignoring case |
 | `columns` | One role per header cell, in header order: `columns[i]` is the role of `header.find[i]` |
 | `shape` | `wide` or `long` |
-| `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column picks |
+| `series` | Optional: `{"select": "<key>"}`, the one series a `series_key` column or the value columns' labels pick |
 | `target` | `timeseries`, or `samples` for an assay upload ("Samples") |
 
 Column roles:
@@ -39,6 +41,7 @@ Column roles:
   `{"kind": "elapsed", "unit": "s" | "min" | "h" | "d"}` or `{"kind": "elapsed_hms"}`.
 - `value`, with `time_column`: the zero-based position, in `columns`, of its time
   column. Side-by-side tables name their time columns; nothing is "nearest on the left".
+  It may declare `series`, the label of the series it belongs to ("Series labels").
 - `identifier`, `series_key`, `tag` and `unit`.
 - `unread`, with `reason` `text`, `comment` or `other`, for a column that cannot be
   read as numbers. A numeric channel nobody wants is a `value` column.
@@ -60,7 +63,11 @@ A profile also refuses when:
 - No column is a time column, or a value column names a position that is not one.
 - Time columns mix `timestamp` with `elapsed` or `elapsed_hms`, which share no zero.
 - A blank header cell is not `unread`.
-- More than one column is a `series_key`, or `series` is set without one.
+- More than one column is a `series_key`, or `series` is set without one or a series
+  label.
+- A value column declares a series label and another does not; or the profile is not
+  `wide` and `timeseries`, has a `series_key` column, sets no `series`, or selects a label
+  no value column declares. Each names a value column, or the selected label.
 - A `wide` profile has no value column, has a `tag` or `unit` column, or repeats a value
   column's header text.
 - A `long` profile has other than one `tag` and one `value` column, more than one
@@ -72,8 +79,27 @@ A profile also refuses when:
 
 `canonical_json` is the profile's full JSON-mode dump, defaults included, with sorted
 keys, no whitespace and non-ASCII kept (`UTF8_COMPACT`, the form the ambr250 options
-use). Missing markers are stored sorted, so key order, marker order and a spelled-out
-default do not change it. `profile_digest` is the SHA-256 hex digest of its UTF-8 bytes.
+use), except that a value column without a series label has no `series` key, so a profile
+stored before labels existed keeps its canonical form and digest. Missing markers are
+stored sorted, so key order, marker order and a spelled-out default do not change it.
+`profile_digest` is the SHA-256 hex digest of its UTF-8 bytes.
+
+### Series labels
+
+Some wide exports write several vessels side by side, each vessel's name inside its
+columns' names, spelled differently from column to column. A label profile describes such
+a file: every value column declares its series label, 1 to 100 characters with no
+surrounding whitespace, and `series.select` names the label read. The label is the
+profile author's declaration and need not appear in the header text; nothing matches it
+against the header.
+
+The executor reads the value columns whose label is `select` and the time columns they
+name. The value columns of other series, and the time columns no selected value column
+names, are accounted for by the profile and never read: no cell rule applies to their
+cells, so a bad cell in one series refuses only that series' reading. The container's rules, the header,
+the units row, `identifier` columns and the row accounting still cover the whole file. A
+data row is read when any of its cells holds content, whichever series it belongs to. The
+records, clocks and refusals of the selected series are those of any wide profile.
 
 ## Executor
 
@@ -255,8 +281,9 @@ The rules below hold for both containers.
   selected, the result has no records. Without `select`, a second key refuses with
   `layout_several_series`.
 - Every read row of a long table has a tag, or refuses with `layout_tag_missing`.
-- Every time cell of a read row is read, whether or not its values are missing. A wide
-  table keeps one clock per time column; a long table one per time column and tag. A
+- Every time cell of a read row is read, whether or not its values are missing; under
+  series labels, every time cell of the selected series. A wide table keeps one clock per
+  time column; a long table one per time column and tag. A
   time earlier than the last on its clock refuses with `clock_restart`, naming the
   earlier row. An equal time does not. Instants compare to the microsecond.
 - A value cell whose time cell is missing refuses with `time_missing`.
