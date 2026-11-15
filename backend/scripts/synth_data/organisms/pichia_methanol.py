@@ -25,6 +25,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     haldane,
     clean_trajectory_carbon_audit,
@@ -646,6 +647,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
         "degraded_product_g_per_L": round(result.state.species.get("peptides", 0.0), 3),
         "total_methanol_delivered_kg": round(final["Methanol Delivered (kg)"], 4),
+        **biomass_yields(result.balance["species_ledger"], ("glycerol", "methanol")),
     }
     return CleanSimulation(
         rows=round_rows(rows),

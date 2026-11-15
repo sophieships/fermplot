@@ -46,3 +46,11 @@ def test_every_pool_closes_on_its_integrated_rates(simulate, model_key):
         assert abs(net_formed - inventory) <= 1e-3 * max(abs(net_formed), abs(inventory)), pool
     assert _terms(ledger["biomass"])["withdrawn"] > 0.0
     assert any(_terms(entry)["delivered"] > 0.0 for entry in ledger.values())
+
+
+@pytest.mark.parametrize("model_key", ["bacillus_secreted", "ecoli_glucose", "ecoli_recombinant"])
+def test_counting_samples_raises_the_yield_above_the_inventory_formula(simulate, model_key):
+    metrics = simulate(model_key).truth_metrics
+
+    assert metrics["Yxs_net_g_per_g"] > metrics["Yxs_observed_g_per_g"]
+    assert metrics["Yxs_formed_g_per_g"] >= metrics["Yxs_net_g_per_g"]

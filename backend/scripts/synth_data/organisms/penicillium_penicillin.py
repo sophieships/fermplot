@@ -28,6 +28,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
@@ -611,6 +612,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "final_lactose_g_per_L": round(final["Lactose (g/L)"], 3),
         "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
         "peak_OUR_mmol_per_L_per_h": round(max(r["OUR (mmol/L*hr)"] for r in rows), 3),
+        **biomass_yields(result.balance["species_ledger"], ("glucose", "lactose")),
     }
     return CleanSimulation(
         rows=round_rows(rows),

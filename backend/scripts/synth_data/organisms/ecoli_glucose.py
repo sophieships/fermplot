@@ -23,6 +23,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
@@ -675,6 +676,7 @@ def simulate_clean(recipe: RunRecipe, *, recombinant: bool = False) -> CleanSimu
         "max_dcw_g_per_L": round(max(r["Dry Cell Weight (g/L)"] for r in rows), 3),
         "max_acetate_g_per_L": round(max(r["Acetate (g/L)"] for r in rows), 3),
         "total_product_g_per_L": round(total_product, 3),
+        **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
     return CleanSimulation(
         rows=round_rows(rows),

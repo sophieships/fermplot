@@ -685,6 +685,19 @@ def _significant(value: float) -> float:
     return float(f"{value:.10g}")
 
 
+def biomass_yields(
+    ledger: dict[str, dict[str, float]], carbon_sources: tuple[str, ...], unit: str = "g"
+) -> dict[str, float]:
+    """Return biomass formed, gross and net of death, per gram of carbon source consumed."""
+    consumed = sum(ledger[name]["consumed_g"] for name in carbon_sources)
+    formed = ledger["biomass"][f"formed_{unit}"]
+    lost = ledger["biomass"][f"consumed_{unit}"]
+    return {
+        f"Yxs_formed_{unit}_per_g": round(formed / consumed, 4),
+        f"Yxs_net_{unit}_per_g": round((formed - lost) / consumed, 4),
+    }
+
+
 def _context(recipe, planned, calibration, dt, lag_factor, o2_factor) -> Context:
     return Context(
         recipe=recipe,
