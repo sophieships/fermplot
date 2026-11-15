@@ -356,6 +356,40 @@ def test_legacy_text_that_reads_as_symbols_is_replaced(cell):
     assert "unchanged cell" not in {role for role, _ in skeleton.report.kept}
 
 
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize(
+    ("data", "mask_headers"),
+    [
+        pytest.param(
+            b"Time,Vessel\n0,\xa0Secret\n1,\xa0Secret\n", False, id="cp866_letter_as_space"
+        ),
+        pytest.param(b"Time,\xa0Secret\xa0\n0,Atlas\n1,Atlas\n", True, id="masked_header_padding"),
+        pytest.param(b"Time,Vessel\n0,\xc2\xa0\n1,\xc2\xa0\n", False, id="utf8_nbsp_only_cell"),
+        pytest.param(
+            "Time,Vessel\n2026-11-01T13:00:00+٠١:٠٠,A\n2026-11-01T14:00:00+٠١:٠٠,A\n".encode(),
+            False,
+            id="non_ascii_offset_digits",
+        ),
+        pytest.param(
+            "Time,Vessel\n١١/١/2026 13:00:00,A\n١١/٢/2026 14:00:00,A\n".encode(),
+            False,
+            id="non_ascii_date_digits",
+        ),
+    ],
+)
+def test_non_ascii_spaces_and_digits_are_replaced(data, mask_headers, seed):
+    skeleton = layout_skeleton.skeletonize(data, mask_headers=mask_headers, seed=seed)
+
+    assert skeleton.data.isascii()
+
+
+def test_non_ascii_text_left_in_a_changed_field_is_refused(monkeypatch):
+    monkeypatch.setattr(layout_skeleton.TextColumn, "get", lambda self, token: token + "x")
+
+    with pytest.raises(layout_skeleton.SkeletonRefused):
+        layout_skeleton.skeletonize("Time,Vessel\n0,Ätlas\n1,Ätlas\n".encode(), seed=0)
+
+
 def test_a_footer_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
 

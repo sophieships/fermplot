@@ -27,28 +27,31 @@ BOMS = (
     (b"\xfe\xff", "utf-16-be"),
 )
 DELIMITERS = ("\t", ";", ",", "|")
-NUMBER_RE = re.compile(r"([+-]?)(\d+)(?:([.,])(\d+))?(?:([eE][+-]?)(\d+))?")
+NUMBER_RE = re.compile(r"(?a)([+-]?)(\d+)(?:([.,])(\d+))?(?:([eE][+-]?)(\d+))?")
 ISO_RE = re.compile(
-    r"(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})"
+    r"(?a)(?P<y>\d{4})-(?P<m>\d{2})-(?P<d>\d{2})"
     r"(?:(?P<sp>[T ])(?P<H>\d{2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>[.,])(?P<f>\d+))?)?)?"
     r"(?P<tz>Z|[+-]\d{2}(?::?\d{2})?)?"
 )
 DOTTED_RE = re.compile(
-    r"(?P<a>\d{1,2})\.(?P<b>\d{1,2})\.(?P<y>\d{4})"
+    r"(?a)(?P<a>\d{1,2})\.(?P<b>\d{1,2})\.(?P<y>\d{4})"
     r"(?:(?P<sp> +)(?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>[.,])(?P<f>\d+))?)?)?"
 )
 SLASHED_RE = re.compile(
-    r"(?P<a>\d{1,2})/(?P<b>\d{1,2})/(?P<y>\d{4})"
+    r"(?a)(?P<a>\d{1,2})/(?P<b>\d{1,2})/(?P<y>\d{4})"
     r"(?:(?P<sp> +)(?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>\.)(?P<f>\d+))?)?"
     r"(?:(?P<apsp> ?)(?P<ap>[AaPp][Mm]))?)?"
 )
-DURATION_RE = re.compile(r"(?P<H>\d+):(?P<M>[0-5]\d):(?P<S>[0-5]\d)(?:(?P<fs>[.,])(?P<f>\d+))?")
-KEY_RE = re.compile(r"(?P<key>[^:=]*[^\W\d_][^:=]*?)(?P<sep>\s*[:=]\s*)(?P<value>.+)", re.DOTALL)
+DURATION_RE = re.compile(r"(?a)(?P<H>\d+):(?P<M>[0-5]\d):(?P<S>[0-5]\d)(?:(?P<fs>[.,])(?P<f>\d+))?")
+KEY_RE = re.compile(
+    r"(?P<key>[^:=]*[^\W\d_][^:=]*?)(?P<sep>[ \t]*[:=][ \t]*)(?P<value>.+)", re.DOTALL
+)
 UNIT_CELL_RE = re.compile(r"[\[(]?\s*[\w°%µ/·*^.\-²³]+(?: [\w°%µ/·*^.\-²³]+)?\s*[\])]?")
 UNIT_MARKERS = re.compile(
     r"[°%µ/\[\]()²³]|^(?:h|hr|min|s|sec|d|rpm|mL|L|g|mg|ug|mV|V|bar|mbar|Pa|kPa|K|C|F|ppm|-)$"
 )
-SPACED_RE = re.compile(r"(\s*)(.*?)(\s*)", re.DOTALL)
+SPACED_RE = re.compile(r"(?a)(\s*)(.*?)(\s*)", re.DOTALL)
+SPACE = " \t\n\r\f\v"
 MAX_KEY_LENGTH = 60
 ATTEMPTS = 60
 READING_CODECS = ("utf-8", "utf-16-le", "utf-16-be", "cp1252")
@@ -89,7 +92,7 @@ class Report:
 
     def keep(self, role: str, text: str) -> None:
         """Record one piece of kept text."""
-        if text.strip():
+        if text.strip(SPACE):
             self.kept.append((role, text))
 
 
@@ -639,12 +642,12 @@ class TimeShifter:
 
 def is_data_cell(cell: Cell) -> bool:
     """Tell whether a field holds a number, timestamp or duration."""
-    return kind(cell.value.strip()) in ("number", "time")
+    return kind(cell.value.strip(SPACE)) in ("number", "time")
 
 
 def is_units_row(record: Record) -> bool:
     """Tell whether every filled field of a text record looks like a unit."""
-    values = [cell.value.strip() for cell in record.cells if cell.value.strip()]
+    values = [cell.value.strip(SPACE) for cell in record.cells if cell.value.strip(SPACE)]
     return bool(values) and all(
         len(value) <= 12 and UNIT_CELL_RE.fullmatch(value) and UNIT_MARKERS.search(value)
         for value in values
@@ -653,18 +656,11 @@ def is_units_row(record: Record) -> bool:
 
 def filled_count(record: Record) -> int:
     """Count the fields of a record that hold something."""
-    return sum(bool(cell.value.strip()) for cell in record.cells)
+    return sum(bool(cell.value.strip(SPACE)) for cell in record.cells)
 
 
 def find_layout(records: Sequence[Record]) -> Layout:
-    """Find the header, units row and preamble.
-
-    A header candidate is an all-text record followed, after an optional units record,
-    by a data record of the same width filling no more fields (a blank first header
-    field counts as filled: an index column). The header is the candidate with the most
-    number and time fields below it before the next one, the lowest on a tie. Without
-    one the whole file is table.
-    """
+    """Find the header, units row and preamble."""
     rows = [index for index, record in enumerate(records) if filled_count(record)]
     values = [sum(map(is_data_cell, record.cells)) for record in records]
     data = [count > 0 for count in values]
@@ -686,7 +682,7 @@ def find_layout(records: Sequence[Record]) -> Layout:
         if not following or not data[following[0]]:
             continue
         below = records[following[0]]
-        index_column = not record.cells[0].value.strip() and below.cells[0].value.strip()
+        index_column = not record.cells[0].value.strip(SPACE) and below.cells[0].value.strip(SPACE)
         width = filled_count(record) + bool(index_column)
         if len(below.cells) == len(record.cells) and filled_count(below) <= width:
             candidates.append((index, units))
@@ -749,8 +745,9 @@ def unmarked(data: bytes) -> bytes:
 def first_survivor(source: bytes, skeleton: bytes, codec: str, kept: list[str]) -> int | None:
     """Return the line of the first input field a reader could still find in the skeleton.
 
-    Every codec that decodes both files is tried with every delimiter. A field counts when
-    it equals its skeleton field and holds a word character outside the kept text.
+    Every codec that decodes both files is tried with every delimiter. Outside the kept
+    text, a field equal to its input field may hold no word character, and under the
+    chosen codec no skeleton field may hold a non-ASCII one: every replacement is ASCII.
     """
     for reading in dict.fromkeys((codec, *READING_CODECS)):
         try:
@@ -762,14 +759,15 @@ def first_survivor(source: bytes, skeleton: bytes, codec: str, kept: list[str]) 
         for delimiter in DELIMITERS:
             before, after = (split_records(text, delimiter) for text in texts)
             for line in range(min(len(before), len(after))):
-                old, new = before[line].cells, after[line].cells
-                for position in range(min(len(old), len(new))):
-                    value = old[position].value
-                    if value == new[position].value:
-                        for piece in pieces:
-                            value = value.replace(piece, "") if piece else value
-                        if has_word_character(value):
-                            return line + 1
+                old = before[line].cells
+                for position, cell in enumerate(after[line].cells):
+                    value = cell.value
+                    same = position < len(old) and value == old[position].value
+                    for piece in pieces:
+                        value = value.replace(piece, "") if piece else value
+                    copied = has_word_character(value) if same else not value.isascii()
+                    if copied and (same or reading == codec):
+                        return line + 1
     return None
 
 
@@ -785,13 +783,13 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
     values: list[str] = []
     preamble_end = layout.header or 0
     for row in range(preamble_end):
-        filled = [i for i, cell in enumerate(records[row].cells) if cell.value.strip()]
+        filled = [i for i, cell in enumerate(records[row].cells) if cell.value.strip(SPACE)]
         for position, column in enumerate(filled):
-            core = records[row].cells[column].value.strip()
+            core = records[row].cells[column].value.strip(SPACE)
             split = split_key(core) if kind(core) == "text" else None
             if position == 0 and split:
                 preamble_plan[(row, column)] = split
-                values.append(split[1].strip())
+                values.append(split[1].strip(SPACE))
             elif position == 0 and len(filled) > 1 and kind(core) == "text" and is_key(core):
                 preamble_plan[(row, column)] = (core, "")
             else:
@@ -800,7 +798,7 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
     columns: dict[int, list[str]] = {}
     for row in range(layout.data_start, len(records)):
         for column, cell in enumerate(records[row].cells):
-            core = cell.value.strip()
+            core = cell.value.strip(SPACE)
             if core:
                 columns.setdefault(column, []).append(core)
                 values.append(core)
@@ -849,7 +847,7 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
                 else:
                     prefix, value = plan
                     report.keep("preamble key", prefix.rstrip(" :=\t") or prefix)
-                    new = prefix + (replace(value.strip(), "preamble") if value else "")
+                    new = prefix + (replace(value.strip(SPACE), "preamble") if value else "")
             else:
                 new = replace(core, f"column {column}")
             value = lead + new + trail
