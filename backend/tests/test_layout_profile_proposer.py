@@ -204,6 +204,28 @@ def test_a_text_column_that_changes_asks_the_series_without_a_restart() -> None:
     assert [r[5] for r in readings(merged)] == [7.0, 7.1, 8.0, 8.1]
 
 
+@pytest.mark.parametrize(
+    ("header", "cells", "unit"),
+    [
+        ("Time (h),Parameter,Value,Unit", ["Glucose,1.0,mg/L", "Lactate,2.0,mg/L"], "mg/L"),
+        ("Time (h),Parameter,Value", ["pH,7.0", "pH,7.1"], None),
+    ],
+    ids=["constant unit", "constant tag"],
+)
+def test_a_long_table_column_that_never_changes_keeps_its_role(
+    header: str, cells: list[str], unit: str | None
+) -> None:
+    """A constant tag or unit column of a long table is still read as one."""
+    data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
+    proposal = propose(data)
+
+    result = execute(data, answer(proposal, {}), timezone="UTC")
+
+    channels = [row.split(",")[0] for row in cells]
+    assert proposal.questions == ()
+    assert [(r[1], r[2]) for r in readings(result)] == [(name, unit) for name in channels]
+
+
 def test_a_clock_from_midnight_asks_whether_it_is_the_time_of_day() -> None:
     """h:mm:ss under 24 hours fits a time of day as well as elapsed time, so it is asked."""
     data = _rows("Time of day,pH", "00:00:00,7.0", "01:00:00,7.1", "02:00:00,7.2")

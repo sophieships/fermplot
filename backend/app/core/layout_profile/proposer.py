@@ -25,7 +25,8 @@ _VALUE_NAME = re.compile(
     r"(?:values?|werte?|val|reading|result|messwert)(?:\s*[(\[].*[)\]])?", re.IGNORECASE
 )
 _TAG_NAME = re.compile(r"tag|variable|parameter|channel|signal|analyte|kanal", re.IGNORECASE)
-_UNIT_NAME = re.compile(r"units?|einheit|uom", re.IGNORECASE)
+_UNIT_NAME = re.compile(r"^(?:units?|einheit|uom)$", re.IGNORECASE)
+_ROLE_NAME = re.compile(f"{_TAG_NAME.pattern}|{_UNIT_NAME.pattern}", re.IGNORECASE)
 _COMMENT_NAME = re.compile(r"comment|note|remark|bemerkung|kommentar", re.IGNORECASE)
 _COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
@@ -269,7 +270,7 @@ class _Draft:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
-            elif self._constant(p):
+            elif self._constant(p) and not _ROLE_NAME.search(header):
                 constants.append(p)
             elif not cells:
                 empty.append(p)
