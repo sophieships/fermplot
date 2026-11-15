@@ -278,7 +278,10 @@ class TimeShifter:
                 text += match.group("fs") + fraction_text(moment.microsecond, len(match.group("f")))
         if meridiem:
             label = "am" if moment.hour < 12 else "pm"
-            text += match.group("apsp") + (label if meridiem.islower() else label.upper())
+            cased = [
+                char.upper() if meridiem[i].isupper() else char for i, char in enumerate(label)
+            ]
+            text += match.group("apsp") + "".join(cased)
         return text
 
     def _shift_ambiguous(self, match: re.Match[str]) -> str:

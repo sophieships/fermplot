@@ -81,3 +81,20 @@ def test_a_duration_shift_held_to_the_hours_width_still_moves_the_fraction(seed)
 
     assert all(re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{6}", stamp) for stamp in stamps)
     assert {stamp.rsplit(".", 1)[1] for stamp in stamps}.isdisjoint({"123456", "654321"})
+
+
+def test_a_lowercase_meridiem_keeps_its_case_and_an_unmoved_clock_is_listed():
+    data = (
+        b"Time,Vessel\n10/10/2026 12:00:00.000000 aM,Atlas\n12/12/2026 11:59:59.999999 pM,Atlas\n"
+    )
+
+    for seed in SEEDS:
+        stamps, kept = _times(data, seed)
+        assert [stamp.split(" ", 1)[1] for stamp in stamps] == [
+            "12:00:00.000000 aM",
+            "11:59:59.999999 pM",
+        ]
+        assert {
+            ("time of day", "12:00:00.000000 aM"),
+            ("time of day", "11:59:59.999999 pM"),
+        } <= kept
