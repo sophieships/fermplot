@@ -212,6 +212,7 @@ def _refusal(
         column_position=position,
         field=name,
         text=text,
+        cell=None,
         **extra,
     )
 
