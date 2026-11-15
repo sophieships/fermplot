@@ -189,6 +189,26 @@ def test_a_column_mixing_time_encodings_is_asked_with_the_cells_each_reads() -> 
     assert (offered["elapsed_hms"], offered["number"]) == (2, 2)
 
 
+@pytest.mark.parametrize(
+    "data",
+    [
+        b"Time (h),pH\n" + b"1" * 5000 + b":00:00,7.0\n" + b"2" * 5000 + b":00:00,7.1\n",
+        b"Time (h),pH\n" + b"9" * 309 + b":00:00,7.0\n" + b"9" * 310 + b":00:00,7.1\n",
+        b"Time (d),pH\n0,7.0\n1e308,7.1\n",
+    ],
+    ids=["hours past the integer limit", "hours past a float", "days past a float"],
+)
+def test_times_no_number_holds_are_asked_not_raised(data: bytes) -> None:
+    """A time column whose cells hold no number of hours is asked, and no answer reads it."""
+    proposal = propose(data)
+    time, clock = proposal.questions
+
+    refusals = [_refusal(data, {time.id: o.id, clock.id: "none"}) for o in time.options]
+
+    assert (time.kind, time.columns, clock.kind) == ("time_encoding", (0,), "time_column")
+    assert {refusal.code for refusal in refusals} == {"layout_answer_unreadable"}
+
+
 def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> None:
     """A file with an answer profile is right or answered; a question elsewhere is not enough."""
     data = _rows("Time (h),Site,pH,DO (%)", "0,Basel,7.0,40", "1,Basel,7.1,41", "2,Basel,7.2,42")

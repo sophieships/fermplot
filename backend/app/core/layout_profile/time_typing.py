@@ -28,13 +28,14 @@ _TIME_NAME = re.compile(
 _STAMP_NAME = re.compile(r"stamp|date|datum|clock|uhrzeit", re.IGNORECASE)
 _BRACKETED = re.compile(r"[(\[]\s*([A-Za-z]+)\s*[)\]]")
 _WORD = re.compile(r"[A-Za-z]{2,}")
-_HMS = re.compile(r"(\d+):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
+_HMS = re.compile(r"(\d{1,7}):([0-5]\d):([0-5]\d)(?:\.\d+)?", re.ASCII)
 _FORMATS = get_args(TimestampFormat)
 _ORDER_LABELS = {
     "dd.mm.yyyy hh:mm:ss": ("dd.mm.yyyy", "mm.dd.yyyy"),
     "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
 }
 _UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
+_Shown = tuple[Cell, ...]
 
 
 @dataclass(frozen=True)
@@ -126,7 +127,7 @@ def _swapped_fits(form: TimestampFormat, cells: list[tuple[int, str]]) -> bool:
     return True
 
 
-def _date_order(form: TimestampFormat, shown: tuple[Cell, ...]) -> TimeTyping:
+def _date_order(form: TimestampFormat, shown: _Shown) -> TimeTyping:
     written = Timestamp(kind="timestamp", format=form)
     day_label, month_label = _ORDER_LABELS[form]
     day_first = form.startswith("dd")
@@ -137,7 +138,7 @@ def _date_order(form: TimestampFormat, shown: tuple[Cell, ...]) -> TimeTyping:
     return TimeTyping(None, "date_order", (day, month), shown, written)
 
 
-def _encodings(cells: list[tuple[int, str]], decimal: str, shown: tuple[Cell, ...]) -> TimeTyping:
+def _encodings(cells: list[tuple[int, str]], decimal: str, shown: _Shown) -> TimeTyping:
     choices = [Choice("unread", "Not a time column", UNREAD_OTHER)]
     counts = {
         "elapsed_hms": ("h:mm:ss", sum(_HMS.fullmatch(text) is not None for _, text in cells)),
@@ -153,11 +154,16 @@ def _encodings(cells: list[tuple[int, str]], decimal: str, shown: tuple[Cell, ..
     return TimeTyping(None, "time_encoding", tuple(choices), shown)
 
 
-def _elapsed(header: str, unit_cell: str | None, shown: tuple[Cell, ...]) -> TimeTyping:
+def _elapsed(
+    header: str, unit_cell: str | None, cells: list[tuple[int, str]], decimal: str, shown: _Shown
+) -> TimeTyping:
     stated = (header_unit(header), None if unit_cell is None else time_unit(unit_cell))
     named = {unit for unit in stated if unit is not None}
     if len(named) == 1:
-        return TimeTyping(Elapsed(kind="elapsed", unit=named.pop()), evidence=shown)
+        encoding = Elapsed(kind="elapsed", unit=named.pop())
+        if _fits(encoding, cells, decimal) < len(cells):
+            return _encodings(cells, decimal, shown)
+        return TimeTyping(encoding, evidence=shown)
     choices = tuple(
         Choice(unit, label, time_role(Elapsed(kind="elapsed", unit=unit)))
         for unit, label in _UNIT_LABELS.items()
@@ -165,7 +171,7 @@ def _elapsed(header: str, unit_cell: str | None, shown: tuple[Cell, ...]) -> Tim
     return TimeTyping(None, "elapsed_unit", choices, shown, Elapsed(kind="elapsed", unit="h"))
 
 
-def _hms(matches: list[re.Match[str]], shown: tuple[Cell, ...]) -> TimeTyping:
+def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
     encoding = ElapsedHms(kind="elapsed_hms")
     first = matches[0]
     from_zero = not any(int(part) for part in first.groups())
@@ -211,7 +217,7 @@ def type_time(
     stamped = _STAMP_NAME.search(header) is not None
     if all(is_number(text, decimal) for _, text in cells):
         if named and not stamped:
-            return _elapsed(header, unit_cell, shown)
+            return _elapsed(header, unit_cell, cells, decimal, shown)
         return _encodings(cells, decimal, shown) if stamped else None
     timeish = sum(TIMEISH.fullmatch(text) is not None for _, text in cells)
     if timeish == len(cells) or (timeish and named):
