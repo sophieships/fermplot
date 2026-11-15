@@ -37,7 +37,8 @@ from app.services.scientific_methods import (
 )
 from scripts.analysis_scoring.corpus import CorpusRun, Readings
 
-BIOMASS_COLUMNS = ("Dry Cell Weight (g/L)", "Viable Cell Density (10^6 cells/mL)")
+DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
+BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
 GLUCOSE = "Glucose (g/L)"
 ETHANOL = "Ethanol (g/L)"
 VOLUME = "Vessel Volume (L)"
@@ -262,10 +263,10 @@ def growth_on_amounts(run: CorpusRun) -> RunScore:
     return Measured(result.rate_per_hour, mu + dilution)
 
 
-def _ethanol_on_glucose(run: CorpusRun) -> Measured | Refused:
+def _yield_on_glucose(run: CorpusRun, formed: str) -> Measured | Refused:
     result = reactor_balance.species_yield(
         _record(run),
-        formed="ethanol",
+        formed=formed,
         consumed="glucose",
         start_hours=-math.inf,
         end_hours=math.inf,
@@ -281,7 +282,7 @@ def ethanol_yield(run: CorpusRun) -> RunScore:
     truth = _signature(run, "ethanol_yield_g_per_g")
     if not isinstance(truth, (int, float)):
         return None
-    result = _ethanol_on_glucose(run)
+    result = _yield_on_glucose(run, "ethanol")
     return result if isinstance(result, Refused) else Measured(result.value, float(truth))
 
 
@@ -289,13 +290,31 @@ def ethanol_yield_ceiling(run: CorpusRun) -> RunScore:
     """Ethanol on glucose over the run, for every run with an ethanol channel."""
     if ETHANOL not in run.channels:
         return None
-    return _ethanol_on_glucose(run)
+    return _yield_on_glucose(run, "ethanol")
+
+
+def _ledger_net_formed_g(run: CorpusRun, pool: str) -> float | None:
+    amounts = run.truth.get("balance", {}).get("species_ledger", {}).get(pool, {})
+    if "formed_g" not in amounts:
+        return None
+    return amounts["formed_g"] - amounts["consumed_g"]
+
+
+def biomass_yield(run: CorpusRun) -> RunScore:
+    """Dry cell weight on glucose over the run, against the generator's ledger of both pools."""
+    formed = _ledger_net_formed_g(run, "biomass")
+    glucose = _ledger_net_formed_g(run, "glucose")
+    if formed is None or glucose is None or DRY_CELL_WEIGHT not in run.channels:
+        return None
+    result = _yield_on_glucose(run, "biomass")
+    return result if isinstance(result, Refused) else Measured(result.value, formed / -glucose)
 
 
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_chosen_window", growth_chosen_window),
     Quantity("growth_rate_truth_window", growth_truth_window),
     Quantity("growth_rate_on_amounts", growth_on_amounts),
+    Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
     Quantity("ethanol_yield_ceiling", ethanol_yield_ceiling, ceiling=ETHANOL_ON_GLUCOSE_CEILING),
 )

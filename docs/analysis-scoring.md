@@ -33,8 +33,14 @@ as grams, with online readings at most 0.5 h apart around each observation.
 | `growth_rate_chosen_window` | `GrowthMethod.run`, the Analysis tab's growth rate (`contracts/run-data.md`, "Growth rate window") | `signatures.mu_max_fit_1_per_h` | every run with that field |
 | `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_on_amounts` | `reactor_balance.growth_rate_on_amounts` over the truth window | `mu_max_fit_1_per_h + D` | runs with both fields |
+| `biomass_yield_on_glucose` | `reactor_balance.species_yield`, dry cell weight formed over glucose consumed, over the whole run | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `reactor_balance.species_yield`, ethanol formed over glucose consumed, over the whole run | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `ethanol_yield_ceiling` | the same yield | at most 2 × 46.069 / 180.156 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with an ethanol column |
+
+The biomass yield's truth is taken from the ledger and not from `truth_metrics.Yxs_net_*`,
+which divides by every carbon source of the model; the balance is asked for glucose alone.
+The ledger covers the whole simulation and the balance the span between the first and last
+shared observation.
 
 The truth growth rate is fitted on concentrations, while growth on amounts fits
 `ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is
