@@ -863,6 +863,29 @@ filter are not listed. The field does not depend on the requested filter, and an
 With no quality selected, the run Analysis tab opens on the first listed filter, so the
 filter it opens on never depends on how many analysis runs the run has.
 
+## Growth rate window (2026-11-14)
+
+The `growth_rate` result is `rate:v1` with `fit=log_linear`
+(`scientific-specifications.md`) over one inclusive interval of the biomass series. The
+window search only chooses that interval; no other fit reaches the result.
+
+The search reads the finite, positive observations in time order. For each start
+observation the candidate is the shortest run of at least `min(5, n)` consecutive
+observations whose fitted log-linear change spans a doubling:
+`slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of at least 0.95. The
+chosen window is the qualifying candidate with the largest slope and, among slopes
+within a relative 1e-9 of it, the earliest. There is no minimum rate and no fallback:
+with no qualifying candidate, or fewer than three positive observations, `growth_rate`,
+`r_squared` and `doubling_time` are null, `exponential_phase` is `[null, null]` and the
+result carries the warning `no_exponential_window`.
+
+`window_outputs.diagnostics` names the rule (`window_strategy:
+shortest_fitted_doubling`), the number of non-positive observations the search skipped
+(`search_nonpositive_excluded`) and, when a window was evaluated, the `rate:v1`
+evidence under `rate`: `method`, `fit`, `evaluator_version`, `outcome`, `reason`, the
+fit's `n` and the full observation `accounting`, in which observations outside the
+window are `outside_window`.
+
 ## Unavailable observation quality amendment (2026-10-17)
 
 The requested quality set selects plotted points only. Validation never judges an

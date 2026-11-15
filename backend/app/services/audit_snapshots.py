@@ -199,6 +199,7 @@ class AnalysisWarningCode(StrEnum):
     INELIGIBLE_OBSERVATIONS = "ineligible_observations"
     MULTIPLE_SERIES = "multiple_series"
     NO_ELIGIBLE_SERIES = "no_eligible_series"
+    NO_EXPONENTIAL_WINDOW = "no_exponential_window"
 
 
 class AnalysisWarning(TypedDict):
