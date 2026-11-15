@@ -65,6 +65,12 @@ KEYS = {
         outputs={"Base Weight (kg)": "pH", "Agitation (RPM)": "DO (%)"},
     ),
     Layout.STACKED: Key(hours_per_unit=1),
+    Layout.WORKBOOK_TITLE_BLOCK: Key(hours_per_unit=1),
+    Layout.WORKBOOK_MERGED_HEADER: Key(hours_per_unit=1, label="Readings ({unit}) / {name}"),
+    Layout.WORKBOOK_TYPED_DATES: Key(hours_per_unit=None),
+    Layout.WORKBOOK_TYPED_DURATIONS: Key(hours_per_unit=1),
+    Layout.WORKBOOK_SHEETS: Key(hours_per_unit=1),
+    Layout.WORKBOOK_FORMULAS: Key(hours_per_unit=1),
 }
 
 
@@ -156,11 +162,12 @@ def test_elapsed_layout_counts_time_in_its_own_unit(
             _assert_reads_back(observed, _expected(answer.run, KEYS[layout], written=True))
 
 
-def test_stacked_files_hold_every_run_and_share_files_between_vessels(
-    preview: list[RunTable],
+@pytest.mark.parametrize("layout", [Layout.STACKED, Layout.WORKBOOK_SHEETS])
+def test_several_run_files_hold_every_run_and_share_files_between_vessels(
+    preview: list[RunTable], layout: Layout
 ) -> None:
-    """Every preview run is written once, and some stacked file holds several vessels."""
-    stacks = files(preview, Layout.STACKED)
+    """Every preview run is written once, and some file holds several vessels."""
+    stacks = files(preview, layout)
     assert sorted(run.name for held in stacks for run in held) == sorted(r.name for r in preview)
     assert any(len(held) > 1 for held in stacks)
 
@@ -174,6 +181,6 @@ def test_tidy_layout_writes_the_generators_csv(preview: list[RunTable]) -> None:
 
 
 def test_a_file_holds_one_run_unless_it_stacks_vessels(preview: list[RunTable]) -> None:
-    """Only the stacked layout writes several runs into one file."""
-    with pytest.raises(ValueError, match="only stacked holds several"):
+    """Only the stacked layout and the workbook of sheets write several runs into one file."""
+    with pytest.raises(ValueError, match="only stacked and sheets hold several"):
         render(preview[:2], Layout.TIDY)
