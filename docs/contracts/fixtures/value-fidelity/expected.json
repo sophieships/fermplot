@@ -268,8 +268,16 @@
           "variable": "Glucose (g/L)"
         },
         {
-          "quality": "good",
+          "quality": "suspect",
           "row_index": 2,
+          "time_hours": 0.5,
+          "ts_utc": null,
+          "value_numeric": 7.0,
+          "variable": "Glucose (g/L)"
+        },
+        {
+          "quality": "good",
+          "row_index": 3,
           "time_hours": 1.25,
           "ts_utc": null,
           "value_numeric": 123456.789012,
@@ -277,18 +285,10 @@
         },
         {
           "quality": "good",
-          "row_index": 3,
+          "row_index": 4,
           "time_hours": 2.0,
           "ts_utc": null,
           "value_numeric": 0.1,
-          "variable": "Glucose (g/L)"
-        },
-        {
-          "quality": "suspect",
-          "row_index": 4,
-          "time_hours": 0.5,
-          "ts_utc": null,
-          "value_numeric": 7.0,
           "variable": "Glucose (g/L)"
         },
         {
@@ -308,8 +308,16 @@
           "variable": "OD 600"
         },
         {
-          "quality": "good",
+          "quality": "suspect",
           "row_index": 2,
+          "time_hours": 0.5,
+          "ts_utc": null,
+          "value_numeric": 0.25,
+          "variable": "OD 600"
+        },
+        {
+          "quality": "good",
+          "row_index": 3,
           "time_hours": 1.25,
           "ts_utc": null,
           "value_numeric": -2.5,
@@ -317,18 +325,10 @@
         },
         {
           "quality": "good",
-          "row_index": 3,
+          "row_index": 4,
           "time_hours": 2.0,
           "ts_utc": null,
           "value_numeric": 123456.789012,
-          "variable": "OD 600"
-        },
-        {
-          "quality": "suspect",
-          "row_index": 4,
-          "time_hours": 0.5,
-          "ts_utc": null,
-          "value_numeric": 0.25,
           "variable": "OD 600"
         },
         {
@@ -348,8 +348,16 @@
           "variable": "Temperature (°F)"
         },
         {
-          "quality": "good",
+          "quality": "suspect",
           "row_index": 2,
+          "time_hours": 0.5,
+          "ts_utc": null,
+          "value_numeric": 100.0,
+          "variable": "Temperature (°F)"
+        },
+        {
+          "quality": "good",
+          "row_index": 3,
           "time_hours": 1.25,
           "ts_utc": null,
           "value_numeric": -40.0,
@@ -357,18 +365,10 @@
         },
         {
           "quality": "good",
-          "row_index": 3,
+          "row_index": 4,
           "time_hours": 2.0,
           "ts_utc": null,
           "value_numeric": 0.0,
-          "variable": "Temperature (°F)"
-        },
-        {
-          "quality": "suspect",
-          "row_index": 4,
-          "time_hours": 0.5,
-          "ts_utc": null,
-          "value_numeric": 100.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -400,24 +400,8 @@
         },
         {
           "original_unit": "g/L",
-          "original_value": 123456.789012,
-          "row_index": 2,
-          "validation_flags": null,
-          "value_numeric": 123456.789012,
-          "variable": "Glucose (g/L)"
-        },
-        {
-          "original_unit": "g/L",
-          "original_value": 0.1,
-          "row_index": 3,
-          "validation_flags": null,
-          "value_numeric": 0.1,
-          "variable": "Glucose (g/L)"
-        },
-        {
-          "original_unit": "g/L",
           "original_value": 7.0,
-          "row_index": 4,
+          "row_index": 2,
           "validation_flags": [
             {
               "message": "Another row reports this metric at the same relative time",
@@ -429,6 +413,22 @@
             }
           ],
           "value_numeric": 7.0,
+          "variable": "Glucose (g/L)"
+        },
+        {
+          "original_unit": "g/L",
+          "original_value": 123456.789012,
+          "row_index": 3,
+          "validation_flags": null,
+          "value_numeric": 123456.789012,
+          "variable": "Glucose (g/L)"
+        },
+        {
+          "original_unit": "g/L",
+          "original_value": 0.1,
+          "row_index": 4,
+          "validation_flags": null,
+          "value_numeric": 0.1,
           "variable": "Glucose (g/L)"
         },
         {
@@ -458,24 +458,8 @@
         },
         {
           "original_unit": null,
-          "original_value": -2.5,
-          "row_index": 2,
-          "validation_flags": null,
-          "value_numeric": -2.5,
-          "variable": "OD 600"
-        },
-        {
-          "original_unit": null,
-          "original_value": 123456.789012,
-          "row_index": 3,
-          "validation_flags": null,
-          "value_numeric": 123456.789012,
-          "variable": "OD 600"
-        },
-        {
-          "original_unit": null,
           "original_value": 0.25,
-          "row_index": 4,
+          "row_index": 2,
           "validation_flags": [
             {
               "message": "Another row reports this metric at the same relative time",
@@ -487,6 +471,22 @@
             }
           ],
           "value_numeric": 0.25,
+          "variable": "OD 600"
+        },
+        {
+          "original_unit": null,
+          "original_value": -2.5,
+          "row_index": 3,
+          "validation_flags": null,
+          "value_numeric": -2.5,
+          "variable": "OD 600"
+        },
+        {
+          "original_unit": null,
+          "original_value": 123456.789012,
+          "row_index": 4,
+          "validation_flags": null,
+          "value_numeric": 123456.789012,
           "variable": "OD 600"
         },
         {
@@ -516,24 +516,8 @@
         },
         {
           "original_unit": "°F",
-          "original_value": -40.0,
-          "row_index": 2,
-          "validation_flags": null,
-          "value_numeric": -40.0,
-          "variable": "Temperature (°F)"
-        },
-        {
-          "original_unit": "°F",
-          "original_value": 32.0,
-          "row_index": 3,
-          "validation_flags": null,
-          "value_numeric": 0.0,
-          "variable": "Temperature (°F)"
-        },
-        {
-          "original_unit": "°F",
           "original_value": 212.0,
-          "row_index": 4,
+          "row_index": 2,
           "validation_flags": [
             {
               "message": "Another row reports this metric at the same relative time",
@@ -545,6 +529,22 @@
             }
           ],
           "value_numeric": 100.0,
+          "variable": "Temperature (°F)"
+        },
+        {
+          "original_unit": "°F",
+          "original_value": -40.0,
+          "row_index": 3,
+          "validation_flags": null,
+          "value_numeric": -40.0,
+          "variable": "Temperature (°F)"
+        },
+        {
+          "original_unit": "°F",
+          "original_value": 32.0,
+          "row_index": 4,
+          "validation_flags": null,
+          "value_numeric": 0.0,
           "variable": "Temperature (°F)"
         }
       ],
@@ -565,23 +565,23 @@
         },
         {
           "row_index": 2,
+          "time_raw": "0.5",
+          "value_numeric": 7.0,
+          "value_raw": "7",
+          "variable": "Glucose (g/L)"
+        },
+        {
+          "row_index": 3,
           "time_raw": "1.25",
           "value_numeric": 123456.789012,
           "value_raw": "123456.789012",
           "variable": "Glucose (g/L)"
         },
         {
-          "row_index": 3,
+          "row_index": 4,
           "time_raw": "2",
           "value_numeric": 0.1,
           "value_raw": "0.10",
-          "variable": "Glucose (g/L)"
-        },
-        {
-          "row_index": 4,
-          "time_raw": "0.5",
-          "value_numeric": 7.0,
-          "value_raw": "7",
           "variable": "Glucose (g/L)"
         },
         {
@@ -600,23 +600,23 @@
         },
         {
           "row_index": 2,
+          "time_raw": "0.5",
+          "value_numeric": 0.25,
+          "value_raw": "0.25",
+          "variable": "OD 600"
+        },
+        {
+          "row_index": 3,
           "time_raw": "1.25",
           "value_numeric": -2.5,
           "value_raw": "-2.5",
           "variable": "OD 600"
         },
         {
-          "row_index": 3,
+          "row_index": 4,
           "time_raw": "2",
           "value_numeric": 123456.789012,
           "value_raw": "123456.789012",
-          "variable": "OD 600"
-        },
-        {
-          "row_index": 4,
-          "time_raw": "0.5",
-          "value_numeric": 0.25,
-          "value_raw": "0.25",
           "variable": "OD 600"
         },
         {
@@ -635,23 +635,23 @@
         },
         {
           "row_index": 2,
+          "time_raw": "0.5",
+          "value_numeric": 212.0,
+          "value_raw": "212",
+          "variable": "Temperature (°F)"
+        },
+        {
+          "row_index": 3,
           "time_raw": "1.25",
           "value_numeric": -40.0,
           "value_raw": "-40",
           "variable": "Temperature (°F)"
         },
         {
-          "row_index": 3,
+          "row_index": 4,
           "time_raw": "2",
           "value_numeric": 32.0,
           "value_raw": "32",
-          "variable": "Temperature (°F)"
-        },
-        {
-          "row_index": 4,
-          "time_raw": "0.5",
-          "value_numeric": 212.0,
-          "value_raw": "212",
           "variable": "Temperature (°F)"
         }
       ],
@@ -795,7 +795,7 @@
                 "metric": "glucose",
                 "row_indexes": [
                   1,
-                  4
+                  2
                 ],
                 "time_hours": 0.5
               },
@@ -803,7 +803,7 @@
                 "metric": "od_600",
                 "row_indexes": [
                   1,
-                  4
+                  2
                 ],
                 "time_hours": 0.5
               },
@@ -811,7 +811,7 @@
                 "metric": "temperature",
                 "row_indexes": [
                   1,
-                  4
+                  2
                 ],
                 "time_hours": 0.5
               }
