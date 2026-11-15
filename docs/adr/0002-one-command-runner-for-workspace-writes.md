@@ -49,8 +49,6 @@ Rules that come with it:
   `app/` in `scripts/`, not an import-linter contract.
 - The per-command budget (statement timeout 15 s, lock wait 5 s) is a parameter of the
   runner. An operation that needs more declares it and says why in its contract.
-- `POST /api/analysis-runs` is retired when the analysis-run feature is cut, not migrated
-  (#1486).
 
 ## Rejected alternatives
 

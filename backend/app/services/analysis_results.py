@@ -22,7 +22,6 @@ from app.models.domain import (
     Measurement,
     MeasurementType,
     Run,
-    UploadedFile,
 )
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -46,43 +45,20 @@ from app.services.analysis_errors import AnalysisValidationError
 from app.services.retained_measurements import measurement_series_statement
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
-METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
+METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V3
 ANALYSIS_TYPE = "growth_yield_productivity_peak"
 ANALYSIS_ROLES = ("biomass", "product", "substrate", "peak")
 
 
 @dataclass
 class AnalysisExecution:
-    """Result of running and persisting a file analysis."""
+    """Result of running and persisting a run analysis."""
 
     analysis_run: AnalysisRun
 
 
 class AnalysisService:
     """Run existing analysis methods and persist reproducible artifacts."""
-
-    def run_file_analysis(
-        self,
-        db: Session,
-        *,
-        file_record: UploadedFile,
-        quality_filter: tuple[str, ...] | None,
-        parameters: Mapping[str, JsonValue] | None,
-        ctx: AuditContext,
-        commit: bool = True,
-    ) -> AnalysisExecution:
-        """Run current file-level analyses and persist their reproducible outputs."""
-        workspace_id = _required_workspace_id(file_record, "uploaded file")
-        return self._run_analysis(
-            db,
-            file_record=file_record,
-            run_id=None,
-            workspace_id=workspace_id,
-            quality_filter=quality_filter,
-            parameters=parameters,
-            ctx=ctx,
-            commit=commit,
-        )
 
     def run_run_analysis(
         self,
@@ -98,7 +74,6 @@ class AnalysisService:
         workspace_id = _required_workspace_id(run_record, "run")
         return self._run_analysis(
             db,
-            file_record=None,
             run_id=run_record.id,
             workspace_id=workspace_id,
             quality_filter=quality_filter,
@@ -111,8 +86,7 @@ class AnalysisService:
         self,
         db: Session,
         *,
-        file_record: UploadedFile | None,
-        run_id: UUID | None,
+        run_id: UUID,
         workspace_id: UUID,
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
@@ -127,7 +101,6 @@ class AnalysisService:
         role_metrics = self.metrics_by_role(db)
         rows = self._measurement_rows(
             db,
-            file_id=str(file_record.id) if file_record is not None else None,
             run_id=run_id,
             workspace_id=workspace_id,
             metrics=[metric for metrics in role_metrics.values() for metric in metrics],
@@ -168,8 +141,7 @@ class AnalysisService:
 
         analysis_run = self._persist(
             db,
-            file_record=file_record,
-            requested_run_id=run_id,
+            run_id=run_id,
             workspace_id=workspace_id,
             quality_filter=effective_quality_filter,
             parameters=parameters,
@@ -189,23 +161,17 @@ class AnalysisService:
     def _measurement_rows(
         self,
         db: Session,
-        file_id: str | None,
-        run_id: UUID | None,
+        run_id: UUID,
         workspace_id: UUID,
         metrics: Sequence[MeasurementType],
     ) -> Sequence[tuple[Measurement, MeasurementType | None, str | None]]:
-        if file_id is None and run_id is None:
-            raise AnalysisValidationError("Analysis requires file_id or run_id")
         filters = [
             Measurement.workspace_id == workspace_id,
+            Measurement.run_id == run_id,
             metric_filter(
                 [str(metric.code) for metric in metrics], [metric.id for metric in metrics]
             ),
         ]
-        if file_id is not None:
-            filters.append(Measurement.file_id == file_id)
-        if run_id is not None:
-            filters.append(Measurement.run_id == run_id)
         # Quality stays out of SQL: it must not decide how many eligible series a metric has.
         domain = measurement_series_statement(
             filters, unit_fingerprints=unit_evidence_fingerprints(db)
@@ -215,7 +181,6 @@ class AnalysisService:
             .options(
                 load_only(
                     Measurement.id,
-                    Measurement.run_id,
                     Measurement.acquisition_id,
                     Measurement.quality,
                     Measurement.time_hours,
@@ -279,7 +244,6 @@ class AnalysisService:
                     "basis": getattr(metric, "basis", None),
                     "qualities": [],
                     "measurement_type_id": getattr(metric, "id", None),
-                    "run_id": getattr(measurement, "run_id", None),
                 },
             )
             if not quality_matches_filter(
@@ -305,8 +269,7 @@ class AnalysisService:
         self,
         db: Session,
         *,
-        file_record: UploadedFile | None,
-        requested_run_id: UUID | None,
+        run_id: UUID,
         workspace_id: UUID,
         quality_filter: tuple[str, ...] | None,
         parameters: Mapping[str, JsonValue] | None,
@@ -324,26 +287,12 @@ class AnalysisService:
                 for measurement_id in variable["measurement_ids"]
             }
         )
-        run_ids = [
-            run_id
-            for variable in variables.values()
-            for run_id in [variable.get("run_id")]
-            if run_id is not None
-        ]
-        persisted_run_id = requested_run_id or (run_ids[0] if run_ids else None)
-        input_query: dict[str, JsonValue] = {
-            "source": "run" if persisted_run_id is not None else "uploaded_file",
-        }
-        if file_record is not None:
-            input_query["file_id"] = str(file_record.id)
-        if persisted_run_id is not None:
-            input_query["run_id"] = str(persisted_run_id)
+        input_query: dict[str, JsonValue] = {"source": "run", "run_id": str(run_id)}
 
         analysis_run = AnalysisRun(
             id=uuid4(),
             workspace_id=workspace_id,
-            uploaded_file_id=file_record.id if file_record is not None else None,
-            run_id=persisted_run_id,
+            run_id=run_id,
             analysis_type=ANALYSIS_TYPE,
             method_version=METHOD_VERSION.value,
             parameters=json_safe(parameters or {}),

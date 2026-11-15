@@ -1,4 +1,4 @@
-"""Endpoints for analysis routines on uploaded bioprocess data."""
+"""Endpoints for persisted analysis runs and run-level derived metrics."""
 
 from uuid import UUID
 
@@ -19,10 +19,9 @@ from app.core.quality import (
 from app.core.listing import Offset
 from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AnalysisRun, Run, UploadedFile
+from app.models.domain import AnalysisRun, Run
 from app.schemas.analysis_results import (
     AnalysisResultRead,
-    AnalysisRunCreate,
     AnalysisRunListResponse,
     AnalysisRunRead,
     DerivedMetricListResponse,
@@ -57,25 +56,6 @@ def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
         return parse_quality_filter(quality)
     except ValueError as exc:
         raise AnalysisValidationError(str(exc)) from exc
-
-
-def _get_file_or_raise(
-    db: Session,
-    file_id: str | UUID,
-    actor: Principal,
-) -> UploadedFile:
-    file_record = (
-        scope_workspace_query(
-            db.query(UploadedFile),
-            UploadedFile.workspace_id,
-            actor,
-        )
-        .filter(UploadedFile.id == file_id)
-        .first()
-    )
-    if not file_record:
-        raise workspace_not_found()
-    return file_record
 
 
 def _get_run_or_raise(db: Session, run_id: UUID, actor: Principal) -> Run:
@@ -152,44 +132,6 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
         created_at=metric.created_at,
         created_by=metric.created_by,
     )
-
-
-@router.post(
-    "/analysis-runs",
-    response_model=AnalysisRunRead,
-)
-@limiter.limit(QUERY_LIMIT)
-def create_analysis_run(
-    request: Request,
-    payload: AnalysisRunCreate,
-    actor: Principal = Depends(require_workspace_scientist),
-    db: Session = Depends(get_db),
-):
-    """Run and persist analysis for an uploaded file."""
-    try:
-        quality_filter = _parse_quality(payload.quality)
-        ctx = AuditContext.from_request(request, actor)
-        if payload.run_id is not None:
-            run_record = _get_run_or_raise(db, payload.run_id, actor)
-            execution = analysis_service.run_run_analysis(
-                db,
-                run_record=run_record,
-                quality_filter=quality_filter,
-                parameters=payload.parameters,
-                ctx=ctx,
-            )
-        else:
-            file_record = _get_file_or_raise(db, payload.file_id, actor)
-            execution = analysis_service.run_file_analysis(
-                db,
-                file_record=file_record,
-                quality_filter=quality_filter,
-                parameters=payload.parameters,
-                ctx=ctx,
-            )
-    except AnalysisError as exc:
-        raise _analysis_http_error(exc) from exc
-    return _analysis_run_read(execution.analysis_run)
 
 
 @router.get(
