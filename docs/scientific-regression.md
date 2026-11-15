@@ -162,7 +162,9 @@ collection or API readback records its stage and error, plus any scientific reco
 already collected. Such failures cannot produce a passing or complete candidate.
 The separate `pipeline-perturbation` proof and diff must also be present: this test
 changes a real ingestion quality decision while retaining the same maximum and
-selected origin, and checks that input/accounting drift is detected.
+selected origin, and checks that input/accounting drift is detected. Its control is
+the same case collected without the change in the same test, not the committed
+expectation, so the proof is also written when the baselines are being updated.
 
 The assertion names the case, affected fields and report path. A digest-only
 baseline cannot provide old-versus-new observation records; inspect the actual
