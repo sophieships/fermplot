@@ -80,9 +80,9 @@ computed when the module loads. It identifies those two source implementations, 
 the deployment, runtime dependencies, catalogue or observation content. Future
 manifests must retain those additional identities separately.
 
-Reducers consume an iterable once without retaining all observations. Origin samples
-are bounded; exact accumulators grow with numeric magnitude and count, not a list of
-rows. Database query/chunk limits, resource certification, manifests, publication and
+Reducers consume an iterable once. Origin samples are bounded; exact accumulators grow
+with numeric magnitude and count, not a list of rows. Only `rate:v1` retains
+observations: its included (time, value) pairs, 16 bytes each. Database query/chunk limits, resource certification, manifests, publication and
 human scientific sign-off remain separate acceptance work. No legacy analysis API
 is adapted or certified by this implementation.
 
@@ -155,18 +155,57 @@ incompatible/non_finite_value; n<3 yields missing/insufficient_rate_observations
 a single distinct time yields incompatible/degenerate_rate_time. Unrepresentable slopes
 yield incompatible/non_finite_value. Non-value outcomes publish no scalar.
 
-The one-pass reducer keeps a fixed number of exact-rational accumulators, not rows.
+The one-pass reducer keeps a fixed number of exact-rational accumulators and the included
+(time, value) pairs as binary64, which the residual autocorrelation below needs.
 For supplied binary64 x and y (binary64 `math.log(y)` for log fits), it computes
 Sxx=sum(x²)-sum(x)²/n, Sxy=sum(xy)-sum(x)sum(y)/n, Syy=sum(y²)-sum(y)²/n.
 Slope=Sxy/Sxx, rounded once to binary64. No epsilon decides degeneracy.
 R²=Sxy²/(Sxx*Syy) for Syy>0; exact arithmetic bounds it to [0,1]. Constant response
 has slope zero and undefined R² with reason `constant_response`.
 
-Closed fit evidence is `{n,r_squared,r_squared_reason,actual_start_hours,actual_end_hours}`.
+A value outcome reports how well its slope is known. With RSS=Syy-Sxy²/Sxx, the residual
+sum of squares (in log space for a log fit), the standard error of the slope is
+sqrt(RSS/(n-2)/Sxx) with n-2 degrees of freedom. The radicand is exact; its root is the
+integer square root at no fewer than 128 significant bits, rounded once to binary64. RSS
+of exactly zero gives a standard error of zero. A standard error that binary64 cannot
+represent yields incompatible/non_finite_value, as an unrepresentable slope does.
+
+The residual autocorrelation is r=sum(e_i*e_(i+1))/sum(e_i²) over the residuals in
+native-time order, computed exactly and rounded once; it is null when RSS is zero.
+Observations arrive in origin order, so the reducer orders the retained pairs by time
+itself; observations at one time keep their arrival order. Least squares assumes
+independent residuals, so the standard error is withheld when r > 2/sqrt(n), decided on
+the exact rationals. The gate is one-sided: negative autocorrelation does not withhold.
+The slope, r and the degrees of freedom are still reported.
+
+The 95% interval is slope ± t(0.975, n-2) × standard error. It is not retained:
+`rate_interval` (`schemas/rate_interval.py`) derives `{interval_low, interval_high}` when
+a result is read, both null when the standard error is withheld, so a numeric library's
+Student t quantile never enters evidence that replay and the regression baselines
+compare bit for bit. Prepared cells, response history entries and released previews
+carry it as `rate_interval` beside the retained scalar.
+
+The interval covers the scatter of the observations about the fit and nothing else. It
+does not cover calibration, the form of the model or the choice of window. With few
+points serial correlation cannot be detected: no residual vector exceeds the bound for
+n ≤ 5, and at 12 points the gate keeps 94% of simulated first-order autocorrelated
+series (ρ=0.8), whose interval contains the truth 56% of the time. The interval then
+rests on independence unverified. On the same noise at 241 and 721 points the plain
+interval covers 47% and the gate withholds every series, while keeping 99% of series
+with independent noise. On the development corpus (180 runs, median five points per
+window) the gate never fires and the interval contains generator truth on 118 of 129 runs
+for dry cell weight and 109 of 115 for optical density (#2072).
+
+Closed fit evidence is `{n,r_squared,r_squared_reason,actual_start_hours,actual_end_hours,
+standard_error,degrees_of_freedom,residual_autocorrelation,standard_error_reason}`.
 n equals included; bounds are the included min/max and are null for n=0. Unavailable
 fits retain consumed n/bounds and null R² with `fit_unavailable`; successful nonconstant
-fits have finite R² and null reason. Requested/resolved bounds remain in the separate
-retained window. Preview, durable execution and retained replay use this same reducer.
+fits have finite R² and null reason. `standard_error_reason` is set exactly when the
+standard error is null: `autocorrelated_residuals` for a gated value outcome, and
+`fit_unavailable`, with null degrees of freedom and autocorrelation, for every non-value
+outcome. Results of evaluator version 1 retain only the first five fields and have no
+interval. Requested/resolved bounds remain in the separate retained window. Preview,
+durable execution and retained replay use this same reducer.
 
 ## Hand-bumped implementation versions (2026-10-14)
 

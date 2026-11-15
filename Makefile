@@ -275,7 +275,7 @@ SCIENTIFIC_PYTEST_ARGS ?=
 
 ci-scientific-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_rate_uncertainty.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
 
 ci-scientific-candidate-verify:
 	$(BACKEND_SYNC)

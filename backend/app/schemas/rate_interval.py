@@ -1,0 +1,38 @@
+"""The 95% interval of a retained rate slope, derived when a result is read.
+
+The Student t quantile comes from a numeric library, so it is never retained: stored
+evidence stays bit-identical on replay whatever the library's last digit is
+(docs/contracts/scientific-specifications.md).
+"""
+
+import math
+
+from scipy.special import stdtrit
+
+from app.schemas.common import ClosedStrict
+from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
+
+
+class RateInterval(ClosedStrict):
+    """Bounds of ``slope ± t(0.975, n - 2) × standard error``, null when withheld.
+
+    The interval covers the scatter of the observations about the fit. It does not
+    cover calibration, model form or the choice of window.
+    """
+
+    interval_low: float | None
+    interval_high: float | None
+
+
+def rate_interval(scalar: RetainedScalarResult) -> RateInterval | None:
+    """Return the interval of a rate result, or None where no uncertainty was retained."""
+    fit = scalar.fit
+    if not isinstance(fit, RetainedRateFit):
+        return None
+    if fit.standard_error is None or scalar.value is None:
+        return RateInterval(interval_low=None, interval_high=None)
+    half_width = float(stdtrit(fit.degrees_of_freedom, 0.975)) * fit.standard_error
+    low, high = scalar.value - half_width, scalar.value + half_width
+    if not (math.isfinite(low) and math.isfinite(high)):
+        return RateInterval(interval_low=None, interval_high=None)
+    return RateInterval(interval_low=low, interval_high=high)

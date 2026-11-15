@@ -4,6 +4,7 @@ from uuid import uuid4
 
 import pytest
 
+from tests.scientific_regression.coverage import LINEAR_ERROR, LOG_ERROR
 from tests.scientific_regression.profile import load_profile, validate_profile
 from tests.scientific_regression.records import CLASSIFICATION, Identities, check_classification
 
@@ -290,3 +291,25 @@ def test_rate_sentinels_have_independent_three_point_arithmetic():
     assert float((5 * b - a) ** 2 / (28 * (a*a + b*b - a*b))).hex() == "0x1.0000000000000p+0"
     assert Fraction(4, 3) / Fraction(14, 3) == Fraction(2, 7)
     assert Fraction(4, 3) ** 2 / (Fraction(14, 3) * Fraction(2, 3)) == Fraction(4, 7)
+    # Three points leave one degree of freedom: variance = RSS / Sxx, RSS = Syy - Sxy^2 / Sxx.
+    # Linear: (2/3 - 8/21) / (14/3) = 3/49. Log: RSS = (3a - b)^2 / 14, variance 3(3a - b)^2 / 196.
+    assert (Fraction(2, 3) - Fraction(4, 3) ** 2 / Fraction(14, 3)) / Fraction(14, 3) == Fraction(3, 49)
+    gap = abs(3 * a - b)
+    with localcontext() as context:
+        context.prec = 150
+        root_three = Decimal(3).sqrt()
+        linear_error = float(root_three / 7)
+        log_error = float(Decimal(gap.numerator) / Decimal(gap.denominator) * root_three / 14)
+    assert (linear_error.hex(), log_error.hex()) == (LINEAR_ERROR, LOG_ERROR)
+    # Residuals at times 0, 1, 3 are proportional to (2, -3, 1): (-6 - 3) / (4 + 9 + 1).
+    for fit, values in (("linear", (1, 2, 2)), ("log_linear", (1, 2, 8))):
+        evidence = _evaluated_rate(fit, values)
+        assert evidence.standard_error.hex() == {"linear": LINEAR_ERROR, "log_linear": LOG_ERROR}[fit]
+        assert evidence.residual_autocorrelation == -9 / 14
+        assert evidence.degrees_of_freedom == 1 and evidence.standard_error_reason is None
+
+
+def _evaluated_rate(fit, values):
+    from app.services.scientific_methods import evaluate
+    from tests.test_scientific_methods import _input, _rate_spec, _timed
+    return evaluate(_rate_spec(fit), _input(_timed(zip((0, 1, 3), values, strict=True)))).fit

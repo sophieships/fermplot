@@ -18380,7 +18380,133 @@
       },
       "RetainedRateFit": {
         "additionalProperties": false,
-        "description": "Full-resolution fit cardinality, actual bounds and defined determination.",
+        "description": "Full-resolution fit cardinality, bounds, determination and slope uncertainty.\n\nThe 95% interval is not retained: ``schemas/rate_interval.py`` derives it on read.",
+        "properties": {
+          "actual_end_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual End Hours"
+          },
+          "actual_start_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actual Start Hours"
+          },
+          "degrees_of_freedom": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Degrees Of Freedom"
+          },
+          "n": {
+            "minimum": 0.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "r_squared": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Squared"
+          },
+          "r_squared_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "constant_response",
+                  "fit_unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Squared Reason"
+          },
+          "residual_autocorrelation": {
+            "anyOf": [
+              {
+                "maximum": 1.0,
+                "minimum": -1.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residual Autocorrelation"
+          },
+          "standard_error": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error"
+          },
+          "standard_error_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "autocorrelated_residuals",
+                  "fit_unavailable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error Reason"
+          }
+        },
+        "required": [
+          "n",
+          "r_squared",
+          "r_squared_reason",
+          "actual_start_hours",
+          "actual_end_hours",
+          "standard_error",
+          "degrees_of_freedom",
+          "residual_autocorrelation",
+          "standard_error_reason"
+        ],
+        "title": "RetainedRateFit",
+        "type": "object"
+      },
+      "RetainedRateFitV1": {
+        "additionalProperties": false,
+        "description": "Fit evidence as retained by evaluator version 1, before slope uncertainty.",
         "properties": {
           "actual_end_hours": {
             "anyOf": [
@@ -18445,7 +18571,7 @@
           "actual_start_hours",
           "actual_end_hours"
         ],
-        "title": "RetainedRateFit",
+        "title": "RetainedRateFitV1",
         "type": "object"
       },
       "RetainedScalarResult": {
@@ -18467,7 +18593,10 @@
             "title": "Distance Hours"
           },
           "evaluator_version": {
-            "const": 1,
+            "enum": [
+              1,
+              2
+            ],
             "title": "Evaluator Version",
             "type": "integer"
           },
@@ -18488,9 +18617,13 @@
                 "$ref": "#/components/schemas/RetainedRateFit"
               },
               {
+                "$ref": "#/components/schemas/RetainedRateFitV1"
+              },
+              {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Fit"
           },
           "implementation_digest": {
             "pattern": "^[0-9a-f]{64}$",
