@@ -1,0 +1,9 @@
+Instrument: Controller 7
+Batch: B42
+Operator: Test
+Export: Trend
+Date: 2026-11-01
+Mode: Online
+Time (h),Temperature (°C)
+0,37
+1,37.5

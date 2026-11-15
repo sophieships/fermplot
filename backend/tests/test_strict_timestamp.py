@@ -126,7 +126,7 @@ def test_interpretation_fingerprint_changes_for_every_identity_dimension():
         replace(base, kind="assay").fingerprint,
         replace(base, timezone="America/Los_Angeles").fingerprint,
         replace(base, timestamp_policy="strict_iso8601_v2").fingerprint,
-        replace(base, parser_version="fermplot_csv_v3").fingerprint,
+        replace(base, parser_version="fermplot_csv_v4").fingerprint,
         replace(base, options='{"channels":["pH (pH)"]}').fingerprint,
         replace(base, options='{"channels":["DO (% air sat.)"]}').fingerprint,
     }
@@ -135,7 +135,9 @@ def test_interpretation_fingerprint_changes_for_every_identity_dimension():
 
 
 def test_csv_interpretation_fingerprint_keeps_its_stored_bytes():
-    profile = current_interpretation("timeseries", "Europe/Berlin")
+    profile = replace(
+        current_interpretation("timeseries", "Europe/Berlin"), parser_version="fermplot_csv_v2"
+    )
 
     assert profile.fingerprint == (
         "4a581adbfcbc3345c7ace07c2d638fa02b4166974ab705527963a69b66499374"

@@ -1660,7 +1660,7 @@ class DataSource(Base):
     parser_version: Mapped[str] = mapped_column(
         String(64),
         nullable=False,
-        server_default=text("'fermplot_csv_v2'"),
+        server_default=text("'fermplot_csv_v3'"),
     )
     interpretation_options: Mapped[str | None] = mapped_column(Text, nullable=True)
     interpretation_fingerprint: Mapped[str] = mapped_column(

@@ -543,7 +543,7 @@ def test_duplicate_upload_without_uploaded_file_returns_null_file_id(
             source_kind="timeseries",
             interpretation_timezone="UTC",
             timestamp_policy="strict_iso8601_v1",
-            parser_version="fermplot_csv_v2",
+            parser_version="fermplot_csv_v3",
             source_name="duplicate-null-file.csv",
             checksum=checksum,
         )
@@ -614,7 +614,7 @@ def test_duplicate_upload_persists_missing_run_timezone_backfill(
             source_kind="timeseries",
             interpretation_timezone="America/Chicago",
             timestamp_policy="strict_iso8601_v1",
-            parser_version="fermplot_csv_v2",
+            parser_version="fermplot_csv_v3",
             source_name="duplicate-timezone.csv",
             checksum=checksum,
         )

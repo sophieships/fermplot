@@ -303,9 +303,9 @@ Two stable codes carry the cause across the rollback boundary:
 - `no_columns_matched_metric_catalog` — rows were parsed but none normalized. The
   detail names the step, `rows_parsed`, `rows_normalized`, the metric catalog
   size and the unresolved columns.
-- `no_rows_parsed` — no measurement rows were parsed at all. The detail names the
-  step, `total_rows`, `rows_parsed`, the parser's `skipped_non_numeric` and
-  `skipped_time_parsing` counters and the file's original columns.
+- `no_rows_parsed` — no measurement rows were parsed at all: every data row is blank
+  or holds only missing cells. The detail names the step, `total_rows`,
+  `rows_parsed` and the file's original columns.
 
 Both are deterministic input failures, so the job is `dead_letter` with
 `failure_kind = 'permanent'` and is not retried automatically.
@@ -715,19 +715,18 @@ samples and assay results. A retry resumes the same job and clears its previous
 attempt statistics under the existing operator-retry rule.
 
 
-## Rejected parse values amendment (2026-09-20)
+## Rejected parse values
 
-The parse step records which cells it skipped, not only how many. Alongside
-`skipped_non_numeric` and `skipped_time_parsing`, the step detail carries
-`skipped_values`: the first twenty skipped cells, each naming the one-based `row`,
-the zero-based `row_index`, the `column`, the `field` (`value` or `time_hours`)
-and the cell `value` as it appeared in the file. Counters stay the totals, so a
-file with more than twenty skipped cells reports every count and the first twenty
-values.
-
-The `no_rows_parsed` detail carries the same list, and its message names the
-rejected cells after the counts. A file whose values are all non-numeric now tells
-the person which text the parser refused instead of only how many cells it lost.
+The parse step skips no cell. The plain CSV parser reads every cell of a file or
+refuses the file under "Plain CSV reading" in `source-interpretation.md`, so the parse
+step detail carries no skipped counters. A refusal fails the job before any row is
+staged, as a permanent input failure under the rule's code. `error_detail` names where:
+the `row` as a spreadsheet numbers it (the header is row 1; pandas does not count blank
+lines), the zero-based `row_index` among data rows, the `column`, the `field` (`value`,
+`time_hours` or `timestamp`) and the cell `value` as written, plus what the rule
+compared it with. A timestamp refusal names the `row`, `column`, the trimmed `value` and
+the `rule` from "Timestamp interpretation" in `source-interpretation.md`. The public
+message names the row, column and value, with the value cut at sixty characters.
 
 
 ## Retry and reprocess on the command runner amendment (2026-10-28)
@@ -933,7 +932,7 @@ while a read runs.
 
 ## Missing and non-finite source cells (2026-11-08)
 
-Decided for #1344. This amends "Rejected parse values amendment (2026-09-20)". The
+Decided for #1344. This amends "Rejected parse values". The
 time-series CSV parser, which the plain upload and the corpus loader share, and the assay
 CSV parser read a numeric cell through one rule (`app/core/numeric_cells.py`), after
 removing surrounding whitespace:
@@ -947,13 +946,10 @@ removing surrounding whitespace:
 - Anything else is not a number.
 
 pandas no longer removes a missing cell before the parser sees it. A time-series value
-cell that is missing or not a number is counted in `skipped_non_numeric`, and its
-`skipped_values` entry carries a `reason` of `missing` or `not_numeric`. A row whose time
-cell is missing while its value cell is not is counted in `skipped_time_parsing` with
-`reason` `missing` and `field` `time_hours` or `timestamp`. A row whose time and value
-cells are both missing carries no source reading and is not counted, nor is a column with
-no non-blank cell. A non-finite value or `Time (h)` cell still fails the job with
-`non_finite_value`.
+cell that is missing carries no reading. A value cell that is not a number fails the job
+with `value_not_numeric`, and a non-finite value or `Time (h)` cell with
+`non_finite_value`. A row whose time and value cells are both missing carries no source
+reading, nor does a column with no non-blank cell.
 
 An assay CSV still refuses the file on a `value`, `sample_time_hours` or `dilution_factor`
 cell that is not a number, and a blank optional cell is still absent; the refusal's

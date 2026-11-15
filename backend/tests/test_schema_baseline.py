@@ -545,7 +545,7 @@ def test_source_interpretation_backfill_identity_and_immutability(guarded_databa
                 SourceInterpretation(
                     kind="timeseries",
                     timezone="UTC",
-                    parser_version="fermplot_csv_v3",
+                    parser_version="fermplot_csv_v4",
                 ),
             )
             inserted: list[tuple[object, SourceInterpretation]] = []

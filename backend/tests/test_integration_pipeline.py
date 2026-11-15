@@ -313,5 +313,6 @@ class TestParseCsvProcessorMethod:
         processor = CSVProcessor(db=None, require_db=False)
         result = processor.parse_to_raw(file_path)
 
-        assert result["success"] is True
+        assert result["success"] is False
+        assert result["error_code"] == "csv_time_column_missing"
         assert result["raw_records"] == []

@@ -968,9 +968,6 @@ class IngestionPipeline:
                 "total_rows": result["metadata"].get("total_rows", 0),
                 "original_columns": result["metadata"].get("original_columns", []),
                 "variables": variables,
-                "skipped_non_numeric": result["metadata"].get("skipped_non_numeric", 0),
-                "skipped_time_parsing": result["metadata"].get("skipped_time_parsing", 0),
-                "skipped_values": result["metadata"].get("skipped_values", []),
                 "origin_provenance": provenance,
                 "origin_ts_utc": (
                     result["metadata"]["origin_ts_utc"].isoformat()
@@ -1903,30 +1900,13 @@ class IngestionPipeline:
         if not isinstance(parse, dict):
             parse = {}
         total_rows = int(parse.get("total_rows") or 0)
-        skipped_non_numeric = int(parse.get("skipped_non_numeric") or 0)
-        skipped_time_parsing = int(parse.get("skipped_time_parsing") or 0)
-        skipped_values = parse.get("skipped_values") or []
         message = f"No measurement rows were parsed from the file; {total_rows} data rows read"
-        if skipped_non_numeric or skipped_time_parsing:
-            message += (
-                f". Skipped {skipped_non_numeric} non-numeric value(s) and "
-                f"{skipped_time_parsing} unparseable time(s)"
-            )
-        if skipped_values:
-            rejected = ", ".join(
-                f"row {entry['row']} column {entry['column']!r} {entry['value']!r}"
-                for entry in skipped_values
-            )
-            message += f". Rejected {rejected}"
         return message, {
             "step": "parse",
             "code": EMPTY_PARSE_CODE,
             "message": message,
             "total_rows": total_rows,
             "rows_parsed": int(parse.get("rows_parsed") or 0),
-            "skipped_non_numeric": skipped_non_numeric,
-            "skipped_time_parsing": skipped_time_parsing,
-            "skipped_values": skipped_values,
             "original_columns": parse.get("original_columns") or [],
         }
 

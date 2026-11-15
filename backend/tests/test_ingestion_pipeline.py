@@ -187,7 +187,7 @@ class TestStepParse:
         job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
         source = DataSource(
             id=job.data_source_id, run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
-            source_kind="timeseries", parser_version="fermplot_csv_v2",
+            source_kind="timeseries", parser_version="fermplot_csv_v3",
             timestamp_policy="strict_iso8601_v1",
         )
         db.get.side_effect = lambda model, _id: (
@@ -216,7 +216,7 @@ class TestStepParse:
         source = DataSource(
             id=uuid4(), run_id=uuid4(), workspace_id=LEGACY_QUARANTINE_ID,
             source_kind="timeseries", interpretation_timezone="Europe/Berlin",
-            parser_version="fermplot_csv_v2", timestamp_policy="strict_iso8601_v1",
+            parser_version="fermplot_csv_v3", timestamp_policy="strict_iso8601_v1",
         )
         run = Run(
             id=source.run_id,
@@ -276,10 +276,18 @@ class TestStepParse:
             ),
             (
                 "fermplot_csv_v2",
+                "strict_iso8601_v1",
+                (
+                    "Stored source interpretation requires unavailable parser profile "
+                    "'fermplot_csv_v2'/'strict_iso8601_v1'"
+                ),
+            ),
+            (
+                "fermplot_csv_v3",
                 "strict_iso8601_v9",
                 (
                     "Stored source interpretation requires unavailable parser profile "
-                    "'fermplot_csv_v2'/'strict_iso8601_v9'"
+                    "'fermplot_csv_v3'/'strict_iso8601_v9'"
                 ),
             ),
         ],
@@ -330,13 +338,22 @@ class TestStepParse:
         }
         assert batches == []
 
-    def test_parse_fails_on_bad_csv(self, write_csv):
-        db = MagicMock()
-        pipeline = IngestionPipeline(db)
-        job = IngestionJob(id=uuid4(), data_source_id=uuid4(), status="running", step_details={})
+    def test_parse_refuses_a_file_with_no_time_column(self, write_csv):
+        source, job, pipeline = self._source_and_pipeline()
 
-        pipeline._step_parse(job, write_csv("A,B\n1,2\n"), str(uuid4()))
-        assert job.step_details["parse"]["rows_parsed"] == 0
+        batches, patcher = _capture_bulk_inserts()
+        with patcher, pytest.raises(CodedIngestionInputError) as refused:
+            pipeline._step_parse(
+                job,
+                write_csv("A,B\n1,2\n"),
+                str(source.id),
+                current_interpretation("timeseries", "UTC"),
+            )
+
+        assert refused.value.code == "csv_time_column_missing"
+        assert job.error_detail["code"] == "csv_time_column_missing"
+        assert job.error_detail["headers"] == ["A", "B"]
+        assert batches == []
 
 
 class TestStepValidate:

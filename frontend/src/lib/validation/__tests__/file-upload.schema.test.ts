@@ -18,7 +18,7 @@ describe('File Upload Schemas', () => {
         kind: 'timeseries',
         timezone: 'UTC',
         timestamp_policy: 'strict_iso8601_v1',
-        parser_version: 'fermplot_csv_v2',
+        parser_version: 'fermplot_csv_v3',
         fingerprint: 'a'.repeat(64),
       },
     };

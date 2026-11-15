@@ -80,7 +80,12 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "scientific_catalogue_changed": (
             "Metric or unit definitions changed during ingestion. The attempt can be retried."
         ),
+        "clock_restart": "The file has a time that is earlier than the time above it.",
+        "csv_column_before_time": (
+            "The file has a column with readings before its first time column."
+        ),
         "csv_parse_invalid": "The file could not be read as CSV.",
+        "csv_time_column_missing": "The file has no 'Time (h)' or 'Timestamp' column.",
         "curation_failed": "A curation step could not be completed.",
         "duplicate_timestamp": (
             "The file reports one metric twice at the same instant."
@@ -117,13 +122,19 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "timestamp_nonexistent_local_time": (
             "The file has a local time that does not exist on a clock change."
         ),
+        "time_missing": "The file has a reading with no time.",
+        "time_not_numeric": "The file has a 'Time (h)' cell that is not a number.",
         "timestamp_timezone_required": (
             "The file has a timestamp with no time zone, and none was supplied."
         ),
         "unknown_analyte": "A row names an analyte that is not in the metric catalog.",
         "unknown_unit": "A row names a unit symbol the unit catalog does not define.",
+        "value_not_numeric": "The file has a reading that is not a number.",
     }
 )
+
+# A cell's text comes from the uploaded file, so a message quotes at most this much of it.
+QUOTED_TEXT_LIMIT = 60
 
 
 def _assay_unit_incompatible_message(detail: Mapping[str, object]) -> str:
@@ -140,8 +151,52 @@ def _assay_unit_incompatible_message(detail: Mapping[str, object]) -> str:
     )
 
 
+def _quoted(text: object) -> str:
+    """Quote a cell or header from the file, cut to ``QUOTED_TEXT_LIMIT`` characters."""
+    value = str(text)
+    if len(value) > QUOTED_TEXT_LIMIT:
+        value = value[:QUOTED_TEXT_LIMIT] + "…"
+    return f"'{value}'"
+
+
+def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
+    """Name the row, column and text a parse refusal came from, when it recorded them."""
+    if code == "csv_time_column_missing" and isinstance(detail.get("headers"), list):
+        headers = ", ".join(_quoted(header) for header in detail["headers"])
+        return f"The file has no 'Time (h)' or 'Timestamp' column. Its headers are {headers}."
+    if code == "csv_column_before_time" and detail.get("column") is not None:
+        return (
+            f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
+            "'Timestamp' column, so its readings have no time."
+        )
+    row, column = detail.get("row"), detail.get("column")
+    if row is None or column is None:
+        return None
+    where = f"Row {row}, column {_quoted(column)}"
+    if code.startswith("timestamp_") and detail.get("rule") is not None:
+        return f"{where}: timestamp {_quoted(detail.get('value'))} {detail['rule']}."
+    if code == "non_finite_value":
+        return f"{where}: {_quoted(detail.get('value'))} is not a finite number."
+    if code == "value_not_numeric":
+        return f"{where}: {_quoted(detail.get('value'))} is not a number."
+    if code == "time_not_numeric":
+        return f"{where}: {_quoted(detail.get('value'))} is not a number of hours."
+    if code == "time_missing" and detail.get("value_column") is not None:
+        return f"{where} has no time for the reading in column {_quoted(detail['value_column'])}."
+    if code == "clock_restart" and detail.get("previous_row") is not None:
+        return (
+            f"{where}: time {_quoted(detail.get('value'))} is earlier than "
+            f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
+        )
+    return None
+
+
 def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
     """Return the public cause for one stable failure code and its safe context."""
+    if code is not None:
+        named = _named_refusal_message(code, detail)
+        if named is not None:
+            return named
     if code == "assay_unit_incompatible":
         return _assay_unit_incompatible_message(detail)
     if code == "assay_duplicate_result" and detail.get("previous_row") is not None:

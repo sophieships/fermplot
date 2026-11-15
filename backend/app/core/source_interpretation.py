@@ -10,7 +10,7 @@ from app.core.digests import sha256_hex
 SourceKind = Literal["timeseries", "assay"]
 
 CURRENT_TIMESTAMP_POLICY = "strict_iso8601_v1"
-CURRENT_PARSER_VERSION = "fermplot_csv_v2"
+CURRENT_PARSER_VERSION = "fermplot_csv_v3"
 
 
 class InterpretationSource(Protocol):
