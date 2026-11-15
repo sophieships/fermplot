@@ -109,27 +109,51 @@ records. The same bytes, profile and arguments give the same result.
 A workbook is an xlsx file, read by python-calamine from parts the standard library has
 read first.
 
-- A file over 50 MiB, an archive of more than 1,024 parts, a part that inflates past
-  96 MiB or parts that together inflate past 128 MiB refuse with `layout_bound_exceeded`
-  (`bytes`, `members`, `member_bytes`, `read_bytes`). Sizes count the bytes actually
-  inflated, not the sizes the archive declares.
+- Every list the reader builds from the workbook is counted as it grows, and every area it
+  walks is checked before the walk. Past a bound the file refuses with
+  `layout_bound_exceeded`, whose `bound` names it:
+
+  | Bound | Limit |
+  | --- | --- |
+  | `bytes` | a file of 50 MiB |
+  | `directory_bytes` | a central directory of 1 MiB, from the end record the ZIP reader takes |
+  | `members` | 1,024 parts |
+  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all, counting the bytes inflated, not those declared |
+  | `depth` | 256 nested elements in a part |
+  | `sheets`, `relationships`, `defined_names` | 1,024 sheets, 4,096 relationships, 65,536 defined names |
+  | `number_formats`, `styles` | 65,536 number formats, 65,536 cell styles |
+  | `shared_strings` | 4,000,000 shared strings |
+  | `shared_text` | 64 Mi characters of shared strings copied into the sheet's cells, counting each copy |
+  | `rows`, `cell_elements` | 1,048,576 rows, 4,000,000 cells in the sheet's XML |
+  | `cells` | 4,000,000: the sheet's rows from row 1 to its last cell, times its columns from A to its last cell, or to the header's width when that is wider |
+  | `columns` | a cell past column 4,096 |
+  | `merges`, `column_spans` | 10,000 merged ranges, 16,384 hidden column spans |
+  | `merged_cells` | 4,000,000 cells filled by group-label merges in two-row header search |
+
 - Only `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, its relationships,
   `xl/styles.xml`, `xl/sharedStrings.xml` and the sheet's own part are read. Each is
   parsed as XML with a DTD or entity declaration refused, so no entity is expanded, and
-  copied into the stored archive calamine reads. No other part is opened.
-- A file that is not a ZIP archive, a needed part that is missing, repeated (names
-  compare ignoring case) or encrypted, XML that is not well formed, a DTD, a cell
-  reference that is not one, a sheet that names no part, or a sheet calamine cannot read
-  refuses with `layout_workbook_invalid`; its `failure` is `zip`, `member_missing`,
-  `member_duplicate`, `encrypted`, `xml`, `dtd`, `reference`, `sheet_part` or `calamine`.
+  copied into the stored archive calamine reads. No other part is opened. Every bound is
+  checked before calamine opens the archive, except `merged_cells` and a header wider than
+  the sheet, which are checked before the header search. `cells` is checked again on the
+  range calamine reports, before its rows are taken.
+- A file that is not a ZIP archive or is a ZIP64 one, a needed part that is missing,
+  repeated (names compare ignoring case) or encrypted, XML that is not well formed, a DTD,
+  an element calamine would place differently from the scan, a cell reference or number
+  attribute that is not one, a sheet that names no part, or a sheet calamine cannot read
+  refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
+  `member_missing`, `member_duplicate`, `encrypted`, `xml`, `dtd`, `structure`,
+  `reference`, `attribute`, `sheet_part` or `calamine`.
 - The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
   No such sheet, or a chart or dialog sheet by that name, refuses with
   `layout_sheet_not_found`; the context lists up to 20 of the workbook's sheet names.
-- The sheet's elements are matched by local name whatever their namespace, as calamine
-  matches them. A sheet whose rows from row 1 to its last cell with content, times the
-  columns its cells span, exceed 4,000,000 refuses (`cells`), counted both in the scan
-  and in the range calamine reports, as does a cell past column 4,096 (`columns`) or a
-  sheet of more than 10,000 merged ranges (`merges`).
+- The sheet's elements, and the shared strings, are matched by local name whatever their
+  namespace, as calamine matches them. A cell is a `c` directly in a `row` directly in
+  the one `sheetData`, and its value, formula or inline string is directly in the cell;
+  any other placement refuses (`structure`), as does a shared string inside another.
+  Every cell names its reference in `r`, in capitals, with a row from 1 (`reference`); a
+  row, style, string index or column span is one to nine digits (`attribute`). The scan's
+  extent covers every cell, empty or not, so it is never smaller than calamine's range.
 - The header is found by its text, never by a fixed range: the first sheet row whose
   trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
   With `header_rows` 2, that row holds group labels and the row below holds names. Each
@@ -285,7 +309,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `duplicate_timestamp` | One channel, one instant, two values |
 | `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
 | `layout_profile_invalid` | The profile is not grammar 1 |
-| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records`, `sample_code_chars`, `members`, `member_bytes`, `read_bytes`, `cells` or `merges` |
+| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records` or `sample_code_chars`, or a workbook bound in the table under "Workbook container" |
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
 | `layout_workbook_invalid` | The file is not an xlsx workbook that can be read |
 | `layout_sheet_not_found`, `layout_sheet_transposed` | The declared sheet |
