@@ -9,12 +9,11 @@ from itertools import chain
 import logging
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from app.core.digests import ASCII_COMPACT, canonical_sequence_digest, signed_lock_key
-from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     normalize_quality_filter,
@@ -24,11 +23,15 @@ from app.models.domain import (
     AnalysisRun,
     AuditAction,
     DerivedMetric,
-    Measurement,
     Run,
     TargetType,
 )
-from app.services.analysis_results import METHOD_VERSION, AnalysisService
+from app.services.analysis_results import (
+    ANALYSIS_INPUT_COLUMNS,
+    METHOD_VERSION,
+    AnalysisService,
+    analysis_input_statement,
+)
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -43,130 +46,16 @@ logger = logging.getLogger(__name__)
 
 LINEAGE_HASH_PAGE_SIZE = 5_000
 
-PRIMARY_NUMERIC_KEYS = {
-    "growth_rate": "growth_rate",
-    "yield": "yield",
-    "productivity": "productivity",
-}
+PRIMARY_NUMERIC_KEYS = {"growth_rate": "growth_rate"}
 
 
-def value_unit(
-    result_type: str,
-    selected_variables: Mapping[str, object] | None,
-    *,
-    analysis_run_id: UUID | None = None,
-) -> str | None:
-    """Compose a derived metric's display unit from the parent run's selected-variable snapshot.
+def value_unit(result_type: str) -> str | None:
+    """Return a derived metric's display unit: ``"1/h"`` for a growth rate, else ``None``.
 
     Labels only; never converts a value (``docs/contracts/metric-identity.md``).
-
-    Returns:
-        ``"1/h"`` for a growth rate; a composed unit for productivity and yield;
-        ``None`` when a needed role has no unit or the type has no scalar value.
     """
-    context = {"analysis_run_id": str(analysis_run_id) if analysis_run_id else None}
-    if result_type == "growth_rate":
-        # Slope of ln(biomass) against hours: per-hour whatever the biomass unit is.
-        return "1/h"
-    if result_type == "productivity":
-        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
-        return f"{product}/h" if product else None
-    if result_type == "yield":
-        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
-        substrate = _role_unit(selected_variables, "substrate", result_type=result_type, **context)
-        if product is None or substrate is None:
-            return None
-        return f"{product}/{_as_denominator(substrate)}"
-    if result_type in PRIMARY_NUMERIC_KEYS:
-        logger.warning(
-            "No unit rule for scalar result type",
-            extra={"result_type": result_type},
-        )
-    return None
-
-
-def _role_unit(
-    selected_variables: Mapping[str, object] | None,
-    role: str,
-    *,
-    result_type: str,
-    analysis_run_id: str | None,
-) -> str | None:
-    # No warning here: `_SelectedVariablesCache._load` already reported a non-Mapping snapshot.
-    if not isinstance(selected_variables, Mapping):
-        return None
-    context = {"role": role, "result_type": result_type, "analysis_run_id": analysis_run_id}
-    if role not in selected_variables:
-        logger.warning(
-            "Analysis run has no %s variable for a %s metric",
-            role,
-            result_type,
-            extra=context,
-        )
-        return None
-    snapshot = selected_variables.get(role)
-    if not isinstance(snapshot, Mapping):
-        logger.warning(
-            "Selected-variable snapshot for role %s is not an object",
-            role,
-            extra={**context, "type": type(snapshot).__name__},
-        )
-        return None
-    unit = snapshot.get("unit")
-    if not isinstance(unit, str) or not unit.strip():
-        return None
-    return unit.strip()
-
-
-class _SelectedVariablesCache:
-    """Resolve each metric's parent analysis-run variable snapshot at most once.
-
-    Not re-scoped by workspace: ``fermplot_check_derived_metric_workspace``
-    (``alembic/baseline/schema.sql``) already rejects a cross-workspace analysis run.
-    """
-
-    def __init__(self, db: Session):
-        self._db = db
-        self._by_analysis_run_id: dict[UUID, Mapping[str, object] | None] = {}
-
-    def get(self, analysis_run_id: UUID | None) -> Mapping[str, object] | None:
-        """Return the selected-variable snapshot for one analysis run, if it has one."""
-        if analysis_run_id is None:
-            return None
-        if analysis_run_id not in self._by_analysis_run_id:
-            self._by_analysis_run_id[analysis_run_id] = self._load(analysis_run_id)
-        return self._by_analysis_run_id[analysis_run_id]
-
-    def _load(self, analysis_run_id: UUID) -> Mapping[str, object] | None:
-        analysis_run = self._db.get(AnalysisRun, analysis_run_id)
-        if analysis_run is None:
-            logger.warning(
-                "Derived metric references a missing analysis run",
-                extra={"analysis_run_id": str(analysis_run_id)},
-            )
-            return None
-        snapshot = analysis_run.selected_variables
-        if snapshot is None:
-            logger.warning(
-                "Analysis run recorded no selected_variables snapshot",
-                extra={"analysis_run_id": str(analysis_run_id)},
-            )
-            return None
-        if not isinstance(snapshot, Mapping):
-            logger.warning(
-                "Analysis run selected_variables is not an object",
-                extra={
-                    "analysis_run_id": str(analysis_run_id),
-                    "type": type(snapshot).__name__,
-                },
-            )
-            return None
-        return snapshot
-
-
-def _as_denominator(unit: str) -> str:
-    # Unparenthesised g/L/g/L parses as ((g/L)/g)/L; `/`, space and `*` mark a compound unit.
-    return f"({unit})" if any(token in unit for token in ("/", " ", "*")) else unit
+    # Slope of ln(biomass) against hours: per-hour whatever the biomass unit is.
+    return "1/h" if result_type == "growth_rate" else None
 
 
 @dataclass(frozen=True)
@@ -215,53 +104,36 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
         workspace_id: UUID | None = None,
     ) -> str:
-        """Hash the role metrics and the run's Measurement inputs analysis reads from them."""
+        """Digest what analysis reads for the run under the quality filter.
+
+        The digest covers the filter, each role's metrics in the order role selection
+        tries them, and every column of every ``analysis_input_statement`` row.
+        """
         effective_quality_filter = normalize_quality_filter(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
         role_metrics = self._analysis_service.metrics_by_role(db)
-        metrics = [metric for candidates in role_metrics.values() for metric in candidates]
-        query = select(
-            Measurement.id,
-            Measurement.measurement_type_id,
-            Measurement.measurement_type_version,
-            Measurement.quality,
-            Measurement.time_hours,
-            Measurement.value_numeric,
-            Measurement.value_text,
-            Measurement.value_json,
-        ).where(
-            Measurement.run_id == run_id,
-            metric_filter(
-                [str(metric.code) for metric in metrics], [metric.id for metric in metrics]
-            ),
-        )
-        if workspace_id is not None:
-            query = query.where(Measurement.workspace_id == workspace_id)
-        if effective_quality_filter is not None:
-            query = query.where(Measurement.quality.in_(effective_quality_filter))
         rows = db.execute(
-            query.order_by(Measurement.id).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
+            analysis_input_statement(
+                db,
+                run_id=run_id,
+                workspace_id=workspace_id,
+                metrics=[metric for candidates in role_metrics.values() for metric in candidates],
+            ).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
         )
-        roles = {
-            role: sorted(str(metric.id) for metric in candidates)
-            for role, candidates in role_metrics.items()
+        header = {
+            "quality_filter": effective_quality_filter,
+            "roles": {
+                role: [[str(metric.id), str(metric.code)] for metric in candidates]
+                for role, candidates in role_metrics.items()
+            },
         }
         return canonical_sequence_digest(
             chain(
-                [{"roles": roles}],
+                [header],
                 (
-                    {
-                        "id": str(row.id),
-                        "measurement_type_id": str(row.measurement_type_id),
-                        "measurement_type_version": row.measurement_type_version,
-                        "quality": row.quality,
-                        "time_hours": row.time_hours,
-                        "value_numeric": row.value_numeric,
-                        "value_text": row.value_text,
-                        "value_json": json_safe(row.value_json),
-                    }
+                    {name: _digest_value(getattr(row, name)) for name in ANALYSIS_INPUT_COLUMNS}
                     for row in rows
                 ),
             ),
@@ -316,7 +188,6 @@ class DerivedMetricService:
             key = (row.result_type, row.variable_code)
             if key not in latest:
                 latest[key] = row
-        selected_variables = _SelectedVariablesCache(db)
         reads = [
             DerivedMetricRead(
                 metric=row,
@@ -324,11 +195,7 @@ class DerivedMetricService:
                 current_lineage_hash=current_hash,
                 requested_quality_filter=requested_quality_filter,
                 computed_quality_filter=normalize_quality_filter(row.quality_filter),
-                unit=value_unit(
-                    row.result_type,
-                    selected_variables.get(row.analysis_run_id),
-                    analysis_run_id=row.analysis_run_id,
-                ),
+                unit=value_unit(row.result_type),
             )
             for row in latest.values()
         ]
@@ -577,6 +444,10 @@ def _derived_metric_from_result(
         stale=False,
         created_by=analysis_run.created_by,
     )
+
+
+def _digest_value(value: object) -> object:
+    return str(value) if isinstance(value, UUID) else value
 
 
 def _required_workspace_id(run_record: Run) -> UUID:

@@ -197,25 +197,12 @@ describe('AnalysisTab', () => {
   });
 
   it('labels a scalar value with the unit the API sent', async () => {
-    listDerived.mockResolvedValue(
-      derivedResponse([
-        metric({ unit: '1/h' }),
-        metric({
-          id: 'metric-yield',
-          result_type: 'yield',
-          unit: null,
-          value_numeric: 0.82,
-          value_json: { scalar_outputs: { yield: 0.82 } },
-        }),
-      ])
-    );
+    listDerived.mockResolvedValue(derivedResponse([metric({ unit: '1/h' })]));
     renderTab();
 
     const growth = await screen.findByTestId('analysis-metric-metric-1');
     expect(growth).toHaveTextContent('0.4167');
     expect(within(growth).getByText('1/h')).toBeInTheDocument();
-    const unlabelled = screen.getByTestId('analysis-metric-metric-yield');
-    expect(unlabelled.querySelectorAll('td')[2]).toHaveTextContent(/^0\.82$/);
   });
 
   it('does not label a series-only row with a unit', async () => {
@@ -284,7 +271,7 @@ describe('AnalysisTab', () => {
       runsResponse([
         analysisRun({
           warnings: [
-            { code: 'unit_mismatch', message: 'yield used mismatched units.', detail: {} },
+            { code: 'unit_mismatch', message: 'Biomass units differ.', detail: {} },
             { code: 'sparse_data', message: 'growth_rate has too few points.', detail: {} },
           ],
         }),
@@ -293,9 +280,9 @@ describe('AnalysisTab', () => {
     renderTab();
 
     const trigger = await screen.findByRole('button', { name: '2 warnings' });
-    expect(screen.queryByText('yield used mismatched units.')).not.toBeInTheDocument();
+    expect(screen.queryByText('Biomass units differ.')).not.toBeInTheDocument();
     await userEvent.click(trigger);
-    expect(await screen.findByText('yield used mismatched units.')).toBeInTheDocument();
+    expect(await screen.findByText('Biomass units differ.')).toBeInTheDocument();
     expect(screen.getByText('growth_rate has too few points.')).toBeInTheDocument();
   });
 

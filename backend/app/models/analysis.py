@@ -136,7 +136,7 @@ class AnalysisResult(Base):
     Attributes:
         id: Primary key UUID.
         analysis_run_id: Parent analysis execution.
-        result_type: Result family (`growth_rate`, `yield`, `peaks`).
+        result_type: Result family (`growth_rate`, `peaks`).
         measurement_type_id: Optional metric identity associated with the output.
         variable_code: Selected variable code.
         variable_display_name: Selected variable display name.
@@ -188,12 +188,14 @@ class DerivedMetric(Base):
         run_id: Parent run the derived value summarizes.
         analysis_run_id: Analysis execution that produced the value.
         analysis_result_id: Analysis result row that produced the value.
-        result_type: Analysis output type such as ``growth_rate`` or ``yield``.
+        result_type: Analysis output type such as ``growth_rate``.
         measurement_type_id: Optional source metric identity associated with the output.
         variable_code: Selected source variable code.
         method_version: Versioned calculation method identifier.
         version: Monotonic append-only version for this run/result/method key.
-        lineage_hash: Hash of the role metrics and their curated Measurement inputs.
+        lineage_hash: Digest of the analysis inputs at materialization: the quality filter,
+            the role metrics in selection order and every row analysis read
+            (``docs/contracts/run-data.md``, "Derived metric freshness scope").
         value_numeric: Primary numeric value when the output has one.
         value_json: Full structured output payload.
         quality_filter: Quality values included during recomputation. ``NULL`` on

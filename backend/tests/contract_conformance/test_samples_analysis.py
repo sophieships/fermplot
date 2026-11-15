@@ -29,7 +29,7 @@ def lane_world(series_study, authed_client, ids):
         client = authed_client(series_study)
         headers = authorized_headers(series_study.actor)
         if "analysis" in operation.definition.raw["tags"]:
-            run_id, _biomass_id, _product_id = _seed_growth_run(
+            run_id, _biomass_id, _peak_id = _seed_growth_run(
                 series_study.engine.url.render_as_string(hide_password=False), dense_points=0,
             )
             recompute = client.post(
