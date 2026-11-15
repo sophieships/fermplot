@@ -20,7 +20,14 @@ export default defineConfig({
       },
       {
         extends: true,
-        test: { name: 'dom', environment: 'happy-dom', include: ['src/**/*.test.tsx'] },
+        test: {
+          name: 'dom',
+          environment: 'happy-dom',
+          include: ['src/**/*.test.tsx'],
+          // The shared CI runners run DOM tests up to 13x slower than a laptop, which puts the
+          // slowest past the 5 s default; a test that hangs still fails.
+          testTimeout: 20_000,
+        },
       },
     ],
     globals: true,

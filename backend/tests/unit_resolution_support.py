@@ -273,6 +273,16 @@ def prepare_ingest_env(monkeypatch, tmp_path) -> str:
     return api_key
 
 
+def adopt_default_units(units: dict[str, str]) -> None:
+    """Give each metric code the default unit whose symbol ``units`` names."""
+    with SessionLocal() as db:
+        ids = {unit.symbol: unit.id for unit in db.query(Unit).all()}
+        for code, symbol in units.items():
+            metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
+            metric.default_unit_id = ids[symbol]
+        db.commit()
+
+
 def seed_mapping(**fields) -> UUID:
     """Seed one unconfirmed fuzzy mapping of a glucose column to od_600 on a fresh run."""
     run_id = UUID(create_run("mapping writes"))

@@ -17,6 +17,12 @@ LAYOUT_IDENTIFIER_CHANGED = "layout_identifier_changed"
 LAYOUT_SEVERAL_SERIES = "layout_several_series"
 LAYOUT_SERIES_KEY_MISSING = "layout_series_key_missing"
 LAYOUT_TAG_MISSING = "layout_tag_missing"
+LAYOUT_SAMPLE_CODE_MISSING = "layout_sample_code_missing"
+LAYOUT_UNIT_MISSING = "layout_unit_missing"
+LAYOUT_UNIT_CONFLICT = "layout_unit_conflict"
+LAYOUT_NOT_TABULAR = "layout_not_tabular"
+LAYOUT_ANSWER_INVALID = "layout_answer_invalid"
+LAYOUT_ANSWER_UNREADABLE = "layout_answer_unreadable"
 
 
 class LayoutRefusal(CodedError, ValueError):
@@ -63,6 +69,7 @@ def cell_refusal(
             "column_position": column_position,
             "field": field,
             "value": shown,
+            "rule": rule,
             **extra,
         },
     )

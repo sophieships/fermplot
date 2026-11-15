@@ -8,11 +8,11 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300008_fp_yea_620_redwood_0008.truth.json",
-      "sha256": "b94b10fba6d68ec93dc407f2568f984ab2f4093933c08b232609c300a4d38642"
+      "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "c03f6b30d1c58cf95973f8a9a3ace9212dc880daefffd2c46e1ef184fd1de06c"
+      "sha256": "5c375887a3f755887b66a45578b21efe55cbfa94292a3651e3e11d300f42a401"
     }
   ],
   "ingestion": {
@@ -735,7 +735,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -769,8 +769,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "b94b10fba6d68ec93dc407f2568f984ab2f4093933c08b232609c300a4d38642",
-          "byte_length": 6523,
+          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
+          "byte_length": 7705,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }
@@ -905,7 +905,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -939,8 +939,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "b94b10fba6d68ec93dc407f2568f984ab2f4093933c08b232609c300a4d38642",
-          "byte_length": 6523,
+          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
+          "byte_length": 7705,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }
@@ -1085,7 +1085,7 @@
         },
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -1119,8 +1119,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "b94b10fba6d68ec93dc407f2568f984ab2f4093933c08b232609c300a4d38642",
-          "byte_length": 6523,
+          "sha256": "1d9732ad035640c72519e53be0704b8191b4c67a4e9446a749d4e61fcb04cac0",
+          "byte_length": 7705,
           "data_source_id": "source:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257",
           "uploaded_file_id": "upload:preview-0008:0f60f54ef416f6913c0ac094ca8e80a85baaadd52fe40c2296db3f63e97fd257"
         }
@@ -1169,7 +1169,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1232,7 +1232,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1305,7 +1305,7 @@
           },
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1373,7 +1373,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       }
     }
   }

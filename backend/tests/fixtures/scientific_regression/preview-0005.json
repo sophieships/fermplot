@@ -8,11 +8,11 @@
     },
     {
       "path": "sample-data/v3/company_history_preview/run_300005_fp_kom_510_redwood_0005.truth.json",
-      "sha256": "e4876d7e5f41f098cdb6d7cd49993a302933de4cfb20e7047849c72a8f3f4b61"
+      "sha256": "e6a26a143f56d3bffe3079aea3b77d13cb961bf6953a18de43b80e022d132d84"
     },
     {
       "path": "sample-data/v3/company_history_preview/manifest.jsonl",
-      "sha256": "c03f6b30d1c58cf95973f8a9a3ace9212dc880daefffd2c46e1ef184fd1de06c"
+      "sha256": "5c375887a3f755887b66a45578b21efe55cbfa94292a3651e3e11d300f42a401"
     }
   ],
   "ingestion": {
@@ -702,7 +702,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -736,8 +736,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "e4876d7e5f41f098cdb6d7cd49993a302933de4cfb20e7047849c72a8f3f4b61",
-          "byte_length": 6623,
+          "sha256": "e6a26a143f56d3bffe3079aea3b77d13cb961bf6953a18de43b80e022d132d84",
+          "byte_length": 8017,
           "data_source_id": "source:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d",
           "uploaded_file_id": "upload:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d"
         }
@@ -872,7 +872,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -906,8 +906,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "e4876d7e5f41f098cdb6d7cd49993a302933de4cfb20e7047849c72a8f3f4b61",
-          "byte_length": 6623,
+          "sha256": "e6a26a143f56d3bffe3079aea3b77d13cb961bf6953a18de43b80e022d132d84",
+          "byte_length": 8017,
           "data_source_id": "source:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d",
           "uploaded_file_id": "upload:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d"
         }
@@ -1052,7 +1052,7 @@
         },
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       },
       "plan": {
         "schema_version": 2,
@@ -1086,8 +1086,8 @@
         },
         {
           "role": "synthetic_truth",
-          "sha256": "e4876d7e5f41f098cdb6d7cd49993a302933de4cfb20e7047849c72a8f3f4b61",
-          "byte_length": 6623,
+          "sha256": "e6a26a143f56d3bffe3079aea3b77d13cb961bf6953a18de43b80e022d132d84",
+          "byte_length": 8017,
           "data_source_id": "source:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d",
           "uploaded_file_id": "upload:preview-0005:f0e77930626877959ce09c7de05f2d474af1a5e2484d08aad90330472f66b52d"
         }
@@ -1136,7 +1136,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1199,7 +1199,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1272,7 +1272,7 @@
           },
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1
+          "evaluator_version": 2
         },
         "evidence": {
           "output": {
@@ -1340,7 +1340,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1
+        "evaluator_version": 2
       }
     }
   }

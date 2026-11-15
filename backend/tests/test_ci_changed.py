@@ -110,6 +110,7 @@ def test_the_files_that_define_the_gate_run_every_lane(path):
     "path",
     [
         "scripts/check-worker-compose.py",
+        "scripts/layout_skeleton/skeleton_times.py",
         "scripts/ops/pg-backup-to-s3.sh",
         "infra/alpha/bootstrap-host.sh",
     ],
