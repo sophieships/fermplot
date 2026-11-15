@@ -254,8 +254,8 @@ def gate(paths: list[str], dry_run: bool, *, sensitive_runs_full_lanes: bool = T
     frontend = frontend_graph() if any(p.startswith(("frontend/", GOLDEN)) for p in paths) else {}
     lanes, selected, frontend_tests, notes = gate_plan(paths, backend, frontend)
     env = dict(os.environ)
-    # An over-cap selection runs every conformance module, which does not fit ten minutes
-    # on three workers; the frontend's share of the budget is idle when no frontend lane runs.
+    # An over-cap selection runs every conformance module, the slowest gate on three
+    # workers; the frontend's share of the budget is idle when no frontend lane runs.
     if "CI_INTEGRATION_WORKERS" in env and not {"test-frontend", "ci-frontend-static"} & set(lanes):
         env["CI_INTEGRATION_WORKERS"] = str(
             int(env["CI_INTEGRATION_WORKERS"]) + int(env.get("CI_VITEST_WORKERS", "2"))
