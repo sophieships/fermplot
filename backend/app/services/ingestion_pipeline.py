@@ -1634,6 +1634,8 @@ class IngestionPipeline:
             }
             if row.deviation_note:
                 result_metadata["deviation_note"] = row.deviation_note
+            if row.measured_at is not None:
+                result_metadata["measured_at"] = row.measured_at.isoformat()
             create_assay_result(
                 self._db,
                 ctx=ctx,

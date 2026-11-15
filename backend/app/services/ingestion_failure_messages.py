@@ -11,6 +11,7 @@ from __future__ import annotations
 from types import MappingProxyType
 from typing import Mapping
 
+from app.services.bio_ht_failure_messages import bio_ht_message
 from app.services.workbook_failure_messages import workbook_message
 
 GENERIC_FAILURE_MESSAGE = (
@@ -51,9 +52,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "A channel has two different timestamps within one microsecond."
         ),
         "ambr_timezone_invalid": "The declared time zone is not a known time zone.",
-        "ambr_timezone_required": (
-            "The ambr250 station upload has no declared time zone."
-        ),
+        "ambr_timezone_required": ("The ambr250 station upload has no declared time zone."),
         "ambr_too_many_records": "The station import has more records than the limit.",
         "ambr_value_invalid": (
             "A history file has a value that is not a number, NaN, Infinity or empty."
@@ -65,6 +64,15 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "ambr_zip_member_symlink": "The station ZIP has a member that is a symbolic link.",
         "ambr_zip_too_large": "The station ZIP expands beyond the size limit.",
         "ambr_zip_too_many_members": "The station ZIP has too many members.",
+        "bio_ht_analyte_unmapped": ("A Cedex Bio HT test code is not in the reader's analyte map."),
+        "bio_ht_code_unknown": "A Cedex Bio HT row holds a code the reader does not know.",
+        "bio_ht_dilution_invalid": "A Cedex Bio HT dilution is not written as 1/N.",
+        "bio_ht_field_count": "A Cedex Bio HT row has the wrong number of fields.",
+        "bio_ht_title_invalid": "The file is not a Cedex Bio HT export.",
+        "bio_ht_unit_missing": "A Cedex Bio HT result has no unit.",
+        "bio_ht_version_unsupported": (
+            "The Cedex Bio HT export is from a software version the reader does not support."
+        ),
         "channel_token_collision": (
             "Two source channels share one channel token with different descriptions."
         ),
@@ -89,9 +97,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "csv_parse_invalid": "The file could not be read as CSV.",
         "csv_time_column_missing": "The file has no 'Time (h)' or 'Timestamp' column.",
         "curation_failed": "A curation step could not be completed.",
-        "duplicate_timestamp": (
-            "The file reports one metric twice at the same instant."
-        ),
+        "duplicate_timestamp": ("The file reports one metric twice at the same instant."),
         "upload_destination_unavailable": (
             "The planned destination or upload authority changed. "
             "Upload again with the current destination."
@@ -119,9 +125,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_several_series": (
             "The file holds more than one series, and the layout profile selects none."
         ),
-        "layout_sheet_not_found": (
-            "The workbook has no worksheet with the profile's sheet name."
-        ),
+        "layout_sheet_not_found": ("The workbook has no worksheet with the profile's sheet name."),
         "layout_sheet_transposed": "The sheet's table runs across rows, not down columns.",
         "layout_tag_missing": "The file has a row with no channel tag.",
         "layout_unit_changed": "A channel's unit changes partway through the file.",
@@ -132,9 +136,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "An analyte column has no unit in the file or in the layout profile."
         ),
         "layout_workbook_invalid": "The file is not an xlsx workbook that can be read.",
-        "no_columns_matched_metric_catalog": (
-            "No uploaded columns matched the metric catalog."
-        ),
+        "no_columns_matched_metric_catalog": ("No uploaded columns matched the metric catalog."),
         "no_rows_parsed": "No measurement rows could be read from the file.",
         "non_finite_value": "The file contains a value that is not a finite number.",
         "remap_metric_reprocess_failed": (
@@ -142,15 +144,12 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         "source_file_missing": "The retained source file is unavailable.",
         "source_interpretation_unsupported": (
-            "This deployment cannot reproduce the parser settings this upload was "
-            "read with."
+            "This deployment cannot reproduce the parser settings this upload was read with."
         ),
         "timestamp_ambiguous_local_time": (
             "The file has a local time that occurs twice on a clock change."
         ),
-        "timestamp_format_invalid": (
-            "The file has a timestamp that is not an ISO-8601 instant."
-        ),
+        "timestamp_format_invalid": ("The file has a timestamp that is not an ISO-8601 instant."),
         "timestamp_locale_ambiguous": (
             "The file has a numeric date whose day and month order is ambiguous."
         ),
@@ -256,6 +255,11 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
                 f"{detail.get('header_fields')}."
             )
         return f"Row {row} could not be split into cells."
+    if code == "bio_ht_field_count" and row is not None:
+        return (
+            f"Row {row} has {detail.get('fields')} fields, but a Cedex Bio HT row of this "
+            f"version has {detail.get('expected')}."
+        )
     header = detail.get("header")
     if code == "layout_header_not_found" and isinstance(header, list) and header:
         return (
@@ -326,7 +330,7 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
         return f"{where} holds the error value {value}."
     if code in {"layout_cell_type_mismatch", "layout_display_scaled"} and "rule" in detail:
         return f"{where}: {value} {detail['rule']}."
-    return None
+    return bio_ht_message(code, where, value, detail, _quoted)
 
 
 def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
