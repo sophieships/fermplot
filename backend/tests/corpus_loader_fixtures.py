@@ -15,7 +15,7 @@ from app.db.corpus.fingerprint import (
 )
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.seeds.runner import seed_metrics
-from app.models.domain import Workspace
+from app.models.domain import DataSource, Workspace
 
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
@@ -65,3 +65,7 @@ def _one_entry_manifest(
     path = tmp_path / "manifest.jsonl"
     path.write_text(manifest.model_dump_json() + "\n")
     return path
+
+
+def _source_kinds(db: Session) -> list[str]:
+    return sorted(kind for (kind,) in db.query(DataSource.source_kind))

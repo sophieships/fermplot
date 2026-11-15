@@ -332,7 +332,10 @@ def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retai
     assert first.failed == 0
     assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
     assert (
-        db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == run_count
+        db.query(DataSource)
+        .filter(DataSource.workspace_id == workspace.id, DataSource.source_kind == "timeseries")
+        .count()
+        == run_count
     )
     audit_count_before_reset = (
         db.query(AuditLog).filter(AuditLog.workspace_id == workspace.id).count()
@@ -386,7 +389,10 @@ def _assert_reset_bootstrap_cycle(db, *, workspace, load, expected_counts, retai
     assert second.failed == 0
     assert db.query(Run).filter(Run.workspace_id == workspace.id).count() == run_count
     assert (
-        db.query(DataSource).filter(DataSource.workspace_id == workspace.id).count() == run_count
+        db.query(DataSource)
+        .filter(DataSource.workspace_id == workspace.id, DataSource.source_kind == "timeseries")
+        .count()
+        == run_count
     )
     assert len(list(retained_root.glob("*/.fermplot-source.json"))) == run_count
 

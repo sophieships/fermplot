@@ -6,6 +6,8 @@ The shipped loading half of the synthetic-data toolchain; generation stays under
 
 from __future__ import annotations
 
+import csv
+import io
 import json
 import logging
 import shutil
@@ -37,19 +39,16 @@ from app.db.corpus.fingerprint import (
 from app.db.corpus.manifest import SyntheticRunManifest
 from app.db.corpus.workspace_lock import workspace_corpus_lock
 from app.models.domain import (
-    AssayResult,
     CorpusLoad,
     CorpusLoadItem,
     DataSource,
     ProcessPhase,
     Run,
     RunEvent,
-    Sample,
     UploadedFile,
     Workspace,
 )
 from app.services.ingestion_pipeline import IngestionPipeline
-from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.audit_context import AuditContext
 from app.services.metric_resolver import MetricResolver
 from app.services.retained_storage import (
@@ -63,13 +62,6 @@ from app.services.retained_storage import (
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.run_status_moves import publish_run_status
-from app.services.scientific_catalog import (
-    CatalogueEpochChanged,
-    read_catalog_epoch,
-    unit_evidence_fingerprints,
-)
-from app.services.scientific_eligibility import record_assay_unit_evidence
-from app.services.unit_resolution import assay_canonical_value, load_unit_resolver
 from app.services.upload_storage import (
     build_durable_upload_path,
     resolve_upload_path,
@@ -144,6 +136,19 @@ class MetricCatalogNotReadyError(RuntimeError):
 
 
 SOURCE_IDENTITY_MARKER = ".fermplot-source.json"
+ASSAY_CSV_SUFFIX = ".assays.csv"
+ASSAY_CSV_COLUMNS = (
+    "sample_code",
+    "sample_name",
+    "sample_time_hours",
+    "analyte",
+    "value",
+    "unit",
+    "method",
+)
+_ASSAYS_BEFORE_UPLOAD = (
+    "{key}: loaded before assays were an assay upload; replace the corpus to reload them"
+)
 FaultHook = Callable[[str, str], None]
 # Called after each manifest entry with (completed_entries, selected_entries, summary).
 ProgressHook = Callable[[int, int, "CorpusLoadSummary"], None]
@@ -492,9 +497,12 @@ def _load_or_resume_entry(
     )
     if item.status == "completed" and item.run_id is not None and completed_run is not None:
         try:
-            _validate_adopted_run(db, completed_run, entry)
+            assay_csv = _assay_csv(db, entry, *_entry_artifacts(base_dir, entry))
+            if not _validate_adopted_run(db, completed_run, entry, assay_csv):
+                summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=key))
+                assay_csv = None
             write = _adopt_retained_source(
-                db, completed_run, base_dir, entry, storage_root=storage_root
+                db, completed_run, base_dir, entry, assay_csv=assay_csv, storage_root=storage_root
             )
         except Exception as exc:  # noqa: BLE001 - one bad entry is recorded and the load continues
             db.rollback()
@@ -510,11 +518,17 @@ def _load_or_resume_entry(
     write: _SourceWrite | None = None
     try:
         _restart_item(item, "running", None)
+        csv_path, truth_path = _entry_artifacts(base_dir, entry)
+        assay_csv = _assay_csv(db, entry, csv_path, truth_path)
         existing_run = _find_corpus_run(db, workspace.id, key)
         if existing_run is None:
-            csv_path, truth_path = _entry_artifacts(base_dir, entry)
             write = _planned_source_write(
-                uuid4(), workspace.id, csv_path, truth_path, storage_root=storage_root
+                uuid4(),
+                workspace.id,
+                csv_path,
+                truth_path,
+                assay_csv=assay_csv,
+                storage_root=storage_root,
             )
             with retained_file_exclusion(storage_root, (write.directory,)):
                 if write.directory.exists():
@@ -532,6 +546,7 @@ def _load_or_resume_entry(
                         actor,
                         workspace,
                         run_start=timeline.run_start(entry),
+                        assay_csv=assay_csv,
                         write=write,
                         storage_root=storage_root,
                     )
@@ -546,12 +561,15 @@ def _load_or_resume_entry(
                 _commit_created_entry(db, item=item, run=run, write=write, summary=summary, key=key)
             summary.created += 1
         else:
-            _validate_adopted_run(db, existing_run, entry)
+            if not _validate_adopted_run(db, existing_run, entry, assay_csv):
+                summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=key))
+                assay_csv = None
             write = _adopt_retained_source(
                 db,
                 existing_run,
                 base_dir,
                 entry,
+                assay_csv=assay_csv,
                 storage_root=storage_root,
                 before_commit=lambda: _complete_item(item, existing_run, "adopted"),
             )
@@ -647,22 +665,26 @@ def _planned_source_write(
     csv_path: Path,
     truth_path: Path | None,
     *,
+    assay_csv: bytes | None,
     storage_root: Path,
 ) -> _SourceWrite:
     directory = resolve_upload_path(str(source_id), storage_root=storage_root)
     artifacts = [csv_path] if truth_path is None else [csv_path, truth_path]
+    names = [artifact.name for artifact in artifacts]
+    max_bytes = sum(artifact.stat().st_size for artifact in artifacts)
+    if assay_csv is not None:
+        names.append(_assay_artifact_name(csv_path))
+        max_bytes += len(assay_csv)
     paths = [
-        build_durable_upload_path(
-            str(source_id), artifact.name, storage_root=storage_root, create=False
-        )
-        for artifact in artifacts
+        build_durable_upload_path(str(source_id), name, storage_root=storage_root, create=False)
+        for name in names
     ]
     identity = _source_identity(source_id, workspace_id)
     return _SourceWrite(
         source_id=source_id,
         directory=directory,
         paths=(*paths, directory / SOURCE_IDENTITY_MARKER),
-        max_bytes=sum(artifact.stat().st_size for artifact in artifacts) + len(identity),
+        max_bytes=max_bytes + len(identity),
     )
 
 
@@ -765,17 +787,32 @@ def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | No
     )
 
 
-def _validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> None:
+def _validate_adopted_run(
+    db: Session, run: Run, entry: dict[str, Any], assay_csv: bytes | None
+) -> bool:
+    """Refuse a run whose stored sources differ from its manifest entry.
+
+    Returns False for a run loaded before its assays were an upload of their own: it holds
+    only its time-series source, and its assays stay where the older loader wrote them.
+    """
     metadata = run.run_metadata or {}
     if metadata.get("csv_sha256") != entry["csv_sha256"]:
         raise RuntimeError(f"changed CSV checksum under corpus key {entry['corpus_run_key']}")
     if metadata.get("truth_sha256") != entry.get("truth_sha256"):
         raise RuntimeError(f"changed truth checksum under corpus key {entry['corpus_run_key']}")
-    source = db.query(DataSource).filter(DataSource.run_id == run.id).one_or_none()
-    if source is None or source.checksum != entry["csv_sha256"]:
-        raise RuntimeError(
-            f"run/source checksum conflict under corpus key {entry['corpus_run_key']}"
-        )
+    checksums: dict[str, list[str | None]] = {}
+    for kind, checksum in db.execute(
+        select(DataSource.source_kind, DataSource.checksum).where(DataSource.run_id == run.id)
+    ):
+        checksums.setdefault(kind, []).append(checksum)
+    time_series = {"timeseries": [entry["csv_sha256"]]}
+    if assay_csv is None and checksums == time_series:
+        return True
+    if assay_csv is not None and checksums == {**time_series, "assay": [sha256_hex(assay_csv)]}:
+        return True
+    if assay_csv is not None and checksums == time_series:
+        return False
+    raise RuntimeError(f"run/source checksum conflict under corpus key {entry['corpus_run_key']}")
 
 
 def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
@@ -836,6 +873,7 @@ def _load_entry(
     workspace: Workspace,
     *,
     run_start: datetime,
+    assay_csv: bytes | None,
     write: _SourceWrite,
     storage_root: Path,
 ) -> tuple[Run, DataSource, UploadedFile]:
@@ -902,14 +940,18 @@ def _load_entry(
     if job.status != "completed":
         raise RuntimeError(f"ingestion failed for {entry['corpus_run_key']}")
     _create_events_and_phases(db, run, entry, timezone_name, run_start, actor)
-    if retained_truth is not None:
-        _create_samples_and_assays(
+    if assay_csv is not None:
+        _load_assays(
             db,
             run,
-            source,
-            retained_csv,
-            retained_truth,
-            actor,
+            entry,
+            assay_csv,
+            csv_path=csv_path,
+            timezone_name=timezone_name,
+            actor=actor,
+            workspace=workspace,
+            write=write,
+            storage_root=storage_root,
         )
     db.flush()
     if not publish_run_status(
@@ -940,12 +982,19 @@ def _copy_retained_artifact(
     return destination
 
 
+def _write_retained_bytes(destination: Path, content: bytes) -> None:
+    temporary = destination.with_suffix(destination.suffix + ".tmp")
+    temporary.write_bytes(content)
+    temporary.replace(destination)
+
+
 def _adopt_retained_source(
     db: Session,
     run: Run,
     base_dir: Path,
     entry: dict[str, Any],
     *,
+    assay_csv: bytes | None,
     storage_root: Path,
     before_commit: Callable[[], None] = lambda: None,
 ) -> _SourceWrite | None:
@@ -955,7 +1004,11 @@ def _adopt_retained_source(
     are refused while a manifest pins them and otherwise replaced under a byte admission;
     that admission is returned unreleased, and stays charged if the commit fails.
     """
-    source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+    source = (
+        db.query(DataSource)
+        .filter(DataSource.run_id == run.id, DataSource.source_kind == "timeseries")
+        .one()
+    )
     uploaded = db.get(UploadedFile, source.uploaded_file_id)
     if uploaded is None:
         raise RuntimeError(f"adopted run {run.id} has no uploaded file")
@@ -965,7 +1018,13 @@ def _adopt_retained_source(
         db.refresh(source)
         db.refresh(uploaded)
         write = _changed_artifacts(
-            source.id, run.workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+            source.id,
+            run.workspace_id,
+            csv_path,
+            truth_path,
+            entry,
+            assay_csv=assay_csv,
+            storage_root=storage_root,
         )
         if write is not None:
             assert_retained_paths_unpinned(db, storage_root=storage_root, paths=write.paths)
@@ -974,6 +1033,9 @@ def _adopt_retained_source(
             for artifact in (csv_path, truth_path):
                 if artifact is not None and directory / artifact.name in write.paths:
                     _copy_retained_artifact(artifact, source.id, storage_root=storage_root)
+            assay_path = directory / _assay_artifact_name(csv_path)
+            if assay_csv is not None and assay_path in write.paths:
+                _write_retained_bytes(assay_path, assay_csv)
             if directory / SOURCE_IDENTITY_MARKER in write.paths:
                 _write_retained_source_identity(
                     source.id, run.workspace_id, storage_root=storage_root
@@ -996,21 +1058,24 @@ def _changed_artifacts(
     truth_path: Path | None,
     entry: dict[str, Any],
     *,
+    assay_csv: bytes | None,
     storage_root: Path,
 ) -> _SourceWrite | None:
     """Plan the retained artifacts whose bytes differ from the manifest; None when none do."""
     directory = resolve_upload_path(str(source_id), storage_root=storage_root)
     identity = _source_identity(source_id, workspace_id)
-    expected = [(csv_path, entry["csv_sha256"])]
+    expected = [(csv_path.name, entry["csv_sha256"], csv_path.stat().st_size)]
     if truth_path is not None:
-        expected.append((truth_path, entry["truth_sha256"]))
+        expected.append((truth_path.name, entry["truth_sha256"], truth_path.stat().st_size))
+    if assay_csv is not None:
+        expected.append((_assay_artifact_name(csv_path), sha256_hex(assay_csv), len(assay_csv)))
     changed: list[tuple[Path, int]] = []
-    for artifact, digest in expected:
+    for name, digest, size in expected:
         retained = build_durable_upload_path(
-            str(source_id), artifact.name, storage_root=storage_root, create=False
+            str(source_id), name, storage_root=storage_root, create=False
         )
         if not (retained.is_file() and sha256_hex(retained.read_bytes()) == digest):
-            changed.append((retained, artifact.stat().st_size))
+            changed.append((retained, size))
     marker = directory / SOURCE_IDENTITY_MARKER
     if not (marker.is_file() and marker.read_bytes() == identity):
         changed.append((marker, len(identity)))
@@ -1150,103 +1215,116 @@ def _create_events_and_phases(
     insert_models_in_batches(db, phases)
 
 
-def _create_samples_and_assays(
-    db: Session,
-    run: Run,
-    source: DataSource,
-    csv_path: Path,
-    truth_path: Path,
-    actor: str,
-) -> None:
-    truth = json.loads(truth_path.read_text())
-    assay_metrics = _assay_metrics(truth)
-    if not assay_metrics:
-        return
-    catalogue_epoch = read_catalog_epoch(db)
+def _assay_csv(
+    db: Session, entry: dict[str, Any], csv_path: Path, truth_path: Path | None
+) -> bytes | None:
+    """Write the corpus CSV's assay columns as the assay upload of the same samples.
+
+    A column that reports no unit stays a time-series channel only, because an assay
+    upload refuses a result without a unit.
+
+    Raises:
+        RuntimeError: The CSV does not parse, or an assay column names no metric.
+    """
+    if truth_path is None:
+        return None
+    assay_columns = _assay_metrics(json.loads(truth_path.read_text()))
+    if not assay_columns:
+        return None
     parsed = CSVProcessor(db=db, require_db=False).parse_to_raw(str(csv_path))
     if not parsed.get("success"):
-        # The CSV already ingested; continuing would commit the run with measurements but no assays.
         raise RuntimeError(f"assay parse failed for {csv_path.name}: {parsed.get('error')}")
     resolver = MetricResolver(db)
-    metric_by_column = {
-        column_name: resolver.resolve(column_name).metric
-        for column_name in sorted(assay_metrics)
-    }
-    unit_resolver = load_unit_resolver(db)
-    unit_fingerprints = unit_evidence_fingerprints(db)
-    sample_by_time: dict[float, Sample] = {}
-    segments = {}
-    assay_results: list[AssayResult] = []
-    for record in parsed["raw_records"]:
-        if record["column_name"] not in assay_metrics:
-            continue
-        time_h = float(record["time_hours"])
-        sample = sample_by_time.get(time_h)
-        if sample is None:
-            sample = Sample(
-                id=uuid4(),
-                run_id=run.id,
-                data_source_id=source.id,
-                sample_code=f"{run.name}-T{time_h:.2f}",
-                sample_name=f"{run.name} {time_h:.2f} h",
-                sample_time_hours=time_h,
-                time_source="synthetic",
-                source_type="csv_upload",
-                sample_metadata={"synthetic": True, "created_by": actor},
-            )
-            sample_by_time[time_h] = sample
-        metric = metric_by_column[record["column_name"]]
+    analytes: dict[str, str] = {}
+    for column in sorted(assay_columns):
+        metric = resolver.resolve(column).metric
         if metric is None:
-            print(f"warning: unresolved assay metric {record['column_name']!r} for run {run.name}")
+            raise RuntimeError(f"assay column {column!r} of {csv_path.name} names no metric")
+        analytes[column] = metric.code
+    run_name = entry["run_name"]
+    rows = []
+    for record in parsed["raw_records"]:
+        analyte = analytes.get(record["column_name"])
+        if analyte is None or not record["unit_raw"] or record["value_condition"] != "finite":
             continue
-        channel = record["column_name"]
-        if channel not in segments:
-            segments[channel] = ensure_source_segment(
-                db, source, channel_key=channel, channel_kind="parser_column",
-                coordinate_frame=record["coordinate_frame"],
-                column_position=record["column_position"],
-                time_column_position=record["time_column_position"],
+        hours = float(record["time_hours"])
+        rows.append(
+            (
+                f"{run_name}-T{hours:.2f}",
+                f"{run_name} {hours:.2f} h",
+                repr(hours),
+                analyte,
+                repr(record["value_numeric"]),
+                record["unit_raw"],
+                "synthetic_csv",
             )
-        segment = segments[channel]
-        unit = unit_resolver.resolve(record.get("unit_raw")).unit
-        canonical_unit = unit_resolver.canonical_unit(metric)
-        canonical_value = assay_canonical_value(
-            metric, canonical_unit, unit, record["value_numeric"]
         )
-        result = AssayResult(
-            id=uuid4(),
-            sample_id=sample.id,
-            run_id=run.id,
-            data_source_id=source.id,
-            acquisition_id=segment.acquisition_id,
-            acquisition_source_segment_id=segment.id,
-            observation_origin=source_cell_origin(source.id, record["row_index"], channel),
-            measurement_type_id=metric.id,
-            measurement_type_version=metric.current_version,
-            unit_id=unit.id if unit is not None else None,
-            canonical_unit_id=(
-                canonical_unit.id
-                if canonical_unit is not None and canonical_value is not None
-                else None
-            ),
-            canonical_value_numeric=canonical_value,
-            value_numeric=record["value_numeric"],
-            method="synthetic_csv",
-            quality="good",
-            result_metadata={
-                "synthetic": True, "column_name": channel,
-                "source_row_index": record["row_index"],
-            },
-        )
-        record_assay_unit_evidence(
-            result, metric, unit, canonical_unit,
-            catalogue_fingerprint=unit_fingerprints[str(metric.id)]
-        )
-        assay_results.append(result)
-    if read_catalog_epoch(db) != catalogue_epoch:
-        raise CatalogueEpochChanged("Scientific catalogue changed during corpus assay conversion")
-    insert_models_in_batches(db, list(sample_by_time.values()))
-    insert_models_in_batches(db, assay_results)
+    if not rows:
+        return None
+    buffer = io.StringIO()
+    writer = csv.writer(buffer, lineterminator="\n")
+    writer.writerow(ASSAY_CSV_COLUMNS)
+    writer.writerows(rows)
+    return buffer.getvalue().encode()
+
+
+def _assay_artifact_name(csv_path: Path) -> str:
+    return f"{csv_path.stem}{ASSAY_CSV_SUFFIX}"
+
+
+def _load_assays(
+    db: Session,
+    run: Run,
+    entry: dict[str, Any],
+    assay_csv: bytes,
+    *,
+    csv_path: Path,
+    timezone_name: str,
+    actor: str,
+    workspace: Workspace,
+    write: _SourceWrite,
+    storage_root: Path,
+) -> None:
+    """Ingest the run's assays as an assay upload: their own file, source and job."""
+    retained = build_durable_upload_path(
+        str(write.source_id), _assay_artifact_name(csv_path), storage_root=storage_root
+    )
+    _write_retained_bytes(retained, assay_csv)
+    uploaded = UploadedFile(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        filename=retained.name,
+        file_path=f"{write.source_id}/{retained.name}",
+        file_size=len(assay_csv),
+        status="processing",
+    )
+    source = DataSource(
+        id=uuid4(),
+        workspace_id=workspace.id,
+        run_id=run.id,
+        uploaded_file_id=uploaded.id,
+        source_type="csv_upload",
+        source_kind="assay",
+        source_name=f"{entry['run_name']} assays",
+        checksum=sha256_hex(assay_csv),
+        ingested_at=utc_now(),
+        source_metadata={"synthetic": True},
+    )
+    db.add(uploaded)
+    db.flush()
+    db.add(source)
+    db.flush()
+    job = IngestionPipeline(db).run_assay(
+        file_path=str(retained),
+        data_source_id=str(source.id),
+        run_id=str(run.id),
+        timezone=timezone_name,
+        actor=actor,
+        workspace_id=workspace.id,
+    )
+    uploaded.status = "completed" if job.status == "completed" else "failed"
+    if job.status != "completed":
+        raise RuntimeError(f"assay ingestion failed for {entry['corpus_run_key']}")
 
 
 def _assay_metrics(truth: dict[str, Any]) -> set[str]:

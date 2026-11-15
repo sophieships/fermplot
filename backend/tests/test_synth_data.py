@@ -653,7 +653,11 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         ):
             assert run.run_metadata[field] == entry[field]
 
-        source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+        source = (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run.id, DataSource.source_kind == "timeseries")
+            .one()
+        )
         assert source.workspace_id == workspace.id
         assert source.checksum == expected_checksum
         assert source.source_name == entry["run_name"]
@@ -700,7 +704,7 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         )
         assert second_load.skipped == 1
         assert db.query(Run).filter(Run.name == entry["run_name"]).count() == 1
-        assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1
+        assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 2
         assert db.query(Sample).filter(Sample.run_id == run.id).count() == sample_count
         assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
         ledger = db.query(CorpusLoad).one()

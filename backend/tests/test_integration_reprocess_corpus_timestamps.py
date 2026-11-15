@@ -63,7 +63,7 @@ def test_reprocess_reproduces_a_corpus_run_time_frame(requires_postgres, tmp_pat
         assert result.created == 1, result.errors
 
         run = db.query(Run).one()
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         assert source.origin_provenance == "relative_frame"
         assert run.origin_kind == "declared"
         before = _layers(db, source.id, run.id)
