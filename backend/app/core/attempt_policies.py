@@ -242,6 +242,13 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "layout_unit_conflict": MALFORMED_INPUT,
     "layout_unit_missing": MALFORMED_INPUT,
     "layout_workbook_invalid": MALFORMED_INPUT,
+    "bio_ht_analyte_unmapped": MALFORMED_INPUT,
+    "bio_ht_code_unknown": MALFORMED_INPUT,
+    "bio_ht_dilution_invalid": MALFORMED_INPUT,
+    "bio_ht_field_count": MALFORMED_INPUT,
+    "bio_ht_title_invalid": MALFORMED_INPUT,
+    "bio_ht_unit_missing": MALFORMED_INPUT,
+    "bio_ht_version_unsupported": MALFORMED_INPUT,
     # A failed remap must never apply later, even if its cause was transient.
     "remap_metric_reprocess_failed": MALFORMED_INPUT,
     # Every attempt reads the same immutable payload, so a refusal refuses again.
