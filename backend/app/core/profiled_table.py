@@ -16,6 +16,7 @@ from app.core.record_producers import (
     OriginKind,
     ParseResult,
     RawRecord,
+    implements,
     unsupported_interpretation_result,
 )
 from app.core.source_interpretation import SourceInterpretation
@@ -156,7 +157,7 @@ class ProfiledTableProducer:
             A successful result with a record for every value cell the profile reads, or a
             failure whose code names the rule and whose context names the cell.
         """
-        if not self.interpretation.is_current:
+        if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         try:
             profile = parse_profile(self.interpretation.options or "")

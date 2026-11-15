@@ -918,6 +918,9 @@ evidence under `rate`: `method`, `fit`, `evaluator_version`, `outcome`, `reason`
 fit's `n` and the full observation `accounting`, in which observations outside the
 window are `outside_window`.
 
+`make analysis-scoring` scores the rule against generator truth (`docs/analysis-scoring.md`);
+the first holdout measurement is `docs/evidence/2026-11-15-analysis-scoring-holdout.md`.
+
 ## Unavailable observation quality amendment (2026-10-17)
 
 The requested quality set selects plotted points only. Validation never judges an

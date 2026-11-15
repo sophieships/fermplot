@@ -43,13 +43,6 @@ class SourceInterpretation:
             identity += "\x1f" + self.options
         return sha256_hex(identity.encode("utf-8"))
 
-    @property
-    def is_current(self) -> bool:
-        """Return whether a registered record producer implements this exact profile."""
-        from app.core.record_producer_registry import declared_timestamp_policy
-
-        return declared_timestamp_policy(self.parser_version) == self.timestamp_policy
-
     def as_dict(self) -> dict[str, str | None]:
         """Serialize the applied interpretation for API and audit responses."""
         return {

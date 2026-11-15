@@ -10,9 +10,13 @@ from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import sha256_hex
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
-from app.core.record_producer_registry import sample_reader_type
+from app.core.record_producer_registry import is_current, sample_reader_type
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
-from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+from app.core.strict_timestamp import (
+    TimestampParseError,
+    parse_timestamp,
+    unsupported_profile,
+)
 from app.kernel.refusals import CodedError
 from app.services.csv_reader import CsvStructureError, read_csv_document
 
@@ -143,6 +147,13 @@ def _parse_time_anchor(
         raw_ts = row["sample_timestamp"].strip()
         if raw_ts:
             try:
+                if not is_current(interpretation):
+                    raise unsupported_profile(
+                        interpretation,
+                        raw_ts,
+                        row_number=row_number,
+                        column_name="sample_timestamp",
+                    )
                 parsed = parse_timestamp(
                     raw_ts,
                     interpretation,

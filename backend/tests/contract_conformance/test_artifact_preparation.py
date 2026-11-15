@@ -4,7 +4,7 @@ from uuid import uuid4
 
 import pytest
 
-from tests.artifact_fixtures import _timeseries_spec, artifact_study as artifact_study
+from tests.artifact_fixtures import _timeseries_spec
 from tests.contract_conformance._artifact_conditions import validation_case
 from tests.contract_conformance._harness import authorized_headers, check_case, schema
 

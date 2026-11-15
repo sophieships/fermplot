@@ -9,7 +9,7 @@ import pytest
 from app.core.ambr import lines as ambr_lines
 from app.core.ambr import producer as ambr_producer
 from app.core.ambr.options import plan_interpretation
-from app.core.record_producer_registry import record_producer
+from app.core.record_producer_registry import is_current, record_producer
 
 PH_MEMBER = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
 PH_TOKEN = "ambr1:44492d998c83136334f63ae43397aab2c561bd02a4031f7e0b0f4e334178419d"
@@ -311,8 +311,8 @@ def test_only_the_ambr_timestamp_policy_is_current_for_the_ambr_parser(ambr_stat
         str(ambr_station_zip())
     )
 
-    assert interpretation.is_current
-    assert not foreign_policy.is_current
+    assert is_current(interpretation)
+    assert not is_current(foreign_policy)
     assert result["success"]
     with pytest.raises(ValueError, match="No record producer implements"):
         record_producer(None, foreign_policy, None, None)

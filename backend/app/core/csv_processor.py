@@ -24,7 +24,12 @@ from app.core.parse_refusal_codes import (
     TIME_NOT_NUMERIC,
     VALUE_NOT_NUMERIC,
 )
-from app.core.record_producers import OriginKind, ParseResult, unsupported_interpretation_result
+from app.core.record_producers import (
+    OriginKind,
+    ParseResult,
+    implements,
+    unsupported_interpretation_result,
+)
 from app.core.source_interpretation import (
     CURRENT_PARSER_VERSION,
     CURRENT_TIMESTAMP_POLICY,
@@ -253,7 +258,7 @@ class CSVProcessor:
             False, 'error', a stable 'error_code' naming the rule, and 'error_context';
             where one cell is at fault the context names its row, column and text.
         """
-        if not self.interpretation.is_current:
+        if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         try:
             data = Path(file_path).read_bytes()

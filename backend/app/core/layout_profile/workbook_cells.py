@@ -1,0 +1,187 @@
+"""A workbook cell that is not text: the raw text it stores and its reading under its column."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from datetime import date, datetime, time, timedelta
+
+from app.core.layout_profile.cells import (
+    CellRejected,
+    When,
+    elapsed_in_hours,
+    read_time,
+    read_value,
+)
+from app.core.layout_profile.grammar import Elapsed, ElapsedHms, TimeEncoding
+from app.core.layout_profile.refusal import LAYOUT_CELL_TYPE_MISMATCH
+from app.core.parse_refusal_codes import NON_FINITE_VALUE
+from app.core.strict_timestamp import TimestampParseError, place_timestamp
+
+TypedValue = bool | int | float | date | time | timedelta
+_HOUR = timedelta(hours=1)
+_MICROSECOND = timedelta(microseconds=1)
+
+
+@dataclass(frozen=True, slots=True)
+class Typed:
+    """A cell calamine reads as a number, boolean, date, time of day or duration.
+
+    Attributes:
+        value: The typed value.
+        raw: The text it stores as ``value_raw`` or ``time_raw``.
+    """
+
+    value: TypedValue
+    raw: str
+
+
+Cell = str | Typed
+
+
+def _duration(span: timedelta) -> str:
+    micros = span // _MICROSECOND
+    seconds, fraction = divmod(abs(micros), 1_000_000)
+    hours, rest = divmod(seconds, 3600)
+    minutes, seconds = divmod(rest, 60)
+    tail = f".{fraction:06d}".rstrip("0") if fraction else ""
+    return f"{'-' if micros < 0 else ''}PT{hours}H{minutes}M{seconds}{tail}S"
+
+
+def raw_text(value: TypedValue) -> str:
+    """Return a typed value's stored text.
+
+    A number is the shortest decimal that reads back as it, a date or time of day is ISO
+    8601, a duration an ISO 8601 duration in hours, minutes and seconds, a boolean
+    ``TRUE`` or ``FALSE``.
+    """
+    if isinstance(value, bool):
+        return "TRUE" if value else "FALSE"
+    if isinstance(value, float):
+        text = repr(value)
+        return text.removesuffix(".0")
+    if isinstance(value, int):
+        return str(value)
+    if isinstance(value, timedelta):
+        return _duration(value)
+    return value.isoformat()
+
+
+def cell_text(cell: Cell) -> str:
+    """Return a cell's text as written: a text cell itself, a typed cell's stored text."""
+    return cell if isinstance(cell, str) else cell.raw
+
+
+def typed(value: TypedValue) -> Typed:
+    """Return a typed cell with its stored text."""
+    return Typed(value, raw_text(value))
+
+
+def _kind(value: TypedValue) -> str:
+    if isinstance(value, bool):
+        return "a boolean"
+    if isinstance(value, int | float):
+        return "a number"
+    if isinstance(value, datetime):
+        return "a date and time"
+    if isinstance(value, date):
+        return "a date"
+    if isinstance(value, time):
+        return "a time of day"
+    return "a duration"
+
+
+def _mismatch(value: TypedValue, expected: str) -> CellRejected:
+    return CellRejected(LAYOUT_CELL_TYPE_MISMATCH, f"is {_kind(value)}, not {expected}")
+
+
+def _number(value: TypedValue) -> float | None:
+    if isinstance(value, bool) or not isinstance(value, int | float):
+        return None
+    return float(value)
+
+
+def cell_value(cell: Cell, decimal: str) -> float:
+    """Return a non-missing value cell's number: a typed number as stored, text as written.
+
+    Raises:
+        CellRejected: ``layout_cell_type_mismatch`` for a typed cell that is not a number,
+            or the codes of :func:`read_value`.
+    """
+    if isinstance(cell, str):
+        return read_value(cell, decimal)
+    number = _number(cell.value)
+    if number is None:
+        raise _mismatch(cell.value, "a number")
+    if not math.isfinite(number):
+        raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
+    return number
+
+
+def _span_hours(value: TypedValue) -> float | None:
+    if isinstance(value, timedelta):
+        return value / _HOUR
+    if isinstance(value, time):
+        return (
+            timedelta(
+                hours=value.hour,
+                minutes=value.minute,
+                seconds=value.second,
+                microseconds=value.microsecond,
+            )
+            / _HOUR
+        )
+    return None
+
+
+def cell_time(
+    encoding: TimeEncoding,
+    cell: Cell,
+    *,
+    decimal: str,
+    zone: str | None,
+    row_number: int,
+    column_name: str,
+) -> When:
+    """Return the hours or the instant a non-missing time cell holds under its encoding.
+
+    A typed duration or time of day is its true length in an elapsed column; a typed
+    number is read in the declared unit; a typed date or date and time is a naive wall
+    time placed in ``zone``. Text is read by :func:`read_time`.
+
+    Raises:
+        CellRejected: ``layout_cell_type_mismatch`` for a typed cell the encoding does not
+            take, or the codes of :func:`read_time`.
+    """
+    if isinstance(cell, str):
+        return read_time(
+            encoding,
+            cell,
+            decimal=decimal,
+            zone=zone,
+            row_number=row_number,
+            column_name=column_name,
+        )
+    value = cell.value
+    if isinstance(encoding, Elapsed | ElapsedHms):
+        hours = _span_hours(value)
+        if hours is not None:
+            return hours
+        number = _number(value)
+        if isinstance(encoding, ElapsedHms):
+            raise _mismatch(value, "a duration")
+        if number is None:
+            raise _mismatch(value, f"a number of {encoding.unit} or a duration")
+        return elapsed_in_hours(number, encoding.unit)
+    if isinstance(value, datetime):
+        stamp = value
+    elif isinstance(value, date):
+        stamp = datetime.combine(value, time())  # noqa: DTZ001 - placed in the zone below
+    else:
+        raise _mismatch(value, "a date and time")
+    try:
+        return place_timestamp(
+            stamp, zone, raw=cell.raw, row_number=row_number, column_name=column_name
+        )
+    except TimestampParseError as exc:
+        raise CellRejected(exc.code, exc.rule) from exc

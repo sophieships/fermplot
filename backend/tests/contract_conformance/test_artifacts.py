@@ -12,7 +12,6 @@ from tests.artifact_fixtures import (
     _markdown_spec,
     _kpi_spec,
     _timeseries_spec,
-    artifact_study as artifact_study,
 )
 from app.services import scientific_admission
 

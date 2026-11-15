@@ -1,0 +1,62 @@
+{
+  "minimum_runs": {
+    "median": 10,
+    "p95": 20
+  },
+  "growth_rate_chosen_window": {
+    "median": 0.04,
+    "p95": 0.12,
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.05,
+        "p95": 0.12,
+        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+      },
+      "yeast_ethanol": {
+        "median": 0.06,
+        "p95": 0.32,
+        "reason": "Diauxic growth: the fitted doubling window can run past the glucose phase, and the truth window holds 4 to 7 points; p95 is 29.6% on the holdout."
+      }
+    }
+  },
+  "growth_rate_truth_window": {
+    "median": 0.04,
+    "p95": 0.12,
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.05,
+        "p95": 0.12,
+        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+      },
+      "yeast_ethanol": {
+        "median": 0.04,
+        "p95": 0.22,
+        "reason": "The truth window holds 4 to 7 dry-cell-weight points; p95 is 13.8% on the holdout and 20.8% on the development corpus."
+      }
+    }
+  },
+  "growth_rate_on_amounts": {
+    "median": 0.04,
+    "p95": 0.12,
+    "overrides": {
+      "bacillus_secreted": {
+        "median": 0.05,
+        "p95": 0.12,
+        "reason": "Dry cell weight is recorded to 0.01 g/L and the growth window starts near 0.1 g/L; rate:v1 over the truth window reads 4.2% on the holdout."
+      },
+      "yeast_ethanol": {
+        "median": 0.04,
+        "p95": 0.22,
+        "reason": "The truth window holds 4 to 7 dry-cell-weight points; p95 is 13.8% on the holdout and 20.8% on the development corpus."
+      }
+    }
+  },
+  "biomass_yield_on_glucose": {
+    "median": 0.05,
+    "p95": 0.12
+  },
+  "ethanol_yield_on_glucose": {
+    "median": 0.05,
+    "p95": 0.12
+  }
+}
