@@ -173,5 +173,8 @@ bound refusal's context holds `bound`, `limit` and `found`.
 | `layout_series_key_missing`, `layout_several_series` | The series key |
 | `layout_tag_missing` | A long table |
 
-Where the plain CSV parser keeps the same rule, it uses the same code. Here a cell's
-`row` is its physical line, not its data-row number.
+Where the plain CSV parser keeps the same rule, it uses the same code. In a file with no
+preamble or blank lines both count the header's line as row 1. The plain parser numbers
+a data row as a spreadsheet does, its data-row index plus 2, and skips the blank lines
+pandas skips; the executor counts every physical line, preamble and blank lines
+included.
