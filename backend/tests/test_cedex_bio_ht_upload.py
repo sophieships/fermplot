@@ -308,8 +308,19 @@ SAMPLES_PROFILE = json.dumps(
         {"assay_reader": json.dumps({"reader": "vi_cell_xr", "analytes": V6_MAP})},
         {"assay_reader": json.dumps({"reader": "cedex_bio_ht", "analytes": {"OD B": "x"}})},
         {"assay_reader": "{"},
+        {"assay_reader": _reader({**V6_MAP, "ODB": "od_600\u0000"})},
+        {"assay_reader": _reader({**V6_MAP, "unused\u0000": None})},
     ],
-    ids=["timeseries", "layout_profile", "no_analytes", "other_reader", "spaced_code", "not_json"],
+    ids=[
+        "timeseries",
+        "layout_profile",
+        "no_analytes",
+        "other_reader",
+        "spaced_code",
+        "not_json",
+        "nul_metric_code",
+        "nul_test_code",
+    ],
 )
 def test_an_assay_reader_the_route_cannot_take_is_refused_before_anything_is_stored(
     ingest_env, client, form

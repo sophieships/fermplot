@@ -6,7 +6,14 @@ import re
 from dataclasses import dataclass
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, StringConstraints, ValidationError
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StringConstraints,
+    ValidationError,
+)
 
 from app.core.assay_rows import AssayRead, ParsedAssayRow
 from app.core.digests import UTF8_COMPACT, canonical_bytes
@@ -44,10 +51,32 @@ BIO_HT_ANALYTE_UNMAPPED = "bio_ht_analyte_unmapped"
 BIO_HT_UNIT_MISSING = "bio_ht_unit_missing"
 BIO_HT_DILUTION_INVALID = "bio_ht_dilution_invalid"
 
+_TEST_CODE = re.compile(r"[^\s\x00-\x1f\x7f-\x9f]+")
+_METRIC_CODE = re.compile(r"[^\x00-\x1f\x7f-\x9f]+")
+
+
+def _test_code(text: str) -> str:
+    if _TEST_CODE.fullmatch(text) is None:
+        raise ValueError(f"test code {text!r} holds whitespace or a control character")
+    return text
+
+
+def _metric_code(text: str) -> str:
+    if _METRIC_CODE.fullmatch(text) is None:
+        raise ValueError(f"metric code {text!r} holds a control character")
+    return text
+
+
 TestCode = Annotated[
-    str, StringConstraints(min_length=1, max_length=TEST_CODE_CHARS, pattern=r"^\S+$")
+    str,
+    StringConstraints(min_length=1, max_length=TEST_CODE_CHARS),
+    AfterValidator(_test_code),
 ]
-MetricCode = Annotated[str, StringConstraints(min_length=1, max_length=METRIC_CODE_CHARS)]
+MetricCode = Annotated[
+    str,
+    StringConstraints(min_length=1, max_length=METRIC_CODE_CHARS),
+    AfterValidator(_metric_code),
+]
 
 
 class CedexBioHtOptions(BaseModel):

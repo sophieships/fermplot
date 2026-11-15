@@ -556,7 +556,8 @@ fermplot_cedex_bio_ht_v1` and `timestamp_policy = strict_iso8601_v1`. Nothing re
 the file to choose this reader. The route takes a `.txt` file whose MIME type is CSV
 or plain text. `assay_reader` sent with another `file_kind` or with a `layout_profile`,
 or one that does not validate (an unknown key, another reader, an empty map, a test
-code with whitespace), is `422 assay_reader_invalid` and creates no data source.
+code with whitespace or a control character, a metric code with a control character),
+is `422 assay_reader_invalid` and creates no data source.
 `interpretation_options` holds the object's canonical JSON, so the same bytes with
 another analyte map on the same run are `409 source_interpretation_conflict`, and
 reprocess reads the stored map.
