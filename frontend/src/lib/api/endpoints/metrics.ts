@@ -4,6 +4,7 @@ import {
   type MetricListResponse,
   MetricListResponseSchema,
   MetricSchema,
+  type QuantityKind,
 } from '@/lib/validation/metrics.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
@@ -29,6 +30,8 @@ export interface MetricCreateDTO {
   measurement_category?: MeasurementCategory | null;
   default_unit_id?: string | null;
   molar_mass?: number | null;
+  quantity_kind?: QuantityKind | null;
+  species?: string | null;
   is_timeseries?: boolean;
   alternative_names?: string[];
   sub_metrics?: SubMetricDTO[];

@@ -9,6 +9,14 @@ export const MeasurementCategorySchema = z.enum([
   'derived',
 ]);
 
+const QuantityKindSchema = z.enum([
+  'concentration',
+  'amount_in_vessel',
+  'cumulative_amount_delivered',
+  'volume',
+  'cumulative_volume_withdrawn',
+]);
+
 const SubMetricSchema = z.object({
   code: z.string(),
   display_name: z.string(),
@@ -23,6 +31,8 @@ export const MetricSchema = z.object({
   measurement_category: MeasurementCategorySchema.nullable().optional(),
   default_unit_id: UuidSchema.nullable().optional(),
   molar_mass: z.number().nullable().optional(),
+  quantity_kind: QuantityKindSchema.nullable().optional(),
+  species: z.string().nullable().optional(),
   is_timeseries: z.boolean(),
   alternative_names: z.array(z.string()),
   sub_metrics: z.array(SubMetricSchema),
@@ -40,6 +50,8 @@ const MetricListItemSchema = MetricSchema.pick({
   display_name: true,
   measurement_category: true,
   default_unit_id: true,
+  quantity_kind: true,
+  species: true,
   is_timeseries: true,
   is_active: true,
   is_reviewed: true,
@@ -66,6 +78,7 @@ export const MetricListResponseSchema = z.preprocess(
 );
 
 export type MeasurementCategory = z.infer<typeof MeasurementCategorySchema>;
+export type QuantityKind = z.infer<typeof QuantityKindSchema>;
 export type SubMetric = z.infer<typeof SubMetricSchema>;
 export type Metric = z.infer<typeof MetricSchema>;
 export type MetricListItem = z.infer<typeof MetricListItemSchema>;
