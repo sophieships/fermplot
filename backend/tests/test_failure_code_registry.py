@@ -34,6 +34,8 @@ _CODE_SOURCES = (
     "core/layout_profile/container.py",
     "core/layout_profile/executor.py",
     "core/layout_profile/refusal.py",
+    "core/layout_profile/samples.py",
+    "core/profiled_samples.py",
     "core/profiled_table.py",
     "core/strict_timestamp.py",
     "services/acquisitions.py",

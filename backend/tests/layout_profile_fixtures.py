@@ -17,6 +17,7 @@ STRESS_FIXTURES = Path(__file__).parent / "fixtures" / "intake_stress"
 HOURS = {"role": "time", "time": {"kind": "elapsed", "unit": "h"}}
 SERIES_KEY = {"role": "series_key"}
 TAG = {"role": "tag"}
+SAMPLE_CODE = {"role": "sample_code"}
 DAYS = {"kind": "elapsed", "unit": "d"}
 HMS = {"kind": "elapsed_hms"}
 _LONG = {"shape": "long", "units": "none"}
@@ -34,6 +35,11 @@ def timestamp(form: str = "iso8601") -> dict[str, Any]:
     return {"role": "time", "time": {"kind": "timestamp", "format": form}}
 
 
+def analyte(metric: str, unit: str | None = None) -> dict[str, Any]:
+    """Return an analyte column of ``metric``, with the unit the profile declares."""
+    return {"role": "analyte", "metric": metric, "unit": unit}
+
+
 def document(
     find: list[str],
     columns: list[dict[str, Any]],
@@ -45,6 +51,7 @@ def document(
     missing: tuple[str, ...] = (),
     shape: str = "wide",
     series: str | None = None,
+    target: str = "timeseries",
 ) -> dict[str, Any]:
     """Return a grammar 1 profile document."""
     return {
@@ -56,7 +63,7 @@ def document(
         "columns": columns,
         "shape": shape,
         "series": None if series is None else {"select": series},
-        "target": "timeseries",
+        "target": target,
     }
 
 

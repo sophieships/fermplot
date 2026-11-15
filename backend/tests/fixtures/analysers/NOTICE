@@ -1,0 +1,37 @@
+The files in this directory are copied unchanged from allotropy
+(https://github.com/Benchling-Open-Source/allotropy), commit
+e634381a9c94b6ed759a10b2e6fa5e6e8153bba6:
+
+  Beckman_Vi-Cell-BLU_example01_utf16.csv
+    tests/parsers/beckman_vi_cell_blu/testdata/Beckman_Vi-Cell-BLU_example01_utf16.csv
+    sha256 32cc284971604f9642836bdca34e1c12e58859e90e5c72ea8597c80809f4217a
+  SampleResultsDEVICE1232021-02-18_104838.csv
+    tests/parsers/novabio_flex2/testdata/SampleResultsDEVICE1232021-02-18_104838.csv
+    sha256 25ad1fa4f166e20a411311505004afd1cd8e7b21332e9a9e687426d242cd56d8
+  roche_cedex_hires_example_3.csv
+    tests/parsers/roche_cedex_hires/testdata/roche_cedex_hires_example_3.csv
+    sha256 0fc88aad65b97fae68c3ad023407aa89de3cf5fd01f4589603fab36e8530d1e2
+
+They are distributed under allotropy's licence:
+
+MIT License
+
+Copyright (c) 2023 Benchling, Inc.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

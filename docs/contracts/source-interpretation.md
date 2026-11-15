@@ -466,9 +466,10 @@ A time-series source whose stored interpretation holds a grammar 1 profile
 
 **Admission.** A `timeseries` upload carries the profile in its `layout_profile` form
 field, at most 512 KiB of UTF-8, validated before anything is stored. A field that is
-too long or is not a profile, or one sent with a `file_kind` other than `timeseries`,
-is refused with `422 layout_profile_invalid`; a grammar failure's detail carries its
-`problems`. With a profile the route takes `.csv`, `.tsv` and `.txt` names and the
+too long or is not a profile, or a profile whose `target` the `file_kind` does not take
+(`timeseries` takes a `timeseries` profile, `assay` a `samples` one, "Profiled samples
+adapter"), is refused with `422 layout_profile_invalid`; a grammar failure's detail
+carries its `problems`, and a mismatch's its `target` and `file_kind`. With a profile the route takes `.csv`, `.tsv` and `.txt` names and the
 plain CSV media types plus `text/tab-separated-values`; without one it takes `.csv`
 only. `GET /api/upload/limits` reports the profiled set as `layout_profile_extensions`,
 `layout_profile_media_types` and `layout_profile_max_bytes`.
@@ -502,3 +503,27 @@ the channel and the row of its first reading. A row with no reading has no unit 
 compare.
 Each refusal fails the job on its first attempt, and its safe message names the row,
 the column and the value.
+
+## Profiled samples adapter
+
+An assay source whose stored interpretation holds a grammar 1 profile with `target`
+`samples` is read under `source_kind = assay`, `parser_version =
+fermplot_samples_table_v1` and `timestamp_policy = declared_format_v1`. Admission, the
+accepted names and media types, and interpretation identity are those of the profiled
+table adapter: `interpretation_options` holds the profile's `canonical_json`, and the
+interpretation timezone places naive sample times under "Timestamp interpretation".
+
+**Reading.** The assay step verifies the stored checksum, then reads the stored bytes
+under the stored profile (`layout-profiles.md`, "Samples"); reprocess reads the same
+stored interpretation. Stored options that no longer parse, or whose `target` is not
+`samples`, are `source_interpretation_unsupported`. The rows then take the plain assay
+path: a repeated sample and analyte is `assay_duplicate_result`, a sample whose fields
+disagree across its rows is refused, and each analyte must name a catalogue metric
+(`unknown_analyte`) and each unit a catalogue unit (`unknown_unit`) of the metric's
+dimension (`assay_unit_incompatible`). A result's `metadata` holds its `source_row_number` and its
+`source_field`, the header text of its column. The summary's source columns are
+`header.find`.
+
+**Refusals.** The executor's refusals are listed in `layout-profiles.md`. Each fails
+the job on its first attempt, and its safe message names the row, the column and the
+value.
