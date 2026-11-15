@@ -272,7 +272,13 @@ class _Read:
         self.coded(cells, index, layout.status, "R")
         for position in layout.blank:
             self.coded(cells, index, position, "")
-        code = self.sample_code(index, cells)
+        flag = cells[layout.flag].strip()
+        if flag not in _FLAGS:
+            raise self.refuse(
+                BIO_HT_CODE_UNKNOWN, "is not a flag this reader knows", index, layout.flag, flag
+            )
+        dilution = self.ratio(index, cells, layout.dilution)
+        preparation = self.ratio(index, cells, layout.preparation)
         if layout.batch is not None:
             self.check_batch(index, layout.batch, cells[layout.batch].strip())
         test = cells[layout.test].strip()
@@ -287,12 +293,21 @@ class _Read:
         metric = self.analytes[test]
         if metric is None:
             return
+        code = self.sample_code(index, cells)
         if len(self.rows) >= MAX_RECORDS:
             raise bound_refusal("records", MAX_RECORDS, len(self.rows) + 1, row=index + 1)
-        self.rows.append(self.result(index, cells, code, test, metric))
+        self.rows.append(self.result(index, cells, code, test, metric, flag, dilution, preparation))
 
     def result(
-        self, index: int, cells: list[str], code: str, test: str, metric: str
+        self,
+        index: int,
+        cells: list[str],
+        code: str,
+        test: str,
+        metric: str,
+        flag: str,
+        dilution: str | None,
+        preparation: str | None,
     ) -> ParsedAssayRow:
         layout = self.layout
         raw = cells[_TIME].strip()
@@ -319,12 +334,6 @@ class _Read:
                 layout.unit,
                 cells[layout.unit],
             )
-        flag = cells[layout.flag].strip()
-        if flag not in _FLAGS:
-            raise self.refuse(
-                BIO_HT_CODE_UNKNOWN, "is not a flag this reader knows", index, layout.flag, flag
-            )
-        dilution = self.ratio(index, cells, layout.dilution)
         return ParsedAssayRow(
             row_number=index + 1,
             sample_code=code,
@@ -332,7 +341,7 @@ class _Read:
             value=value,
             unit=unit,
             method=test,
-            preparation=self.ratio(index, cells, layout.preparation),
+            preparation=preparation,
             dilution_factor=None if dilution is None else float(dilution[2:]),
             quality="suspect" if flag else "good",
             deviation_note=f"Cedex Bio HT flag {flag!r}" if flag else None,

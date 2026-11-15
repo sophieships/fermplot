@@ -319,6 +319,23 @@ def test_a_row_cut_short_is_refused():
     )
 
 
+@pytest.mark.parametrize(
+    ("position", "text", "code", "column"),
+    [
+        (9, "UNKNOWN", "bio_ht_code_unknown", "flag"),
+        (7, "1/0", "bio_ht_dilution_invalid", "dilution"),
+        (5, "invalid preparation", "bio_ht_dilution_invalid", "field 6"),
+    ],
+    ids=["flag", "dilution", "field_6"],
+)
+def test_a_row_whose_test_is_set_aside_still_keeps_the_format(position, text, code, column):
+    data = _edited(V6, 3, position, text)
+
+    refused, detail = _refusal(data, {**V6_MAP, "GLC3B": None})
+
+    assert (refused, detail["row"], detail["column"], detail["value"]) == (code, 3, column, text)
+
+
 def test_a_naive_measurement_time_without_a_declared_timezone_refuses():
     code, detail = _refusal(_bytes(V6), V6_MAP, timezone=None)
 

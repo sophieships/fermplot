@@ -573,9 +573,11 @@ dilution, unit, flag, result, an unread number and `R`. Fields past these are em
 padding.
 
 **Reading.** Each result row's test code must be a key of the analyte map. A null value
-sets that test's results aside unread; any other value is the metric code its results
-become, which then takes the plain assay path (`unknown_analyte`, `unknown_unit`,
-`assay_unit_incompatible`, `assay_duplicate_result`). A read result keeps:
+sets that test's results aside: the row still keeps the format, including its flag,
+dilution and field 6, but its measurement time, sample identifier, result and unit are
+not read. Any other value is the metric code its results become, which then takes the
+plain assay path (`unknown_analyte`, `unknown_unit`, `assay_unit_incompatible`,
+`assay_duplicate_result`). A read result keeps:
 
 - the trimmed sample identifier as its sample code; a v6 or v7 file holds one batch
   identifier throughout;
