@@ -63,6 +63,7 @@ def cell_refusal(
             "column_position": column_position,
             "field": field,
             "value": shown,
+            "rule": rule,
             **extra,
         },
     )

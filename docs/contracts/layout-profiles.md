@@ -155,8 +155,9 @@ header, the units row, and the rows read, excluded and blank sum to `total_rows`
 ### Refusals
 
 A cell refusal's context holds `row`, `row_index`, `column`, `column_position`,
-`field`, `value` (the source text, at most 200 characters) and the rule's own fields. A
-bound refusal's context holds `bound`, `limit` and `found`.
+`field`, `value` (the source text, at most 200 characters), `rule` (what the value
+broke, worded to follow it) and the rule's own fields. A bound refusal's context holds
+`bound`, `limit` and `found`.
 
 | Code | Rule |
 | --- | --- |
