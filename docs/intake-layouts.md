@@ -16,5 +16,6 @@ hours, the unit spellings, and which columns hold readings and which hold setpoi
 refuses any whose size or SHA-256 differs from the ledger, and reports per file what the
 plain CSV parser and the layout proposer do. For each sheet of the ledger's workbooks it
 reports what the workbook reader does under the fermPlot profile that
-`scripts/intake_public_workbooks.jsonl` names in `scripts/intake_public_profiles/`. It never
-runs in CI.
+`scripts/intake_public_workbooks.jsonl` names in `scripts/intake_public_profiles/`. A sheet
+of several vessels has one entry per vessel, each under a profile that selects its series. It
+never runs in CI.
