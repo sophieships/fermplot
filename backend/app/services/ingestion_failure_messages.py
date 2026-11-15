@@ -12,6 +12,7 @@ from types import MappingProxyType
 from typing import Mapping
 
 from app.services.bio_ht_failure_messages import bio_ht_message
+from app.services.report_failure_messages import REPORT_FAILURE_MESSAGES, report_message
 from app.services.workbook_failure_messages import workbook_message
 
 GENERIC_FAILURE_MESSAGE = (
@@ -73,6 +74,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "bio_ht_version_unsupported": (
             "The Cedex Bio HT export is from a software version the reader does not support."
         ),
+        **REPORT_FAILURE_MESSAGES,
         "channel_token_collision": (
             "Two source channels share one channel token with different descriptions."
         ),
@@ -213,7 +215,11 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
         )
-    whole = _whole_file_message(code, detail) or workbook_message(code, detail, _quoted)
+    whole = (
+        _whole_file_message(code, detail)
+        or workbook_message(code, detail, _quoted)
+        or report_message(code, detail, _quoted)
+    )
     if whole is not None:
         return whole
     row, column = detail.get("row"), detail.get("column")
