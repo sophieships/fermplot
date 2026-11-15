@@ -52,7 +52,12 @@ function PreviewFacts({ preview }: { preview: ResponsePreview }) {
           <dd className="font-mono tabular-nums">{snapshot.selected_count}</dd>
         </div>
       </dl>
-      <RateEvidence scalar={snapshot.result} rate={snapshot.rate} units={snapshot.units} />
+      <RateEvidence
+        scalar={snapshot.result}
+        rate={snapshot.rate}
+        units={snapshot.units}
+        interval={preview.rate_interval}
+      />
       {Object.entries(snapshot.resolver_exclusions).length > 0 && (
         <dl className="text-sm">
           {Object.entries(snapshot.resolver_exclusions).map(([reason, count]) => (

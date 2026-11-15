@@ -97,6 +97,26 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "invalid_worker_payload": (
             "This ingestion was queued with a request the worker cannot run."
         ),
+        "layout_bound_exceeded": "The file exceeds a limit of the layout profile reader.",
+        "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
+        "layout_header_cell_unnamed": (
+            "The file's header row has a cell the layout profile does not name."
+        ),
+        "layout_header_not_found": "No row of the file matches the layout profile's header.",
+        "layout_identifier_changed": "An identifier column holds more than one value.",
+        "layout_sample_code_missing": "The file has a row with no sample code.",
+        "layout_series_key_missing": "The file has a row with no series key.",
+        "layout_several_series": (
+            "The file holds more than one series, and the layout profile selects none."
+        ),
+        "layout_tag_missing": "The file has a row with no channel tag.",
+        "layout_unit_changed": "A channel's unit changes partway through the file.",
+        "layout_unit_conflict": (
+            "An analyte column's unit in the file differs from the layout profile's."
+        ),
+        "layout_unit_missing": (
+            "An analyte column has no unit in the file or in the layout profile."
+        ),
         "no_columns_matched_metric_catalog": (
             "No uploaded columns matched the metric catalog."
         ),
@@ -170,16 +190,22 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
         )
+    whole = _whole_file_message(code, detail)
+    if whole is not None:
+        return whole
     row, column = detail.get("row"), detail.get("column")
     if row is None or column is None:
         return None
     where = f"Row {row}, column {_quoted(column)}"
-    if code.startswith("timestamp_") and detail.get("rule") is not None:
-        return f"{where}: timestamp {_quoted(detail.get('value'))} {detail['rule']}."
+    rule = detail.get("rule")
+    if code.startswith("timestamp_") and rule is not None:
+        return f"{where}: timestamp {_quoted(detail.get('value'))} {rule}."
     if code == "non_finite_value":
         return f"{where}: {_quoted(detail.get('value'))} is not a finite number."
     if code == "value_not_numeric":
         return f"{where}: {_quoted(detail.get('value'))} is not a number."
+    if code in {"time_not_numeric", "layout_elapsed_hms_invalid"} and rule is not None:
+        return f"{where}: {_quoted(detail.get('value'))} {rule}."
     if code == "time_not_numeric":
         return f"{where}: {_quoted(detail.get('value'))} is not a number of hours."
     if code == "time_missing" and detail.get("value_column") is not None:
@@ -189,6 +215,95 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"{where}: time {_quoted(detail.get('value'))} is earlier than "
             f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
         )
+    return _layout_cell_message(code, where, detail)
+
+
+def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
+    """Name the header, line or bound a layout profile read refused the file at."""
+    row = detail.get("row")
+    failure = detail.get("failure")
+    if code == "csv_parse_invalid" and failure == "decode":
+        return (
+            f"The file does not decode as {detail.get('encoding')} at byte {detail.get('offset')}."
+        )
+    position = detail.get("column_position")
+    if code == "csv_parse_invalid" and failure == "nul_character" and isinstance(position, int):
+        column = detail.get("column")
+        cell = f"cell {position + 1}" if column is None else f"column {_quoted(column)}"
+        return f"Row {row}, {cell} holds a NUL character."
+    if code == "csv_parse_invalid" and row is not None and "column" not in detail:
+        if failure == "line_break_in_field":
+            return f"Row {row} has a quoted cell that continues onto the next line."
+        if failure == "field_count":
+            return (
+                f"Row {row} has {detail.get('fields')} cells, but the header has "
+                f"{detail.get('header_fields')}."
+            )
+        return f"Row {row} could not be split into cells."
+    header = detail.get("header")
+    if code == "layout_header_not_found" and isinstance(header, list) and header:
+        return (
+            f"No row of the file matches the layout profile's header of "
+            f"{detail.get('header_count')} cells, starting {_quoted(header[0])}."
+        )
+    if code == "layout_header_cell_unnamed" and row is not None and isinstance(position, int):
+        return (
+            f"Row {row} has the layout profile's header, then cell {position + 1} "
+            f"{_quoted(detail.get('value'))}, which the profile does not name."
+        )
+    bound, limit, found = detail.get("bound"), detail.get("limit"), detail.get("found")
+    if code != "layout_bound_exceeded" or "column" in detail:
+        return None
+    if bound == "bytes":
+        return f"The file is {found} bytes, over the limit of {limit}."
+    if bound == "records":
+        return f"The file has more than {limit} readings."
+    if bound == "line_chars" and row is not None:
+        return f"Row {row} has {found} characters, over the limit of {limit}."
+    if bound == "columns" and row is not None:
+        return f"Row {row} has {found} cells, over the limit of {limit}."
+    return None
+
+
+def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) -> str | None:
+    """Name the cell, and the earlier row it disagrees with, of a layout profile refusal."""
+    value, first_value = _quoted(detail.get("value", "")), _quoted(detail.get("first_value", ""))
+    first_row = detail.get("first_row")
+    if code == "duplicate_timestamp" and detail.get("previous_row") is not None:
+        return (
+            f"{where}: a second reading of {_quoted(detail.get('channel'))} at "
+            f"{detail.get('ts_utc')}, after row {detail['previous_row']}."
+        )
+    if code == "layout_identifier_changed" and first_row is not None:
+        return f"{where}: {value} differs from {first_value} in row {first_row}."
+    if code == "layout_several_series" and first_row is not None:
+        return (
+            f"{where}: series {value} follows series {first_value} from row {first_row}, "
+            "and the layout profile selects none."
+        )
+    if code == "layout_series_key_missing":
+        return f"{where} has no series key."
+    if code == "layout_tag_missing":
+        return f"{where} has no channel tag."
+    if code == "layout_sample_code_missing":
+        return f"{where} has no sample code."
+    if code == "layout_unit_missing":
+        return (
+            f"{where} names no unit for {detail.get('metric')}, "
+            "and the layout profile declares none."
+        )
+    if code == "layout_unit_conflict":
+        return (
+            f"{where}: unit {value} differs from {_quoted(detail.get('declared_unit'))}, "
+            f"the unit the layout profile declares for {detail.get('metric')}."
+        )
+    if code == "layout_unit_changed" and first_row is not None:
+        return (
+            f"{where}: unit {value} differs from {first_value}, the unit of "
+            f"{_quoted(detail.get('channel'))} in row {first_row}."
+        )
+    if code == "layout_bound_exceeded":
+        return f"{where}: {value} is longer than {detail.get('limit')} characters."
     return None
 
 

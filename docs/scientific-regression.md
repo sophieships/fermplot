@@ -75,7 +75,10 @@ Glucose values 1, 2 and 8 supply a log-linear inverse-hour fit. Independently ro
 ln8=`0x1.0a2b23f3bab73p+1`. For those exact binary64 rationals a and b, slope is
 (5b-a)/14 and R² is (5b-a)²/[28(a²+b²-ab)], rounding once to
 `0x1.62e42fefa39efp-1` and `0x1.0000000000000p+0`. These are exact sentinels,
-not blanket tolerances. Both retain n=3 and actual bounds [0,3]. The fixture creates
+not blanket tolerances. Both retain n=3 and actual bounds [0,3]. With one degree of
+freedom the standard errors are √3/7 and |3a-b|√3/14, rounded once to
+`0x1.fabfa2e1bc555p-3` and `0x1.fabfa2e1bc555p-57`; the residuals at these times are
+proportional to (2, -3, 1), so both autocorrelations are -9/14. The fixture creates
 and reviews only its own test rate relationships before ingestion and freezes basis,
 result relation and fit evidence. Existing 19 source artifacts and result baselines
 remain unchanged.

@@ -5,6 +5,7 @@ import { ScientificSpecV1Schema } from './experiment-responses.schema';
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
+  RateIntervalSchema,
   ReasonCodeSchema,
   ResolverReasonSchema,
   RetainedScalarResultSchema,
@@ -146,6 +147,7 @@ export const ResponsePreviewSchema = z
     input_digest: DigestSchema,
     context_digest: DigestSchema,
     snapshot: ScalarSnapshotContextSchema,
+    rate_interval: RateIntervalSchema.optional(),
     sources: z.array(ScalarSourceEvidenceSchema).max(1024),
   })
   .strict();

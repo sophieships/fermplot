@@ -1,0 +1,9 @@
+Instrument,Controller 7,,
+Batch,B42,,
+Exported,2026-11-01 14:00,,
+,,,
+Time,Temperature,DO,Comment
+h,°C,%,
+0,37.0,50,start
+0.5,37.2,--,
+1,37.4,48,feed on

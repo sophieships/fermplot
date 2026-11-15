@@ -27,6 +27,7 @@ from app.models.domain import (
     ScientificPreviewAttempt,
 )
 from app.schemas.auth import Principal
+from app.schemas.rate_interval import rate_interval
 from app.schemas.response_preview import (
     ResponsePreview,
     ResponsePreviewRequest,
@@ -277,7 +278,8 @@ def release_preview_payload(
     except ValidationError as exc:
         raise preview_refusal("preview_internal_error") from exc
     assert_command_credential_current(db, actor)
-    return released, None
+    interval = rate_interval(released.snapshot.result)
+    return released.model_copy(update={"rate_interval": interval}), None
 
 
 def preview_refusal(code: str) -> Refusal:

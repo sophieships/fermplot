@@ -7,26 +7,20 @@ import pytest
 from app.core.layout_profile.executor import execute
 from tests.layout_profile_fixtures import (
     HOURS,
-    SERIES_KEY,
-    TAG,
+    STRESS_ANSWERS,
     profile,
     readings,
     stress_bytes,
-    timestamp,
     value,
 )
 
 TEMP = "Temperature (°C)"
 NOV_1 = "2026-11-01T"
-TIDY = profile(["Time (h)", TEMP], [HOURS, value()])
 TWO_ROWS = [(1, TEMP, "°C", 0.0, None, 37.0), (2, TEMP, "°C", 1.0, None, 37.5)]
-VESSELS = ["Time (h)", "Vessel", TEMP]
-LONG = ["timestamp", "tag name", "value"]
 
 CASES = {
-    "control_tidy.csv": (TIDY, None, TWO_ROWS),
+    "control_tidy.csv": (None, TWO_ROWS),
     "decimal_comma_partial.csv": (
-        profile(["Time (h)", TEMP, "DO (%)"], [HOURS, value(), value()], decimal=","),
         None,
         [
             (1, TEMP, "°C", 0.0, None, 37.0),
@@ -36,20 +30,14 @@ CASES = {
         ],
     ),
     "elapsed_decimal_days.csv": (
-        profile(
-            ["Time (d)", TEMP],
-            [{"role": "time", "time": {"kind": "elapsed", "unit": "d"}}, value()],
-        ),
         None,
         [(1, TEMP, "°C", 0.0, None, 37.0), (2, TEMP, "°C", 1.5, None, 37.5)],
     ),
     "elapsed_hms.csv": (
-        profile(["Time (h)", TEMP], [{"role": "time", "time": {"kind": "elapsed_hms"}}, value()]),
         None,
         [(1, TEMP, "°C", 0.0, None, 37.0), (2, TEMP, "°C", 1.5, None, 37.5)],
     ),
     "long_distinct_times.csv": (
-        profile(LONG, [timestamp(), TAG, value()], shape="long", units="none"),
         None,
         [
             (1, "Temp.PV", None, 0.0, f"{NOV_1}13:00:00+00:00", 37.0),
@@ -57,7 +45,6 @@ CASES = {
         ],
     ),
     "long_same_time.csv": (
-        profile(LONG, [timestamp(), TAG, value()], shape="long", units="none"),
         None,
         [
             (1, "Temp.PV", None, 0.0, f"{NOV_1}13:00:00+00:00", 37.0),
@@ -65,12 +52,10 @@ CASES = {
         ],
     ),
     "metadata_6_lines.csv": (
-        TIDY,
         None,
         [(7, TEMP, "°C", 0.0, None, 37.0), (8, TEMP, "°C", 1.0, None, 37.5)],
     ),
     "metadata_6_rectangular.csv": (
-        profile(["Time (h)", TEMP, "DO (%)"], [HOURS, value(), value()]),
         None,
         [
             (7, TEMP, "°C", 0.0, None, 37.0),
@@ -79,13 +64,8 @@ CASES = {
             (8, "DO (%)", "%", 1.0, None, 49.0),
         ],
     ),
-    "semicolon_decimal_comma.csv": (
-        profile(["Time (h)", TEMP], [HOURS, value()], delimiter="semicolon", decimal=","),
-        None,
-        TWO_ROWS,
-    ),
+    "semicolon_decimal_comma.csv": (None, TWO_ROWS),
     "side_by_side.csv": (
-        profile(["Time (h)", TEMP, "Time (h)", "DO (%)"], [HOURS, value(0), HOURS, value(2)]),
         None,
         [
             (1, TEMP, "°C", 0.0, None, 37.0),
@@ -96,7 +76,6 @@ CASES = {
         ],
     ),
     "timestamp_german.csv": (
-        profile(["timestamp", TEMP], [timestamp("dd.mm.yyyy hh:mm:ss"), value()]),
         "Europe/Berlin",
         [
             (1, TEMP, "°C", 0.0, f"{NOV_1}12:00:00+00:00", 37.0),
@@ -104,7 +83,6 @@ CASES = {
         ],
     ),
     "timestamp_us_ampm.csv": (
-        profile(["timestamp", TEMP], [timestamp("mm/dd/yyyy hh:mm:ss am/pm"), value()]),
         "America/New_York",
         [
             (1, TEMP, "°C", 0.0, f"{NOV_1}18:00:00+00:00", 37.0),
@@ -112,9 +90,6 @@ CASES = {
         ],
     ),
     "units_row.csv": (
-        profile(
-            ["Time (h)", "Temperature", "DO"], [HOURS, value(), value()], units="row_below_header"
-        ),
         None,
         [
             (2, "Temperature", "°C", 0.0, None, 37.0),
@@ -123,21 +98,9 @@ CASES = {
             (3, "DO", "%", 1.0, None, 49.0),
         ],
     ),
-    "utf8_tab.csv": (
-        profile(["Time (h)", TEMP], [HOURS, value()], delimiter="tab"),
-        None,
-        TWO_ROWS,
-    ),
-    "utf16le_bom_tab.csv": (
-        profile(["Time (h)", TEMP], [HOURS, value()], delimiter="tab", encoding="utf-16"),
-        None,
-        TWO_ROWS,
-    ),
+    "utf8_tab.csv": (None, TWO_ROWS),
+    "utf16le_bom_tab.csv": (None, TWO_ROWS),
     "vendor_headers.csv": (
-        profile(
-            ["Time (h)", "pO2", "DO.PV", "STIRR [rpm]", "Temp.PV [°C]", "pH.Value"],
-            [HOURS, value(), value(), value(), value(), value()],
-        ),
         None,
         [
             (1, "pO2", None, 0.0, None, 50.0),
@@ -155,11 +118,16 @@ CASES = {
 }
 
 VESSEL_CASES = [
-    ("several_vessels_numeric.csv", VESSELS, "1", [(1, 0.0, 37.0), (3, 1.0, 37.5)]),
-    ("several_vessels_numeric.csv", VESSELS, "2", [(2, 0.0, 36.0), (4, 1.0, 36.5)]),
-    ("several_vessels_relative.csv", VESSELS, "V1", [(1, 0.0, 37.0), (3, 1.0, 37.5)]),
-    ("several_vessels_relative.csv", VESSELS, "V2", [(2, 0.0, 36.0), (4, 1.0, 36.5)]),
+    ("several_vessels_numeric.csv", 0, [(1, 0.0, 37.0), (3, 1.0, 37.5)]),
+    ("several_vessels_numeric.csv", 1, [(2, 0.0, 36.0), (4, 1.0, 36.5)]),
+    ("several_vessels_relative.csv", 0, [(1, 0.0, 37.0), (3, 1.0, 37.5)]),
+    ("several_vessels_relative.csv", 1, [(2, 0.0, 36.0), (4, 1.0, 36.5)]),
 ]
+
+
+def _answer(name):
+    (layout,) = STRESS_ANSWERS[name]
+    return layout
 
 
 def _rows_add_up(result):
@@ -177,18 +145,18 @@ def _rows_add_up(result):
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_stress_fixture_reads_to_its_hand_checked_records(name):
-    layout, timezone, expected = CASES[name]
+    timezone, expected = CASES[name]
 
-    result = execute(stress_bytes(name), layout, timezone=timezone)
+    result = execute(stress_bytes(name), _answer(name), timezone=timezone)
 
     assert result["success"], result.get("error")
     assert readings(result) == expected
     assert _rows_add_up(result)
 
 
-@pytest.mark.parametrize(("name", "find", "select", "expected"), VESSEL_CASES)
-def test_vessel_fixture_reads_once_per_vessel(name, find, select, expected):
-    layout = profile(find, [HOURS, SERIES_KEY, value()], series=select)
+@pytest.mark.parametrize(("name", "vessel", "expected"), VESSEL_CASES)
+def test_vessel_fixture_reads_once_per_vessel(name, vessel, expected):
+    layout = STRESS_ANSWERS[name][vessel]
 
     result = execute(stress_bytes(name), layout, timezone=None)
 
@@ -198,11 +166,9 @@ def test_vessel_fixture_reads_once_per_vessel(name, find, select, expected):
     assert _rows_add_up(result)
 
 
-@pytest.mark.parametrize(("select", "row", "reading"), [("V1", 1, 37.0), ("V2", 2, 36.0)])
-def test_timestamp_vessel_fixture_reads_once_per_vessel(select, row, reading):
-    layout = profile(
-        ["timestamp", "Vessel", TEMP], [timestamp(), SERIES_KEY, value()], series=select
-    )
+@pytest.mark.parametrize(("vessel", "row", "reading"), [(0, 1, 37.0), (1, 2, 36.0)])
+def test_timestamp_vessel_fixture_reads_once_per_vessel(vessel, row, reading):
+    layout = STRESS_ANSWERS["several_vessels_timestamp.csv"][vessel]
 
     result = execute(stress_bytes("several_vessels_timestamp.csv"), layout, timezone=None)
 
@@ -230,7 +196,7 @@ def test_two_time_encodings_in_one_column_refuse_the_file(time, code, row, text)
 def test_metadata_preamble_is_counted_and_never_read():
     result = execute(
         stress_bytes("metadata_6_rectangular.csv"),
-        CASES["metadata_6_rectangular.csv"][0],
+        _answer("metadata_6_rectangular.csv"),
         timezone=None,
     )
 
@@ -246,7 +212,7 @@ def test_metadata_preamble_is_counted_and_never_read():
 
 
 def test_a_record_names_its_header_unit_cell_and_time_column():
-    layout, _, _ = CASES["side_by_side.csv"]
+    layout = _answer("side_by_side.csv")
 
     record = execute(stress_bytes("side_by_side.csv"), layout, timezone=None)["raw_records"][1]
 
@@ -261,8 +227,8 @@ def test_a_record_names_its_header_unit_cell_and_time_column():
 
 @pytest.mark.parametrize("name", sorted(CASES))
 def test_same_bytes_and_profile_give_identical_records(name):
-    layout, timezone, _ = CASES[name]
-    data = stress_bytes(name)
+    timezone, _ = CASES[name]
+    data, layout = stress_bytes(name), _answer(name)
 
     assert execute(data, layout, timezone=timezone) == execute(data, layout, timezone=timezone)
 
@@ -272,7 +238,7 @@ def test_a_declared_origin_places_relative_records_on_the_clock():
 
     result = execute(
         stress_bytes("control_tidy.csv"),
-        TIDY,
+        _answer("control_tidy.csv"),
         timezone=None,
         origin_ts_utc=origin,
         origin_kind="declared",
@@ -287,7 +253,8 @@ def test_a_declared_origin_places_relative_records_on_the_clock():
 
 
 def test_a_declared_origin_measures_timestamp_hours_from_itself():
-    layout, timezone, _ = CASES["timestamp_german.csv"]
+    timezone, _ = CASES["timestamp_german.csv"]
+    layout = _answer("timestamp_german.csv")
     origin = datetime(2026, 11, 1, 10, tzinfo=UTC)
 
     result = execute(

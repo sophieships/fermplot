@@ -59,6 +59,7 @@ def _call_upload(
         timezone=timezone,
         file_kind=file_kind,
         ambr_options=None,
+        layout_profile=None,
         destination=None,
         idempotency_key=str(uuid4()),
         if_match=None,

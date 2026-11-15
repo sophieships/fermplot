@@ -5,6 +5,7 @@ import { RecomputeRequestSchema, ScientificSpecV1Schema } from './experiment-res
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
+  RateIntervalSchema,
   ResolverReasonSchema,
   ReasonCodeSchema,
   RetainedScalarResultSchema,
@@ -27,6 +28,7 @@ const ResponseHistoryEntrySchema = z
     input_manifest_id: UuidSchema,
     created_at: DatetimeSchema,
     is_current: z.boolean(),
+    rate_interval: RateIntervalSchema.optional(),
     science: z
       .object({
         spec: ScientificSpecV1Schema,
