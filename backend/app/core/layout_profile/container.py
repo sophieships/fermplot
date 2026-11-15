@@ -1,0 +1,197 @@
+"""Turning a delimited export into numbered rows and finding its declared header."""
+
+from __future__ import annotations
+
+import codecs
+import csv
+from collections.abc import Iterator, Sequence
+from dataclasses import dataclass
+
+from app.core.layout_profile.grammar import MAX_COLUMNS, LayoutProfile
+from app.core.layout_profile.refusal import (
+    CSV_PARSE_INVALID,
+    LAYOUT_HEADER_CELL_UNNAMED,
+    LAYOUT_HEADER_NOT_FOUND,
+    LayoutRefusal,
+    bound_refusal,
+    echo,
+)
+
+MAX_BYTES = 50 * 1024 * 1024
+# Equal to csv.field_size_limit()'s default, so no field of a bounded line overflows it.
+MAX_LINE_CHARS = 131_072
+REPORTED_HEADER_LIMIT = 20
+
+_CODECS = {"utf-8": "utf-8-sig", "utf-16": "utf-16", "cp1252": "cp1252", "latin-1": "latin-1"}
+_DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"}
+
+
+@dataclass(frozen=True)
+class Table:
+    """The physical lines of a file and where its header, units and data rows are.
+
+    Attributes:
+        lines: Every line of the decoded file; position ``i`` is row index ``i``.
+        delimiter: The declared delimiter character.
+        header_index: The row index of the header.
+        units: The units row's cells, when the profile declares one and the file has it.
+        data_start: The row index of the first row below the header and units.
+    """
+
+    lines: list[str]
+    delimiter: str
+    header_index: int
+    units: list[str] | None
+    data_start: int
+
+    def rows(self, width: int) -> Iterator[tuple[int, list[str] | None]]:
+        """Yield each data row's index with its cells, or None for a blank row."""
+        return data_rows(self.lines, self.data_start, self.delimiter, width)
+
+
+def _decode(data: bytes, encoding: str) -> str:
+    if len(data) > MAX_BYTES:
+        raise bound_refusal("bytes", MAX_BYTES, len(data))
+    if encoding == "utf-16" and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
+        raise LayoutRefusal(
+            CSV_PARSE_INVALID,
+            "The file declared as UTF-16 does not start with a byte-order mark",
+            {"failure": "decode", "encoding": encoding, "offset": 0},
+        )
+    try:
+        return data.decode(_CODECS[encoding])
+    except UnicodeDecodeError as exc:
+        raise LayoutRefusal(
+            CSV_PARSE_INVALID,
+            f"The file is not {encoding} text at byte {exc.start}",
+            {"failure": "decode", "encoding": encoding, "offset": exc.start},
+        ) from exc
+
+
+def _lines(text: str) -> list[str]:
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+    if lines[-1] == "":
+        lines.pop()
+    for index, line in enumerate(lines):
+        if len(line) > MAX_LINE_CHARS:
+            raise bound_refusal("line_chars", MAX_LINE_CHARS, len(line), row=index + 1)
+    return lines
+
+
+def _loose_cells(line: str, delimiter: str) -> list[str]:
+    return next(csv.reader([line], delimiter=delimiter), [])
+
+
+def _check_width(cells: Sequence[str], index: int) -> None:
+    if len(cells) > MAX_COLUMNS:
+        raise bound_refusal("columns", MAX_COLUMNS, len(cells), row=index + 1)
+
+
+def _find_header(lines: list[str], find: tuple[str, ...], delimiter: str) -> int:
+    width = len(find)
+    near: tuple[int, list[str]] | None = None
+    for index, line in enumerate(lines):
+        cells = _loose_cells(line, delimiter)
+        _check_width(cells, index)
+        trimmed = [cell.strip() for cell in cells]
+        if tuple(trimmed) == find:
+            return index
+        if near is None and len(trimmed) > width and tuple(trimmed[:width]) == find:
+            near = (index, cells)
+    if near is not None:
+        index, cells = near
+        raise _unnamed_cell(index, cells, width)
+    raise LayoutRefusal(
+        LAYOUT_HEADER_NOT_FOUND,
+        "No row's trimmed cells equal the profile's header",
+        {
+            "header": [echo(cell) for cell in find[:REPORTED_HEADER_LIMIT]],
+            "header_count": width,
+            "rows_searched": len(lines),
+        },
+    )
+
+
+def _unnamed_cell(index: int, cells: list[str], width: int) -> LayoutRefusal:
+    return LayoutRefusal(
+        LAYOUT_HEADER_CELL_UNNAMED,
+        f"Row {index + 1} starts with the profile's header, but header cell "
+        f"{width + 1} ({echo(cells[width])!r}) is not named in it",
+        {
+            "row": index + 1,
+            "row_index": index,
+            "column_position": width,
+            "value": echo(cells[width]),
+            "header_cells": len(cells),
+            "profile_cells": width,
+        },
+    )
+
+
+def read_table(data: bytes, profile: LayoutProfile) -> Table:
+    """Decode the file, bound it and find the header and units rows the profile declares.
+
+    Raises:
+        LayoutRefusal: When the file exceeds a bound, does not decode, or has no header.
+    """
+    delimiter = _DELIMITERS[profile.container.delimiter]
+    lines = _lines(_decode(data, profile.container.encoding))
+    header_index = _find_header(lines, profile.header.find, delimiter)
+    start = header_index + 1
+    units = None
+    if profile.units == "row_below_header" and start < len(lines):
+        units = next(data_rows(lines, start, delimiter, len(profile.header.find)))[1]
+        if units is None:
+            units = [""] * len(profile.header.find)
+        start += 1
+    return Table(
+        lines=lines, delimiter=delimiter, header_index=header_index, units=units, data_start=start
+    )
+
+
+def data_rows(
+    lines: list[str], start: int, delimiter: str, width: int
+) -> Iterator[tuple[int, list[str] | None]]:
+    """Yield each row index from ``start`` with its cells, or None for a blank row.
+
+    Raises:
+        LayoutRefusal: ``csv_parse_invalid`` when a row does not tokenize, a quoted field
+            spans lines, or a non-blank row's field count differs from the header's.
+    """
+    reader = csv.reader(iter(lines[start:]), delimiter=delimiter, strict=True)
+    index = start - 1
+    while True:
+        consumed = reader.line_num
+        try:
+            cells = next(reader)
+        except StopIteration:
+            return
+        except csv.Error as exc:
+            raise LayoutRefusal(
+                CSV_PARSE_INVALID,
+                f"Row {index + 2} does not tokenize: {exc}",
+                {"failure": "tokenize", "row": index + 2, "detail": echo(str(exc))},
+            ) from exc
+        index += 1
+        if reader.line_num - consumed != 1:
+            raise LayoutRefusal(
+                CSV_PARSE_INVALID,
+                f"Row {index + 1} holds a quoted field that spans lines",
+                {"failure": "line_break_in_field", "row": index + 1},
+            )
+        _check_width(cells, index)
+        if all(not cell.strip() for cell in cells):
+            yield index, None
+            continue
+        if len(cells) != width:
+            raise LayoutRefusal(
+                CSV_PARSE_INVALID,
+                f"Row {index + 1} has {len(cells)} fields; the header has {width}",
+                {
+                    "failure": "field_count",
+                    "row": index + 1,
+                    "fields": len(cells),
+                    "header_fields": width,
+                },
+            )
+        yield index, cells

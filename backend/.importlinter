@@ -87,6 +87,17 @@ ignore_imports =
     app.core.mail -> app.models.domain
     app.core.measurement_identity -> app.models.domain
 
+[importlinter:contract:layout-profile-pure]
+name = layout_profile never imports api, models, db or services
+type = forbidden
+source_modules = app.core.layout_profile
+forbidden_modules =
+    app.api
+    app.models
+    app.db
+    app.services
+allow_indirect_imports = True
+
 [importlinter:contract:schemas-services]
 name = schemas never imports services
 type = forbidden
