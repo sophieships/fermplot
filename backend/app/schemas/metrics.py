@@ -11,6 +11,17 @@ from app.core.listing import OffsetPage
 from app.services.quality_rules import validate_rule_configs
 
 MeasurementCategoryType = Literal["process_variable", "offline_assay", "calculated", "derived"]
+QuantityKind = Literal[
+    "concentration",
+    "amount_in_vessel",
+    "cumulative_amount_delivered",
+    "volume",
+    "cumulative_volume_withdrawn",
+]
+SPECIES_KINDS: frozenset[str] = frozenset(
+    {"concentration", "amount_in_vessel", "cumulative_amount_delivered"}
+)
+Species = Annotated[Optional[str], Field(pattern=r"^[a-z][a-z0-9_]*$", max_length=50)]
 
 
 def _validate_molar_mass_positive(v: Optional[float]) -> Optional[float]:
@@ -67,6 +78,8 @@ class MetricBase(BaseModel):
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[float] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
+    quantity_kind: Optional[QuantityKind] = None
+    species: Species = None
     is_timeseries: bool = True
     alternative_names: list[str] = Field(default_factory=list)
     validation_min: RangeBound = None
@@ -116,6 +129,8 @@ class MetricUpdate(BaseModel):
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[float] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
+    quantity_kind: Optional[QuantityKind] = None
+    species: Species = None
     is_timeseries: bool | MISSING = MISSING
     alternative_names: list[str] | MISSING = MISSING
     sub_metrics: Optional[list[SubMetricInput]] = None
@@ -216,6 +231,8 @@ class MetricListItem(BaseModel):
     basis: Optional[str] = Field(None, max_length=100)
     wavelength: Optional[float] = Field(None, gt=0)
     assay_type: Optional[str] = Field(None, max_length=50)
+    quantity_kind: Optional[QuantityKind] = None
+    species: Species = None
     is_timeseries: bool = True
     is_active: bool = True
     is_reviewed: bool = True

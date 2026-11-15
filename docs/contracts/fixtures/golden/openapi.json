@@ -10475,6 +10475,37 @@
             ],
             "title": "Molar Mass"
           },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
           "sub_metrics": {
             "items": {
               "$ref": "#/components/schemas/SubMetricInput"
@@ -10624,6 +10655,37 @@
               }
             ],
             "title": "Method"
+          },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
           },
           "updated_at": {
             "format": "date-time",
@@ -11519,6 +11581,37 @@
             ],
             "title": "Molar Mass"
           },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
+          },
           "sub_metrics": {
             "items": {
               "$ref": "#/components/schemas/SubMetricResponse"
@@ -11731,6 +11824,37 @@
               }
             ],
             "title": "Molar Mass"
+          },
+          "quantity_kind": {
+            "anyOf": [
+              {
+                "enum": [
+                  "concentration",
+                  "amount_in_vessel",
+                  "cumulative_amount_delivered",
+                  "volume",
+                  "cumulative_volume_withdrawn"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Quantity Kind"
+          },
+          "species": {
+            "anyOf": [
+              {
+                "maxLength": 50,
+                "pattern": "^[a-z][a-z0-9_]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Species"
           },
           "sub_metrics": {
             "anyOf": [
@@ -38305,6 +38429,70 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_required",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -38606,7 +38794,75 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_required",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_species_not_allowed",
+                              "type": "string"
+                            },
+                            "field": {
+                              "const": "species",
+                              "type": "string"
+                            },
+                            "quantity_kind": {
+                              "type": [
+                                "string",
+                                "null"
+                              ]
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "field",
+                            "quantity_kind"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
                 }
               }
             },

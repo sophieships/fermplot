@@ -5,6 +5,9 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
+from app.db.seeds.runner import seed_metrics
+from tests.factories.catalogue_metrics import catalog_state, create_metric
+from tests.factories.platform_admins import commit_platform_admin
 from tests.migration_fixtures import _alembic, prepared_target
 
 pytestmark = pytest.mark.integration
@@ -39,6 +42,17 @@ CLASSIFIED = {
     "sampled_volume": (None, "cumulative_volume_withdrawn"),
 }
 UNCLASSIFIED = ("od_600", "feed_delivered", "vessel_weight", "co2_percent", "yield")
+
+
+@pytest.fixture
+def client(requires_postgres, api_client):
+    return api_client(principal=commit_platform_admin("Catalog Admin"))
+
+
+@pytest.fixture
+def seeded(requires_postgres):
+    with SessionLocal() as db:
+        seed_metrics(db)
 
 
 def test_migration_from_the_previous_head_classifies_and_downgrade_keeps_the_rename(
@@ -146,3 +160,129 @@ def test_the_database_refuses_an_invalid_classification_written_directly(
             ),
             {"quantity_kind": quantity_kind, "species": species},
         )
+
+
+def _served_classification(client) -> dict[str, tuple[str | None, str]]:
+    response = client.get("/api/metrics", params={"limit": 200})
+    assert response.status_code == 200, response.text
+    return {
+        metric["code"]: (metric["species"], metric["quantity_kind"])
+        for metric in response.json()["metrics"]
+        if metric["quantity_kind"] is not None or metric["species"] is not None
+    }
+
+
+def test_a_fresh_seed_serves_the_classification_and_leaves_the_rest_unclassified(seeded, client):
+    assert _served_classification(client) == CLASSIFIED
+
+    product = client.get("/api/metrics/product").json()
+    assert product["display_name"] == "Product mass in vessel"
+    assert OLD_PRODUCT_NAME in product["alternative_names"]
+
+
+SPECIES_REQUIRED = {
+    "code": "metric_species_required", "field": "species", "quantity_kind": "concentration",
+}
+SPECIES_ON_VOLUME = {
+    "code": "metric_species_not_allowed", "field": "species", "quantity_kind": "volume",
+}
+SPECIES_WITHOUT_KIND = {
+    "code": "metric_species_not_allowed", "field": "species", "quantity_kind": None,
+}
+
+
+@pytest.mark.parametrize(
+    "method, path",
+    [("POST", "/api/metrics"), ("PUT", "/api/metrics/qk_plain")],
+    ids=["create", "update"],
+)
+@pytest.mark.parametrize(
+    "classification, field, refusal",
+    [
+        ({"quantity_kind": "rate"}, "quantity_kind", None),
+        ({"quantity_kind": "concentration", "species": "Glucose"}, "species", None),
+        ({"quantity_kind": "concentration", "species": "g" * 51}, "species", None),
+        ({"quantity_kind": "volume", "species": "glucose"}, "species", SPECIES_ON_VOLUME),
+        ({"quantity_kind": "concentration"}, "species", SPECIES_REQUIRED),
+        ({"species": "glucose"}, "species", SPECIES_WITHOUT_KIND),
+    ],
+    ids=[
+        "unknown_kind", "malformed_species", "long_species", "species_on_volume",
+        "amount_without_species", "species_without_kind",
+    ],
+)
+def test_an_invalid_classification_is_refused_naming_the_field_and_writes_nothing(
+    client, method, path, classification, field, refusal
+):
+    create_metric("qk_plain")
+    before = catalog_state()
+
+    response = client.request(
+        method, path, json={"display_name": "Qk Fresh", **classification}
+    )
+
+    assert response.status_code == 422, response.text
+    detail = response.json()["detail"]
+    if refusal is None:
+        assert [error["loc"] for error in detail] == [["body", field]]
+    else:
+        assert detail == refusal
+    assert catalog_state() == before
+
+
+def test_an_edit_is_checked_against_the_stored_half_of_the_pair(client):
+    create_metric("qk_glucose", quantity_kind="concentration", species="glucose")
+    before = catalog_state()
+
+    to_volume = client.put("/api/metrics/qk_glucose", json={"quantity_kind": "volume"})
+    no_species = client.put("/api/metrics/qk_glucose", json={"species": None})
+
+    assert (to_volume.status_code, to_volume.json()["detail"]) == (422, SPECIES_ON_VOLUME)
+    assert (no_species.status_code, no_species.json()["detail"]) == (422, SPECIES_REQUIRED)
+    assert catalog_state() == before
+
+
+def test_create_stores_the_classification_and_an_edit_records_the_old_values(client):
+    created = client.post(
+        "/api/metrics",
+        json={"display_name": "Qk Xylose", "quantity_kind": "concentration", "species": "xylose"},
+    )
+    assert created.status_code == 201, created.text
+    assert (created.json()["quantity_kind"], created.json()["species"]) == (
+        "concentration", "xylose"
+    )
+
+    edited = client.put(
+        "/api/metrics/qk_xylose",
+        json={"quantity_kind": "cumulative_amount_delivered", "species": "xylose_feed"},
+    )
+    cleared = client.put("/api/metrics/qk_xylose", json={"quantity_kind": None, "species": None})
+
+    assert edited.status_code == 200, edited.text
+    assert (edited.json()["version"], edited.json()["quantity_kind"], edited.json()["species"]) == (
+        2, "cumulative_amount_delivered", "xylose_feed"
+    )
+    assert (cleared.json()["version"], cleared.json()["quantity_kind"]) == (3, None)
+    history = client.get("/api/metrics/qk_xylose/history")
+    assert history.status_code == 200, history.text
+    assert sorted(
+        (entry["version"], entry["snapshot"]["quantity_kind"], entry["snapshot"]["species"])
+        for entry in history.json()
+    ) == [
+        (1, "concentration", "xylose"),
+        (2, "cumulative_amount_delivered", "xylose_feed"),
+    ]
+
+
+def _resolved_codes(client, columns: list[str]) -> dict[str, str]:
+    response = client.post("/api/metrics/resolve", json={"column_names": columns})
+    assert response.status_code == 200, response.text
+    body = response.json()
+    assert (body["unresolved"], body["ambiguous"]) == ([], {})
+    return {column: metric["code"] for column, metric in body["resolved"].items()}
+
+
+def test_the_old_product_name_and_the_generator_header_resolve_to_product(seeded, client):
+    assert _resolved_codes(client, [OLD_PRODUCT_NAME, "Product (kg)"]) == {
+        OLD_PRODUCT_NAME: "product", "Product (kg)": "product",
+    }
