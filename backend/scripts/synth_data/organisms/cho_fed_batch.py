@@ -166,6 +166,7 @@ class ChoFamily:
     bolus_count: int = 0
     product_compound: str = "protein"
     biomass_g_per_unit: float = CELL_DRY_MASS_G_PER_UNIT
+    biomass_amount_unit: str = "10e9_cells"
     dead_species: str = "dead_cells"
     hidden_species: frozenset[str] = frozenset({"lysate"})
     species_compounds: dict[str, str] = field(

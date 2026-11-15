@@ -197,6 +197,7 @@ class PenicilliumFamily:
     duration_h: float
     product_compound: str = "penicillin"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "penicilloic_acid"})
     species_compounds: dict[str, str] = field(default_factory=lambda: {"lysate": "biomass"})
@@ -348,6 +349,7 @@ class PenicilliumFamily:
             death=death,
             consumption=consumption,
             production=production,
+            degradation={"product": hydrolysed},
             proton_mmol_per_l_h=proton,
             custom={
                 "ammonia_mm": ammonia_rate,

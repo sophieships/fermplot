@@ -252,6 +252,7 @@ class YeastFamily:
     initial_volume_l: float
     product_compound: str = "ethanol"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "dead_cells"
     hidden_species: frozenset[str] = frozenset({"dead_cells"})
     species_compounds: dict[str, str] = field(default_factory=lambda: {"dead_cells": "biomass"})

@@ -202,6 +202,7 @@ class PichiaFamily:
     initial_biomass_g: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "peptides"})
     species_compounds: dict[str, str] = field(
@@ -314,6 +315,7 @@ class PichiaFamily:
             death=death,
             consumption=consumption,
             production=production,
+            degradation={"product": degradation},
             proton_mmol_per_l_h=proton,
             kla_factor=self.kla_factor(state),
             custom={

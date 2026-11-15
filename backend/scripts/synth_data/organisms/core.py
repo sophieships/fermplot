@@ -124,7 +124,11 @@ class ReactorConfig:
 
 @dataclass
 class State:
-    """Mutable reactor state; concentrations in g/L, volume in L."""
+    """Mutable reactor state; concentrations in g/L, volume in L.
+
+    ``formed``, ``consumed`` and ``withdrawn`` are run totals per pool (``biomass``,
+    ``product`` and each species) in grams, biomass in the family's amount unit.
+    """
 
     time_h: float
     x: float
@@ -153,16 +157,24 @@ class State:
     evaporated_l: float = 0.0
     maximum_volume_l: float = 0.0
     sample_count: int = 0
+    formed: dict[str, float] = field(default_factory=dict)
+    consumed: dict[str, float] = field(default_factory=dict)
+    withdrawn: dict[str, float] = field(default_factory=dict)
 
 
 @dataclass
 class Rates:
-    """Specific rates returned by a family for the current state."""
+    """Specific rates returned by a family for the current state.
+
+    ``degradation`` is the part of a net ``production`` rate lost to breakdown. It changes
+    no state; the species ledger adds it back to report gross formation and the loss.
+    """
 
     mu: float = 0.0
     death: float = 0.0
     consumption: dict[str, float] = field(default_factory=dict)
     production: dict[str, float] = field(default_factory=dict)
+    degradation: dict[str, float] = field(default_factory=dict)
     proton_mmol_per_l_h: float = 0.0
     custom: dict[str, float] = field(default_factory=dict)
     kla_factor: float = 1.0
@@ -185,6 +197,7 @@ class Family(Protocol):
 
     product_compound: str
     biomass_g_per_unit: float
+    biomass_amount_unit: str
     dead_species: str
     hidden_species: set[str]
     species_compounds: dict[str, str]
@@ -350,6 +363,7 @@ def run_reactor(
     for name in feeds:
         state.feed_kg[name] = 0.0
         state.feed_l[name] = 0.0
+    initial_amounts = {name: conc * state.v for name, conc in _pools(state).items()}
     compound_x = COMPOUNDS["biomass"]
     compound_p = COMPOUNDS[family.product_compound]
     # Carbon input ledger (mol): initial pools plus every feed addition.
@@ -397,6 +411,8 @@ def run_reactor(
                 for name, conc in state.species.items():
                     carbon_conc += conc * compound_of(family, name).carbon_mol_per_g
                 state.sampled_carbon_mol += removed * carbon_conc
+                for name, conc in _pools(state).items():
+                    _add(state.withdrawn, name, conc * removed)
                 state.sampled_l += removed
                 state.v -= removed
                 state.sample_count += 1
@@ -458,6 +474,7 @@ def run_reactor(
             mu = rates.mu * limit
             consumption = {k: v * limit for k, v in rates.consumption.items()}
             production = {k: v * limit for k, v in rates.production.items()}
+            degradation = {k: v * limit for k, v in rates.degradation.items()}
             cer = cer_mol * 1000.0 * limit
             our = our_mol * 1000.0 * limit
             proton = rates.proton_mmol_per_l_h * limit
@@ -528,14 +545,24 @@ def run_reactor(
         x_gain = mu * state.x * v_old * dt
         x_loss = rates.death * state.x * v_old * dt
         x_mass += x_gain - x_loss
-        masses[family.dead_species] = dead_mass + x_loss * family.biomass_g_per_unit
+        dead_formed = x_loss * family.biomass_g_per_unit
+        masses[family.dead_species] = dead_mass + dead_formed
+        _add(state.formed, "biomass", x_gain)
+        _add(state.consumed, "biomass", x_loss)
+        _add(state.formed, family.dead_species, dead_formed)
         for name, rate in consumption.items():
-            masses[name] = masses.get(name, 0.0) - rate * v_old * dt
+            amount = rate * v_old * dt
+            masses[name] = masses.get(name, 0.0) - amount
+            _add(state.consumed, name, amount)
         for name, rate in production.items():
+            amount = rate * v_old * dt
             if name == "product":
-                p_mass += rate * v_old * dt
+                p_mass += amount
             else:
-                masses[name] = masses.get(name, 0.0) + rate * v_old * dt
+                masses[name] = masses.get(name, 0.0) + amount
+            lost = degradation.get(name, 0.0) * v_old * dt
+            _add(state.formed, name, amount + lost)
+            _add(state.consumed, name, lost)
         for name, rate in rates.custom.items():
             state.custom[name] = state.custom.get(name, 0.0) + rate * dt
         v_new = v_old + base_l
@@ -598,6 +625,7 @@ def run_reactor(
         config=config,
         feeds=feeds,
     )
+    balance["species_ledger"] = _species_ledger(state, family, initial_amounts)
     recorded = _recorded_core(rows, temp_trace, config, planned, recipe)
     return CoreResult(
         rows=rows,
@@ -615,6 +643,46 @@ def _check_volume(volume_l: float, config: ReactorConfig, time_h: float) -> None
             f"Volume {volume_l:.6g} L must be positive and within vessel capacity "
             f"{config.vessel_capacity_l:.6g} L at {time_h:.6g} h"
         )
+
+
+def _pools(state: State) -> dict[str, float]:
+    return {"biomass": state.x, "product": state.p, **state.species}
+
+
+def _add(totals: dict[str, float], name: str, amount: float) -> None:
+    totals[name] = totals.get(name, 0.0) + amount
+
+
+def _species_ledger(
+    state: State, family: Family, initial_amounts: dict[str, float]
+) -> dict[str, dict[str, float]]:
+    """Return each pool's run amounts: inventory at start and end, and what moved it.
+
+    Formed and consumed are the integrated rates, delivered is every feed and bolus
+    addition and withdrawn is what samples removed, so per pool
+    formed - consumed = final - initial - delivered + withdrawn.
+    """
+    final_amounts = {name: conc * state.v for name, conc in _pools(state).items()}
+    if family.product_compound in state.species:
+        del final_amounts["product"]
+    ledger: dict[str, dict[str, float]] = {}
+    for name, final in sorted(final_amounts.items()):
+        unit = family.biomass_amount_unit if name == "biomass" else "g"
+        amounts = {
+            "initial": initial_amounts.get(name, 0.0),
+            "formed": state.formed.get(name, 0.0),
+            "consumed": state.consumed.get(name, 0.0),
+            "delivered": state.delivered_kg.get(name, 0.0) * 1000.0,
+            "withdrawn": state.withdrawn.get(name, 0.0),
+            "final": final,
+        }
+        ledger[name] = {f"{term}_{unit}": _significant(value) for term, value in amounts.items()}
+    return ledger
+
+
+def _significant(value: float) -> float:
+    # Significant digits, not decimals: milligram pools sit beside kilograms of glucose.
+    return float(f"{value:.10g}")
 
 
 def _context(recipe, planned, calibration, dt, lag_factor, o2_factor) -> Context:

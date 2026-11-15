@@ -253,6 +253,7 @@ class EcoliFamily:
     v_at_feed_start: float | None = None
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "inclusion_bodies"})
     species_compounds: dict[str, str] = field(

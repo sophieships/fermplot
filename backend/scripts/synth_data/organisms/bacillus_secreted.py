@@ -237,6 +237,7 @@ class BacillusFamily:
     _last_sampled_l: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "protease", "peptides", "acetoin"})
     species_compounds: dict[str, str] = field(
@@ -368,6 +369,7 @@ class BacillusFamily:
             death=death,
             consumption=consumption,
             production=production,
+            degradation={"product": degradation},
             proton_mmol_per_l_h=proton,
             custom={"stationary_age_h": nitrogen_limitation},
         )
