@@ -208,6 +208,12 @@ jobs:
           uv run --locked --no-dev --group test --group lint ruff check app/ tests/ scripts/ alembic/
           uv run --locked --no-dev --group test --group lint ruff check --config ruff-clock.toml app/
 
+      - name: Type check (ty)
+        if: needs.detect-changes.outputs.docstyle == 'true'
+        run: |
+          uv run --locked --no-dev --group test --group lint ty check --baseline ty-baseline.json
+          python3 ../scripts/check_type_baseline.py
+
       # RUNNER_TEMP, not /tmp: two runners share the self-hosted host, and a fixed path
       # would let concurrent backend jobs audit each other's export.
       # !cancelled(): a failed install or ruff check must not skip the audit.
