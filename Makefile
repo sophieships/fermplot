@@ -42,7 +42,7 @@ help:
 	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
 	@echo "  make intake-public-set     Download and verify the public intake files into"
-	@echo "                             backend/generated-data/ and report the plain CSV parser per file; not in CI"
+	@echo "                             backend/generated-data/ and report the plain CSV parser and the proposer per file; not in CI"
 	@echo "  make proposer-score        Score the layout proposer against the synthetic layouts'"
 	@echo "                             and stress fixtures' answer profiles; not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
