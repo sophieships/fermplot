@@ -3,12 +3,13 @@
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, insert, select, text
+from sqlalchemy import create_engine, insert, inspect, select, text
 from sqlalchemy.orm import Session, defer
 
+from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.models.domain import AssayResult, Measurement, MeasurementNormalized, MeasurementType, MetricMapping, Run, Sample, Unit, Workspace
 from app.services.acquisitions import create_manual_acquisition
-from app.services.scientific_catalog import scientific_catalog_fingerprint, stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
+from app.services.scientific_catalog import stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, assay_ineligibility_reason, measurement_ineligibility_reason, record_assay_unit_evidence, record_normalization_unit_evidence
 from app.services.unit_resolution import UnitResolver
 from tests.migration_fixtures import _alembic, prepared_target
@@ -19,6 +20,17 @@ PREVIOUS = "set_based_inputs_20261014_01"
 REVISION = "unit_fingerprints_20261014_01"
 
 
+def _whole_catalogue_digest(db: Session) -> str:
+    stored = inspect(db.connection())
+    catalog = {}
+    for table in (MeasurementType.__table__, Unit.__table__):
+        names = {column["name"] for column in stored.get_columns(table.name)}
+        columns = [column for column in table.c if column.name in names]
+        rows = db.execute(select(*columns).order_by(table.c.id)).mappings()
+        catalog[table.name] = [dict(row) for row in rows]
+    return canonical_digest(catalog, ASCII_COMPACT_STR)
+
+
 def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
     target = prepared_target(guarded_database, "unit_fingerprints", PREVIOUS)
     engine = create_engine(target.migration_database_url)
@@ -26,16 +38,20 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
         with Session(engine) as db:
             workspace_id = db.scalar(select(Workspace.id).order_by(Workspace.id))
             unit = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
-            metric = MeasurementType(id=uuid4(), code="migration_metric", name="Migration metric",
-                                     default_unit_id=unit.id)
             run_id = db.execute(
                 text("INSERT INTO runs (workspace_id, name) "
                      "VALUES (:workspace_id, 'Fingerprint migration') RETURNING id"),
                 {"workspace_id": workspace_id},
             ).scalar_one()
             run = db.get(Run, run_id, options=[defer(Run.duration_hours)])
-            db.add(metric)
-            db.flush()
+            metric_id = uuid4()
+            db.execute(insert(MeasurementType).values(
+                id=metric_id, code="migration_metric", name="Migration metric",
+                default_unit_id=unit.id))
+            metric = db.scalars(
+                select(MeasurementType).where(MeasurementType.id == metric_id)
+                .options(defer(MeasurementType.quantity_kind), defer(MeasurementType.species))
+            ).one()
             for ordinal in range(4):
                 db.execute(insert(Measurement).values(
                     id=uuid4(), run_id=run.id, workspace_id=workspace_id,
@@ -44,7 +60,7 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                     quality="good"))
             db.flush()
             establish_scientific_read_fixture(db, run_ids=[run.id])
-            global_digest = scientific_catalog_fingerprint(db)
+            global_digest = _whole_catalogue_digest(db)
             observations = db.scalars(select(Measurement).where(Measurement.run_id == run.id)
                                      .options(defer(Measurement.value_condition))
                                      .order_by(Measurement.time_hours)).all()
@@ -102,13 +118,13 @@ def test_current_evidence_and_reviews_migrate_and_downgrade(guarded_database):
                                   None, "unit_evidence_unreviewed", None, "unit_evidence_unreviewed"]
             assert stale_normalized_count(db) == 1
             assert workspace_has_stale_catalogue(db, workspace_id)
-            db.add(MeasurementType(code="added_after_upgrade", name="New metric"))
+            db.execute(insert(MeasurementType).values(code="added_after_upgrade", name="New metric"))
             db.commit()
 
         downgraded = _alembic(target, "downgrade", PREVIOUS)
         assert downgraded.returncode == 0, downgraded.stderr
         with Session(engine) as db:
-            global_digest = scientific_catalog_fingerprint(db)
+            global_digest = _whole_catalogue_digest(db)
             legacy = {str(metric_id): global_digest for metric_id in db.scalars(select(MeasurementType.id))}
             reason = measurement_ineligibility_reason(Measurement, MeasurementNormalized, unit_fingerprints=legacy)
             assert db.scalars(select(reason).select_from(Measurement)
