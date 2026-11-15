@@ -13,13 +13,9 @@ from app.core.layout_profile.grammar import (
     TimeEncoding,
     TimestampFormat,
 )
-from app.core.layout_profile.refusal import (
-    LAYOUT_ELAPSED_HMS_INVALID,
-    NON_FINITE_VALUE,
-    TIME_NOT_NUMERIC,
-    VALUE_NOT_NUMERIC,
-)
+from app.core.layout_profile.refusal import LAYOUT_ELAPSED_HMS_INVALID
 from app.core.numeric_cells import MISSING_MARKERS, CellReading, read_cell
+from app.core.parse_refusal_codes import NON_FINITE_VALUE, TIME_NOT_NUMERIC, VALUE_NOT_NUMERIC
 from app.core.strict_timestamp import (
     TIMESTAMP_FORMAT_INVALID,
     ParsedTimestamp,

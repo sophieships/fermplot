@@ -9,13 +9,13 @@ from dataclasses import dataclass
 
 from app.core.layout_profile.grammar import MAX_COLUMNS, LayoutProfile
 from app.core.layout_profile.refusal import (
-    CSV_PARSE_INVALID,
     LAYOUT_HEADER_CELL_UNNAMED,
     LAYOUT_HEADER_NOT_FOUND,
     LayoutRefusal,
     bound_refusal,
     echo,
 )
+from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
 MAX_BYTES = 50 * 1024 * 1024
 # Equal to csv.field_size_limit()'s default, so no field of a bounded line overflows it.

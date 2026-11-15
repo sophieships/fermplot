@@ -25,18 +25,20 @@ from app.core.layout_profile.grammar import (
     ValueColumn,
 )
 from app.core.layout_profile.refusal import (
-    CLOCK_RESTART,
-    DUPLICATE_TIMESTAMP,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
     LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
-    TIME_MISSING,
-    TIME_NOT_NUMERIC,
     LayoutRefusal,
     bound_refusal,
     cell_refusal,
     echo,
+)
+from app.core.parse_refusal_codes import (
+    CLOCK_RESTART,
+    DUPLICATE_TIMESTAMP_CODE,
+    TIME_MISSING,
+    TIME_NOT_NUMERIC,
 )
 from app.core.record_producers import OriginKind, ParseResult, RawRecord
 from app.core.strict_timestamp import ParsedTimestamp
@@ -262,7 +264,7 @@ class _Execution:
             first = self.first_at_instant.setdefault((name, when.utc), index)
             if first != index:
                 raise self._refuse(
-                    DUPLICATE_TIMESTAMP,
+                    DUPLICATE_TIMESTAMP_CODE,
                     f"is a second reading of {echo(name)!r} at {when.utc.isoformat()}, "
                     f"after row {first + 1}",
                     index,

@@ -16,7 +16,6 @@ from app.core.clock import database_now
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
     DUPLICATE_TIME_DETAIL_LIMIT,
-    DUPLICATE_TIMESTAMP_CODE,
     DuplicateMetricInstantError,
     duplicate_relative_time_groups,
 )
@@ -26,6 +25,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
+from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
 from app.core.record_producer_registry import record_producer, record_producer_type

@@ -8,10 +8,9 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.kernel.refusals import CodedError
 from app.models.domain import MeasurementNormalized
-
-DUPLICATE_TIMESTAMP_CODE = "duplicate_timestamp"
 
 # The run-data warning carries examples, not the whole set: a file that repeats every
 # reading would otherwise put its entire row count in one response.

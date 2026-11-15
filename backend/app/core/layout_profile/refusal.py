@@ -8,13 +8,6 @@ from app.kernel.refusals import CodedError
 
 ECHO_CHARS = 200
 
-CSV_PARSE_INVALID = "csv_parse_invalid"
-VALUE_NOT_NUMERIC = "value_not_numeric"
-NON_FINITE_VALUE = "non_finite_value"
-TIME_NOT_NUMERIC = "time_not_numeric"
-TIME_MISSING = "time_missing"
-CLOCK_RESTART = "clock_restart"
-DUPLICATE_TIMESTAMP = "duplicate_timestamp"
 LAYOUT_PROFILE_INVALID = "layout_profile_invalid"
 LAYOUT_BOUND_EXCEEDED = "layout_bound_exceeded"
 LAYOUT_HEADER_NOT_FOUND = "layout_header_not_found"
