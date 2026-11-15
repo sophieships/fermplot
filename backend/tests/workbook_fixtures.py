@@ -11,8 +11,9 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from xml.sax.saxutils import escape, quoteattr
 
+from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
-from tests.layout_profile_fixtures import document
+from tests.layout_profile_fixtures import HOURS, document, value
 
 GENERAL, DATE, DATETIME, TIME, DURATION, PERCENT, THOUSANDS, GROUPED = range(8)
 _FORMATS = (0, 167, 164, 21, 165, 9, 166, 3)
@@ -116,11 +117,11 @@ def _worksheet(sheet: Sheet, strings: dict[str, int], date1904: bool) -> str:
     rows: dict[int, list[str]] = {number: [] for number in sheet.hidden_rows}
     for i, cells in enumerate(sheet.rows):
         number = sheet.top + i + 1
-        for j, value in enumerate(cells):
-            if value is not None:
+        for j, content in enumerate(cells):
+            if content is not None:
                 reference = f"{letters(sheet.left + j)}{number}"
                 rows.setdefault(number, []).append(
-                    _cell(reference, _typed(value, date1904), strings)
+                    _cell(reference, _typed(content, date1904), strings)
                 )
     hidden = {number: ' hidden="1"' for number in sheet.hidden_rows}
     body = "".join(
@@ -250,3 +251,23 @@ def sheet_profile(
     body = document(find, columns, **fields)
     body["container"] = {"kind": "workbook", "sheet": sheet, "header_rows": header_rows}
     return parse_profile(json.dumps(body))
+
+
+ELAPSED = sheet_profile(["Time (h)", "pH"], [HOURS, value()], units="none")
+
+
+def read_ok(data: bytes, layout: LayoutProfile, timezone: str | None = None) -> dict[str, Any]:
+    """Return the executor's result for a workbook it reads."""
+    result = execute(data, layout, timezone=timezone)
+    assert result["success"], result.get("error")
+    return result
+
+
+def refusal(
+    data: bytes, layout: LayoutProfile, timezone: str | None = None
+) -> tuple[str, dict[str, Any]]:
+    """Return the code and context of a workbook the executor refuses without a record."""
+    result = execute(data, layout, timezone=timezone)
+    assert not result["success"]
+    assert result["raw_records"] == []
+    return result["error_code"], result["error_context"]

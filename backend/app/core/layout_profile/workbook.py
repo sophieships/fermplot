@@ -32,13 +32,9 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook_cells import Cell, TypedValue, raw_text, typed
-from app.core.layout_profile.xlsx_parts import (
-    Parts,
-    bound_cells,
-    column_letters,
-    invalid,
-    read_parts,
-)
+from app.core.layout_profile.xlsx_bounds import check, check_area, invalid
+from app.core.layout_profile.xlsx_parts import Parts, read_parts
+from app.core.layout_profile.xlsx_sheet import column_letters
 
 REPORTED_HEADER_LIMIT = 20
 GROUP_SEPARATOR = " / "
@@ -115,17 +111,22 @@ class SheetTable:
         self.facts = parts.facts
         self.grid = grid
         self.offset = offset
-        last_row, right = (-1, -1) if parts.facts.extent is None else parts.facts.extent[::2]
+        last_row, right = parts.facts.extent or (-1, -1)
         self.width = max(offset + max((len(row) for row in grid), default=0), right + 1)
+        self.total_rows = max(len(grid), last_row + 1)
+        self.find = profile.header.find
+        check_area(self.sheet, self.total_rows, max(self.width, len(self.find)))
+        self.header_rows = container.header_rows
         self.merges = sorted(merges)
         self.group_spans: dict[int, list[tuple[int, int]]] = {}
+        filled = 0
         for (top, first), (_, last) in self.merges:
             self.group_spans.setdefault(top, []).append((first, last))
-        self.find = profile.header.find
+            filled += max(min(last + 1, self.width) - first - 1, 0)
+        if self.header_rows > 1:
+            check("merged_cells", filled, sheet=self.sheet)
         self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
-        self.header_rows = container.header_rows
-        self.total_rows = max(len(grid), last_row + 1)
         self.flagged: dict[int, set[int]] = {}
         for row, column in [*self.facts.errors, *self.facts.uncached]:
             self.flagged.setdefault(row, set()).add(column)
@@ -370,10 +371,10 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
         book = CalamineWorkbook.from_filelike(io.BytesIO(parts.archive))
         sheet = book.get_sheet_by_name(container.sheet)
         start, end = sheet.start, sheet.end
-        if start is not None and end is not None:
-            bound_cells(container.sheet, end[0], start[1], end[1])
-        grid: list[list[Value]] = list(sheet.iter_rows())
+        if end is not None:
+            check_area(container.sheet, end[0] + 1, end[1] + 1)
         merges = sheet.merged_cell_ranges or []
+        grid: list[list[Value]] = list(sheet.iter_rows())
     except CalamineError as exc:
         raise invalid(
             "calamine",

@@ -279,6 +279,22 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
     return None
 
 
+_WORKBOOK_COUNTS = {
+    "members": "parts",
+    "depth": "levels of nesting",
+    "sheets": "sheets",
+    "relationships": "relationships",
+    "defined_names": "defined names",
+    "number_formats": "number formats",
+    "styles": "cell styles",
+    "shared_strings": "shared strings",
+    "rows": "rows",
+    "cell_elements": "cells",
+    "merges": "merged ranges",
+    "column_spans": "hidden column spans",
+}
+
+
 def _workbook_message(code: str, detail: Mapping[str, object]) -> str | None:
     """Name the sheet cell, range or bound a workbook read refused the file at."""
     cell, value = detail.get("cell"), _quoted(detail.get("value", ""))
@@ -300,16 +316,20 @@ def _workbook_message(code: str, detail: Mapping[str, object]) -> str | None:
         return f"The workbook has no worksheet named {sheet}."
     if code == "layout_workbook_invalid" and detail.get("failure") == "dtd":
         return "The workbook declares a DTD, which is never read."
-    bounds = {
-        "members": f"The workbook has {found} parts, over the limit of {limit}.",
+    if code != "layout_bound_exceeded":
+        return None
+    bound = str(detail.get("bound"))
+    sizes = {
+        "directory_bytes": f"The workbook's list of parts is over {limit} bytes.",
         "member_bytes": f"A part of the workbook expands past {limit} bytes.",
         "read_bytes": f"The workbook expands past {limit} bytes.",
         "cells": f"Sheet {sheet} spans {found} cells, over the limit of {limit}.",
-        "merges": f"Sheet {sheet} has more than {limit} merged ranges.",
+        "merged_cells": f"Sheet {sheet} merges more than {limit} cells into its header rows.",
+        "shared_text": f"Sheet {sheet} repeats more than {limit} characters of shared text.",
     }
-    if code == "layout_bound_exceeded" and detail.get("bound") in bounds:
-        return bounds[str(detail["bound"])]
-    return None
+    where = "The workbook" if "sheet" not in detail else f"Sheet {sheet}"
+    noun = _WORKBOOK_COUNTS.get(bound)
+    return sizes.get(bound) or (noun and f"{where} has more than {limit} {noun}.")
 
 
 def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) -> str | None:

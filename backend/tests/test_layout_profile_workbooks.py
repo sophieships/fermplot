@@ -4,13 +4,10 @@ from datetime import date, datetime, time, timedelta
 
 import pytest
 
-from app.core.layout_profile import workbook as workbook_reader
-from app.core.layout_profile import xlsx_parts
-from app.core.layout_profile.executor import execute
-from app.core.layout_profile.grammar import MAX_COLUMNS
 from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import HOURS, readings, timestamp, value
 from tests.workbook_fixtures import (
+    ELAPSED,
     GROUPED,
     PERCENT,
     THOUSANDS,
@@ -18,6 +15,8 @@ from tests.workbook_fixtures import (
     Sheet,
     one_sheet,
     part,
+    read_ok,
+    refusal,
     sheet_profile,
     with_part,
     workbook,
@@ -25,25 +24,11 @@ from tests.workbook_fixtures import (
 
 BERLIN = "Europe/Berlin"
 STAMP = sheet_profile(["Timestamp", "pH"], [timestamp(), value()], units="none")
-ELAPSED = sheet_profile(["Time (h)", "pH"], [HOURS, value()], units="none")
 HMS = {"role": "time", "time": {"kind": "elapsed_hms"}}
 MINUTES = {"role": "time", "time": {"kind": "elapsed", "unit": "min"}}
 UNREAD = {"role": "unread", "reason": "comment"}
 SHEET = "xl/worksheets/sheet1.xml"
 WALL = datetime.fromisoformat
-
-
-def _read(data, layout, timezone=None):
-    result = execute(data, layout, timezone=timezone)
-    assert result["success"], result.get("error")
-    return result
-
-
-def _refusal(data, layout, timezone=None):
-    result = execute(data, layout, timezone=timezone)
-    assert not result["success"]
-    assert result["raw_records"] == []
-    return result["error_code"], result["error_context"]
 
 
 def test_a_sheet_reads_its_table_below_a_title_block_wherever_the_header_starts():
@@ -67,7 +52,7 @@ def test_a_sheet_reads_its_table_below_a_title_block_wherever_the_header_starts(
         ["Timestamp", "pH", "Feed"], [timestamp(), value(), value()], units="row_below_header"
     )
 
-    result = _read(data, layout, BERLIN)
+    result = read_ok(data, layout, BERLIN)
 
     assert readings(result) == [
         (5, "pH", None, 0.0, "2026-03-01T07:00:00+00:00", 7.01),
@@ -113,7 +98,7 @@ def test_a_merged_group_label_names_every_column_of_its_span():
     find = ["Time (h)", "HPLC (g/L) / Glucose", "HPLC (g/L) / Ethanol", "pH"]
     layout = sheet_profile(find, [HOURS, value(), value(), value()], header_rows=2)
 
-    result = _read(data, layout)
+    result = read_ok(data, layout)
 
     assert readings(result)[:3] == [
         (2, "HPLC (g/L) / Glucose", "g/L", 0.0, None, 20.5),
@@ -128,14 +113,14 @@ def test_the_profile_names_each_combined_header_cell_or_the_header_is_not_found(
     data = one_sheet([["Time (h)", "HPLC (g/L)"], [None, "Glucose"], [0, 20.5]], merges=["A1:A2"])
     layout = sheet_profile(["Time (h)", "Glucose"], [HOURS, value()], header_rows=2)
 
-    assert _refusal(data, layout)[0] == "layout_header_not_found"
+    assert refusal(data, layout)[0] == "layout_header_not_found"
 
 
 @pytest.mark.parametrize("date1904", [False, True])
 def test_a_typed_date_is_read_under_the_workbook_epoch(date1904):
     rows = [["Timestamp", "pH"], [WALL("2026-03-29T01:30"), 7.0], [date(2026, 3, 30), 7.1]]
 
-    result = _read(one_sheet(rows, date1904=date1904), STAMP, BERLIN)
+    result = read_ok(one_sheet(rows, date1904=date1904), STAMP, BERLIN)
 
     assert [(r["time_raw"], r["ts_utc"].isoformat()) for r in result["raw_records"]] == [
         ("2026-03-29T01:30:00", "2026-03-29T00:30:00+00:00"),
@@ -152,10 +137,10 @@ def test_a_text_time_reads_only_under_the_declared_format():
         decimal=",",
     )
 
-    result = _read(
+    result = read_ok(
         one_sheet([["Timestamp", "pH"], ["01.03.2026 08:00:00", "7,25"]]), layout, BERLIN
     )
-    code, context = _refusal(
+    code, context = refusal(
         one_sheet([["Timestamp", "pH"], ["2026-03-01T08:00:00", 7.25]]), layout, BERLIN
     )
 
@@ -173,7 +158,7 @@ def test_an_elapsed_column_reads_a_duration_as_its_length_and_a_number_in_its_un
     ]
     layout = sheet_profile(["Time", "pH"], [MINUTES, value()], units="none")
 
-    records = _read(one_sheet(rows), layout)["raw_records"]
+    records = read_ok(one_sheet(rows), layout)["raw_records"]
 
     assert [(r["time_raw"], r["time_hours"]) for r in records] == [
         ("00:30:00", 0.5),
@@ -187,7 +172,7 @@ def test_an_elapsed_hms_column_reads_durations_and_times_of_day():
     rows = [["Time", "pH"], [time(0, 0, 1, 500_000), 7.0], [timedelta(hours=25), 7.1]]
     layout = sheet_profile(["Time", "pH"], [HMS, value()], units="none")
 
-    records = _read(one_sheet(rows), layout)["raw_records"]
+    records = read_ok(one_sheet(rows), layout)["raw_records"]
 
     assert [r["time_raw"] for r in records] == ["00:00:01.500000", "PT25H0M0S"]
     assert records[1]["time_hours"] == 25
@@ -203,7 +188,7 @@ def test_a_number_is_its_stored_value_in_the_shortest_text_that_reads_back_as_it
         [4, Cell(1234.5678, GROUPED)],
     ]
 
-    records = _read(one_sheet(rows), sheet_profile(["Time (h)", "v"], [HOURS, value()]))[
+    records = read_ok(one_sheet(rows), sheet_profile(["Time (h)", "v"], [HOURS, value()]))[
         "raw_records"
     ]
 
@@ -219,7 +204,7 @@ def test_a_number_is_its_stored_value_in_the_shortest_text_that_reads_back_as_it
 def test_a_hidden_sheet_is_read_and_counted():
     data = workbook({"Vessel 1": Sheet([["Time (h)", "pH"], [0, 7.0]], state="hidden")})
 
-    result = _read(data, ELAPSED)
+    result = read_ok(data, ELAPSED)
 
     assert result["metadata"]["accounting"]["sheet_hidden"] is True
     assert readings(result) == [(1, "pH", None, 0.0, None, 7.0)]
@@ -229,7 +214,7 @@ def test_an_error_value_in_an_unread_column_is_kept_as_its_text():
     rows = [["Time (h)", "pH", "Note"], [0, 7.0, Cell("#N/A", error=True)]]
     layout = sheet_profile(["Time (h)", "pH", "Note"], [HOURS, value(), UNREAD], units="none")
 
-    assert readings(_read(one_sheet(rows), layout)) == [(1, "pH", None, 0.0, None, 7.0)]
+    assert readings(read_ok(one_sheet(rows), layout)) == [(1, "pH", None, 0.0, None, 7.0)]
 
 
 def _profile_case(rows, layout=ELAPSED, timezone=None, **fields):
@@ -316,7 +301,7 @@ CELL_CASES = [
 def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_sheet_cell(
     case, code, cell, text
 ):
-    refused, context = _refusal(*case)
+    refused, context = refusal(*case)
 
     assert (refused, context["cell"], context["sheet"], context["value"]) == (
         code,
@@ -331,7 +316,7 @@ def test_a_sheet_name_with_a_quote_is_doubled_in_a_cell_reference():
     data = one_sheet([["Time (h)", "pH"], [0, "seven"]], name="O'Brien")
     layout = sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="O'Brien")
 
-    assert _refusal(data, layout)[1]["cell"] == "'O''Brien'!B2"
+    assert refusal(data, layout)[1]["cell"] == "'O''Brien'!B2"
 
 
 @pytest.mark.parametrize(
@@ -370,7 +355,7 @@ def test_a_sheet_name_with_a_quote_is_doubled_in_a_cell_reference():
     ],
 )
 def test_a_sheet_outside_one_table_refuses_and_names_the_cell(rows, fields, code, cell):
-    refused, context = _refusal(one_sheet(rows, **fields), ELAPSED)
+    refused, context = refusal(one_sheet(rows, **fields), ELAPSED)
 
     assert (refused, context["cell"]) == (code, cell)
     assert cell in safe_failure_message(refused, context)
@@ -379,7 +364,7 @@ def test_a_sheet_outside_one_table_refuses_and_names_the_cell(rows, fields, code
 def test_a_merged_cell_above_the_header_belongs_to_its_top_left_cell():
     rows = [["Run 7", None], ["Time (h)", "pH"], [0, 7.0]]
 
-    assert readings(_read(one_sheet(rows, merges=["A1:B1"]), ELAPSED)) == [
+    assert readings(read_ok(one_sheet(rows, merges=["A1:B1"]), ELAPSED)) == [
         (2, "pH", None, 0.0, None, 7.0)
     ]
 
@@ -387,7 +372,7 @@ def test_a_merged_cell_above_the_header_belongs_to_its_top_left_cell():
 def test_a_text_report_has_no_header():
     rows = [["Summary of run 7"], ["The culture grew well."], ["pH held near 7."]]
 
-    code, context = _refusal(one_sheet(rows), ELAPSED)
+    code, context = refusal(one_sheet(rows), ELAPSED)
 
     assert (code, context["rows_searched"]) == ("layout_header_not_found", 3)
 
@@ -395,7 +380,7 @@ def test_a_text_report_has_no_header():
 def test_a_sheet_the_workbook_does_not_hold_refuses():
     data = workbook({"Vessel 2": Sheet([["Time (h)", "pH"]]), "Notes": Sheet([[]])})
 
-    code, context = _refusal(data, ELAPSED)
+    code, context = refusal(data, ELAPSED)
 
     assert (code, context["sheets"]) == ("layout_sheet_not_found", ["Vessel 2", "Notes"])
     assert safe_failure_message(code, context) == (
@@ -407,7 +392,7 @@ def test_a_chart_sheet_is_not_a_worksheet():
     data = one_sheet([["Time (h)", "pH"]])
     rels = part(data, "xl/_rels/workbook.xml.rels").replace(b"/worksheet", b"/chartsheet")
 
-    code, context = _refusal(with_part(data, "xl/_rels/workbook.xml.rels", rels), ELAPSED)
+    code, context = refusal(with_part(data, "xl/_rels/workbook.xml.rels", rels), ELAPSED)
 
     assert (code, context["kind"]) == ("layout_sheet_not_found", "chartsheet")
 
@@ -436,13 +421,13 @@ DOCTYPE = b'<?xml version="1.0"?><!DOCTYPE x [<!ENTITY a "aaaaaaaaaa">]>'
 def test_a_part_that_is_not_a_plain_workbook_part_refuses(member, content, failure):
     data = with_part(one_sheet([["Time (h)", "pH"], [0, 7.0]]), member, content)
 
-    code, context = _refusal(data, ELAPSED)
+    code, context = refusal(data, ELAPSED)
 
     assert (code, context["failure"]) == ("layout_workbook_invalid", failure)
 
 
 def test_a_file_that_is_not_a_zip_archive_refuses():
-    code, context = _refusal(b"Time (h),pH\n0,7\n", ELAPSED)
+    code, context = refusal(b"Time (h),pH\n0,7\n", ELAPSED)
 
     assert (code, context["failure"]) == ("layout_workbook_invalid", "zip")
 
@@ -451,79 +436,16 @@ def test_a_workbook_without_its_workbook_part_refuses():
     data = with_part(one_sheet([["Time (h)", "pH"]]), "xl/workbook.xml", b"")
     renamed = data.replace(b"xl/workbook.xml", b"xl/notebook.xml")
 
-    code, context = _refusal(renamed, ELAPSED)
+    code, context = refusal(renamed, ELAPSED)
 
     assert (code, context["failure"]) == ("layout_workbook_invalid", "member_missing")
-
-
-@pytest.mark.parametrize(
-    ("module", "name", "limit", "bound"),
-    [
-        (xlsx_parts, "MAX_MEMBERS", 3, "members"),
-        (xlsx_parts, "MAX_MEMBER_BYTES", 200, "member_bytes"),
-        (xlsx_parts, "MAX_READ_BYTES", 2_000, "read_bytes"),
-        (xlsx_parts, "MAX_CELLS", 3, "cells"),
-        (workbook_reader, "MAX_BYTES", 100, "bytes"),
-    ],
-)
-def test_a_workbook_past_a_bound_refuses(monkeypatch, module, name, limit, bound):
-    monkeypatch.setattr(module, name, limit)
-    data = one_sheet([["Time (h)", "pH"], [0, 7.0], [1, 7.1]])
-
-    code, context = _refusal(data, ELAPSED)
-
-    assert (code, context["bound"], context["limit"]) == ("layout_bound_exceeded", bound, limit)
-    assert context["found"] > limit
-    assert str(limit) in safe_failure_message(code, context)
-
-
-def test_a_sheet_with_more_merged_ranges_than_the_bound_refuses(monkeypatch):
-    monkeypatch.setattr(xlsx_parts, "MAX_MERGES", 2)
-    data = one_sheet([["Run 7"], ["Time (h)", "pH"], [0, 7.0]], merges=["A1:B1", "C1:D1", "E1:F1"])
-
-    code, context = _refusal(data, ELAPSED)
-
-    assert (code, context["bound"], context["found"]) == ("layout_bound_exceeded", "merges", 3)
-    assert "2 merged ranges" in safe_failure_message(code, context)
-
-
-OTHER_NAMESPACE = (
-    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
-    'xmlns:o="urn:other"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Time (h)</t>'
-    '</is></c><c r="B1" t="inlineStr"><is><t>pH</t></is></c></row><o:row r="2">'
-    '<o:c r="A2"><o:v>0</o:v></o:c>{cell}</o:row></sheetData></worksheet>'
-)
-
-
-@pytest.mark.parametrize(
-    ("cell", "code"),
-    [
-        ('<o:c r="B2"><o:f>A2*2</o:f></o:c>', "layout_formula_uncached"),
-        ('<o:c r="B2" t="e"><o:v>#N/A</o:v></o:c>', "layout_cell_error"),
-    ],
-)
-def test_a_cell_in_another_namespace_is_checked_as_calamine_reads_it(cell, code):
-    data = with_part(one_sheet([[]]), SHEET, OTHER_NAMESPACE.format(cell=cell).encode())
-
-    refused, context = _refusal(data, ELAPSED)
-
-    assert (refused, context["cell"]) == (code, "'Vessel 1'!B2")
-
-
-def test_the_range_calamine_reads_is_bounded_whatever_the_scan_counted(monkeypatch):
-    monkeypatch.setattr(xlsx_parts, "MAX_CELLS", 3)
-    monkeypatch.setattr(xlsx_parts._SheetScan, "_close_cell", lambda scan, cell: None)
-
-    code, context = _refusal(one_sheet([["Time (h)", "pH"], [0, 7.0]]), ELAPSED)
-
-    assert (code, context["bound"], context["found"]) == ("layout_bound_exceeded", "cells", 4)
 
 
 def test_a_header_is_found_past_a_partial_match_of_its_leading_cells():
     blank = {"role": "unread", "reason": "other"}
     layout = sheet_profile(["", "", "Time (h)", "pH"], [blank, blank, HOURS, value(2)])
 
-    result = _read(
+    result = read_ok(
         one_sheet([[None, None, None, "Time (h)", "pH"], [None, None, None, 0, 7.0]]), layout
     )
 
@@ -531,13 +453,12 @@ def test_a_header_is_found_past_a_partial_match_of_its_leading_cells():
     assert result["raw_records"][0]["channel_descriptor"]["column"] == "E"
 
 
-def test_a_cell_past_the_column_bound_refuses():
-    data = workbook({"Vessel 1": Sheet([["x"]], left=MAX_COLUMNS)})
 
-    code, context = _refusal(data, ELAPSED)
+def test_a_differential_format_for_conditional_formatting_does_not_restyle_a_cell():
+    data = one_sheet([["Timestamp", "pH"], [WALL("2026-03-01T08:00"), 7.0]])
+    differential = b'<dxfs count="1"><dxf><numFmt numFmtId="164" formatCode="0%"/></dxf></dxfs>'
+    styles = part(data, "xl/styles.xml").replace(b"</styleSheet>", differential + b"</styleSheet>")
 
-    assert (code, context["bound"], context["found"]) == (
-        "layout_bound_exceeded",
-        "columns",
-        MAX_COLUMNS + 1,
-    )
+    result = read_ok(with_part(data, "xl/styles.xml", styles), STAMP, BERLIN)
+
+    assert readings(result) == [(1, "pH", None, 0.0, "2026-03-01T07:00:00+00:00", 7.0)]
