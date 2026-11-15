@@ -246,8 +246,16 @@ def _expected_evidence(context):
 
 
 def _cell(cell, publication, context, expected, identities, version, plan_id):
-    assert set(PreparedCell.model_fields) == _CELL_FIELDS
-    assert set(cell) == _CELL_FIELDS
+    assert set(PreparedCell.model_fields) == _CELL_FIELDS | {"rate_interval"}
+    assert set(cell) - {"rate_interval"} == _CELL_FIELDS
+    fit = context["result"].get("fit")
+    assert ("rate_interval" in cell) == (fit is not None)
+    if fit is not None:
+        low, high = cell["rate_interval"]["interval_low"], cell["rate_interval"]["interval_high"]
+        if fit["standard_error"] is None:
+            assert low is None and high is None
+        else:
+            assert low <= context["result"]["value"] <= high
     assert cell["response_id"] == version["id"]
     assert cell["spec_version_id"] == version["active_spec"]["id"]
     assert cell["analysis_run_id"] == str(publication.execution_id)

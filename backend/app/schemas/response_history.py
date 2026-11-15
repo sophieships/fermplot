@@ -8,6 +8,7 @@ from pydantic import Field, JsonValue
 
 from app.core.listing import OffsetPage
 from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedScalarResult,
@@ -79,6 +80,7 @@ class ResponseHistoryEntry(ClosedStrict):
     created_at: datetime
     is_current: bool
     science: ResponseHistoryScience
+    rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     dependencies: ResponseHistoryDependencies
     metadata: ResponseHistoryMetadata
 

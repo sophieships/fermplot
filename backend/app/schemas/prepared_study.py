@@ -12,6 +12,7 @@ from app.core.study_limits import PLANNING_LIMITS, RESPONSE_DEFINITIONS
 from app.models.domain import ResponseObjective
 from app.schemas.common import Closed, ClosedStrict, Digest, Revision
 from app.schemas.experiment_design import ConditionKindInput, DesignRoleInput, ReplicateKindInput
+from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
     RetainedScalarResult,
@@ -301,6 +302,7 @@ class PreparedCell(ClosedStrict):
     freshness_reasons: list[FreshnessReason] = Field(default_factory=list)
     unavailable_reason: Literal["retained_payload_unavailable"] | None = None
     scalar: RetainedScalarResult | None = None
+    rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     evidence: PreparedEvidence | None = None
     latest_job: PreparedJob | None = None
 

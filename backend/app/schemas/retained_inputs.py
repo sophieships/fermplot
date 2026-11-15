@@ -276,8 +276,8 @@ class RetainedAccounting(_RetainedModel):
     nonpositive: int | None = Field(default=None, ge=0, exclude_if=lambda v: v is None)
 
 
-class RetainedRateFit(_RetainedModel):
-    """Full-resolution fit cardinality, actual bounds and defined determination."""
+class RetainedRateFitV1(_RetainedModel):
+    """Fit evidence as retained by evaluator version 1, before slope uncertainty."""
 
     n: int = Field(ge=0)
     r_squared: float | None = Field(ge=0, le=1, allow_inf_nan=False)
@@ -295,6 +295,34 @@ class RetainedRateFit(_RetainedModel):
         elif (self.actual_start_hours is None or self.actual_end_hours is None
               or self.actual_start_hours > self.actual_end_hours):
             raise ValueError("A consumed fit retains ordered actual time bounds")
+        return self
+
+
+class RetainedRateFit(RetainedRateFitV1):
+    """Full-resolution fit cardinality, bounds, determination and slope uncertainty.
+
+    The 95% interval is not retained: ``schemas/rate_interval.py`` derives it on read.
+    """
+
+    standard_error: float | None = Field(ge=0, allow_inf_nan=False)
+    degrees_of_freedom: int | None = Field(ge=1)
+    residual_autocorrelation: float | None = Field(ge=-1, le=1, allow_inf_nan=False)
+    standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None
+
+    @model_validator(mode="after")
+    def _consistent_uncertainty(self):
+        if (self.standard_error is None) != (self.standard_error_reason is not None):
+            raise ValueError("A standard error requires a value or its withheld reason")
+        unavailable = self.standard_error_reason == "fit_unavailable"
+        if unavailable != (self.degrees_of_freedom is None) or (
+            self.degrees_of_freedom is not None and self.degrees_of_freedom != self.n - 2
+        ):
+            raise ValueError("Degrees of freedom are n - 2 for an available fit")
+        if self.residual_autocorrelation is None and (
+            self.standard_error_reason == "autocorrelated_residuals"
+            or (self.standard_error is not None and self.standard_error > 0)
+        ):
+            raise ValueError("Scattered residuals retain their autocorrelation")
         return self
 
 
@@ -319,9 +347,11 @@ class RetainedScalarResult(_RetainedModel):
     time_hours: float | None = Field(default=None, allow_inf_nan=False)
     event_time_hours: float | None = Field(default=None, allow_inf_nan=False)
     distance_hours: float | None = Field(default=None, allow_inf_nan=False)
-    evaluator_version: Literal[1]
+    evaluator_version: Literal[1, 2]
     implementation_digest: Digest
-    fit: RetainedRateFit | None = Field(default=None, exclude_if=lambda v: v is None)
+    fit: RetainedRateFit | RetainedRateFitV1 | None = Field(
+        default=None, exclude_if=lambda v: v is None
+    )
 
     @model_validator(mode="after")
     def _rate_evidence(self):
@@ -329,6 +359,14 @@ class RetainedScalarResult(_RetainedModel):
             self.method != "rate:v1" or self.fit.n != self.accounting.included
         ):
             raise ValueError("Rate fit cardinality must equal included accounting")
+        if self.fit is not None:
+            current = isinstance(self.fit, RetainedRateFit)
+            if current != (self.evaluator_version >= 2):
+                raise ValueError("Rate fit evidence must match its evaluator version")
+            if current and (self.outcome == Outcome.VALUE) == (
+                self.fit.standard_error_reason == "fit_unavailable"
+            ):
+                raise ValueError("Only an unavailable fit withholds as fit_unavailable")
         return self
 
     @classmethod

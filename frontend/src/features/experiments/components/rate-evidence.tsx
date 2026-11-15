@@ -1,14 +1,31 @@
 import type { RateChoice } from '@/lib/validation/experiment-responses.schema';
-import type { RetainedScalarResult, RetainedUnit } from '@/lib/validation/prepared-study.schema';
+import type {
+  RateInterval,
+  RetainedScalarResult,
+  RetainedUnit,
+} from '@/lib/validation/prepared-study.schema';
+
+function slopeUncertainty(fit: RetainedScalarResult['fit'], interval?: RateInterval) {
+  if (!fit || !('standard_error' in fit)) return 'Not recorded';
+  if (fit.standard_error_reason === 'autocorrelated_residuals')
+    return 'Withheld — autocorrelated residuals';
+  if (fit.standard_error_reason === 'fit_unavailable') return 'Withheld — fit unavailable';
+  if (!interval || interval.interval_low === null || interval.interval_high === null)
+    return 'Not recorded';
+  const halfWidth = (interval.interval_high - interval.interval_low) / 2;
+  return `± ${Number(halfWidth.toPrecision(3))} (95%)`;
+}
 
 export function RateEvidence({
   scalar,
   rate,
   units,
+  interval,
 }: {
   scalar: RetainedScalarResult;
   rate?: RateChoice;
   units: readonly RetainedUnit[];
+  interval?: RateInterval;
 }) {
   if (scalar.method !== 'rate:v1') return null;
   const fit = scalar.fit;
@@ -48,6 +65,8 @@ export function RateEvidence({
                 ? 'Undefined — constant response'
                 : 'Undefined — fit unavailable'}
         </dd>
+        <dt>Slope uncertainty</dt>
+        <dd className="font-mono tabular-nums">{slopeUncertainty(fit, interval)}</dd>
         <dt>Actual included bounds</dt>
         <dd>
           {!fit

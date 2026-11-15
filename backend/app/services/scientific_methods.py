@@ -2,18 +2,22 @@
 
 The caller resolves acquisition, time frame and output-unit conversion before evaluation.
 Unresolved context produces a non-value outcome. Reducers consume observations once and
-retain bounded origin samples (docs/contracts/scientific-specifications.md).
+retain bounded origin samples; ``rate:v1`` also keeps its included (time, value) pairs
+(docs/contracts/scientific-specifications.md).
 """
 
 from __future__ import annotations
 
 import math
+from array import array
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from enum import StrEnum
 from fractions import Fraction
 from typing import Literal, Protocol
 from uuid import UUID
+
+import numpy as np
 
 from app.core.digests import sha256_hex
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
@@ -31,7 +35,7 @@ from app.schemas.scientific_specs import (
     evaluator_input_basis,
 )
 
-EVALUATOR_VERSION = 1
+EVALUATOR_VERSION = 2
 ORIGIN_SAMPLE_LIMIT = 8
 
 
@@ -280,13 +284,23 @@ class RateObservationAccounting(ObservationAccounting):
 
 @dataclass(frozen=True, slots=True)
 class RateFitEvidence:
-    """Fit cardinality, determination and actual included native-hour bounds."""
+    """Fit cardinality, determination, slope uncertainty and actual included native-hour bounds.
+
+    ``standard_error`` covers only the scatter of the observations about the fit and is
+    withheld, with ``standard_error_reason``, when the residuals are serially correlated.
+    """
 
     n: int = 0
     r_squared: float | None = None
     r_squared_reason: Literal["constant_response", "fit_unavailable"] | None = "fit_unavailable"
     actual_start_hours: float | None = None
     actual_end_hours: float | None = None
+    standard_error: float | None = None
+    degrees_of_freedom: int | None = None
+    residual_autocorrelation: float | None = None
+    standard_error_reason: Literal["autocorrelated_residuals", "fit_unavailable"] | None = (
+        "fit_unavailable"
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -398,47 +412,100 @@ class _SampleMean:
         return _Reduced(Outcome.VALUE, value=float(self.total / self.count))
 
 
+def _sqrt(value: Fraction) -> float:
+    shift = max(0, 129 - (value.numerator.bit_length() - value.denominator.bit_length()) // 2)
+    root = math.isqrt((value.numerator << 2 * shift) // value.denominator)
+    return float(Fraction(root, 1 << shift))
+
+
 class _Rate:
+    # The pairs are kept because the residual autocorrelation needs time order and
+    # observations arrive in origin order.
     def __init__(self, logarithmic: bool) -> None:
         self.logarithmic = logarithmic
         self.n = 0
         self.sx = self.sy = self.sxx = self.sxy = self.syy = Fraction(0)
         self.start: float | None = None
         self.end: float | None = None
+        self.times = array("d")
+        self.values = array("d")
+        self.time_ordered = True
+        self.time_scale = self.value_scale = 1
 
     def observe(self, observation: Observation) -> None:
-        x = Fraction(observation.time_hours)
-        y = Fraction(math.log(observation.value) if self.logarithmic else observation.value)
+        time, value = observation.time_hours, observation.value
+        assert time is not None and value is not None, "only timed values are included"
+        time = float(time)
+        value = math.log(value) if self.logarithmic else float(value)
+        x = Fraction(time)
+        y = Fraction(value)
+        if self.times and (time, value) < (self.times[-1], self.values[-1]):
+            self.time_ordered = False
+        self.times.append(time)
+        self.values.append(value)
+        self.time_scale = max(self.time_scale, x.denominator)
+        self.value_scale = max(self.value_scale, y.denominator)
         self.n += 1
         self.sx += x
         self.sy += y
         self.sxx += x * x
         self.sxy += x * y
         self.syy += y * y
-        time = observation.time_hours
         self.start = time if self.start is None else min(self.start, time)
         self.end = time if self.end is None else max(self.end, time)
 
     def unavailable(self) -> RateFitEvidence:
         return RateFitEvidence(n=self.n, actual_start_hours=self.start, actual_end_hours=self.end)
 
+    def residual_autocorrelation(self) -> Fraction:
+        n, p, q = self.n, self.time_scale, self.value_scale
+        sx, sy = int(self.sx * p), int(self.sy * q)
+        a = int((n * self.sxx - self.sx * self.sx) * p * p)
+        b = int((n * self.sxy - self.sx * self.sy) * p * q)
+        order = (
+            range(n) if self.time_ordered
+            else np.lexsort((np.frombuffer(self.values), np.frombuffer(self.times)))
+        )
+        lagged = squares = previous = 0
+        for index in order:
+            x, x_scale = self.times[index].as_integer_ratio()
+            y, y_scale = self.values[index].as_integer_ratio()
+            residual = a * (n * y * (q // y_scale) - sy) - b * (n * x * (p // x_scale) - sx)
+            lagged += previous * residual
+            squares += residual * residual
+            previous = residual
+        return Fraction(lagged, squares)
+
     def finish(self) -> _Reduced:
-        xx = self.sxx - self.sx * self.sx / self.n
-        xy = self.sxy - self.sx * self.sy / self.n
-        yy = self.syy - self.sy * self.sy / self.n
+        n = self.n
+        xx = self.sxx - self.sx * self.sx / n
+        xy = self.sxy - self.sx * self.sy / n
+        yy = self.syy - self.sy * self.sy / n
         if xx == 0:
             return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.DEGENERATE_RATE_TIME,
                             fit=self.unavailable())
+        residual_squares = yy - xy * xy / xx
         try:
             slope = float(xy / xx)
+            standard_error = _sqrt(residual_squares / (n - 2) / xx)
         except OverflowError:
             return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE,
                             fit=self.unavailable())
+        autocorrelation = self.residual_autocorrelation() if residual_squares else None
+        withheld = (
+            autocorrelation is not None
+            and autocorrelation > 0
+            and n * autocorrelation * autocorrelation > 4
+        )
         r_squared = float(xy * xy / (xx * yy)) if yy else None
         return _Reduced(Outcome.VALUE, value=slope, fit=RateFitEvidence(
-            n=self.n, r_squared=r_squared,
+            n=n, r_squared=r_squared,
             r_squared_reason=None if yy else "constant_response",
             actual_start_hours=self.start, actual_end_hours=self.end,
+            standard_error=None if withheld else standard_error,
+            degrees_of_freedom=n - 2,
+            residual_autocorrelation=None if autocorrelation is None else float(autocorrelation),
+            standard_error_reason="autocorrelated_residuals" if withheld else None,
         ))
 
 
