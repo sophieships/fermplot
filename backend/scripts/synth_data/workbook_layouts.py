@@ -26,7 +26,14 @@ from app.core.layout_profile.grammar import (
 )
 from scripts.synth_data.answer_key import Answer, answer_profile
 from scripts.synth_data.run_table import Clock, RunTable, split_unit
-from scripts.synth_data.xlsx_writer import Formula, Value, Worksheet, column_letters, workbook
+from scripts.synth_data.xlsx_writer import (
+    Formula,
+    Value,
+    Worksheet,
+    column_letters,
+    serial,
+    workbook,
+)
 
 Times = Literal["hours", "dates", "durations", "formula"]
 SHEET = "Data"
@@ -77,7 +84,8 @@ class WorkbookLayout:
 
     Attributes:
         times: How each series group's time is stored: elapsed hours, typed dates and
-            times, typed durations, or elapsed hours as a formula over typed timestamps.
+            times, typed durations, or a formula of the hours from the run's start to a
+            typed timestamp.
         title: Whether a merged title and the run's details stand above the header.
         grouped: Whether a second header row names each metric under a group label that
             carries its unit, merged over the metrics of one unit.
@@ -111,8 +119,9 @@ class WorkbookLayout:
             unread = UnreadColumn(role="unread", reason="other")
             columns.append(_Column("Timestamp", "", unread, stamps + pad))
             stamp = column_letters(left)
+            zero = serial(self._wall(run, 0.0), date1904=self.date1904)
             cells: tuple[Value, ...] = tuple(
-                Formula(f"({stamp}{first + i}-{stamp}${first})*24", hours)
+                Formula(f"({stamp}{first + i}-{zero!r})*24", hours)
                 for i, hours in enumerate(clock.times)
             )
         elif self.times == "dates":

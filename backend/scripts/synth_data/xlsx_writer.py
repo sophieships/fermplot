@@ -64,6 +64,11 @@ def column_letters(column: int) -> str:
     return text
 
 
+def serial(value: datetime, *, date1904: bool) -> float:
+    """Return the serial number a workbook with the epoch ``date1904`` stores for a datetime."""
+    return (value - _EPOCHS[date1904]) / _DAY
+
+
 def _reference(row: int, column: int) -> str:
     return f"{column_letters(column)}{row + 1}"
 
@@ -75,8 +80,8 @@ def _cell(reference: str, value: Value, strings: dict[str, int], date1904: bool)
     if isinstance(value, Formula):
         return f'<c r="{reference}"><f>{escape(value.text)}</f><v>{value.cached!r}</v></c>'
     if isinstance(value, datetime):
-        serial = (value - _EPOCHS[date1904]) / _DAY
-        return f'<c r="{reference}" s="{_DATETIME_STYLE}"><v>{serial!r}</v></c>'
+        stored = serial(value, date1904=date1904)
+        return f'<c r="{reference}" s="{_DATETIME_STYLE}"><v>{stored!r}</v></c>'
     if isinstance(value, timedelta):
         return f'<c r="{reference}" s="{_DURATION_STYLE}"><v>{value / _DAY!r}</v></c>'
     return f'<c r="{reference}"><v>{value!r}</v></c>'
