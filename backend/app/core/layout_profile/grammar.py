@@ -1,0 +1,262 @@
+"""Layout profile grammar version 1: the declared facts a delimited export cannot settle."""
+
+from __future__ import annotations
+
+from collections import Counter
+from typing import Annotated, Literal, Self
+
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator, model_validator
+
+from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
+from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
+
+MAX_COLUMNS = 4_096
+REPORTED_PROBLEM_LIMIT = 20
+
+Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
+Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
+Units = Literal["none", "in_header", "row_below_header"]
+ElapsedUnit = Literal["s", "min", "h", "d"]
+UnreadReason = Literal["text", "comment", "other"]
+TimestampFormat = Literal["iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm"]
+
+
+class _Closed(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+
+
+class Container(_Closed):
+    """How the bytes become rows: a delimited text file in one declared encoding."""
+
+    kind: Literal["delimited"]
+    encoding: Encoding
+    delimiter: Delimiter
+
+
+class Header(_Closed):
+    """The header row, found as the first row whose trimmed cells equal ``find``."""
+
+    find: tuple[str, ...] = Field(min_length=1, max_length=MAX_COLUMNS)
+
+    @field_validator("find")
+    @classmethod
+    def _trimmed(cls, find: tuple[str, ...]) -> tuple[str, ...]:
+        padded = [index for index, cell in enumerate(find) if cell != cell.strip()]
+        if padded:
+            raise ValueError(f"header cells {padded} have surrounding whitespace")
+        return find
+
+
+class NumberFormat(_Closed):
+    """The decimal separator and the extra missing markers of every read cell."""
+
+    decimal: Literal[".", ","]
+    missing: tuple[str, ...] = ()
+
+    @field_validator("missing")
+    @classmethod
+    def _distinct_markers(cls, missing: tuple[str, ...]) -> tuple[str, ...]:
+        if any(not marker or marker != marker.strip() for marker in missing):
+            raise ValueError("a missing marker is blank or has surrounding whitespace")
+        folded = Counter(marker.casefold() for marker in missing)
+        if any(count > 1 for count in folded.values()):
+            raise ValueError("missing markers repeat, ignoring case")
+        return tuple(sorted(missing))
+
+
+class Timestamp(_Closed):
+    """An instant written in one enumerated format."""
+
+    kind: Literal["timestamp"]
+    format: TimestampFormat
+
+
+class Elapsed(_Closed):
+    """A number of elapsed seconds, minutes, hours or days."""
+
+    kind: Literal["elapsed"]
+    unit: ElapsedUnit
+
+
+class ElapsedHms(_Closed):
+    """Elapsed time written as hours, minutes and seconds, ``h:mm:ss``."""
+
+    kind: Literal["elapsed_hms"]
+
+
+TimeEncoding = Annotated[Timestamp | Elapsed | ElapsedHms, Field(discriminator="kind")]
+
+
+class TimeColumn(_Closed):
+    """A column of times in one declared encoding."""
+
+    role: Literal["time"]
+    time: TimeEncoding
+
+
+class ValueColumn(_Closed):
+    """A numeric column read against the time column at ``time_column``."""
+
+    role: Literal["value"]
+    time_column: int = Field(ge=0)
+
+
+class IdentifierColumn(_Closed):
+    """A column that holds one value in the whole file."""
+
+    role: Literal["identifier"]
+
+
+class SeriesKeyColumn(_Closed):
+    """A column whose value names the series a row belongs to."""
+
+    role: Literal["series_key"]
+
+
+class TagColumn(_Closed):
+    """In a long table, the column that names each row's channel."""
+
+    role: Literal["tag"]
+
+
+class UnitColumn(_Closed):
+    """In a long table, the column that holds each row's unit."""
+
+    role: Literal["unit"]
+
+
+class UnreadColumn(_Closed):
+    """A column that cannot be read as numbers, with the reason."""
+
+    role: Literal["unread"]
+    reason: UnreadReason
+
+
+Column = Annotated[
+    TimeColumn
+    | ValueColumn
+    | IdentifierColumn
+    | SeriesKeyColumn
+    | TagColumn
+    | UnitColumn
+    | UnreadColumn,
+    Field(discriminator="role"),
+]
+
+
+class Series(_Closed):
+    """The one series a file with a series key column is read for."""
+
+    select: str = Field(min_length=1)
+
+    @field_validator("select")
+    @classmethod
+    def _trimmed(cls, select: str) -> str:
+        if select != select.strip():
+            raise ValueError("the selected series has surrounding whitespace")
+        return select
+
+
+class LayoutProfile(_Closed):
+    """A closed, frozen description of one delimited export's layout.
+
+    ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
+    is the position of its time column in that list.
+    """
+
+    grammar_version: int = Field(ge=1, le=1)
+    container: Container
+    header: Header
+    units: Units
+    number: NumberFormat
+    columns: tuple[Column, ...]
+    shape: Literal["wide", "long"]
+    series: Series | None = None
+    target: Literal["timeseries"]
+
+    def positions(self, role: str) -> list[int]:
+        """Return the header positions of the columns with ``role``."""
+        return [index for index, column in enumerate(self.columns) if column.role == role]
+
+    @model_validator(mode="after")
+    def _roles_fit(self) -> Self:
+        find = self.header.find
+        if len(self.columns) != len(find):
+            raise ValueError(
+                f"columns gives {len(self.columns)} roles for {len(find)} header cells"
+            )
+        times = set(self.positions("time"))
+        values = self.positions("value")
+        if not times:
+            raise ValueError("no column has the time role")
+        frames = {c.time.kind == "timestamp" for c in self.columns if isinstance(c, TimeColumn)}
+        if len(frames) > 1:
+            raise ValueError("time columns mix timestamps and elapsed time, which share no zero")
+        for index in values:
+            column = self.columns[index]
+            if isinstance(column, ValueColumn) and column.time_column not in times:
+                raise ValueError(f"value column {index} names column {column.time_column}: no time")
+        blank = [i for i, cell in enumerate(find) if not cell and self.columns[i].role != "unread"]
+        if blank:
+            raise ValueError(f"blank header cells {blank} are not unread")
+        if len(self.positions("series_key")) > 1:
+            raise ValueError("more than one column has the series_key role")
+        if self.series is not None and not self.positions("series_key"):
+            raise ValueError("series selects a value but no column has the series_key role")
+        if self.shape == "wide":
+            self._wide_fits(values)
+        else:
+            self._long_fits(values)
+        return self
+
+    def _wide_fits(self, values: list[int]) -> None:
+        if not values:
+            raise ValueError("a wide table has no value column")
+        if self.positions("tag") or self.positions("unit"):
+            raise ValueError("a wide table has no tag or unit column")
+        names = Counter(self.header.find[index] for index in values)
+        repeated = sorted(name for name, count in names.items() if count > 1)
+        if repeated:
+            raise ValueError(f"value columns repeat the header text {repeated}")
+
+    def _long_fits(self, values: list[int]) -> None:
+        if len(values) != 1 or len(self.positions("tag")) != 1:
+            raise ValueError("a long table has exactly one tag column and one value column")
+        if len(self.positions("unit")) > 1:
+            raise ValueError("a long table has at most one unit column")
+        if self.units != "none":
+            raise ValueError("a long table takes its units from a unit column, so units is none")
+
+
+def parse_profile(text: str | bytes) -> LayoutProfile:
+    """Return the profile a JSON document declares.
+
+    Raises:
+        LayoutRefusal: ``layout_profile_invalid`` when the document is not grammar 1.
+    """
+    try:
+        return LayoutProfile.model_validate_json(text)
+    except ValidationError as exc:
+        problems = [
+            {
+                "loc": ".".join(str(part) for part in error["loc"]),
+                "message": echo(error["msg"]),
+            }
+            for error in exc.errors(include_url=False)[:REPORTED_PROBLEM_LIMIT]
+        ]
+        first = problems[0]
+        raise LayoutRefusal(
+            LAYOUT_PROFILE_INVALID,
+            f"The layout profile is not grammar version 1: {first['loc']}: {first['message']}",
+            {"problems": problems, "problem_count": exc.error_count()},
+        ) from exc
+
+
+def canonical_json(profile: LayoutProfile) -> str:
+    """Return the profile's canonical JSON: sorted keys, no whitespace, non-ASCII kept."""
+    return canonical_bytes(profile.model_dump(mode="json"), UTF8_COMPACT).decode()
+
+
+def profile_digest(profile: LayoutProfile) -> str:
+    """Return the SHA-256 hex digest of the profile's canonical JSON."""
+    return sha256_hex(canonical_json(profile).encode())

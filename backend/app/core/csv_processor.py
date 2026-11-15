@@ -16,6 +16,14 @@ from sqlalchemy.orm import Session
 from app.core.duplicate_timestamps import DuplicateTimestampError
 from app.core.elapsed import elapsed_hours, elapsed_origin, project_instant
 from app.core.numeric_cells import CellReading, read_cell
+from app.core.parse_refusal_codes import (
+    CLOCK_RESTART,
+    CSV_PARSE_INVALID,
+    NON_FINITE_VALUE,
+    TIME_MISSING,
+    TIME_NOT_NUMERIC,
+    VALUE_NOT_NUMERIC,
+)
 from app.core.record_producers import OriginKind, ParseResult, unsupported_interpretation_result
 from app.core.source_interpretation import (
     CURRENT_PARSER_VERSION,
@@ -30,14 +38,8 @@ from app.services.metric_resolver import TRAILING_HEADER_UNIT, MetricResolver
 
 logger = logging.getLogger(__name__)
 
-CSV_PARSE_INVALID = "csv_parse_invalid"
 CSV_TIME_COLUMN_MISSING = "csv_time_column_missing"
 CSV_COLUMN_BEFORE_TIME = "csv_column_before_time"
-NON_FINITE_VALUE = "non_finite_value"
-VALUE_NOT_NUMERIC = "value_not_numeric"
-TIME_NOT_NUMERIC = "time_not_numeric"
-TIME_MISSING = "time_missing"
-CLOCK_RESTART = "clock_restart"
 REPORTED_HEADER_LIMIT = 20
 # pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
 TIME_HOURS_HEADER = re.compile(r"^\s*﻿?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
