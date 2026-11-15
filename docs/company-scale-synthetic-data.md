@@ -268,6 +268,11 @@ profile reads. `tests/test_synth_layouts.py` runs every layout over the preview 
 through the layout-profile executor and requires the run's own values, units and times
 back, apart from the layout's own conversion (decimal comma, timestamps, elapsed units).
 
+`make intake-public-set` downloads the public third-party files that
+`scripts/intake_public_set.jsonl` lists into `backend/generated-data/intake-public-set/`,
+refuses any whose size or SHA-256 differs from the ledger, and reports per file what the
+plain CSV parser does. It never runs in CI.
+
 ## Simulators
 
 Every family runs on one mechanistic reactor core (`backend/scripts/synth_data/organisms/core.py`):
