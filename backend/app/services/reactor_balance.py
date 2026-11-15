@@ -30,6 +30,7 @@ class RefusalReason(StrEnum):
     NO_SHARED_INTERVAL = "no_shared_interval"
     NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
     NON_POSITIVE_AMOUNT = "non_positive_amount"
+    NON_POSITIVE_VOLUME = "non_positive_volume"
     NON_FINITE_INPUT = "non_finite_input"
 
 
@@ -202,8 +203,14 @@ class _Species:
     def concentration_at(self, time: float) -> float:
         return _linear(self.concentration, time, bisect_left(self.concentration.times_hours, time))
 
+    def volume_at(self, time: float) -> float:
+        volume = self.online(self.volume, Channel.VOLUME, time)
+        if volume <= 0:
+            raise _Refused(Refusal(RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, time))
+        return volume
+
     def amount(self, time: float) -> float:
-        return self.concentration_at(time) * self.online(self.volume, Channel.VOLUME, time)
+        return self.concentration_at(time) * self.volume_at(time)
 
     def delivered_between(self, start: float, end: float) -> float:
         if self.delivered is None:

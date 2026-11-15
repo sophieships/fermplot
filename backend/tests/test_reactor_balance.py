@@ -287,6 +287,16 @@ def test_a_non_finite_reading_is_refused_with_its_channel(record, channel, speci
     )
 
 
+def test_a_working_volume_that_is_not_positive_is_refused():
+    record = _record(volume=lambda t: 10.0 - t, concentrations={"x": _series(HOURS, lambda t: 1.0)})
+    assert species_balance(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
+        RefusalReason.NON_POSITIVE_VOLUME, Channel.VOLUME, None, 10
+    )
+    drained = _value(species_balance(record, "x", 0, 9, max_bracket_gap_hours=GAP),
+                     SpeciesBalance)
+    assert drained.end_amount_g == 1
+
+
 def test_malformed_calls_and_series_are_caller_defects():
     record = _record(concentrations={"x": _series(HOURS, lambda t: 1.0)})
     for start, end, gap in ((5, 1, GAP), (math.nan, 1, GAP), (0, 1, -1), (0, 1, math.nan)):
