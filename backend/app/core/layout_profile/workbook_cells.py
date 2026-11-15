@@ -67,6 +67,11 @@ def raw_text(value: TypedValue) -> str:
     return value.isoformat()
 
 
+def cell_text(cell: Cell) -> str:
+    """Return a cell's text as written: a text cell itself, a typed cell's stored text."""
+    return cell if isinstance(cell, str) else cell.raw
+
+
 def typed(value: TypedValue) -> Typed:
     """Return a typed cell with its stored text."""
     return Typed(value, raw_text(value))

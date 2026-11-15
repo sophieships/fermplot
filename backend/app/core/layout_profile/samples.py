@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from typing import Any
+
 from app.core.assay_rows import ParsedAssayRow
-from app.core.layout_profile.cells import CellRejected, When, is_missing, read_time, read_value
-from app.core.layout_profile.container import Table, read_table
-from app.core.layout_profile.executor import MAX_RECORDS, _Execution
+from app.core.layout_profile.cells import CellRejected, When, is_missing
+from app.core.layout_profile.container import Table
+from app.core.layout_profile.executor import MAX_RECORDS, _Execution, read_file
 from app.core.layout_profile.grammar import AnalyteColumn, LayoutProfile
 from app.core.layout_profile.refusal import (
     LAYOUT_SAMPLE_CODE_MISSING,
@@ -16,6 +19,8 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.workbook import SheetTable
+from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
 from app.core.parse_refusal_codes import TIME_MISSING
 from app.core.strict_timestamp import ParsedTimestamp
 
@@ -26,7 +31,9 @@ SAMPLE_CODE_CHARS = 100
 class _SampleExecution(_Execution):
     """One pass over a samples table: each row's sample, its time and its analyte values."""
 
-    def __init__(self, profile: LayoutProfile, table: Table, timezone: str | None) -> None:
+    def __init__(
+        self, profile: LayoutProfile, table: Table | SheetTable, timezone: str | None
+    ) -> None:
         super().__init__(profile, table, timezone)
         self.code_position = profile.positions("sample_code")[0]
         self.time_position = self.times[0]
@@ -40,7 +47,8 @@ class _SampleExecution(_Execution):
     def _analyte_unit(self, position: int, column: AnalyteColumn) -> str:
         stated = self.units[position]
         units_row = self.table.units
-        row_index = self.table.header_index + (0 if units_row is None else 1)
+        header_end = self.table.header_index + self.table.header_rows - 1
+        row_index = header_end + (0 if units_row is None else 1)
         if stated is not None and column.unit is not None and stated != column.unit:
             raise self._unit_refusal(
                 LAYOUT_UNIT_CONFLICT,
@@ -78,7 +86,7 @@ class _SampleExecution(_Execution):
         position: int,
         text: str,
         field: str,
-        **extra: object,
+        **extra: Any,
     ) -> LayoutRefusal:
         return cell_refusal(
             code,
@@ -88,18 +96,20 @@ class _SampleExecution(_Execution):
             column_position=position,
             field=field,
             text=text,
+            **self.table.where(row_index, position),
             **extra,
         )
 
-    def _read_row(self, index: int, cells: list[str]) -> None:
+    def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         code = self._sample_code(index, cells)
         when = self._sample_time(index, cells)
         for position, (metric, unit) in self.analytes.items():
-            text = cells[position]
-            if is_missing(text, self.missing):
+            cell = cells[position]
+            text = cell_text(cell)
+            if isinstance(cell, str) and is_missing(cell, self.missing):
                 continue
             try:
-                value = read_value(text, self.profile.number.decimal)
+                value = cell_value(cell, self.profile.number.decimal)
             except CellRejected as exc:
                 raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
             if when is None:
@@ -108,7 +118,7 @@ class _SampleExecution(_Execution):
                     f"is missing for the reading in column {echo(self.find[position])!r}",
                     index,
                     self.time_position,
-                    cells[self.time_position],
+                    cell_text(cells[self.time_position]),
                     self._time_field(self.time_position),
                     value_column=echo(self.find[position]),
                 )
@@ -124,16 +134,16 @@ class _SampleExecution(_Execution):
             )
             if isinstance(when, ParsedTimestamp):
                 row.sample_ts_utc = when.utc
-                row.sample_ts_raw = cells[self.time_position].strip()
+                row.sample_ts_raw = cell_text(cells[self.time_position]).strip()
                 row.timestamp_timezone = when.timezone
                 row.source_offset = when.source_offset
             else:
                 row.sample_time_hours = when
             self.rows.append(row)
 
-    def _sample_code(self, index: int, cells: list[str]) -> str:
+    def _sample_code(self, index: int, cells: Sequence[Cell]) -> str:
         position = self.code_position
-        text = cells[position]
+        text = cell_text(cells[position])
         if is_missing(text, self.missing):
             raise self._refuse(
                 LAYOUT_SAMPLE_CODE_MISSING,
@@ -156,15 +166,16 @@ class _SampleExecution(_Execution):
             )
         return code
 
-    def _sample_time(self, index: int, cells: list[str]) -> When | None:
+    def _sample_time(self, index: int, cells: Sequence[Cell]) -> When | None:
         position = self.time_position
-        text = cells[position]
-        if is_missing(text, self.missing):
+        cell = cells[position]
+        text = cell_text(cell)
+        if isinstance(cell, str) and is_missing(cell, self.missing):
             return None
         try:
-            return read_time(
+            return cell_time(
                 self._time_column(position).time,
-                text,
+                cell,
                 decimal=self.profile.number.decimal,
                 zone=self.timezone,
                 row_number=index + 1,
@@ -189,6 +200,6 @@ def read_samples(
     Raises:
         LayoutRefusal: The code of the first rule the file breaks, with the cell it names.
     """
-    execution = _SampleExecution(profile, read_table(data, profile), timezone)
+    execution = _SampleExecution(profile, read_file(data, profile), timezone)
     execution.run()
     return execution.rows

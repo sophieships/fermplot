@@ -35,7 +35,7 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook import SheetTable, read_sheet
-from app.core.layout_profile.workbook_cells import Cell, cell_time, cell_value
+from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
@@ -48,10 +48,6 @@ from app.core.strict_timestamp import ParsedTimestamp
 MAX_RECORDS = 2_000_000
 UNIT_RAW_LIMIT = 50
 FINITE_CONDITION = "finite"
-
-
-def _raw(cell: Cell) -> str:
-    return cell if isinstance(cell, str) else cell.raw
 
 
 class _Execution:
@@ -132,7 +128,7 @@ class _Execution:
 
     def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
         for position in self.identifier_positions:
-            text = _raw(cells[position])
+            text = cell_text(cells[position])
             if is_missing(text, self.missing):
                 continue
             first = self.identifiers.setdefault(position, (index, text.strip()))
@@ -149,7 +145,7 @@ class _Execution:
                 )
         if self.key_position is None:
             return True
-        text = _raw(cells[self.key_position])
+        text = cell_text(cells[self.key_position])
         if is_missing(text, self.missing):
             raise self._refuse(
                 LAYOUT_SERIES_KEY_MISSING,
@@ -183,7 +179,7 @@ class _Execution:
         times: dict[int, When | None] = {}
         for position in self.times:
             cell = cells[position]
-            text = _raw(cell)
+            text = cell_text(cell)
             if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
@@ -210,7 +206,7 @@ class _Execution:
 
     def _tag(self, index: int, cells: Sequence[Cell]) -> str:
         assert self.tag_position is not None
-        text = _raw(cells[self.tag_position])
+        text = cell_text(cells[self.tag_position])
         if is_missing(text, self.missing):
             raise self._refuse(
                 LAYOUT_TAG_MISSING,
@@ -251,7 +247,7 @@ class _Execution:
         tag: str | None,
     ) -> None:
         cell = cells[position]
-        text = _raw(cell)
+        text = cell_text(cell)
         if isinstance(cell, str) and is_missing(cell, self.missing):
             return
         try:
@@ -266,7 +262,7 @@ class _Execution:
                 f"is missing for the reading in column {echo(self.find[position])!r}",
                 index,
                 time_position,
-                _raw(cells[time_position]),
+                cell_text(cells[time_position]),
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
@@ -290,7 +286,7 @@ class _Execution:
             raise bound_refusal("records", MAX_RECORDS, len(self.records) + 1, row=index + 1)
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
-            unit = self._unit(_raw(cells[self.unit_position]))
+            unit = self._unit(cell_text(cells[self.unit_position]))
         self.records.append(
             self._record(index, cells, position, time_position, when, name, unit, value)
         )
@@ -312,10 +308,10 @@ class _Execution:
             "column_position": position,
             "time_column_position": time_position,
             "coordinate_frame": "source_relative",
-            "time_raw": _raw(cells[time_position]),
+            "time_raw": cell_text(cells[time_position]),
             "time_hours": 0.0,
             "ts_utc": None,
-            "value_raw": _raw(cells[position]),
+            "value_raw": cell_text(cells[position]),
             "value_numeric": value,
             "value_condition": FINITE_CONDITION,
             "unit_raw": unit[:UNIT_RAW_LIMIT] if unit else None,
@@ -399,6 +395,18 @@ class _Execution:
         }
 
 
+def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
+    """Return the table the profile's container finds in the file.
+
+    Raises:
+        LayoutRefusal: When the container's rules refuse the file.
+    """
+    container = profile.container
+    if isinstance(container, WorkbookContainer):
+        return read_sheet(data, profile, container)
+    return read_table(data, profile, container)
+
+
 def execute(
     data: bytes,
     profile: LayoutProfile,
@@ -420,14 +428,8 @@ def execute(
         A successful result with a record for every finite value cell, or a failure whose
         ``error_code`` names the rule and whose ``error_context`` names the cell.
     """
-    container = profile.container
     try:
-        table = (
-            read_sheet(data, profile, container)
-            if isinstance(container, WorkbookContainer)
-            else read_table(data, profile, container)
-        )
-        execution = _Execution(profile, table, timezone)
+        execution = _Execution(profile, read_file(data, profile), timezone)
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

@@ -305,9 +305,9 @@ rules and `duplicate_timestamp` do not apply: samples come in any order.
   with `time_missing`.
 - More than 2,000,000 assay rows refuse (`bound` `records`).
 
-A row's `row_number` is its one-based physical line, `sample_code` the trimmed code,
-`analyte` the column's metric, `unit` the unit above and `source_field` the header
-text. A timestamp gives `sample_ts_utc`, `sample_ts_raw`, `timestamp_timezone` and
+A row's `row_number` is its one-based physical line or sheet row, `sample_code` the
+trimmed code, `analyte` the column's metric, `unit` the unit above and `source_field`
+the header text. A timestamp gives `sample_ts_utc`, `sample_ts_raw`, `timestamp_timezone` and
 `source_offset`; an elapsed time gives `sample_time_hours`. The assay pipeline then
 refuses a repeated sample and analyte, and a sample whose fields disagree across its
 rows, as it does a plain assay CSV.

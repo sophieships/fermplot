@@ -18,6 +18,7 @@ from tests.layout_profile_fixtures import (
     timestamp,
     value,
 )
+from tests.workbook_fixtures import one_sheet, sheet_profile
 
 TEXT = {"role": "unread", "reason": "text"}
 STAMP = timestamp("mm/dd/yyyy hh:mm")
@@ -208,4 +209,49 @@ def test_a_sample_code_longer_than_a_sample_holds_refuses():
         "sample_code_chars",
         2,
         101,
+    )
+
+
+def test_a_samples_sheet_reads_its_typed_cells_and_refuses_at_a_sheet_cell():
+    layout = sheet_profile(*PLATE, target="samples")
+    rows = [list(PLATE[0]), ["S1", 0, 5.1, 0.2, "ok"], ["S2", 24.5, 4, None, "late"], [None, 30, 3]]
+
+    with pytest.raises(LayoutRefusal) as caught:
+        read_samples(one_sheet(rows), layout, timezone=None)
+    read = read_samples(one_sheet(rows[:3]), layout, timezone=None)
+
+    assert [
+        (r.row_number, r.sample_code, r.sample_time_hours, r.analyte, r.value) for r in read
+    ] == [
+        (2, "S1", 0.0, "glucose", 5.1),
+        (2, "S1", 0.0, "lactate_conc", 0.2),
+        (3, "S2", 24.5, "glucose", 4.0),
+    ]
+    assert (caught.value.code, caught.value.context["cell"]) == (
+        "layout_sample_code_missing",
+        "'Vessel 1'!A4",
+    )
+
+
+def test_a_missing_unit_under_a_two_row_sheet_header_names_the_units_row_cell():
+    layout = sheet_profile(
+        ["Sample", "Time", "Group / Flow Time"],
+        [SAMPLE_CODE, HOURS, analyte("chemistry_flow_time")],
+        header_rows=2,
+        units="row_below_header",
+        target="samples",
+    )
+    rows = [
+        [None, None, "Group"],
+        ["Sample", "Time", "Flow Time"],
+        [None, "h", None],
+        ["S1", 1, 7.5],
+    ]
+
+    code, context = _refusal(one_sheet(rows), layout)
+
+    assert (code, context["cell"], context["field"]) == (
+        "layout_unit_missing",
+        "'Vessel 1'!C3",
+        "unit",
     )
