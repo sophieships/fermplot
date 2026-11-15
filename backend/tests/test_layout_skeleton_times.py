@@ -5,6 +5,7 @@ A shift moves every part of a time value, or the part is listed as kept text.
 
 import re
 import sys
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -98,3 +99,36 @@ def test_a_lowercase_meridiem_keeps_its_case_and_an_unmoved_clock_is_listed():
             ("time of day", "12:00:00.000000 aM"),
             ("time of day", "11:59:59.999999 pM"),
         } <= kept
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_both_ways_clocks_of_mixed_precision_keep_their_order(seed):
+    data = b"Time,Vessel\n11/1/2026 13:00:00.123999,Atlas\n11/1/2026 13:00:00.124,Atlas\n"
+
+    stamps, kept = _times(data, seed)
+
+    parts = [SLASHED.fullmatch(stamp).groups() for stamp in stamps]
+    for first, second in ((0, 1), (1, 0)):
+        early, late = ((int(p[2]), int(p[first]), int(p[second]), _clock_key(p[3])) for p in parts)
+        assert early < late
+    assert ("fraction", "999") in kept
+
+
+@pytest.mark.parametrize("seed", SEEDS)
+@pytest.mark.parametrize(
+    ("earlier", "later", "listed"),
+    [
+        ("2026-11-01 13:00:59", "2026-11-01 13:01", ("seconds", "59")),
+        ("2026-11-01 23:00", "2026-11-02", ("time of day", "23:00")),
+        ("0:59:59.5", "1:00:00", ("fraction", "5")),
+    ],
+)
+def test_times_of_mixed_precision_keep_their_order(seed, earlier, later, listed):
+    data = f"Time,Vessel\n{earlier},Atlas\n{later},Atlas\n".encode()
+    key = datetime.fromisoformat if "-" in earlier else _clock_key
+
+    stamps, kept = _times(data, seed)
+
+    assert stamps != [earlier, later]
+    assert key(stamps[0]) < key(stamps[1])
+    assert listed in kept

@@ -97,6 +97,11 @@ class TimeShifter:
         self.order = self._slash_order()
         self.year_shift, self.microsecond_shift = 0, 0
         self.part_shift = {"a": 0, "b": 0}
+        self.grain = {"date": 1, "ambiguous": 1, "duration": 1}
+        for family, match in self.matches.values():
+            group = self._group(family)
+            if group != "ambiguous" or match.group("H") is not None:
+                self.grain[group] = max(self.grain[group], self._grain(match))
         for _ in range(ATTEMPTS * 4):
             self._choose()
             try:
@@ -129,16 +134,38 @@ class TimeShifter:
             return "day-first" if day_first else "month-first"
         return "unknown"
 
+    def _group(self, family: str) -> str:
+        """Name the tokens that share one shift: durations, both-ways dates or dates."""
+        if family == "duration":
+            return "duration"
+        return "ambiguous" if family == "slashed" and self.order == "unknown" else "date"
+
+    @staticmethod
+    def _grain(match: re.Match[str]) -> int:
+        """Return the step, in microseconds, of the finest field a token writes."""
+        if match.group("H") is None:
+            return DAY_MICROSECONDS
+        if match.group("S") is None:
+            return 60_000_000
+        return 10 ** (6 - min(len(match.group("f") or ""), 6))
+
     def _choose(self) -> None:
+        """Draw every shift as a multiple of its group's coarsest step.
+
+        A cell writes a shifted time only to its own precision, so a shift finer than
+        another cell's step would truncate that cell and could reverse two rows.
+        """
         rng = self.rng
+        grain = self.grain["date"]
+        within_day = 0
+        if grain < DAY_MICROSECONDS:
+            within_day = rng.randint(1, DAY_MICROSECONDS // grain - 1) * grain
         self.offset = timedelta(
-            days=rng.choice((-1, 1)) * rng.randint(200, 4000),
-            seconds=rng.randint(1, 86399),
-            microseconds=rng.randint(0, 999999),
+            days=rng.choice((-1, 1)) * rng.randint(200, 4000), microseconds=within_day
         )
-        self.duration_offset = Decimal(rng.randint(60, 48 * 3600)) + Decimal(
-            rng.randint(0, 999999)
-        ).scaleb(-6)
+        grain = self.grain["duration"]
+        steps = rng.randint(60_000_000 // grain, 48 * 3600 * 1_000_000 // grain)
+        self.duration_offset = Decimal(steps * grain).scaleb(-6)
         durations = [m for family, m in self.matches.values() if family == "duration"]
         if durations:
             room = min(
@@ -146,8 +173,10 @@ class TimeShifter:
                 for m in durations
             )
             if room >= 60:
-                fraction = Decimal(rng.randint(1, 999999)).scaleb(-6)
-                self.duration_offset = min(self.duration_offset, room - 1 + fraction)
+                cap = (room - 1) * 1_000_000 + rng.randint(1, 999999)
+                self.duration_offset = min(
+                    self.duration_offset, Decimal(cap // grain * grain).scaleb(-6)
+                )
         slashed = [m for family, m in self.matches.values() if family == "slashed"]
         ambiguous = slashed if self.order == "unknown" else []
         years = [int(m.group("y")) for m in ambiguous]
@@ -170,9 +199,9 @@ class TimeShifter:
                     self.part_shift[name] = self._nonzero(lowest - min(parts), 12 - max(parts))
             clocks = [self._microsecond_of_day(m) for m in ambiguous if m.group("H") is not None]
             if clocks:
-                self.microsecond_shift = self._nonzero(
-                    -min(clocks), DAY_MICROSECONDS - 1 - max(clocks)
-                )
+                grain = self.grain["ambiguous"]
+                low, high = -(min(clocks) // grain), (DAY_MICROSECONDS - 1 - max(clocks)) // grain
+                self.microsecond_shift = self._nonzero(low, high) * grain
 
     def _nonzero(self, low: int, high: int) -> int:
         """Draw a shift from low to high that is not zero; zero when none is drawn."""
@@ -208,9 +237,10 @@ class TimeShifter:
     def shift(self, token: str) -> str:
         """Return the shifted form of a timestamp or duration token."""
         family, match = self.matches[token]
-        if family == "duration":
+        group = self._group(family)
+        if group == "duration":
             return self._shift_duration(match)
-        if family == "slashed" and self.order == "unknown":
+        if group == "ambiguous":
             return self._shift_ambiguous(match)
         return self._shift_date(family, match)
 
@@ -307,16 +337,38 @@ class TimeShifter:
     def kept(self, token: str) -> list[tuple[str, str]]:
         """Return the parts of a token that its shifted form writes as they were, by role."""
         family, match = self.matches[token]
-        if family == "iso":
-            return [("UTC offset", match.group("tz"))] if match.group("tz") else []
-        if family != "slashed" or self.order != "unknown":
+        group = self._group(family)
+        parts = []
+        if family == "iso" and match.group("tz"):
+            parts.append(("UTC offset", match.group("tz")))
+        if group == "ambiguous":
+            parts += [
+                ("date part", match.group(name))
+                for name, shift in self.part_shift.items()
+                if not shift
+            ]
+            if not self.year_shift:
+                parts.append(("date part", match.group("y")))
+        if match.group("H") is None:
+            return parts
+        clock = self._clock_text(match)
+        if group == "ambiguous" and self._ambiguous_clock(match) == clock:
+            return [*parts, ("time of day", clock)]
+        return parts + self._below_grain(match, self.grain[group])
+
+    @staticmethod
+    def _clock_text(match: re.Match[str]) -> str:
+        names = [name for name in ("M", "S", "f", "ap") if name in match.re.groupindex]
+        end = max(match.end(name) for name in names if match.group(name) is not None)
+        return match.string[match.start("H") : end]
+
+    def _below_grain(self, match: re.Match[str], grain: int) -> list[tuple[str, str]]:
+        """Return the fields finer than the shift's step, which a shift leaves as written."""
+        if self._grain(match) >= grain:
             return []
-        parts = [
-            ("date part", match.group(name)) for name, shift in self.part_shift.items() if not shift
-        ]
-        if not self.year_shift:
-            parts.append(("date part", match.group("y")))
-        clock = token[match.start("H") :] if match.group("H") is not None else ""
-        if clock and self._ambiguous_clock(match) == clock:
-            parts.append(("time of day", clock))
-        return parts
+        if grain == DAY_MICROSECONDS:
+            return [("time of day", self._clock_text(match))]
+        if grain == 60_000_000:
+            end = match.end("f") if match.group("f") else match.end("S")
+            return [("seconds", match.string[match.start("S") : end])]
+        return [("fraction", match.group("f")[7 - len(str(grain)) : 6])]

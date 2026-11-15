@@ -25,6 +25,8 @@ def print_report(output: Path, report: Report) -> None:
         "UTC offset",
         "date part",
         "time of day",
+        "seconds",
+        "fraction",
         "unchanged cell",
     ):
         items = list(dict.fromkeys(text for kept_role, text in report.kept if kept_role == role))
