@@ -81,114 +81,6 @@ def test_growth_window_does_not_depend_on_input_order():
     assert (window.start_hours, window.end_hours) == (0.0, 4.0)
 
 
-def test_yield_calculation_with_different_time_points():
-    product_time = [0, 4, 8, 12, 16]
-    product = [0, 0.01, 0.02, 0.08, 0.24]
-
-    substrate = [13.72, 12.52, 7.43, 0.01, 0.05]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(product, product_time, substrate, product_time)
-
-    assert result["yield"] is not None
-    assert result["substrate_consumed"] > 0
-    assert result["product_formed"] > 0
-
-    expected_substrate_consumed = 13.72 - 0.05
-    expected_product_formed = 0.24 - 0
-
-    assert abs(result["substrate_consumed"] - expected_substrate_consumed) < 0.01
-    assert abs(result["product_formed"] - expected_product_formed) < 0.01
-
-
-def test_yield_uses_substrate_times_when_substrate_is_sampled_more_often():
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(
-        product=[0.0, 5.0, 10.0],
-        product_time=[0.0, 24.0, 48.0],
-        substrate=[40.0 - 40.0 * hour / 48 for hour in range(49)],
-        substrate_time=[float(hour) for hour in range(49)],
-    )
-
-    assert result["yield"] == 0.25
-    assert result["substrate_consumed"] == 40.0
-    assert result["product_formed"] == 10.0
-
-
-def test_yield_uses_product_times_when_product_is_sampled_more_often():
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(
-        product=[10.0 * hour / 48 for hour in range(49)],
-        product_time=[float(hour) for hour in range(49)],
-        substrate=[40.0, 0.0],
-        substrate_time=[0.0, 48.0],
-    )
-
-    assert result["yield"] == 0.25
-    assert result["substrate_consumed"] == 40.0
-    assert result["product_formed"] == 10.0
-
-
-def test_yield_calculation_reports_zero_substrate_consumption():
-    product_time = [0, 4, 8, 12]
-    product = [0, 0.1, 0.2, 0.3]
-    substrate = [10.0, 10.0, 10.0, 10.0]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(product, product_time, substrate, product_time)
-
-    assert result["yield"] is None
-    assert result["substrate_consumed"] == 0
-    assert result["error_code"] == "non_positive_substrate_consumption"
-    assert result["error"] == "Substrate consumption must be positive"
-
-
-def test_yield_calculation_reports_negative_substrate_consumption():
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(
-        product=[0.0, 0.3],
-        product_time=[0.0, 4.0],
-        substrate=[10.0, 12.0],
-        substrate_time=[0.0, 4.0],
-    )
-
-    assert result["yield"] is None
-    assert result["substrate_consumed"] == -2.0
-    assert result["error_code"] == "non_positive_substrate_consumption"
-    assert result["error"] == "Substrate consumption must be positive"
-
-
-def test_yield_calculation_with_none_values():
-    product_time = [0, 4, 8, 12]
-    product = [None, 0.1, None, 0.3]
-    substrate = [10.0, None, 8.0, 6.0]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_yield(product, product_time, substrate, product_time)
-
-    assert result["yield"] is not None or result["error"] is not None
-
-
-def test_productivity_calculation_with_sparse_product_data():
-    time = [0, 8, 16]
-    product = [0.0, 1.2, 3.2]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_productivity(product, time)
-
-    assert result["productivity"] == 0.2
-    assert result["product_formed"] == 3.2
-    assert result["elapsed_time_hours"] == 16
-
-
-def test_productivity_calculation_requires_two_points():
-    calc = BioprocessCalculator()
-    result = calc.calculate_productivity([1.0], [0])
-
-    assert result["productivity"] is None
-    assert result["error"] == "Insufficient product data points"
-
-
 def test_peak_detection_simple_case():
     time = [0, 1, 2, 3, 4, 5, 6, 7, 8]
     values = [1, 2, 5, 3, 1, 4, 7, 2, 1]
@@ -264,56 +156,11 @@ def test_bioprocess_calculator_integration():
         135.2,
     ]
 
-    product = [
-        0,
-        0.01,
-        0.02,
-        0.08,
-        0.24,
-        0.75,
-        1.21,
-        1.82,
-        2.55,
-        3.25,
-        4.12,
-        5.05,
-        6.01,
-        7.21,
-        8.46,
-        9.82,
-        11.27,
-    ]
-
-    glucose = [
-        13.72,
-        12.52,
-        7.43,
-        0.01,
-        0.05,
-        0.03,
-        0.04,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-        0.02,
-    ]
-
     calc = BioprocessCalculator()
 
     window = calc.growth_window(time_hours, od_600)
     assert window.start_hours == 0
     assert window.end_hours <= 24
-
-    yield_result = calc.calculate_yield(product, time_hours, glucose, time_hours)
-    assert yield_result["yield"] is not None
-    assert yield_result["substrate_consumed"] > 0
-    assert yield_result["product_formed"] > 0
 
     peaks_result = calc.detect_peaks(time_hours, od_600)
     assert isinstance(peaks_result["peak_times"], list)

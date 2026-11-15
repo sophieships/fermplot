@@ -36,12 +36,7 @@ from app.services.audit_snapshots import (
     analysis_warning_snapshot,
     json_safe,
 )
-from app.services.analysis_methods import (
-    GrowthMethod,
-    PeakMethod,
-    ProductivityMethod,
-    YieldMethod,
-)
+from app.services.analysis_methods import GrowthMethod, PeakMethod
 from app.services.analysis_errors import AnalysisValidationError
 from app.services.retained_measurements import (
     display_name_expression,
@@ -49,9 +44,9 @@ from app.services.retained_measurements import (
 )
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
-METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V3
-ANALYSIS_TYPE = "growth_yield_productivity_peak"
-ANALYSIS_ROLES = ("biomass", "product", "substrate", "peak")
+METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V4
+ANALYSIS_TYPE = "growth_peak"
+ANALYSIS_ROLES = ("biomass", "peak")
 ANALYSIS_INPUT_COLUMNS = (
     "measurement_id",
     "measurement_type_id",
@@ -186,12 +181,7 @@ class AnalysisService:
             if warning is not None:
                 warnings.append(warning)
 
-        for method in (
-            GrowthMethod(calculator),
-            YieldMethod(calculator),
-            ProductivityMethod(calculator),
-            PeakMethod(calculator),
-        ):
+        for method in (GrowthMethod(calculator), PeakMethod(calculator)):
             method_result = method.run(available_roles)
             selected_variables.update(method_result.selected_variables)
             result_specs.extend(method_result.result_specs)

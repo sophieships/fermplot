@@ -4,7 +4,6 @@ from datetime import datetime, timezone
 from contextlib import contextmanager
 import hashlib
 import json
-import logging
 from types import MappingProxyType, SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -30,7 +29,6 @@ from app.services.derived_metrics import (
     DerivedMetricRead,
     DerivedMetricService,
     _advisory_lock_key,
-    value_unit,
 )
 from tests.db_doubles import FakeQuery
 
@@ -196,7 +194,7 @@ def _derived_metric(run_id, **overrides):
         measurement_type_id=overrides.get("measurement_type_id", uuid4()),
         variable_code=overrides.get("variable_code", "biomass"),
         variable_display_name=overrides.get("variable_display_name", "Biomass"),
-        method_version=overrides.get("method_version", "bioprocess-calculator:v3"),
+        method_version=overrides.get("method_version", "bioprocess-calculator:v4"),
         version=overrides.get("version", 1),
         lineage_hash=overrides.get("lineage_hash", "stored-hash"),
         value_numeric=overrides.get("value_numeric", 0.4),
@@ -212,17 +210,11 @@ def _derived_metric(run_id, **overrides):
 
 def test_analysis_service_persists_run_inputs_and_results():
     biomass = _metric("biomass", "Biomass", "biomass")
-    product = _metric("product", "Product", "product")
-    substrate = _metric("substrate", "Substrate", "substrate")
     peak = _metric("peak_metric", "Peak Metric", "peak")
     rows = [
         (_measurement(biomass, 0.0, 0.2), biomass),
         (_measurement(biomass, 1.0, 0.5), biomass),
         (_measurement(biomass, 2.0, 1.4), biomass),
-        (_measurement(product, 0.0, 0.0), product),
-        (_measurement(product, 2.0, 2.0), product),
-        (_measurement(substrate, 0.0, 10.0), substrate),
-        (_measurement(substrate, 2.0, 5.0), substrate),
         (_measurement(peak, 0.0, 1.0), peak),
         (_measurement(peak, 1.0, 5.0), peak),
         (_measurement(peak, 2.0, 1.0), peak),
@@ -231,7 +223,7 @@ def test_analysis_service_persists_run_inputs_and_results():
     run_record = SimpleNamespace(id=uuid4(), workspace_id=workspace_id)
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=[biomass, product, substrate, peak]),
+            FakeQuery(items=[biomass, peak]),
         ],
         measurements=_eligible(rows),
     )
@@ -244,18 +236,12 @@ def test_analysis_service_persists_run_inputs_and_results():
         ctx=AuditContext(actor_name="tester", source="test"),
     )
 
-    assert execution.analysis_run.method_version == "bioprocess-calculator:v3"
+    assert execution.analysis_run.method_version == "bioprocess-calculator:v4"
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
-    # `value_unit` reads this snapshot; assert against the one the service wrote, not a
-    # hand-written fixture.
-    assert value_unit("yield", execution.analysis_run.selected_variables) == "g/L/(g/L)"
-    assert value_unit("productivity", execution.analysis_run.selected_variables) == "g/L/h"
-    assert {result.result_type for result in execution.analysis_run.results} >= {
+    assert {result.result_type for result in execution.analysis_run.results} == {
         "growth_rate",
-        "productivity",
-        "yield",
         "peaks",
     }
     assert db.committed is True
@@ -320,30 +306,15 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
 
 
 def test_analysis_service_records_structured_warnings():
-    product = _metric(
-        "product",
-        "Product",
-        "product",
-        method="hplc",
-        basis="wet_weight",
-    )
-    substrate = _metric(
-        "substrate",
-        "Substrate",
-        "substrate",
-        method="enzymatic",
-        basis="dry_weight",
-    )
+    biomass = _metric("biomass", "Biomass", "biomass")
     rows = [
-        (_measurement(product, 0.0, 0.0, quality="suspect", unit="g/L"), product),
-        (_measurement(product, 2.0, 2.0, unit="g/L"), product),
-        (_measurement(substrate, 0.0, 10.0, unit="mM"), substrate),
-        (_measurement(substrate, 2.0, 5.0, unit="mM"), substrate),
+        (_measurement(biomass, 0.0, 0.2, quality="suspect", unit="g/L"), biomass),
+        (_measurement(biomass, 2.0, 0.8, unit="mg/L"), biomass),
     ]
     run_record = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=[biomass]),
         ],
         measurements=_eligible(rows),
     )
@@ -359,29 +330,25 @@ def test_analysis_service_records_structured_warnings():
     warning_codes = {warning["code"] for warning in execution.analysis_run.warnings}
     assert {
         "unit_mismatch",
-        "basis_mismatch",
-        "method_mismatch",
         "missing_role",
-        "missing_context",
         "low_quality_data",
+        "sparse_data",
     }.issubset(warning_codes)
 
 
-def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning():
-    product = _metric("product", "Product", "product", basis="mass")
-    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+def test_mixed_biomass_units_warn_on_the_growth_rate():
+    biomass = _metric("biomass", "Biomass", "biomass")
     run_id = uuid4()
     rows = [
-        (_measurement(product, 0.0, 0.0), product),
-        (_measurement(product, 2.0, 2.0), product),
-        (_measurement(substrate, 0.0, 10.0), substrate),
-        (_measurement(substrate, 2.0, 10.0), substrate),
+        (_measurement(biomass, 0.0, 0.2, unit="g/L"), biomass),
+        (_measurement(biomass, 1.0, 500.0, unit="mg/L"), biomass),
+        (_measurement(biomass, 2.0, 1.4, unit="g/L"), biomass),
     ]
     for measurement, _ in rows:
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=[biomass]),
         ],
         measurements=_eligible(rows),
     )
@@ -398,114 +365,15 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
         analysis_run=execution.analysis_run,
         lineage_hash="current-hash",
     )
-    yield_metric = next(metric for metric in metrics if metric.result_type == "yield")
+    growth = next(metric for metric in metrics if metric.result_type == "growth_rate")
 
-    assert yield_metric.value_numeric is None
-    assert yield_metric.value_json["scalar_outputs"]["yield"] is None
-    assert yield_metric.value_json["warnings"] == [
-        {
-            "code": "non_positive_substrate_consumption",
-            "message": "Yield requires positive substrate consumption.",
-            "detail": {
-                "result_type": "yield",
-                "error": "Substrate consumption must be positive",
-            },
-        }
-    ]
-
-
-@pytest.mark.parametrize(
-    ("product_points", "substrate_points"),
-    [
-        (
-            [(0.0, 0.0), (24.0, 5.0), (48.0, 10.0)],
-            [(float(hour), 40.0 - 40.0 * hour / 48) for hour in range(49)],
-        ),
-        (
-            [(float(hour), 10.0 * hour / 48) for hour in range(49)],
-            [(0.0, 40.0), (48.0, 0.0)],
-        ),
-    ],
-    ids=["substrate-sampled-more-often", "product-sampled-more-often"],
-)
-def test_yield_pairs_each_series_with_its_own_sample_times(product_points, substrate_points):
-    product = _metric("product", "Product", "product", basis="mass")
-    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
-    run_id = uuid4()
-    rows = [(_measurement(product, time, value), product) for time, value in product_points] + [
-        (_measurement(substrate, time, value), substrate) for time, value in substrate_points
-    ]
-    for measurement, _ in rows:
-        measurement.run_id = run_id
-    db = FakeAnalysisDB(
-        query_sequence=[
-            FakeQuery(items=[product, substrate]),
-        ],
-        measurements=_eligible(rows),
+    assert execution.analysis_run.selected_variables["biomass"]["unit"] is None
+    assert any(
+        warning["code"] == "unit_mismatch"
+        and warning["detail"]["role"] == "biomass"
+        and warning["detail"]["units"] == ["g/L", "mg/L"]
+        for warning in growth.value_json["warnings"]
     )
-
-    execution = AnalysisService().run_run_analysis(
-        db,
-        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
-        quality_filter=None,
-        parameters=None,
-        ctx=AuditContext(actor_name="tester", source="test"),
-    )
-    metrics = DerivedMetricService().materialize_analysis_run(
-        db,
-        analysis_run=execution.analysis_run,
-        lineage_hash="current-hash",
-    )
-    yield_metric = next(metric for metric in metrics if metric.result_type == "yield")
-
-    assert yield_metric.value_numeric == 0.25
-    assert yield_metric.value_json["scalar_outputs"]["substrate_consumed"] == 40.0
-    assert yield_metric.value_json["scalar_outputs"]["product_formed"] == 10.0
-
-
-def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
-    product = _metric("product", "Product", "product", basis="mass")
-    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
-    run_id = uuid4()
-    rows = [
-        (_measurement(product, 0.0, 0.0, unit="g/L"), product),
-        (_measurement(product, 2.0, 2_000.0, unit="mg/L"), product),
-        (_measurement(substrate, 0.0, 10.0, unit="g/L"), substrate),
-        (_measurement(substrate, 2.0, 5.0, unit="g/L"), substrate),
-    ]
-    for measurement, _ in rows:
-        measurement.run_id = run_id
-    db = FakeAnalysisDB(
-        query_sequence=[
-            FakeQuery(items=[product, substrate]),
-        ],
-        measurements=_eligible(rows),
-    )
-
-    execution = AnalysisService().run_run_analysis(
-        db,
-        run_record=SimpleNamespace(id=run_id, workspace_id=uuid4()),
-        quality_filter=None,
-        parameters=None,
-        ctx=AuditContext(actor_name="tester", source="test"),
-    )
-    metrics = DerivedMetricService().materialize_analysis_run(
-        db,
-        analysis_run=execution.analysis_run,
-        lineage_hash="current-hash",
-    )
-    metrics_by_type = {metric.result_type: metric for metric in metrics}
-
-    assert execution.analysis_run.selected_variables["product"]["unit"] is None
-    assert value_unit("yield", execution.analysis_run.selected_variables) is None
-    assert value_unit("productivity", execution.analysis_run.selected_variables) is None
-    for result_type in ("yield", "productivity"):
-        assert any(
-            warning["code"] == "unit_mismatch"
-            and warning["detail"]["role"] == "product"
-            and warning["detail"]["units"] == ["g/L", "mg/L"]
-            for warning in metrics_by_type[result_type].value_json["warnings"]
-        )
 
 
 def test_analysis_service_can_run_against_run_input():
@@ -545,8 +413,8 @@ def test_derived_metric_service_materializes_append_only_versions():
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1", "m2"],
         quality_filter=["good"],
         created_by="tester",
@@ -589,8 +457,8 @@ def test_derived_metric_service_retries_version_collision():
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -641,8 +509,8 @@ def _single_result_analysis_run(run_id):
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -666,8 +534,8 @@ def _multi_result_analysis_run(run_id, result_specs):
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -689,12 +557,12 @@ def _multi_result_analysis_run(run_id, result_specs):
 
 
 def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
-    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v3")
+    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v4")
     key = _advisory_lock_key(*parts)
 
     assert _advisory_lock_key(*parts) == key
-    assert _advisory_lock_key("run-1", "yield", "biomass", "bioprocess-calculator:v3") != key
-    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v3") != key
+    assert _advisory_lock_key("run-1", "peaks", "biomass", "bioprocess-calculator:v4") != key
+    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v4") != key
     # pg_advisory_xact_lock requires a signed 64-bit (bigint) key.
     assert -(2**63) <= key < 2**63
 
@@ -781,7 +649,7 @@ def test_derived_metric_locks_each_result_key_distinctly_on_postgres():
     run_id = uuid4()
     analysis_run = _multi_result_analysis_run(
         run_id,
-        [("growth_rate", "biomass"), ("yield", "product"), ("productivity", "product")],
+        [("growth_rate", "biomass"), ("growth_rate", "cdw"), ("peaks", "dissolved_oxygen")],
     )
     db = _PostgresEventDB()
 
@@ -892,8 +760,8 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
         id=uuid4(),
         run_id=run_id,
         workspace_id=workspace_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good", "suspect"],
         created_by="tester",
@@ -957,8 +825,8 @@ def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
         id=uuid4(),
         run_id=run_id,
         workspace_id=workspace_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -1044,8 +912,8 @@ def test_derived_metric_service_marks_latest_rows_stale():
     )
     fresh_metric = _derived_metric(
         run_id,
-        result_type="yield",
-        variable_code="product",
+        result_type="peaks",
+        variable_code="dissolved_oxygen",
         lineage_hash=current_hash,
         version=1,
     )
@@ -1057,7 +925,7 @@ def test_derived_metric_service_marks_latest_rows_stale():
     reads = DerivedMetricService().latest_for_run(db, run_id=run_id).metrics
 
     stale_by_type = {read.metric.result_type: read.stale for read in reads}
-    assert stale_by_type == {"growth_rate": True, "yield": False}
+    assert stale_by_type == {"growth_rate": True, "peaks": False}
     assert {read.current_lineage_hash for read in reads} == {current_hash}
     assert {read.requested_quality_filter for read in reads} == {("good", "suspect")}
     assert {read.computed_quality_filter for read in reads} == {("good", "suspect")}
@@ -1236,171 +1104,32 @@ def test_derived_metric_latest_lists_no_filters_for_a_run_without_metrics():
     assert latest.computed_quality_filters == []
 
 
-def _unit_analysis_run(run_id, selected_variables):
-    return AnalysisRun(
-        id=uuid4(),
-        run_id=run_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
-        quality_filter=["good", "suspect"],
-        selected_variables=selected_variables,
-        warnings=[],
-        status="completed",
-        created_at=datetime.now(timezone.utc),
-    )
-
-
-def test_value_unit_labels_the_computed_value_not_the_source_variable():
-    selected_variables = {
-        "biomass": {"code": "od_600", "display_name": "OD 600", "unit": "g/L"},
-        "product": {"code": "product", "display_name": "Product", "unit": "g/L"},
-        "substrate": {"code": "glucose", "display_name": "Glucose", "unit": "g/L"},
-    }
-
-    assert value_unit("growth_rate", selected_variables) == "1/h"
-    assert value_unit("growth_rate", None) == "1/h"
-    assert value_unit("productivity", selected_variables) == "g/L/h"
-    # Parenthesised so the ratio does not read as g/L divided by g and multiplied by L.
-    assert value_unit("yield", selected_variables) == "g/L/(g/L)"
-    assert value_unit("peaks", selected_variables) is None
-
-
-def test_value_unit_returns_none_when_a_role_unit_is_missing():
-    assert value_unit("yield", {"product": {"unit": "g"}}) is None
-    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": None}}) is None
-    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "  "}}) is None
-    assert value_unit("productivity", {}) is None
-    assert value_unit("productivity", None) is None
-    assert value_unit("yield", None) is None
-    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": "not-a-mapping"}) is None
-    assert value_unit("productivity", {"product": {"unit": "g"}}) == "g/h"
-    assert value_unit("yield", {"product": {"unit": "g"}, "substrate": {"unit": "g"}}) == "g/g"
-
-
-def test_derived_metric_latest_labels_units_from_the_parent_analysis_run():
+def test_derived_metric_latest_labels_only_a_growth_rate_with_a_unit():
     run_id = uuid4()
     metric_id = uuid4()
     measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
-    analysis_run = _unit_analysis_run(
+    growth = _derived_metric(run_id, result_type="growth_rate", variable_code="biomass")
+    peaks = _derived_metric(
         run_id,
-        {
-            "product": {"code": "product", "display_name": "Product", "unit": "g/L"},
-            "substrate": {"code": "glucose", "display_name": "Glucose", "unit": "g/L"},
-        },
-    )
-    growth = _derived_metric(
-        run_id,
-        analysis_run_id=analysis_run.id,
-        result_type="growth_rate",
-        variable_code="biomass",
-    )
-    yield_metric = _derived_metric(
-        run_id,
-        analysis_run_id=analysis_run.id,
-        result_type="yield",
-        variable_code="product",
-    )
-    orphaned = _derived_metric(
-        run_id,
-        analysis_run_id=None,
-        result_type="yield",
-        variable_code="acetate",
+        result_type="peaks",
+        variable_code="dissolved_oxygen",
+        value_numeric=None,
+        value_json={"series_outputs": {"peak_times": [1.0]}},
     )
 
     reads = (
         DerivedMetricService()
         .latest_for_run(
-            FakeAnalysisDB(
-                derived_metrics=[growth, yield_metric, orphaned],
-                analysis_runs=[analysis_run],
-                measurements=measurements,
-            ),
+            FakeAnalysisDB(derived_metrics=[growth, peaks], measurements=measurements),
             run_id=run_id,
         )
         .metrics
     )
 
-    units = {read.metric.variable_code: read.unit for read in reads}
-    assert units == {"biomass": "1/h", "product": "g/L/(g/L)", "acetate": None}
-
-
-class CountingGetDB(FakeAnalysisDB):
-    """FakeAnalysisDB that records every primary-key fetch."""
-
-    def __init__(self, **kwargs):
-        super().__init__(**kwargs)
-        self.get_calls = []
-
-    def get(self, model, object_id):
-        self.get_calls.append((model, object_id))
-        return super().get(model, object_id)
-
-
-def test_derived_metric_latest_resolves_each_analysis_run_once():
-    run_id = uuid4()
-    metric_id = uuid4()
-    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
-    analysis_run = _unit_analysis_run(run_id, {"product": {"unit": "g/L"}})
-    metrics = [
-        _derived_metric(
-            run_id,
-            analysis_run_id=analysis_run.id,
-            result_type=result_type,
-            variable_code="product",
-        )
-        for result_type in ("productivity", "yield")
-    ]
-    db = CountingGetDB(
-        derived_metrics=metrics,
-        analysis_runs=[analysis_run],
-        measurements=measurements,
-    )
-
-    DerivedMetricService().latest_for_run(db, run_id=run_id)
-
-    assert db.get_calls == [(AnalysisRun, analysis_run.id)]
-
-
-def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(caplog):
-    run_id = uuid4()
-    metric_id = uuid4()
-    measurements = [_lineage_measurement(run_id, metric_id, 1.0)]
-    empty_run = _unit_analysis_run(run_id, None)
-    missing_run_id = uuid4()
-    unlabelled = _derived_metric(
-        run_id,
-        analysis_run_id=empty_run.id,
-        result_type="productivity",
-        variable_code="product",
-    )
-    dangling = _derived_metric(
-        run_id,
-        analysis_run_id=missing_run_id,
-        result_type="yield",
-        variable_code="product",
-    )
-
-    with caplog.at_level(logging.WARNING, logger="app.services.derived_metrics"):
-        reads = (
-            DerivedMetricService()
-            .latest_for_run(
-                FakeAnalysisDB(
-                    derived_metrics=[unlabelled, dangling],
-                    analysis_runs=[empty_run],
-                    measurements=measurements,
-                ),
-                run_id=run_id,
-            )
-            .metrics
-        )
-
     assert {read.metric.result_type: read.unit for read in reads} == {
-        "productivity": None,
-        "yield": None,
+        "growth_rate": "1/h",
+        "peaks": None,
     }
-    messages = [record.message for record in caplog.records]
-    assert sum("missing analysis run" in message for message in messages) == 1
-    assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 
 def test_get_analysis_run_returns_nested_results(principal_factory, http_request):
@@ -1477,11 +1206,10 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(
     monkeypatch, principal_factory, http_request
 ):
     run_record = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
-    warning = {"code": "unit_mismatch", "message": "Yield inputs disagree.", "detail": {}}
+    warning = {"code": "unit_mismatch", "message": "Biomass units disagree.", "detail": {}}
     labelled = _derived_metric(
         run_record.id,
-        result_type="yield",
-        value_json={"scalar_outputs": {"yield": 0.8}, "warnings": [warning]},
+        value_json={"scalar_outputs": {"growth_rate": 0.4}, "warnings": [warning]},
     )
     unlabelled = _derived_metric(
         run_record.id,
@@ -1509,7 +1237,7 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(
                     current_lineage_hash="current-hash",
                     requested_quality_filter=("good", "suspect"),
                     computed_quality_filter=("good", "suspect"),
-                    unit="g/L/(g/L)",
+                    unit="1/h",
                 ),
                 DerivedMetricRead(
                     metric=unlabelled,
@@ -1539,7 +1267,7 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(
         db=db,
     )
 
-    assert response.metrics[0].unit == "g/L/(g/L)"
+    assert response.metrics[0].unit == "1/h"
     assert response.metrics[0].value_json["warnings"] == [warning]
     assert response.metrics[1].unit is None
     assert response.metrics[1].value_json["warnings"] == []
@@ -1547,18 +1275,18 @@ def test_list_run_derived_metrics_returns_unit_and_row_warnings(
     assert response.metrics[2].unit is None
 
 
-def test_recompute_run_derived_metrics_labels_units_from_its_own_run(
+def test_recompute_run_derived_metrics_labels_a_growth_rate_per_hour(
     monkeypatch, principal_factory, http_request
 ):
     run_record = SimpleNamespace(id=uuid4())
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_record.id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=[],
         quality_filter=["good", "suspect"],
-        selected_variables={"product": {"code": "product", "unit": "g/L"}},
+        selected_variables={"biomass": {"code": "biomass", "unit": "g/L"}},
         warnings=[],
         status="completed",
         created_at=datetime.now(timezone.utc),
@@ -1567,8 +1295,6 @@ def test_recompute_run_derived_metrics_labels_units_from_its_own_run(
     metric = _derived_metric(
         run_record.id,
         analysis_run_id=analysis_run.id,
-        result_type="productivity",
-        variable_code="product",
     )
     db = FakeAnalysisDB(run_record=run_record)
     monkeypatch.setattr(
@@ -1590,7 +1316,7 @@ def test_recompute_run_derived_metrics_labels_units_from_its_own_run(
         db=db,
     )
 
-    assert response.metrics[0].unit == "g/L/h"
+    assert response.metrics[0].unit == "1/h"
 
 
 def test_recompute_run_derived_metrics_returns_created_versions(
@@ -1600,8 +1326,8 @@ def test_recompute_run_derived_metrics_returns_created_versions(
     analysis_run = AnalysisRun(
         id=uuid4(),
         run_id=run_record.id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=[],
         quality_filter=["good", "suspect"],
         selected_variables={},
@@ -1665,8 +1391,8 @@ def _listed_analysis_run(run_id, uploaded_file_id=None) -> AnalysisRun:
         workspace_id=LISTED_WORKSPACE_ID,
         run_id=run_id,
         uploaded_file_id=uploaded_file_id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v3",
+        analysis_type="growth_peak",
+        method_version="bioprocess-calculator:v4",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         status="completed",
@@ -1727,20 +1453,17 @@ def test_list_analysis_runs_narrows_by_file_and_run_together(http_request, princ
 
 
 def test_analysis_run_stores_numpy_tuple_and_mapping_parameters_as_plain_json():
-    product = _metric("product", "Product", "product", basis="mass")
-    substrate = _metric("substrate", "Substrate", "substrate", basis="mass")
+    biomass = _metric("biomass", "Biomass", "biomass")
     run_id = uuid4()
     rows = [
-        (_measurement(product, 0.0, 0.0), product),
-        (_measurement(product, 2.0, 2.0), product),
-        (_measurement(substrate, 0.0, 10.0), substrate),
-        (_measurement(substrate, 2.0, 4.0), substrate),
+        (_measurement(biomass, 0.0, 0.2), biomass),
+        (_measurement(biomass, 2.0, 1.4), biomass),
     ]
     for measurement, _ in rows:
         measurement.run_id = run_id
     db = FakeAnalysisDB(
         query_sequence=[
-            FakeQuery(items=[product, substrate]),
+            FakeQuery(items=[biomass]),
         ],
         measurements=_eligible(rows),
     )
@@ -1791,7 +1514,7 @@ def test_lineage_hash_digest_matches_the_stored_format():
 
     class RoleMetricsAnalysisService:
         def metrics_by_role(self, db):
-            return {"biomass": [od600, cdw], "product": [], "substrate": [], "peak": []}
+            return {"biomass": [od600, cdw], "peak": []}
 
     eligible = _measurement(cdw, 0.5, 1.25)
     eligible.id = UUID("00000000-0000-0000-0000-0000000000a1")
@@ -1814,7 +1537,7 @@ def test_lineage_hash_digest_matches_the_stored_format():
         '[{"quality_filter":["good","suspect"],"roles":{"biomass":'
         '[["00000000-0000-0000-0000-0000000000b3","od600"],'
         '["00000000-0000-0000-0000-0000000000b1","cdw"]],'
-        '"peak":[],"product":[],"substrate":[]}},'
+        '"peak":[]}},'
         '{"acquisition_id":"00000000-0000-0000-0000-0000000000b1","basis":"dry_weight",'
         '"display_name":"Cell dry weight","ineligibility_reason":null,'
         '"measurement_id":"00000000-0000-0000-0000-0000000000a1",'

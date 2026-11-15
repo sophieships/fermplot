@@ -170,7 +170,7 @@ class AnalysisVariableState(TypedDict):
 class AnalysisMethodVersion(StrEnum):
     """Stable method-version identifiers for persisted analysis artifacts."""
 
-    BIOPROCESS_CALCULATOR_V3 = "bioprocess-calculator:v3"
+    BIOPROCESS_CALCULATOR_V4 = "bioprocess-calculator:v4"
 
 
 class AnalysisWarningCode(StrEnum):
@@ -180,12 +180,10 @@ class AnalysisWarningCode(StrEnum):
     BASIS_MISMATCH = "basis_mismatch"
     METHOD_MISMATCH = "method_mismatch"
     MISSING_ROLE = "missing_role"
-    MISSING_CONTEXT = "missing_context"
     MISSING_ANCHOR = "missing_anchor"
     MISSING_PHASE = "missing_phase"
     UNSAFE_CONVERSION = "unsafe_conversion"
     SPARSE_DATA = "sparse_data"
-    NON_POSITIVE_SUBSTRATE_CONSUMPTION = "non_positive_substrate_consumption"
     LOW_QUALITY_DATA = "low_quality_data"
     LEGACY_METRIC_IDENTITY = "legacy_metric_identity"
     SERIES_DOWNSAMPLED = "series_downsampled"

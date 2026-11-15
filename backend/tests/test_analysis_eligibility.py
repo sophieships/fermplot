@@ -93,14 +93,12 @@ def _scalars(analysis_run) -> dict[str, dict]:
 @pytest.mark.integration
 def test_one_eligible_series_per_role_produces_the_hand_computed_values(db):
     run = _run(db)
-    biomass, product = _metric(db, "biomass"), _metric(db, "product")
+    biomass = _metric(db, "biomass")
     _acquisition(db, run, biomass, EXPONENTIAL_BIOMASS)
-    _acquisition(db, run, product, [(0.0, 0.0), (3.0, 6.0)])
 
     scalars = _scalars(_analyse(db, run))
 
     assert scalars["growth_rate"]["growth_rate"] == pytest.approx(0.693147, abs=1e-6)
-    assert scalars["productivity"]["productivity"] == pytest.approx(2.0)
 
 
 @pytest.mark.integration
@@ -121,17 +119,16 @@ def test_two_acquisitions_of_the_biomass_metric_withhold_the_growth_rate(db):
 
 
 @pytest.mark.integration
-def test_a_product_with_an_assumed_default_unit_yields_no_productivity_or_yield(db):
+def test_biomass_with_an_assumed_default_unit_yields_no_growth_rate(db):
     run = _run(db)
-    product, substrate = _metric(db, "product"), _metric(db, "substrate")
-    _acquisition(db, run, product, [(0.0, 0.0), (3.0, 6.0)])
-    _acquisition(db, run, substrate, [(0.0, 10.0), (3.0, 4.0)])
+    biomass = _metric(db, "biomass")
+    _acquisition(db, run, biomass, EXPONENTIAL_BIOMASS)
     db.execute(
         update(MeasurementNormalized)
         .where(
             MeasurementNormalized.id.in_(
                 select(Measurement.normalized_measurement_id).where(
-                    Measurement.measurement_type_id == product.id
+                    Measurement.measurement_type_id == biomass.id
                 )
             )
         )
@@ -144,15 +141,15 @@ def test_a_product_with_an_assumed_default_unit_yields_no_productivity_or_yield(
 
     analysis_run = _analyse(db, run)
 
-    assert {"productivity", "yield"}.isdisjoint(_scalars(analysis_run))
+    assert "growth_rate" not in _scalars(analysis_run)
     assert {
         "code": "ineligible_observations",
-        "message": "2 Eligibility product measurements excluded from analysis: "
+        "message": "4 Eligibility biomass measurements excluded from analysis: "
         "reported unit missing.",
-        "detail": {"variable_code": product.code, "reason": "reported_unit_missing", "count": 2},
+        "detail": {"variable_code": biomass.code, "reason": "reported_unit_missing", "count": 4},
     } in analysis_run.warnings
     assert {
         "code": "no_eligible_series",
-        "message": "Product analysis was withheld: no eligible series.",
-        "detail": {"role": "product", "variable_codes": [product.code], "series_count": 0},
+        "message": "Biomass analysis was withheld: no eligible series.",
+        "detail": {"role": "biomass", "variable_codes": [biomass.code], "series_count": 0},
     } in analysis_run.warnings
