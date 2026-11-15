@@ -18,14 +18,12 @@ from psycopg import sql
 from app.db import test_database
 from app.db.test_database import (
     TestDatabaseSafetyError as DatabaseSafetyError,
-    clone_test_database,
+    copy_test_database,
     create_test_database,
     derive_worker_database_configs,
     list_disposable_databases,
     prune_sibling_databases,
-    restore_test_database,
     sibling_database_names,
-    snapshot_test_database,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -225,7 +223,7 @@ def test_rejects_derived_names_past_postgres_identifier_limit():
         derive_worker_database_configs(config, "gw0")
 
 
-def test_clone_terminates_working_and_template_and_quotes_identifiers(monkeypatch):
+def test_copy_terminates_target_and_source_and_quotes_identifiers(monkeypatch):
     config = validate_test_database_environment(_environment())
     working, template = derive_worker_database_configs(config, "gw0")
     executions = []
@@ -252,7 +250,7 @@ def test_clone_terminates_working_and_template_and_quotes_identifiers(monkeypatc
 
     monkeypatch.setattr("psycopg.connect", lambda *args, **kwargs: Connection())
 
-    clone_test_database(working, template)
+    copy_test_database(target=working, source=template)
 
     assert executions[0][1] == (working.target.database,)
     assert executions[1][1] == (template.target.database,)
@@ -260,31 +258,32 @@ def test_clone_terminates_working_and_template_and_quotes_identifiers(monkeypatc
     assert all(not isinstance(statement, str) for statement, _ in executions[2:])
 
 
-def test_clone_rejects_mismatched_template_without_connecting(monkeypatch):
+def test_copy_rejects_another_workers_template_without_connecting(monkeypatch):
     config = validate_test_database_environment(_environment())
     working, _ = derive_worker_database_configs(config, "gw0")
     wrong_template = config.for_sibling_database("fermplot_test_gw1_template")
     monkeypatch.setattr(
         "psycopg.connect",
-        lambda *args, **kwargs: pytest.fail("unsafe clone opened a socket"),
-    )
-
-    with pytest.raises(DatabaseSafetyError, match="must match"):
-        clone_test_database(working, wrong_template)
-
-
-@pytest.mark.parametrize("copy", [snapshot_test_database, restore_test_database])
-def test_snapshot_rejects_a_database_outside_the_worker_without_connecting(monkeypatch, copy):
-    config = validate_test_database_environment(_environment())
-    working, _ = derive_worker_database_configs(config, "gw0")
-    other_worker = config.for_sibling_database("fermplot_test_gw1_series")
-    monkeypatch.setattr(
-        "psycopg.connect",
-        lambda *args, **kwargs: pytest.fail("unsafe snapshot opened a socket"),
+        lambda *args, **kwargs: pytest.fail("unsafe copy opened a socket"),
     )
 
     with pytest.raises(DatabaseSafetyError, match="must extend"):
-        copy(working, other_worker)
+        copy_test_database(target=working, source=wrong_template)
+
+
+@pytest.mark.parametrize("direction", ["snapshot", "restore"])
+def test_copy_rejects_another_workers_snapshot_without_connecting(monkeypatch, direction):
+    config = validate_test_database_environment(_environment())
+    working, _ = derive_worker_database_configs(config, "gw0")
+    other_worker = config.for_sibling_database("fermplot_test_gw1_series")
+    pair = (other_worker, working) if direction == "snapshot" else (working, other_worker)
+    monkeypatch.setattr(
+        "psycopg.connect",
+        lambda *args, **kwargs: pytest.fail("unsafe copy opened a socket"),
+    )
+
+    with pytest.raises(DatabaseSafetyError, match="must extend"):
+        copy_test_database(target=pair[0], source=pair[1])
 
 
 def test_direct_lifecycle_scrubs_and_restores_libpq_routing(monkeypatch):

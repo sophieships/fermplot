@@ -204,55 +204,20 @@ def rebuild_template_database(config: TestDatabaseConfig) -> None:
     reset_test_database(config)
 
 
-def clone_test_database(
-    working: TestDatabaseConfig,
-    template: TestDatabaseConfig,
-) -> None:
-    """Replace a working database with an exact clone of its template."""
-    _require_sibling_targets(working, template)
-    if not template.target.database.endswith("_template"):
-        raise TestDatabaseSafetyError("Clone source must be a disposable template")
-    if template.target.database != f"{working.target.database}_template":
+def copy_test_database(*, target: TestDatabaseConfig, source: TestDatabaseConfig) -> None:
+    """Replace ``target`` with an exact copy of ``source``.
+
+    One name must extend the other with an underscore suffix, so a copy only moves
+    between a worker database and its own template or snapshots.
+    """
+    _require_sibling_targets(target, source)
+    names = (target.target.database, source.target.database)
+    if not (names[0].startswith(f"{names[1]}_") or names[1].startswith(f"{names[0]}_")):
         raise TestDatabaseSafetyError(
-            "Template database name must match the working database"
+            "Copied database names must extend the working database"
         )
-    _replace_with_copy(working, target=working, source=template)
-
-
-def snapshot_test_database(
-    working: TestDatabaseConfig,
-    snapshot: TestDatabaseConfig,
-) -> None:
-    """Replace ``snapshot``, a sibling named after the working database, with a copy of it."""
-    _require_snapshot(working, snapshot)
-    _replace_with_copy(working, target=snapshot, source=working)
-
-
-def restore_test_database(
-    working: TestDatabaseConfig,
-    snapshot: TestDatabaseConfig,
-) -> None:
-    """Replace the working database with a copy of its ``snapshot`` sibling."""
-    _require_snapshot(working, snapshot)
-    _replace_with_copy(working, target=working, source=snapshot)
-
-
-def _require_snapshot(working: TestDatabaseConfig, snapshot: TestDatabaseConfig) -> None:
-    _require_sibling_targets(working, snapshot)
-    if not snapshot.target.database.startswith(f"{working.target.database}_"):
-        raise TestDatabaseSafetyError(
-            "Snapshot database name must extend the working database"
-        )
-
-
-def _replace_with_copy(
-    config: TestDatabaseConfig,
-    *,
-    target: TestDatabaseConfig,
-    source: TestDatabaseConfig,
-) -> None:
     with without_libpq_routing_environment():
-        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
+        with psycopg.connect(_admin_dsn(target), autocommit=True) as connection:
             with connection.cursor() as cursor:
                 _terminate_connections(cursor, target.target.database)
                 _terminate_connections(cursor, source.target.database)

@@ -6,7 +6,7 @@ import shutil
 import pytest
 from sqlalchemy import create_engine
 
-from app.db.test_database import drop_disposable_databases, restore_test_database, snapshot_test_database
+from app.db.test_database import copy_test_database, drop_disposable_databases
 from tests.artifact_fixtures import (
     Study,
     build_study,
@@ -30,13 +30,13 @@ def _built(name, database, tmp_path, tmp_path_factory, engine, build):
     if name in SNAPSHOTS:
         app_engine.dispose()
         engine.dispose()
-        restore_test_database(database, snapshot)
+        copy_test_database(target=database, source=snapshot)
         shutil.copytree(SNAPSHOTS[name]["files"], tmp_path, dirs_exist_ok=True)
         return SNAPSHOTS[name]["state"]
     state = build()
     app_engine.dispose()
     engine.dispose()
-    snapshot_test_database(database, snapshot)
+    copy_test_database(target=snapshot, source=database)
     files = tmp_path_factory.mktemp(f"{name}-snapshot")
     shutil.copytree(tmp_path, files, dirs_exist_ok=True)
     SNAPSHOTS[name] = {"database": database, "snapshot": snapshot, "files": files, "state": state}
