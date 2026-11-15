@@ -1,4 +1,4 @@
-"""Bioprocess calculations for growth, yield, and peak detection."""
+"""Bioprocess calculations for growth windows and peak detection."""
 
 import math
 from dataclasses import dataclass
@@ -95,79 +95,6 @@ class BioprocessCalculator:
             if candidate[0] >= steepest * (1 - SLOPE_TIE_TOLERANCE)
         )
         return GrowthWindow(points[i][0], points[j][0], nonpositive)
-
-    @staticmethod
-    def calculate_yield(
-        product: list[float],
-        product_time: list[float],
-        substrate: list[float],
-        substrate_time: list[float],
-    ) -> dict:
-        """Calculate yield coefficient from initial/final product and substrate values."""
-        valid_product = [
-            (t, p) for t, p in zip(product_time, product, strict=True) if p is not None
-        ]
-        valid_substrate = [
-            (t, s) for t, s in zip(substrate_time, substrate, strict=True) if s is not None
-        ]
-
-        if not valid_product or not valid_substrate:
-            return {"yield": None, "error": "No valid data"}
-
-        product_initial = min(valid_product, key=lambda x: x[0])[1]
-        product_final = max(valid_product, key=lambda x: x[0])[1]
-        substrate_initial = min(valid_substrate, key=lambda x: x[0])[1]
-        substrate_final = max(valid_substrate, key=lambda x: x[0])[1]
-
-        substrate_consumed = substrate_initial - substrate_final
-        product_formed = product_final - product_initial
-
-        if substrate_consumed <= 0:
-            return {
-                "yield": None,
-                "substrate_consumed": substrate_consumed,
-                "product_formed": product_formed,
-                "error_code": "non_positive_substrate_consumption",
-                "error": "Substrate consumption must be positive",
-            }
-
-        return {
-            "yield": product_formed / substrate_consumed,
-            "substrate_consumed": substrate_consumed,
-            "product_formed": product_formed,
-        }
-
-    @staticmethod
-    def calculate_productivity(product: list[float], time: list[float]) -> dict:
-        """Calculate average product formation rate over observed endpoints."""
-        valid_product = [(t, p) for t, p in zip(time, product, strict=True) if p is not None]
-
-        if len(valid_product) < 2:
-            return {
-                "productivity": None,
-                "product_formed": None,
-                "elapsed_time_hours": None,
-                "error": "Insufficient product data points",
-            }
-
-        initial_time, product_initial = min(valid_product, key=lambda x: x[0])
-        final_time, product_final = max(valid_product, key=lambda x: x[0])
-        elapsed_time = final_time - initial_time
-
-        if elapsed_time <= 0:
-            return {
-                "productivity": None,
-                "product_formed": None,
-                "elapsed_time_hours": elapsed_time,
-                "error": "Elapsed time must be positive",
-            }
-
-        product_formed = product_final - product_initial
-        return {
-            "productivity": product_formed / elapsed_time,
-            "product_formed": product_formed,
-            "elapsed_time_hours": elapsed_time,
-        }
 
     @staticmethod
     def detect_peaks(time: list[float], values: list[float]) -> dict:

@@ -46,130 +46,16 @@ logger = logging.getLogger(__name__)
 
 LINEAGE_HASH_PAGE_SIZE = 5_000
 
-PRIMARY_NUMERIC_KEYS = {
-    "growth_rate": "growth_rate",
-    "yield": "yield",
-    "productivity": "productivity",
-}
+PRIMARY_NUMERIC_KEYS = {"growth_rate": "growth_rate"}
 
 
-def value_unit(
-    result_type: str,
-    selected_variables: Mapping[str, object] | None,
-    *,
-    analysis_run_id: UUID | None = None,
-) -> str | None:
-    """Compose a derived metric's display unit from the parent run's selected-variable snapshot.
+def value_unit(result_type: str) -> str | None:
+    """Return a derived metric's display unit: ``"1/h"`` for a growth rate, else ``None``.
 
     Labels only; never converts a value (``docs/contracts/metric-identity.md``).
-
-    Returns:
-        ``"1/h"`` for a growth rate; a composed unit for productivity and yield;
-        ``None`` when a needed role has no unit or the type has no scalar value.
     """
-    context = {"analysis_run_id": str(analysis_run_id) if analysis_run_id else None}
-    if result_type == "growth_rate":
-        # Slope of ln(biomass) against hours: per-hour whatever the biomass unit is.
-        return "1/h"
-    if result_type == "productivity":
-        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
-        return f"{product}/h" if product else None
-    if result_type == "yield":
-        product = _role_unit(selected_variables, "product", result_type=result_type, **context)
-        substrate = _role_unit(selected_variables, "substrate", result_type=result_type, **context)
-        if product is None or substrate is None:
-            return None
-        return f"{product}/{_as_denominator(substrate)}"
-    if result_type in PRIMARY_NUMERIC_KEYS:
-        logger.warning(
-            "No unit rule for scalar result type",
-            extra={"result_type": result_type},
-        )
-    return None
-
-
-def _role_unit(
-    selected_variables: Mapping[str, object] | None,
-    role: str,
-    *,
-    result_type: str,
-    analysis_run_id: str | None,
-) -> str | None:
-    # No warning here: `_SelectedVariablesCache._load` already reported a non-Mapping snapshot.
-    if not isinstance(selected_variables, Mapping):
-        return None
-    context = {"role": role, "result_type": result_type, "analysis_run_id": analysis_run_id}
-    if role not in selected_variables:
-        logger.warning(
-            "Analysis run has no %s variable for a %s metric",
-            role,
-            result_type,
-            extra=context,
-        )
-        return None
-    snapshot = selected_variables.get(role)
-    if not isinstance(snapshot, Mapping):
-        logger.warning(
-            "Selected-variable snapshot for role %s is not an object",
-            role,
-            extra={**context, "type": type(snapshot).__name__},
-        )
-        return None
-    unit = snapshot.get("unit")
-    if not isinstance(unit, str) or not unit.strip():
-        return None
-    return unit.strip()
-
-
-class _SelectedVariablesCache:
-    """Resolve each metric's parent analysis-run variable snapshot at most once.
-
-    Not re-scoped by workspace: ``fermplot_check_derived_metric_workspace``
-    (``alembic/baseline/schema.sql``) already rejects a cross-workspace analysis run.
-    """
-
-    def __init__(self, db: Session):
-        self._db = db
-        self._by_analysis_run_id: dict[UUID, Mapping[str, object] | None] = {}
-
-    def get(self, analysis_run_id: UUID | None) -> Mapping[str, object] | None:
-        """Return the selected-variable snapshot for one analysis run, if it has one."""
-        if analysis_run_id is None:
-            return None
-        if analysis_run_id not in self._by_analysis_run_id:
-            self._by_analysis_run_id[analysis_run_id] = self._load(analysis_run_id)
-        return self._by_analysis_run_id[analysis_run_id]
-
-    def _load(self, analysis_run_id: UUID) -> Mapping[str, object] | None:
-        analysis_run = self._db.get(AnalysisRun, analysis_run_id)
-        if analysis_run is None:
-            logger.warning(
-                "Derived metric references a missing analysis run",
-                extra={"analysis_run_id": str(analysis_run_id)},
-            )
-            return None
-        snapshot = analysis_run.selected_variables
-        if snapshot is None:
-            logger.warning(
-                "Analysis run recorded no selected_variables snapshot",
-                extra={"analysis_run_id": str(analysis_run_id)},
-            )
-            return None
-        if not isinstance(snapshot, Mapping):
-            logger.warning(
-                "Analysis run selected_variables is not an object",
-                extra={
-                    "analysis_run_id": str(analysis_run_id),
-                    "type": type(snapshot).__name__,
-                },
-            )
-            return None
-        return snapshot
-
-
-def _as_denominator(unit: str) -> str:
-    # Unparenthesised g/L/g/L parses as ((g/L)/g)/L; `/`, space and `*` mark a compound unit.
-    return f"({unit})" if any(token in unit for token in ("/", " ", "*")) else unit
+    # Slope of ln(biomass) against hours: per-hour whatever the biomass unit is.
+    return "1/h" if result_type == "growth_rate" else None
 
 
 @dataclass(frozen=True)
@@ -302,7 +188,6 @@ class DerivedMetricService:
             key = (row.result_type, row.variable_code)
             if key not in latest:
                 latest[key] = row
-        selected_variables = _SelectedVariablesCache(db)
         reads = [
             DerivedMetricRead(
                 metric=row,
@@ -310,11 +195,7 @@ class DerivedMetricService:
                 current_lineage_hash=current_hash,
                 requested_quality_filter=requested_quality_filter,
                 computed_quality_filter=normalize_quality_filter(row.quality_filter),
-                unit=value_unit(
-                    row.result_type,
-                    selected_variables.get(row.analysis_run_id),
-                    analysis_run_id=row.analysis_run_id,
-                ),
+                unit=value_unit(row.result_type),
             )
             for row in latest.values()
         ]

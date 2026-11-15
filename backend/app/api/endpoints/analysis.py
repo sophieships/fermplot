@@ -281,11 +281,7 @@ def recompute_run_derived_metrics(
             current_lineage_hash=recompute.current_lineage_hash,
             requested_quality_filter=recompute.requested_quality_filter,
             computed_quality_filter=normalize_quality_filter(metric.quality_filter),
-            unit=value_unit(
-                metric.result_type,
-                recompute.analysis_run.selected_variables,
-                analysis_run_id=recompute.analysis_run.id,
-            ),
+            unit=value_unit(metric.result_type),
         )
         for metric in recompute.metrics
     ]

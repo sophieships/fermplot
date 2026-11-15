@@ -1,5 +1,6 @@
 """Service boundary for running and persisting analysis results."""
 
+import math
 from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -36,12 +37,7 @@ from app.services.audit_snapshots import (
     analysis_warning_snapshot,
     json_safe,
 )
-from app.services.analysis_methods import (
-    GrowthMethod,
-    PeakMethod,
-    ProductivityMethod,
-    YieldMethod,
-)
+from app.services.analysis_methods import GrowthMethod, PeakMethod
 from app.services.analysis_errors import AnalysisValidationError
 from app.services.retained_measurements import (
     display_name_expression,
@@ -49,9 +45,9 @@ from app.services.retained_measurements import (
 )
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
-METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V3
-ANALYSIS_TYPE = "growth_yield_productivity_peak"
-ANALYSIS_ROLES = ("biomass", "product", "substrate", "peak")
+METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V4
+ANALYSIS_TYPE = "growth_peak"
+ANALYSIS_ROLES = ("biomass", "peak")
 ANALYSIS_INPUT_COLUMNS = (
     "measurement_id",
     "measurement_type_id",
@@ -186,12 +182,7 @@ class AnalysisService:
             if warning is not None:
                 warnings.append(warning)
 
-        for method in (
-            GrowthMethod(calculator),
-            YieldMethod(calculator),
-            ProductivityMethod(calculator),
-            PeakMethod(calculator),
-        ):
+        for method in (GrowthMethod(calculator), PeakMethod(calculator)):
             method_result = method.run(available_roles)
             selected_variables.update(method_result.selected_variables)
             result_specs.extend(method_result.result_specs)
@@ -277,7 +268,7 @@ class AnalysisService:
             )
             if not quality_matches_filter(row.quality, allowed_qualities):
                 continue
-            if row.time_hours is None or row.value_numeric is None:
+            if not _finite(row.time_hours) or not _finite(row.value_numeric):
                 continue
             variable["times"].append(row.time_hours)
             variable["values"].append(row.value_numeric)
@@ -350,6 +341,10 @@ class AnalysisService:
         if commit:
             db.commit()
         return analysis_run
+
+
+def _finite(value: float | None) -> bool:
+    return value is not None and math.isfinite(value)
 
 
 def _select_role_series(

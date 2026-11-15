@@ -791,9 +791,8 @@ covers every column of every row it returns, so a result cannot change while its
 stays the same. The digest holds:
 
 - the requested quality filter;
-- the active catalogue metrics that can fill each analysis role (biomass, product,
-  substrate, peak), as id and code, in the order role selection tries them, which is by
-  metric name;
+- the active catalogue metrics that can fill each analysis role (biomass, peak), as id
+  and code, in the order role selection tries them, which is by metric name;
 - for every measurement of those metrics in the run, whatever its quality, in time order:
   its id, metric id, acquisition id, metric code, display name, method, basis, unit
   symbol, quality, time, numeric value and ineligibility reason
@@ -887,6 +886,14 @@ variable under the requested quality filter. Rows an earlier method version comp
 stay stored and are neither returned nor counted in `computed_quality_filters`, so a
 run that has only such rows reads as a run with no derived metrics until it is
 recomputed. A change to what an analysis method computes bumps the method version.
+
+## Run analysis results (2026-11-15)
+
+Run analysis computes two result types: `growth_rate` from the biomass role and `peaks`
+from the peak role. A `growth_rate` derived metric reads in `1/h` whatever the biomass
+unit is; `peaks` is series-only and carries no unit. `GET /api/analysis-runs` and
+`GET /api/analysis-runs/{id}` return a stored analysis run with every result it stored,
+whatever its method version or result types.
 
 ## Growth rate window (2026-11-14)
 
