@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -41,6 +41,8 @@ help:
 	@echo "  make ci-performance        Run isolated wall-clock budgets on an idle machine"
 	@echo "  make test-synth            Run the synthetic-data generator tests (marker: synth);"
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
+	@echo "  make analysis-scoring CORPUS=DIR  Score the analysis against generator truth on a corpus"
+	@echo "                             directory; non-zero on a tolerance breach (docs/analysis-scoring.md)"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -158,6 +160,11 @@ ci-backend-unit:
 test-synth:
 	$(BACKEND_SYNC)
 	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest $(UNIT_PYTEST_ARGS) tests -m "synth and not integration"
+
+analysis-scoring:
+	@test -n "$(CORPUS)" || { echo "analysis-scoring requires CORPUS" >&2; exit 1; }
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -m scripts.analysis_scoring.score "$(abspath $(CORPUS))"
 
 ci-performance:
 	$(BACKEND_SYNC)
