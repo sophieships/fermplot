@@ -256,24 +256,33 @@ def test_coverage_passes_from_90_to_98_percent_of_the_intervals_inclusive(covere
     assert row.passed is passed
 
 
-def test_a_run_without_an_interval_is_refused_and_left_out_of_the_share():
-    results = _intervals("cho", 49, 1, withheld=5)
+def test_a_run_without_an_interval_is_refused_and_left_out_of_the_maximum():
+    results = _intervals("cho", 49, 1, withheld=2)
 
     row = _coverage(results)[("coverage", ALL_MODELS)]
 
-    assert (row.n, row.refused, row.covered, row.coverage) == (55, 5, 49, 0.98)
+    assert (row.n, row.refused, row.covered, row.coverage) == (52, 2, 49, 0.98)
     assert row.passed
     assert "coverage  cho  cho-withheld-0  autocorrelated_residuals" in render([row], results)
 
 
-def test_coverage_is_judged_once_the_p95_minimum_of_runs_have_an_interval():
+@pytest.mark.parametrize(("covered", "withheld"), [(49, 6), (0, 30)])
+def test_withheld_intervals_count_against_the_minimum(covered, withheld):
+    results = _intervals("cho", covered, 0 if covered == 0 else 1, withheld=withheld)
+
+    row = _coverage(results)[("coverage", ALL_MODELS)]
+
+    assert (row.refused, row.judged, row.passed) == (withheld, {"coverage"}, False)
+
+
+def test_coverage_is_judged_on_a_row_with_the_p95_minimum_of_runs():
     minimum_runs = {"median": 5, "p95": 20}
 
-    short = _coverage(_intervals("yeast", 19, 0, withheld=10), minimum_runs)
+    short = _coverage(_intervals("yeast", 18, 0, withheld=1), minimum_runs)
     enough = _coverage(_intervals("yeast", 20, 0), minimum_runs)
 
     too_few, judged = short[("coverage", ALL_MODELS)], enough[("coverage", ALL_MODELS)]
-    assert (too_few.n, too_few.judged, too_few.passed) == (29, frozenset(), True)
+    assert (too_few.n, too_few.judged, too_few.passed) == (19, frozenset(), True)
     assert (judged.covered, judged.judged, judged.passed) == (20, {"coverage"}, False)
     assert render(list(short.values()), []).endswith(
         "all 0 judged rows pass; 1 rows have too few runs to judge"

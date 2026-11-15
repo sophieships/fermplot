@@ -78,15 +78,16 @@ A bound row shows the measured values, not errors. It passes when it measured at
 one run and no value is above the bound. A refused run is not above the bound; it is
 counted here and judged by the relative-error row of the same value.
 
-A coverage row counts the runs whose interval holds the truth, bounds included, as a
-share of the runs with an interval. A run without one is refused with the product's
-reason, `autocorrelated_residuals` when the standard error is withheld or the rate's own
-code when there is no rate, and is left out of the share; a withheld run's rate is still
-judged by `growth_rate_truth_window`. The `ALL` row passes when the share is at least the
-band's `minimum` and at most its `maximum`: above the maximum the intervals are wider than
-a 95% interval should be. It is judged once `minimum_runs.p95` runs have an interval,
-since the band, like the p95, turns on the one run in twenty outside it; below that it
-reads `too few runs` and does not fail. A model's row is shown with the result `-`, and
+A coverage row counts the runs whose interval holds the truth, bounds included, and
+shows them as a share of the runs with an interval. A run without one is refused with the
+product's reason: `autocorrelated_residuals` when the standard error is withheld, or the
+rate's own code when there is no rate. The `ALL` row passes when the covered runs are at
+least the band's `minimum` share of all its runs and at most its `maximum` share of the
+runs with an interval. So an interval the product withholds counts against the minimum,
+and intervals wider than a 95% interval should be breach the maximum. The row is judged
+once it has `minimum_runs.p95` runs, since the band, like the p95, turns on the one run in
+twenty outside it; below that it reads `too few runs` and does not fail. A model's row is
+shown with the result `-`, and
 is neither judged nor counted as having too few runs: the band is set for the quantity
 (#2066, decision 2), and rows of exactly calibrated intervals fall inside it on 57% of
 20-run rows and 69% of 51-run rows, against 98% at 180 runs.

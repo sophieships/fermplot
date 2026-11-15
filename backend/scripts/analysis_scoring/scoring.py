@@ -8,8 +8,9 @@ is judged only on a row with at least the tolerance file's minimum number of run
 the row passes when every judged statistic is within its limit, so a refused run is never
 within a limit. A bound row passes when it measured at least one run and no measured
 value is above its ceiling. A coverage row counts the runs whose interval holds the truth;
-its ``ALL`` row passes when that share of the runs with an interval is inside its band,
-judged once the p95's minimum number of runs have one.
+its ``ALL`` row passes when they are at least the band's minimum share of all its runs and
+at most its maximum share of the runs with an interval, judged on a row with the p95's
+minimum number of runs.
 """
 
 from __future__ import annotations
@@ -214,8 +215,7 @@ class CoverageRow:
 
     ``n`` counts every run in the row, ``refused`` those without an interval and
     ``covered`` those whose interval holds the truth. Only the ``ALL`` row has a ``band``;
-    ``judged`` is empty on a row without one or with too few intervals, and such a row
-    passes.
+    ``judged`` is empty on a row without one or with too few runs, and such a row passes.
     """
 
     quantity: str
@@ -321,11 +321,11 @@ def _coverage_row(
 ) -> CoverageRow:
     intervals = [result.outcome for result in results if isinstance(result.outcome, Interval)]
     covered = sum(interval.covers for interval in intervals)
-    if band is None or len(intervals) < minimum_runs.p95:
+    if band is None or len(results) < minimum_runs.p95:
         judged, passed = frozenset(), True
     else:
-        share = covered / len(intervals)
-        judged, passed = frozenset({"coverage"}), band.minimum <= share <= band.maximum
+        judged = frozenset({"coverage"})
+        passed = covered / len(results) >= band.minimum and covered / len(intervals) <= band.maximum
     return CoverageRow(
         quantity=quantity.key,
         model=model,
