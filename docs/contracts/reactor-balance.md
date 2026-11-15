@@ -72,9 +72,10 @@ decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_w
 
 ## Scoring
 
-`make analysis-scoring` scores growth on amounts and the ethanol yield against generator
-truth and the stoichiometric ceiling (`docs/analysis-scoring.md`); the first holdout
-measurement is `docs/evidence/2026-11-15-analysis-scoring-holdout.md`.
+`make analysis-scoring` scores growth on amounts and the biomass and ethanol yields against
+generator truth and the stoichiometric ceiling (`docs/analysis-scoring.md`); the first
+holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` and
+`docs/evidence/2026-11-15-biomass-yield-holdout.md`.
 
 ## Not covered
 
