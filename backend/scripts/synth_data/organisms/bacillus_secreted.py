@@ -24,6 +24,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
@@ -237,6 +238,7 @@ class BacillusFamily:
     _last_sampled_l: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "protease", "peptides", "acetoin"})
     species_compounds: dict[str, str] = field(
@@ -368,6 +370,7 @@ class BacillusFamily:
             death=death,
             consumption=consumption,
             production=production,
+            degradation={"product": degradation},
             proton_mmol_per_l_h=proton,
             custom={"stationary_age_h": nitrogen_limitation},
         )
@@ -622,6 +625,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "max_acetate_g_per_L": round(max(r["Acetate (g/L)"] for r in rows), 3),
         "nitrogen_limitation_h": round(nitrogen_limitation_h, 2),
         "Yxs_observed_g_per_g": round(_observed_yield(rows), 4),
+        **biomass_yields(result.balance["species_ledger"], ("glucose",)),
     }
     return CleanSimulation(
         rows=round_rows(rows),

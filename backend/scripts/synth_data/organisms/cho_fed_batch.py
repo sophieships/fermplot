@@ -24,6 +24,7 @@ from scripts.synth_data.organisms.core import (
     Rates,
     ReactorConfig,
     State,
+    biomass_yields,
     fit_exponential_phase,
     clean_trajectory_carbon_audit,
     label_modifier,
@@ -166,6 +167,7 @@ class ChoFamily:
     bolus_count: int = 0
     product_compound: str = "protein"
     biomass_g_per_unit: float = CELL_DRY_MASS_G_PER_UNIT
+    biomass_amount_unit: str = "10e9_cells"
     dead_species: str = "dead_cells"
     hidden_species: frozenset[str] = frozenset({"lysate"})
     species_compounds: dict[str, str] = field(
@@ -558,6 +560,9 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "max_lactate_g_per_L": round(lactate[lac_peak], 3),
         "max_osmolality_mOsm_per_kg": round(max(r["Osmolality (mOsm/kg)"] for r in rows), 3),
         "max_ammonia_mM": round(max(r["Ammonia (mM)"] for r in rows), 3),
+        **biomass_yields(
+            result.balance["species_ledger"], ("glucose",), unit=family.biomass_amount_unit
+        ),
     }
     offline = [
         "Viable Cell Density (10^6 cells/mL)",
