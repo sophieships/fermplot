@@ -130,13 +130,15 @@ class SpeciesYield:
 class GrowthOnAmounts:
     """Least-squares slope of ln(amount) plus the sampled-over-working-volume integral.
 
-    ``r_squared`` is ``None`` when every fitted value is equal.
+    ``n`` observations are fitted and ``nonpositive`` were left out of the log; the bounds
+    are the first and last fitted. ``r_squared`` is ``None`` when every fitted value is equal.
     """
 
     species: str
     rate_per_hour: float
     r_squared: float | None
     n: int
+    nonpositive: int
     start_hours: float
     end_hours: float
 
@@ -373,8 +375,9 @@ def growth_rate_on_amounts(
     Each observation inside the request contributes ln(amount) plus the integral of sampled
     volume over working volume from the first observation: the amount the culture would hold
     had nothing been withdrawn, so feed dilution does not hide growth and sampling does not
-    look like death. Delivered mass is not subtracted; a feed that carries the species reads
-    as growth. Clock alignment is as in ``species_balance``.
+    look like death. Observations that are not positive are left out and counted, and the
+    fit is refused when fewer than three remain. Delivered mass is not subtracted; a feed
+    that carries the species reads as growth. Clock alignment is as in ``species_balance``.
 
     Raises:
         ValueError: a bound or the gap is not a number, or the bounds are reversed.
@@ -382,12 +385,10 @@ def growth_rate_on_amounts(
     _check_call(start_hours, end_hours, max_bracket_gap_hours)
     try:
         amounts = _Species(record, species, max_bracket_gap_hours)
-        times = amounts.observed(start_hours, end_hours, MIN_GROWTH_OBSERVATIONS)
-        for time in times:
-            if amounts.concentration_at(time) <= 0:
-                raise _Refused(
-                    Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=species, time_hours=time)
-                )
+        window = amounts.observed(start_hours, end_hours, MIN_GROWTH_OBSERVATIONS)
+        times = [time for time in window if amounts.concentration_at(time) > 0]
+        if len(times) < MIN_GROWTH_OBSERVATIONS:
+            raise _Refused(Refusal(RefusalReason.NON_POSITIVE_AMOUNT, species=species))
         corrected = [
             math.log(amounts.amount(time)) + dilution
             for time, dilution in zip(times, amounts.dilution(times), strict=True)
@@ -400,6 +401,7 @@ def growth_rate_on_amounts(
         rate_per_hour=slope,
         r_squared=r_squared,
         n=len(times),
+        nonpositive=len(window) - len(times),
         start_hours=times[0],
         end_hours=times[-1],
     )

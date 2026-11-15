@@ -299,10 +299,16 @@ def test_a_substrate_that_was_not_consumed_gives_no_yield():
     assert _yield(record) == Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="s")
 
 
-def test_a_non_positive_amount_cannot_enter_a_log_fit():
-    record = _record(concentrations={"x": _series([0, 1, 2, 3], lambda t: t)})
-    assert growth_rate_on_amounts(record, "x", 0, 3, max_bracket_gap_hours=GAP) == Refusal(
-        RefusalReason.NON_POSITIVE_AMOUNT, species="x", time_hours=0
+def test_non_positive_observations_are_left_out_of_the_log_fit_and_counted():
+    readings = {0: 0.0, 1: math.exp(0.1), 2: -0.5, 3: math.exp(0.3), 4: math.exp(0.4)}
+    record = _record(concentrations={"x": Series(list(readings), list(readings.values()))})
+    growth = _value(growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=GAP),
+                    GrowthOnAmounts)
+    assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
+    assert (growth.n, growth.nonpositive, growth.start_hours, growth.end_hours) == (3, 2, 1, 4)
+    sparse = _record(concentrations={"x": Series([0, 1, 2, 3], [1.0, 0.0, 2.0, 0.0])})
+    assert growth_rate_on_amounts(sparse, "x", 0, 3, max_bracket_gap_hours=GAP) == Refusal(
+        RefusalReason.NON_POSITIVE_AMOUNT, species="x"
     )
 
 
