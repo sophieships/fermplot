@@ -10,6 +10,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.layout_profile.grammar import canonical_json
 from app.db.database import SessionLocal
 from app.models.domain import DataSource, Unit
 from app.workers.ingestion import IngestionWorker
@@ -20,6 +21,7 @@ from tests.unit_resolution_support import (
     keyed,
     prepare_ingest_env,
 )
+from tests.workbook_fixtures import one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration
 
@@ -148,7 +150,7 @@ def ingest_env(requires_postgres, monkeypatch, tmp_path):
     return api_key
 
 
-def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezone="UTC"):
+def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezone="UTC", data=None):
     return client.post(
         "/api/upload",
         data={
@@ -157,13 +159,13 @@ def _upload(client, api_key, run_id, name, layout, *, file_kind="assay", timezon
             "file_kind": file_kind,
             "layout_profile": json.dumps(layout),
         },
-        files={"file": (name, (ANALYSERS / name).read_bytes(), "text/csv")},
+        files={"file": (name, data or (ANALYSERS / name).read_bytes(), "text/csv")},
         headers=keyed({"X-Api-Key": api_key}),
     )
 
 
-def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None) -> dict:
-    response = _upload(client, api_key, run_id, name, layout, timezone=timezone)
+def _ingest(client, api_key, run_id, name, layout, *, timezone, refusal=None, data=None) -> dict:
+    response = _upload(client, api_key, run_id, name, layout, timezone=timezone, data=data)
     assert response.status_code == 202, response.text
     with SessionLocal() as db:
         worker = IngestionWorker(db, heartbeat_session_factory=None)
@@ -350,3 +352,34 @@ def test_a_samples_profile_on_a_timeseries_upload_is_refused_before_anything_is_
     assert response.status_code == 422, response.text
     assert response.json()["detail"]["code"] == "layout_profile_invalid"
     assert _sources(run_id) == []
+
+
+def test_a_samples_workbook_becomes_samples_with_their_typed_times_and_values(ingest_env, client):
+    run_id = create_run("samples-workbook")
+    find = ["Sample", "Drawn", "Glucose (g/L)", "Viability (%)"]
+    rows = [
+        find,
+        ["S1", datetime.fromisoformat("2026-03-29T01:30"), 4.25, 97.5],
+        ["S2", datetime.fromisoformat("2026-03-29T03:30"), 3.5, 96.0],
+    ]
+    columns = [SAMPLE_CODE, timestamp(), analyte("glucose"), analyte("viability_percent")]
+    layout = sheet_profile(find, columns, target="samples")
+
+    detail = _ingest(
+        client,
+        ingest_env,
+        run_id,
+        "samples.xlsx",
+        json.loads(canonical_json(layout)),
+        timezone="Europe/Berlin",
+        data=one_sheet(rows),
+    )
+
+    assert detail["status"] == "completed", detail
+    assert _read_back(client, ingest_env, run_id) == (
+        {"S1": _at(2026, 3, 29, 0, 30), "S2": _at(2026, 3, 29, 1, 30)},
+        {
+            "S1": {"glucose": (4.25, "g/L"), "viability_percent": (97.5, "%")},
+            "S2": {"glucose": (3.5, "g/L"), "viability_percent": (96.0, "%")},
+        },
+    )

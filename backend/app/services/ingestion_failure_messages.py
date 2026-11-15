@@ -111,6 +111,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_cell_type_mismatch": (
             "The workbook has a cell whose type does not fit its column."
         ),
+        "layout_container_mismatch": (
+            "The file's type is not the one its layout profile reads."
+        ),
         "layout_display_scaled": "The workbook shows a number in a format that scales it.",
         "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
         "layout_formula_uncached": "The workbook has a formula with no saved result.",
@@ -135,7 +138,13 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_unit_missing": (
             "An analyte column has no unit in the file or in the layout profile."
         ),
+        "layout_workbook_format_unsupported": (
+            "Only .xlsx workbooks can be read. Save the file as .xlsx and upload it again."
+        ),
         "layout_workbook_invalid": "The file is not an xlsx workbook that can be read.",
+        "layout_workbook_profile_required": (
+            "An .xlsx workbook is read only with a layout profile."
+        ),
         "no_columns_matched_metric_catalog": ("No uploaded columns matched the metric catalog."),
         "no_rows_parsed": "No measurement rows could be read from the file.",
         "non_finite_value": "The file contains a value that is not a finite number.",

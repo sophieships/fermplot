@@ -31,6 +31,7 @@ _CODE_SOURCES = (
     "core/parse_refusal_codes.py",
     "core/attempt_policies.py",
     "core/cedex_bio_ht.py",
+    "core/layout_profile/admission.py",
     "core/layout_profile/cells.py",
     "core/layout_profile/container.py",
     "core/layout_profile/executor.py",

@@ -192,10 +192,14 @@ same run is a duplicate (`is_duplicate: true`); the same ZIP with different opti
 A `timeseries` upload with a `layout_profile` form field, a grammar 1 profile of at most
 512 KiB (`docs/contracts/layout-profiles.md`) whose `target` is `timeseries`, is read under
 that profile instead of the plain CSV parser; an `assay` upload with a `samples` profile
-is read into samples and assay results instead of the plain assay CSV parser. It takes
-`.csv`, `.tsv` and `.txt` files whose MIME type is CSV, plain text or
-`text/tab-separated-values`. A profile that does not validate, or one whose `target` does
-not match the `file_kind`, is `422 layout_profile_invalid` and creates no data source. A file
+is read into samples and assay results instead of the plain assay CSV parser. A
+`delimited` profile takes `.csv`, `.tsv` and `.txt` files whose MIME type is CSV, plain
+text or `text/tab-separated-values`; a `workbook` profile takes an `.xlsx` file that opens
+as a ZIP archive (`415` otherwise). A profile that does not validate, or one whose
+`target` does not match the `file_kind`, is `422 layout_profile_invalid`; a name the
+profile's container does not take is `422 layout_container_mismatch`; an `.xlsx` without
+a profile is `422 layout_workbook_profile_required`; and an `.xls`, `.xlsm` or `.xlsb`
+is `422 layout_workbook_format_unsupported`. None creates a data source. A file
 that does not match its profile fails the ingestion job permanently with a `layout_*` or
 plain CSV code naming the cell. The same bytes under another profile on the same run are
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,

@@ -32,6 +32,9 @@ LAYOUT_FORMULA_UNCACHED = "layout_formula_uncached"
 LAYOUT_CELL_ERROR = "layout_cell_error"
 LAYOUT_CELL_TYPE_MISMATCH = "layout_cell_type_mismatch"
 LAYOUT_DISPLAY_SCALED = "layout_display_scaled"
+LAYOUT_WORKBOOK_FORMAT_UNSUPPORTED = "layout_workbook_format_unsupported"
+LAYOUT_WORKBOOK_PROFILE_REQUIRED = "layout_workbook_profile_required"
+LAYOUT_CONTAINER_MISMATCH = "layout_container_mismatch"
 
 
 class LayoutRefusal(CodedError, ValueError):

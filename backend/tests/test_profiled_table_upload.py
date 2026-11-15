@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from datetime import datetime
 from uuid import UUID
 
 import pytest
@@ -22,8 +23,10 @@ from tests.layout_profile_fixtures import (
     HOURS,
     document,
     stress_bytes,
+    timestamp,
     value,
 )
+from tests.workbook_fixtures import ELAPSED, one_sheet, sheet_profile
 from tests.unit_resolution_support import (
     adopt_default_units,
     create_run,
@@ -117,6 +120,19 @@ def _run_data(client, api_key, run_id) -> dict:
     }
 
 
+def _descriptors(detail: dict) -> dict[str, dict]:
+    with SessionLocal() as db:
+        segments = (
+            db.query(AcquisitionSourceSegment)
+            .filter(AcquisitionSourceSegment.data_source_id == UUID(detail["data_source_id"]))
+            .all()
+        )
+        return {
+            segment.channel_key: segment.segment_metadata["channel_descriptor"]
+            for segment in segments
+        }
+
+
 def _sources(run_id: str) -> list[DataSource]:
     with SessionLocal() as db:
         return db.query(DataSource).filter(DataSource.run_id == UUID(run_id)).all()
@@ -207,17 +223,7 @@ def test_a_long_table_read_with_select_keeps_only_the_selected_vessel(ingest_env
         "temperature": ("C", [0.0, 0.016667], [36.5, 36.6]),
         "do": ("%", [0.0, 0.016667], [55.0, 54.0]),
     }
-    with SessionLocal() as db:
-        segments = (
-            db.query(AcquisitionSourceSegment)
-            .filter(AcquisitionSourceSegment.data_source_id == UUID(detail["data_source_id"]))
-            .all()
-        )
-        descriptors = {
-            segment.channel_key: segment.segment_metadata["channel_descriptor"]
-            for segment in segments
-        }
-    assert descriptors == {
+    assert _descriptors(detail) == {
         "Temp": {"header": "Value", "tag": "Temp", "unit": "°C"},
         "DO": {"header": "Value", "tag": "DO", "unit": "%"},
     }
@@ -358,6 +364,114 @@ def test_a_tab_separated_file_needs_a_profile(ingest_env, client):
     assert profiled.status_code == 202, profiled.text
     limits = client.get("/api/upload/limits", headers={"X-Api-Key": ingest_env}).json()
     assert limits["accepted_extensions"] == [".csv"]
-    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt"]
+    assert limits["layout_profile_extensions"] == [".csv", ".tsv", ".txt", ".xlsx"]
     assert "text/tab-separated-values" in limits["layout_profile_media_types"]
     assert limits["layout_profile_max_bytes"] == 512 * 1024
+
+
+PREAMBLE_LINES = [["Batch report"], *([f"Setpoint {line}", line / 2] for line in range(1, 35))]
+WORKBOOK_HEADER = [
+    ["Timestamp", TEMP, "DO (%)", "Offgas (%)", None],
+    [None, None, None, "O2", "CO2"],
+]
+WORKBOOK_FIND = ["Timestamp", TEMP, "DO (%)", "Offgas (%) / O2", "Offgas (%) / CO2"]
+WALL = datetime.fromisoformat
+
+
+def test_a_workbook_under_a_preamble_and_a_merged_two_row_header_is_read_as_typed(
+    ingest_env, client
+):
+    run_id = create_run("profiled-workbook")
+    rows = [
+        *PREAMBLE_LINES,
+        *WORKBOOK_HEADER,
+        [WALL("2026-03-29T01:00"), 37.0, 50.5, 20.9, 0.04],
+        [WALL("2026-03-29T01:30"), 37.25, 49.75, 20.5, 0.4],
+        [WALL("2026-03-29T03:00"), 37.5, 48.0, 19.75, 1.25],
+    ]
+    data = one_sheet(rows, merges=["A36:A37", "B36:B37", "C36:C37", "D36:E36"])
+    layout = sheet_profile(WORKBOOK_FIND, [timestamp(), *[value()] * 4], header_rows=2)
+
+    response = _upload(
+        client,
+        ingest_env,
+        run_id,
+        data,
+        canonical_json(layout),
+        filename="Run 7.xlsx",
+        timezone="Europe/Berlin",
+    )
+    assert response.status_code == 202, response.text
+    _run_worker()
+    detail = _job(client, ingest_env, response.json()["job_id"])
+    assert detail["status"] == "completed", detail
+
+    instant = "2026-03-29T{}:00+00:00"
+    readings = [
+        (37, "00:00", [50.5, 0.04, 20.9, 37.0]),
+        (38, "00:30", [49.75, 0.4, 20.5, 37.25]),
+        (39, "01:00", [48.0, 1.25, 19.75, 37.5]),
+    ]
+    channels = [("DO (%)", "%"), ("Offgas (%) / CO2", "%"), ("Offgas (%) / O2", "%"), (TEMP, "°C")]
+    assert _records(detail["id"]) == [
+        (row, name, number, unit, instant.format(clock))
+        for row, clock, numbers in readings
+        for (name, unit), number in zip(channels, numbers, strict=True)
+    ]
+    assert _run_data(client, ingest_env, run_id) == {
+        "do": ("%", [0.0, 0.5, 1.0], [50.5, 49.75, 48.0]),
+        "temperature": ("C", [0.0, 0.5, 1.0], [37.0, 37.25, 37.5]),
+    }
+    assert _descriptors(detail)["Offgas (%) / CO2"] == {
+        "header": "Offgas (%) / CO2",
+        "tag": None,
+        "unit": "%",
+        "sheet": "Vessel 1",
+        "column": "E",
+    }
+    (source,) = _sources(run_id)
+    assert source.interpretation_options == canonical_json(layout)
+
+
+TABLE = document(["Time (h)", "pH"], [HOURS, value()], units="none")
+WORKBOOK = canonical_json(ELAPSED)
+
+
+@pytest.mark.parametrize(
+    ("filename", "layout", "code"),
+    [
+        ("export.xls", WORKBOOK, "layout_workbook_format_unsupported"),
+        ("export.XLSM", None, "layout_workbook_format_unsupported"),
+        ("export.xlsb", TABLE, "layout_workbook_format_unsupported"),
+        ("export.xlsx", None, "layout_workbook_profile_required"),
+        ("export.csv", WORKBOOK, "layout_container_mismatch"),
+        ("export.xlsx", TABLE, "layout_container_mismatch"),
+    ],
+)
+def test_a_workbook_name_its_profile_does_not_read_is_refused_before_anything_is_stored(
+    ingest_env, client, filename, layout, code
+):
+    run_id = create_run("profiled-workbook-name")
+    data = one_sheet([["Time (h)", "pH"], [0, 7.0]])
+
+    response = _upload(client, ingest_env, run_id, data, layout, filename=filename)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == code
+    assert _sources(run_id) == []
+
+
+def test_an_xlsx_name_over_bytes_that_are_not_a_zip_archive_is_refused(ingest_env, client):
+    run_id = create_run("profiled-workbook-signature")
+
+    response = _upload(
+        client,
+        ingest_env,
+        run_id,
+        b"Time (h),pH\n0,7\n",
+        WORKBOOK,
+        filename="export.xlsx",
+    )
+
+    assert response.status_code == 415, response.text
+    assert _sources(run_id) == []
