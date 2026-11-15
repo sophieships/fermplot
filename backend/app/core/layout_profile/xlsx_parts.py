@@ -19,10 +19,12 @@ from xml.parsers import expat
 from app.core.layout_profile.refusal import LAYOUT_SHEET_NOT_FOUND, LayoutRefusal, echo
 from app.core.layout_profile.xlsx_bounds import Tally, check, integer, invalid
 from app.core.layout_profile.xlsx_sheet import (
+    KIND_RANK,
     XML_TRUE,
     Handlers,
     SheetFacts,
     SheetScan,
+    Style,
     local_name,
 )
 
@@ -34,7 +36,23 @@ WORKBOOK = "xl/workbook.xml"
 WORKBOOK_RELS = "xl/_rels/workbook.xml.rels"
 STYLES = "xl/styles.xml"
 SHARED_STRINGS = "xl/sharedStrings.xml"
-_SCALING_BUILTINS = {9: "0%", 10: "0.00%"}
+_BUILTIN_CODES = {
+    9: "0%",
+    10: "0.00%",
+    14: "mm-dd-yy",
+    15: "d-mmm-yy",
+    16: "d-mmm",
+    17: "mmm-yy",
+    18: "h:mm AM/PM",
+    19: "h:mm:ss AM/PM",
+    20: "h:mm",
+    21: "h:mm:ss",
+    22: "m/d/yy h:mm",
+    45: "mm:ss",
+    46: "[h]:mm:ss",
+    47: "mmss.0",
+}
+_BUILTIN_DATES = frozenset((*range(14, 23), *range(27, 37), 45, 47, *range(50, 59)))
 _FORMAT_LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
 _THOUSANDS_SCALE = re.compile(r"[0#?],+(?![0#?,])")
 _END = struct.Struct("<4s4H2LH")
@@ -52,12 +70,51 @@ _ZIP_ERRORS = (
 
 Found = Callable[[str, dict[str, str]], None]
 Ended = Callable[[str], None]
+Bind = Callable[[expat.XMLParserType], None]
 
 
 def scales(code: str) -> bool:
     """Return whether a number format shows a value other than the stored one: ``%`` or ``,``."""
     bare = _FORMAT_LITERAL.sub("", code)
     return "%" in bare or _THOUSANDS_SCALE.search(bare) is not None
+
+
+def format_kind(code: str) -> str:
+    """Return ``date``, ``duration`` or empty: what calamine converts a number in ``code`` to.
+
+    This is calamine's ``detect_custom_number_format`` step for step, down to its bracket
+    count wrapping at 256, so the scan checks every number calamine converts.
+    """
+    escaped = quoted = hms = ampm = False
+    brackets = 0
+    previous = " "
+    for char in code:
+        if escaped:
+            escaped = False
+        elif char in "_\\*":
+            escaped = True
+        elif quoted:
+            quoted = char != '"'
+        elif char == '"':
+            quoted = True
+        elif char == ";":
+            return ""
+        elif char == "[":
+            brackets = (brackets + 1) % 256
+        elif char == "]" and hms and brackets == 1:
+            return "duration"
+        elif char == "]":
+            brackets = max(brackets - 1, 0)
+        elif brackets == 0 and not ampm and char in "aA":
+            ampm = True
+        elif brackets == 0 and ampm and char in "pmPM/":
+            return "date"
+        elif brackets == 0 and not ampm and char in "dmhysDMHYS":
+            return "date"
+        elif not (hms and (char + previous).isascii() and char.lower() == previous.lower()):
+            hms = previous == "[" and char in "mhsMHS"
+        previous = char
+    return ""
 
 
 @dataclass(frozen=True)
@@ -128,20 +185,29 @@ class _Archive:
         for info in infos:
             self.infos.setdefault(info.filename.casefold(), []).append(info)
         self.read_bytes = 0
+        self.copied: set[str] = set()
         self.output = io.BytesIO()
         self.copy = zipfile.ZipFile(self.output, "w", zipfile.ZIP_STORED)
 
     def has(self, name: str) -> bool:
         return name.casefold() in self.infos
 
-    def read(self, name: str, handlers: Handlers) -> None:
-        """Parse one part into ``handlers`` and copy it, or refuse it.
+    def read(
+        self, name: str, handlers: Handlers, bind: Bind | None = None, copy_as: str | None = None
+    ) -> None:
+        """Parse one part into ``handlers`` and copy it, as ``copy_as`` if given, or refuse it.
 
         Raises:
             LayoutRefusal: When the part is missing, ambiguous, encrypted, corrupt, past a
-                bound, not well-formed XML, or declares a DTD.
+                bound, not well-formed XML, declares a DTD, or would be copied twice.
         """
         infos = self.infos.get(name.casefold(), [])
+        copy_name = copy_as or name
+        if copy_name.casefold() in self.copied:
+            raise invalid(
+                "member_duplicate", f"The workbook reads the part {copy_name!r} twice", member=name
+            )
+        self.copied.add(copy_name.casefold())
         if len(infos) != 1:
             failure = "member_missing" if not infos else "member_duplicate"
             raise invalid(
@@ -151,9 +217,11 @@ class _Archive:
         if info.flag_bits & 0x1:
             raise invalid("encrypted", f"The workbook part {name!r} is encrypted", member=name)
         parser = _parser(name, handlers)
+        if bind is not None:
+            bind(parser)
         size = 0
         try:
-            with self.zip.open(info) as stream, self.copy.open(name, "w") as copy:
+            with self.zip.open(info) as stream, self.copy.open(copy_name, "w") as copy:
                 while chunk := stream.read(_CHUNK):
                     size += len(chunk)
                     check("member_bytes", size, member=name)
@@ -192,7 +260,13 @@ def _parser(name: str, handlers: Handlers) -> expat.XMLParserType:
     return parser
 
 
-def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool]:
+def _member(target: str) -> str:
+    if target.startswith("/"):
+        return target[1:]
+    return target if target.startswith("xl/") else f"xl/{target}"
+
+
+def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str | None]:
     sheets: list[tuple[str, str | None, str]] = []
     epoch = {"date1904": False}
     book_tally = Tally(member=WORKBOOK)
@@ -204,8 +278,8 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool]:
             sheets.append((attrs.get("name", ""), rid, attrs.get("state", "visible")))
         elif local == "definedName":
             book_tally.add("defined_names")
-        elif local == "workbookPr":
-            epoch["date1904"] = attrs.get("date1904") in XML_TRUE
+        elif local == "workbookPr" and "date1904" in attrs:
+            epoch["date1904"] = attrs["date1904"] in XML_TRUE
 
     relations: dict[str, tuple[str, str, str | None]] = {}
     rels_tally = Tally(member=WORKBOOK_RELS)
@@ -238,39 +312,58 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool]:
             f"Sheet {sheet!r} is a {kind.rpartition('/')[2] or 'part'}, not a worksheet of cells",
             {"sheet": sheet, "kind": echo(kind.rpartition("/")[2])},
         )
-    if target.startswith("/"):
-        member = target[1:]
-    else:
-        member = target if target.startswith("xl/") else f"xl/{target}"
-    return member, match[2] != "visible", epoch["date1904"]
+    styles = next(
+        (t for k, t, m in relations.values() if k.endswith("/styles") and t and m != "External"),
+        None,
+    )
+    hidden = match[2] != "visible"
+    return _member(target), hidden, epoch["date1904"], styles and _member(styles)
 
 
-def _scaling_styles(archive: _Archive) -> dict[int, str]:
+def _styles(archive: _Archive, member: str | None) -> list[Style]:
+    """Return each cell style's number format, read where calamine reads them.
+
+    Calamine reads ``numFmt`` inside ``numFmts`` and ``xf`` inside ``cellXfs``, each until
+    the first end of its kind. It finds a format by the id's raw text, so a style's kind
+    is the stricter of its custom and its built-in format's.
+    """
+    name = member or STYLES
     custom: dict[int, str] = {}
-    styles: list[int] = []
-    inside = {"numFmts": False, "cellXfs": False}
-    tally = Tally(member=STYLES)
+    numbers: list[int] = []
+    inside = [""]
+    tally = Tally(member=name)
 
     def found(local: str, attrs: dict[str, str]) -> None:
-        if local in inside:
-            inside[local] = True
-        elif local == "numFmt" and inside["numFmts"]:
+        if not inside[0] and local in ("numFmts", "cellXfs"):
+            inside[0] = local
+        elif local == "numFmt" and inside[0] == "numFmts":
             tally.add("number_formats")
-            number = integer(attrs.get("numFmtId", ""), "a number format id", member=STYLES)
-            custom[number] = attrs.get("formatCode", "")
-        elif local == "xf" and inside["cellXfs"]:
+            number = integer(attrs.get("numFmtId", ""), "a number format id", member=name)
+            if number in custom:
+                raise invalid("structure", f"Two number formats share id {number}", member=name)
+            if "formatCode" in attrs:
+                custom[number] = attrs["formatCode"]
+        elif local == "xf" and inside[0] == "cellXfs":
             tally.add("styles")
-            styles.append(integer(attrs.get("numFmtId", "0"), "a number format id", member=STYLES))
+            numbers.append(integer(attrs.get("numFmtId", "0"), "a number format id", member=name))
 
     def ended(local: str) -> None:
-        if local in inside:
-            inside[local] = False
+        if local == inside[0]:
+            inside[0] = ""
 
-    if archive.has(STYLES):
-        archive.read(STYLES, _elements(STYLES, found, ended))
-    codes = _SCALING_BUILTINS | custom
-    scaling = {number: code for number, code in codes.items() if scales(code)}
-    return {index: scaling[number] for index, number in enumerate(styles) if number in scaling}
+    if member is not None or archive.has(STYLES):
+        archive.read(name, _elements(name, found, ended), copy_as=STYLES)
+    formats = {number: _style(number, custom.get(number)) for number in set(numbers)}
+    return [formats[number] for number in numbers]
+
+
+def _style(number: int, custom: str | None) -> Style:
+    builtin = "date" if number in _BUILTIN_DATES else "duration" if number == 46 else ""
+    if custom is None:
+        code = _BUILTIN_CODES.get(number, "General" if number == 0 else f"built-in {number}")
+        return Style(code, scales(code), builtin)
+    kind = max(format_kind(custom), builtin, key=KIND_RANK.__getitem__)
+    return Style(custom, scales(custom), kind)
 
 
 def _string_lengths(archive: _Archive) -> list[int]:
@@ -323,8 +416,7 @@ def read_parts(data: bytes, sheet: str) -> Parts:
     for optional in (CONTENT_TYPES, PACKAGE_RELS):
         if archive.has(optional):
             archive.read(optional, _elements(optional))
-    member, hidden, date1904 = _sheet_member(archive, sheet)
-    scaling = _scaling_styles(archive)
-    scan = SheetScan(sheet, scaling, _string_lengths(archive))
-    archive.read(member, scan.handlers())
+    member, hidden, date1904, styles = _sheet_member(archive, sheet)
+    scan = SheetScan(sheet, _styles(archive, styles), _string_lengths(archive))
+    archive.read(member, scan.handlers(), bind=scan.bind)
     return Parts(archive.archive(), hidden, date1904, scan.facts)

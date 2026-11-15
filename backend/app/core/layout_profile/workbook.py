@@ -34,7 +34,7 @@ from app.core.layout_profile.refusal import (
 from app.core.layout_profile.workbook_cells import Cell, TypedValue, raw_text, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area, invalid
 from app.core.layout_profile.xlsx_parts import Parts, read_parts
-from app.core.layout_profile.xlsx_sheet import column_letters
+from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
 GROUP_SEPARATOR = " / "
@@ -42,12 +42,6 @@ _TYPED_ROLES = frozenset({"time", "value"})
 
 Value = str | TypedValue
 Merge = tuple[tuple[int, int], tuple[int, int]]
-
-
-def reference(sheet: str, row: int, column: int) -> str:
-    """Return a cell's reference with its sheet, ``'Vessel 1'!C24`` for zero-based (23, 2)."""
-    quoted = sheet.replace("'", "''")
-    return f"'{quoted}'!{column_letters(column)}{row + 1}"
 
 
 def combine(group: str, name: str) -> str:
@@ -301,16 +295,17 @@ class SheetTable:
         value = self._value(row, self.left + position)
         if isinstance(value, str) or column.role not in _TYPED_ROLES:
             return text
-        scaled = self.facts.scaled.get((row, self.left + position))
-        if scaled is not None:
+        shown = self.facts.shown.get((row, self.left + position))
+        if shown is not None:
+            code, why = shown
             raise self._refuse(
                 LAYOUT_DISPLAY_SCALED,
-                f"is shown in the format {echo(scaled)!r}, which scales the stored number",
+                f"is shown in the format {echo(code)!r}, {why}",
                 row,
                 position,
                 text,
                 _field(column),
-                format=echo(scaled),
+                format=echo(code),
             )
         return typed(value)
 
@@ -320,7 +315,7 @@ class SheetTable:
         Raises:
             LayoutRefusal: At the first row with content outside the profile's columns, a
                 formula with no cached value, an error value in a read column, or a typed
-                number whose display format scales it.
+                number Excel shows other than as the stored number.
         """
         for row in range(self.data_start, self.total_rows):
             self._refuse_stray(row)

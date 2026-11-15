@@ -16,9 +16,20 @@ from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from tests.layout_profile_fixtures import HOURS, document, value
 
 GENERAL, DATE, DATETIME, TIME, DURATION, PERCENT, THOUSANDS, GROUPED = range(8)
-_FORMATS = (0, 167, 164, 21, 165, 9, 166, 3)
-_CUSTOM = {164: "yyyy-mm-dd hh:mm:ss", 165: "[h]:mm:ss", 166: '#,##0,"k"', 167: "yyyy-mm-dd"}
-_MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+PLAIN, PERCENT_HUNDREDTHS, PERCENT_CUSTOM = range(8, 11)
+_FORMATS = (0, 167, 164, 21, 165, 9, 166, 3, 0, 10, 168)
+_CUSTOM = {
+    164: "yyyy-mm-dd hh:mm:ss",
+    165: "[h]:mm:ss",
+    166: '#,##0,"k"',
+    167: "yyyy-mm-dd",
+    168: '0.0" pct"%',
+}
+MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+HEADER = (
+    '<row r="1"><c r="A1" t="inlineStr"><is><t>Time (h)</t></is></c>'
+    '<c r="B1" t="inlineStr"><is><t>pH</t></is></c></row>'
+)
 _REL = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 _PKG = "http://schemas.openxmlformats.org/package/2006/relationships"
 _TYPES = "http://schemas.openxmlformats.org/package/2006/content-types"
@@ -38,10 +49,11 @@ class Cell:
 
 @dataclass(frozen=True)
 class Sheet:
-    """A worksheet's rows from its top-left cell, and what it merges and hides.
+    """A worksheet's rows from its top-left cell, and what it merges, hides and styles.
 
     ``rows[i][j]`` is the cell ``top + i`` rows and ``left + j`` columns from A1; None is
-    an empty cell. Hidden rows and columns are one-based.
+    an empty cell. Hidden rows and columns are one-based, and so are the rows and the
+    first and last columns that ``row_styles`` and ``column_styles`` give a style.
     """
 
     rows: Sequence[Sequence[Any]]
@@ -51,6 +63,8 @@ class Sheet:
     hidden_rows: Sequence[int] = ()
     hidden_columns: Sequence[tuple[int, int]] = ()
     state: str = "visible"
+    row_styles: Sequence[tuple[int, int]] = ()
+    column_styles: Sequence[tuple[int, int, int]] = ()
 
 
 def letters(column: int) -> str:
@@ -123,14 +137,18 @@ def _worksheet(sheet: Sheet, strings: dict[str, int], date1904: bool) -> str:
                 rows.setdefault(number, []).append(
                     _cell(reference, _typed(content, date1904), strings)
                 )
-    hidden = {number: ' hidden="1"' for number in sheet.hidden_rows}
+    attributes = {number: ' hidden="1"' for number in sheet.hidden_rows}
+    for number, style in sheet.row_styles:
+        rows.setdefault(number, [])
+        attributes[number] = attributes.get(number, "") + f' s="{style}" customFormat="1"'
     body = "".join(
-        f'<row r="{n}"{hidden.get(n, "")}>{"".join(rows[n])}</row>' for n in sorted(rows)
+        f'<row r="{n}"{attributes.get(n, "")}>{"".join(rows[n])}</row>' for n in sorted(rows)
     )
     cols = "".join(f'<col min="{a}" max="{b}" hidden="1"/>' for a, b in sheet.hidden_columns)
+    cols += "".join(f'<col min="{a}" max="{b}" style="{s}"/>' for a, b, s in sheet.column_styles)
     merges = "".join(f'<mergeCell ref="{ref}"/>' for ref in sheet.merges)
     return (
-        f'{_PROLOG}<worksheet xmlns="{_MAIN}" xmlns:r="{_REL}">'
+        f'{_PROLOG}<worksheet xmlns="{MAIN}" xmlns:r="{_REL}">'
         + (f"<cols>{cols}</cols>" if cols else "")
         + f"<sheetData>{body}</sheetData>"
         + (f'<mergeCells count="{len(sheet.merges)}">{merges}</mergeCells>' if merges else "")
@@ -145,7 +163,7 @@ def _styles() -> str:
     )
     xfs = "".join(f'<xf numFmtId="{n}" applyNumberFormat="1"/>' for n in _FORMATS)
     return (
-        f'{_PROLOG}<styleSheet xmlns="{_MAIN}"><numFmts count="{len(_CUSTOM)}">{formats}</numFmts>'
+        f'{_PROLOG}<styleSheet xmlns="{MAIN}"><numFmts count="{len(_CUSTOM)}">{formats}</numFmts>'
         '<fonts count="1"><font/></fonts><fills count="1"><fill/></fills>'
         '<borders count="1"><border/></borders><cellStyleXfs count="1"><xf numFmtId="0"/>'
         f'</cellStyleXfs><cellXfs count="{len(_FORMATS)}">{xfs}</cellXfs></styleSheet>'
@@ -194,7 +212,7 @@ def workbook(sheets: Mapping[str, Sheet], *, date1904: bool = False) -> bytes:
             f'Type="{_REL}/officeDocument" Target="xl/workbook.xml"/></Relationships>'
         ),
         "xl/workbook.xml": (
-            f'{_PROLOG}<workbook xmlns="{_MAIN}" xmlns:r="{_REL}">{pr}<sheets>{entries}</sheets>'
+            f'{_PROLOG}<workbook xmlns="{MAIN}" xmlns:r="{_REL}">{pr}<sheets>{entries}</sheets>'
             "</workbook>"
         ),
         "xl/_rels/workbook.xml.rels": (
@@ -202,7 +220,7 @@ def workbook(sheets: Mapping[str, Sheet], *, date1904: bool = False) -> bytes:
         ),
         "xl/styles.xml": _styles(),
         "xl/sharedStrings.xml": (
-            f'{_PROLOG}<sst xmlns="{_MAIN}" count="{len(strings)}" '
+            f'{_PROLOG}<sst xmlns="{MAIN}" count="{len(strings)}" '
             f'uniqueCount="{len(strings)}">{shared}</sst>'
         ),
     }
@@ -217,6 +235,13 @@ def one_sheet(rows: Sequence[Sequence[Any]], name: str = "Vessel 1", **fields: A
     """Return a workbook of one sheet named ``name``."""
     date1904 = fields.pop("date1904", False)
     return workbook({name: Sheet(rows, **fields)}, date1904=date1904)
+
+
+def worksheet(rows: str, after: str = "") -> bytes:
+    """Return a worksheet part of ``HEADER`` and ``rows``, with ``after`` past its sheet data."""
+    return (
+        f'<worksheet xmlns="{MAIN}"><sheetData>{HEADER}{rows}</sheetData>{after}</worksheet>'
+    ).encode()
 
 
 def part(data: bytes, name: str) -> bytes:

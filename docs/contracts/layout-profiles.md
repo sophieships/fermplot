@@ -127,13 +127,15 @@ read first.
   | `rows`, `cell_elements` | 1,048,576 rows, 4,000,000 cells in the sheet's XML |
   | `cells` | 4,000,000: the sheet's rows from row 1 to its last cell, times its columns from A to its last cell, or to the header's width when that is wider |
   | `columns` | a cell past column 4,096 |
-  | `merges`, `column_spans` | 10,000 merged ranges, 16,384 hidden column spans |
+  | `merges`, `column_spans` | 10,000 merged ranges, 16,384 column spans |
   | `merged_cells` | 4,000,000 cells filled by group-label merges in two-row header search |
 
 - Only `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, its relationships,
-  `xl/styles.xml`, `xl/sharedStrings.xml` and the sheet's own part are read. Each is
-  parsed as XML with a DTD or entity declaration refused, so no entity is expanded, and
-  copied into the stored archive calamine reads. No other part is opened. Every bound is
+  the styles part its relationships name (else `xl/styles.xml`), `xl/sharedStrings.xml`
+  and the sheet's own part are read. Each is parsed as XML with a DTD or entity
+  declaration refused, so no entity is expanded, and copied into the stored archive
+  calamine reads, the styles part as `xl/styles.xml`. A part read twice refuses
+  (`member_duplicate`). No other part is opened. Every bound is
   checked before calamine opens the archive, except `merged_cells` and a header wider than
   the sheet, which are checked before the header search. `cells` is checked again on the
   range calamine reports, before its rows are taken.
@@ -154,6 +156,13 @@ read first.
   Every cell names its reference in `r`, in capitals, with a row from 1 (`reference`); a
   row, style, string index or column span is one to nine digits (`attribute`). The scan's
   extent covers every cell, empty or not, so it is never smaller than calamine's range.
+- A cell's value is its last value, formula or inline string, as in calamine. Where
+  calamine reads a number, a shared string index, a boolean or an error from the first
+  run of text in `v`, a `v` holding a character reference, a comment, a CDATA section,
+  an instruction or an element refuses (`structure`). Two number formats with one id
+  refuse (`structure`), and a number format without a code leaves its built-in one.
+- The 1904 epoch is set by a `workbookPr` that carries `date1904`; one without it, such
+  as Excel's later extension, leaves the epoch as it was.
 - The header is found by its text, never by a fixed range: the first sheet row whose
   trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
   With `header_rows` 2, that row holds group labels and the row below holds names. Each
@@ -177,7 +186,8 @@ read first.
 
 A workbook cell is read from its cached value only. A read cell, header and units cells
 included, that holds a formula with no cached value refuses with
-`layout_formula_uncached`. An error value such as `#DIV/0!` or `#N/A` refuses with
+`layout_formula_uncached`: a formula last, or a `v` that is empty, blank or in an
+inline string cell. A `str` formula's empty `v` is a cached empty text, a blank cell. An error value such as `#DIV/0!` or `#N/A` refuses with
 `layout_cell_error`, except in an `unread` column, which keeps its text. A text cell is
 read as a delimited cell is. A typed cell, as python-calamine types it from its value
 and number format, is read by its column's kind:
@@ -189,10 +199,19 @@ and number format, is read by its column's kind:
   text one. A number refuses with `layout_cell_type_mismatch`: its display is not read.
 - An `elapsed` column takes a duration or a time of day as its length, or a number in
   the declared unit. An `elapsed_hms` column takes a duration or a time of day only.
-- A number in a time or value column whose number format scales its display refuses
-  with `layout_display_scaled`: a percent (built-in formats 9 and 10, or a `%` outside
-  quotes, escapes and brackets) or a trailing thousands comma (`0,`, `#,##0,"k"`). Other
+- A cell's format is its own style, else its row's when the row sets `customFormat`,
+  else its column's, as Excel shows it. A number in a time or value column whose format
+  scales its display refuses with `layout_display_scaled`: a percent (built-in formats
+  9 and 10, or a `%` outside quotes, escapes and brackets) or a trailing thousands comma
+  (`0,`, `#,##0,"k"`). So does a number with no style of its own whose row or column
+  format is a date or a duration, which calamine reads as the stored number. Other
   formats show the stored number and are read as stored.
+- Calamine converts a number in a date or duration format, by the stricter of its
+  custom and built-in format, and counts a style index it cannot read as style 0. Any
+  such cell in the sheet whose number is not a date serial from 0 below 2,957,004, or
+  a duration within 2,957,004 days either way, refuses with `non_finite_value` at the
+  cell (`sheet`, `cell`, `value`, `rule`): the conversion would fail or give another
+  value. Under the 1900 epoch serial 60, Excel's 29 February 1900, reads as 28 February.
 - A typed cell in any other column is its raw text (`source-interpretation.md`, "Raw
   workbook text").
 

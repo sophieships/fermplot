@@ -14,6 +14,8 @@ from app.services.ingestion_failure_messages import safe_failure_message
 from tests.layout_profile_fixtures import HOURS, value
 from tests.workbook_fixtures import (
     ELAPSED,
+    HEADER,
+    MAIN,
     Sheet,
     one_sheet,
     part,
@@ -22,16 +24,12 @@ from tests.workbook_fixtures import (
     sheet_profile,
     with_part,
     workbook,
+    worksheet,
 )
 
-MAIN = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 SHEET = "xl/worksheets/sheet1.xml"
 STRINGS = "xl/sharedStrings.xml"
 ROWS = [["Time (h)", "pH"], [0, 7.0], [1, 7.1]]
-HEADER = (
-    '<row r="1"><c r="A1" t="inlineStr"><is><t>Time (h)</t></is></c>'
-    '<c r="B1" t="inlineStr"><is><t>pH</t></is></c></row>'
-)
 NAMES = (
     b'</sheets><definedNames><definedName name="a">1</definedName>'
     b'<definedName name="b">2</definedName></definedNames>'
@@ -48,12 +46,6 @@ class _Unread:
 def unread(monkeypatch):
     """Fail the test if calamine opens the workbook."""
     monkeypatch.setattr(workbook_reader, "CalamineWorkbook", _Unread)
-
-
-def _worksheet(rows: str, after: str = "") -> bytes:
-    return (
-        f'<worksheet xmlns="{MAIN}"><sheetData>{HEADER}{rows}</sheetData>{after}</worksheet>'
-    ).encode()
 
 
 def _edited(member: str, old: bytes, new: bytes) -> bytes:
@@ -78,7 +70,7 @@ BOUND_CASES = [
     ("cell_elements", 5, one_sheet(ROWS)),
     ("cells", 5, one_sheet(ROWS)),
     ("merges", 2, one_sheet(ROWS, merges=["D5:E5", "D6:E6", "D7:E7"])),
-    ("column_spans", 1, one_sheet(ROWS, hidden_columns=[(4, 4), (6, 6)])),
+    ("column_spans", 1, one_sheet(ROWS, hidden_columns=[(4, 4)], column_styles=[(6, 6, 1)])),
 ]
 
 
@@ -114,24 +106,24 @@ def test_a_file_past_the_byte_bound_refuses(monkeypatch, unread):
     [
         (
             SHEET,
-            _worksheet('<row r="2"><c r="FAN1000000"><c r="A2"/><v>1</v></c></row>'),
+            worksheet('<row r="2"><c r="FAN1000000"><c r="A2"/><v>1</v></c></row>'),
             "structure",
         ),
         (
             SHEET,
-            _worksheet('<row r="2"><c r="A2"><extLst><v>9</v></extLst></c></row>'),
+            worksheet('<row r="2"><c r="A2"><extLst><v>9</v></extLst></c></row>'),
             "structure",
         ),
-        (SHEET, _worksheet('<row r="2"><c r="A2"><row r="9"/></c></row>'), "structure"),
-        (SHEET, _worksheet('<c r="A2"><v>0</v></c>'), "structure"),
-        (SHEET, _worksheet("", '<row r="3"><c r="A3"><v>0</v></c></row>'), "structure"),
-        (SHEET, _worksheet("", "<sheetData/>"), "structure"),
-        (SHEET, _worksheet('<row r="2"><c><v>0</v></c></row>'), "reference"),
-        (SHEET, _worksheet('<row r="2"><c r="a2"><v>0</v></c></row>'), "reference"),
-        (SHEET, _worksheet('<row r="1234567890"/>'), "attribute"),
-        (SHEET, _worksheet('<row r="2"><c r="A2" s="x"><v>0</v></c></row>'), "attribute"),
-        (SHEET, _worksheet('<row r="2"><c r="A2" t="s"><v>x</v></c></row>'), "attribute"),
-        (SHEET, _worksheet("", '<cols><col min="0" max="2" hidden="1"/></cols>'), "reference"),
+        (SHEET, worksheet('<row r="2"><c r="A2"><row r="9"/></c></row>'), "structure"),
+        (SHEET, worksheet('<c r="A2"><v>0</v></c>'), "structure"),
+        (SHEET, worksheet("", '<row r="3"><c r="A3"><v>0</v></c></row>'), "structure"),
+        (SHEET, worksheet("", "<sheetData/>"), "structure"),
+        (SHEET, worksheet('<row r="2"><c><v>0</v></c></row>'), "reference"),
+        (SHEET, worksheet('<row r="2"><c r="a2"><v>0</v></c></row>'), "reference"),
+        (SHEET, worksheet('<row r="1234567890"/>'), "attribute"),
+        (SHEET, worksheet('<row r="2"><c r="A2" s="x"><v>0</v></c></row>'), "attribute"),
+        (SHEET, worksheet('<row r="2"><c r="A2" t="s"><v>x</v></c></row>'), "attribute"),
+        (SHEET, worksheet("", '<cols><col min="0" max="2" hidden="1"/></cols>'), "reference"),
         (STRINGS, f'<sst xmlns="{MAIN}"><si><si><t>a</t></si></si></sst>'.encode(), "structure"),
     ],
     ids=[
@@ -173,7 +165,7 @@ def test_a_part_nested_past_the_depth_bound_refuses_before_calamine_reads_it(unr
 
 def test_one_far_cell_bounds_the_area_the_reader_walks_before_calamine_reads_it(unread):
     data = with_part(
-        one_sheet(ROWS), SHEET, _worksheet('<row r="977"><c r="FAN977"><v>1</v></c></row>')
+        one_sheet(ROWS), SHEET, worksheet('<row r="977"><c r="FAN977"><v>1</v></c></row>')
     )
 
     code, context = refusal(data, ELAPSED)
@@ -321,7 +313,7 @@ def _under_every_bound() -> bytes:
     shared = "".join(
         f'<c r="{xlsx_sheet.column_letters(c)}3" t="s"><v>0</v></c>' for c in range(copies)
     )
-    spans = f'<col min="1" max="{MAX_COLUMNS}" hidden="1"/>' * under["column_spans"]
+    spans = f'<col min="1" max="{MAX_COLUMNS}" hidden="1" style="1"/>' * under["column_spans"]
     merges = "".join(f'<mergeCell ref="A{r}:{last}{r}"/>' for r in range(1, far))
     merges += '<mergeCell ref="A1:A1"/>' * (under["merges"] - far + 1)
     nesting = under["depth"] - 2

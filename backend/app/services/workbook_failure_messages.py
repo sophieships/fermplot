@@ -36,6 +36,7 @@ def workbook_message(
         "layout_sheet_transposed": (
             f"Sheet {sheet} holds the profile's header down a column from {cell}."
         ),
+        "non_finite_value": f"Cell {cell}: {value} {detail.get('rule')}.",
     }
     if code in named and cell is not None and "column" not in detail:
         return named[code]
