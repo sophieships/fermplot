@@ -649,10 +649,15 @@ def find_layout(records: Sequence[Record]) -> Layout:
     return Layout(header=None, units=None, data_start=data_start if seen_data else 0)
 
 
+def is_key(text: str) -> bool:
+    """Tell whether preamble text can be kept as a key: short text holding no digit."""
+    return len(text) <= MAX_KEY_LENGTH and not any(char.isdigit() for char in text)
+
+
 def split_key(text: str) -> tuple[str, str] | None:
     """Split `Key: value` text into the kept prefix and the value, or return None."""
     match = KEY_RE.fullmatch(text)
-    if not match or len(match.group("key")) > MAX_KEY_LENGTH:
+    if not match or not is_key(match.group("key")):
         return None
     return match.group("key") + match.group("sep"), match.group("value")
 
@@ -691,12 +696,7 @@ def skeletonize(data: bytes, *, mask_headers: bool = False, seed: int | None = N
             if position == 0 and split:
                 preamble_plan[(row, column)] = split
                 values.append(("preamble", split[1].strip()))
-            elif (
-                position == 0
-                and len(filled) > 1
-                and kind(core) == "text"
-                and len(core) <= MAX_KEY_LENGTH
-            ):
+            elif position == 0 and len(filled) > 1 and kind(core) == "text" and is_key(core):
                 preamble_plan[(row, column)] = (core, "")
             else:
                 preamble_plan[(row, column)] = None

@@ -234,3 +234,17 @@ def test_command_refuses_to_overwrite_its_input(tmp_path, capsys):
 
     assert source.read_bytes() == original
     assert "overwrite" in capsys.readouterr().err
+
+
+def test_preamble_text_holding_a_digit_is_never_kept_as_a_key():
+    data = (
+        "Started 2026-11-01 08:00\nBatch B-117: Lot 4\nOperator: Test\nB-117,Lab\n"
+        "Time (h),Temp\n0,37\n1,37.5\n"
+    ).encode()
+
+    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    preamble = skeleton.data.decode().splitlines()[:4]
+
+    assert not {"2026", "08", "117", "B-117"} & set(re.findall(r"[\w-]+", "\n".join(preamble)))
+    assert preamble[2].startswith("Operator: ")
+    assert [text for role, text in skeleton.report.kept if role == "preamble key"] == ["Operator"]
