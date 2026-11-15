@@ -190,6 +190,35 @@ def test_a_column_mixing_time_encodings_is_asked_with_the_cells_each_reads() -> 
     assert (offered["elapsed_hms"], offered["number"]) == (2, 2)
 
 
+def test_a_numeric_column_named_like_a_tag_is_read_as_its_channel() -> None:
+    """A column of numbers with a unit is a channel, whatever its header names."""
+    data = _rows("Time (h),Signal (mV),Temperature (C)", "0,120.0,30.0", "1,121.0,30.1")
+    proposal = propose(data)
+
+    result = execute(data, answer(proposal, {}), timezone="UTC")
+
+    assert proposal.questions == ()
+    assert {(r[1], r[2]) for r in readings(result)} == {
+        ("Signal (mV)", "mV"),
+        ("Temperature (C)", "C"),
+    }
+
+
+def test_a_long_table_whose_tag_header_is_unknown_asks_its_shape() -> None:
+    """Text beside one value column may name each row's channel, so the shape is asked."""
+    data = _rows("Time (h),Measurement,Value,Unit", "0,Glucose,1.0,g/L", "1,Lactate,2.0,mmol/L")
+    proposal = propose(data)
+    shape = next(question for question in proposal.questions if question.kind == "shape")
+    answers = {q.id: "1:2" if q is shape else "none" for q in proposal.questions}
+
+    result = execute(data, answer(proposal, answers), timezone="UTC")
+
+    assert readings(result) == [
+        (1, "Glucose", "g/L", 0.0, None, 1.0),
+        (2, "Lactate", "mmol/L", 1.0, None, 2.0),
+    ]
+
+
 def test_a_text_column_that_changes_asks_the_series_without_a_restart() -> None:
     """Vessels written one after another, on a clock that never restarts, are asked."""
     data = _rows("Time (h),Vessel,pH", "0,V1,7.0", "1,V1,7.1", "2,V2,8.0", "3,V2,8.1")
@@ -224,6 +253,17 @@ def test_a_long_table_column_that_never_changes_keeps_its_role(
     channels = [row.split(",")[0] for row in cells]
     assert proposal.questions == ()
     assert [(r[1], r[2]) for r in readings(result)] == [(name, unit) for name in channels]
+
+
+def test_a_long_table_with_its_unit_in_the_value_header_is_refused_long() -> None:
+    """Grammar 1 reads a long table's units only from a unit column, so that reading refuses."""
+    data = _rows("Time (h),Parameter,Value (mg/L)", "0,Glucose,1.0", "1,Lactate,2.0")
+    (question,) = propose(data).questions
+
+    refusal = _refusal(data, {question.id: "1:2"})
+
+    assert question.kind == "shape"
+    assert refusal.code == "layout_answer_unreadable"
 
 
 def test_a_clock_from_midnight_asks_whether_it_is_the_time_of_day() -> None:

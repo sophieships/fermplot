@@ -218,18 +218,25 @@ class _Draft:
     def _shape(
         self, numbers: list[int], texts: list[int], empty: list[int], clocks: list[int]
     ) -> tuple[int | None, list[int]]:
-        tags = [p for p in [*texts, *numbers] if _TAG_NAME.search(self.find[p])]
-        named = [p for p in numbers if _VALUE_NAME.fullmatch(self.find[p]) and p not in tags]
-        measured = named if len(named) == 1 else [p for p in numbers if p not in tags]
-        if len(tags) == 1 and len(measured) == 1:
+        find = self.find
+        named = [p for p in numbers if _VALUE_NAME.fullmatch(find[p])]
+        tags = [p for p in texts if _TAG_NAME.search(find[p])]
+        loose = [p for p in numbers if _TAG_NAME.search(find[p]) and not trailing_unit(find[p])]
+        unit = next((p for p in texts if _UNIT_NAME.fullmatch(find[p])), None)
+        if not tags and not loose and len(named) == 1:
+            loose = [p for p in texts if p != unit and not _COMMENT_NAME.search(find[p])]
+        unit_in_header = unit is None and any(trailing_unit(find[p]) for p in named)
+        if len(tags) == 1 and not loose and len(named) == 1 and not unit_in_header:
             self.fields["shape"] = "long"
             self.evidence["shape"] = self._first(tags[0])
-            return tags[0], measured
+            return tags[0], named
         self.fields["shape"] = "wide"
-        values = [*numbers, *(p for p in empty if not _COMMENT_NAME.search(self.find[p]))]
+        values = [*numbers, *(p for p in empty if not _COMMENT_NAME.search(find[p]))]
+        tags += loose
         if tags:
+            measured = named if len(named) == 1 else [p for p in numbers if p not in tags]
             options = [Option("wide", "Wide", {"shape": "wide"})]
-            for t, v in ((t, v) for t in tags for v in measured):
+            for t, v in ((t, v) for t in tags for v in measured if v != t):
                 fitting = _clocks_for(v, clocks)
                 if len(fitting) == 1:
                     sets: dict[str, Any] = {
@@ -237,7 +244,11 @@ class _Draft:
                     }
                     sets |= {f"columns.{t}": _TAG, f"columns.{v}": _value(fitting[0])}
                     sets |= {"shape": "long", "units": "none"}
-                    options.append(Option(f"{t}:{v}", f"{self.find[t]} names {self.find[v]}", sets))
+                    if unit is not None:
+                        sets[f"columns.{unit}"] = {"role": "unit"}
+                    elif trailing_unit(find[v]):
+                        sets = {}
+                    options.append(Option(f"{t}:{v}", f"{find[t]} names {find[v]}", sets))
             evidence = tuple(cell for t in tags for cell in self._first(t))
             self._ask("shape", tuple(tags), options, evidence)
         return None, values
