@@ -271,6 +271,21 @@ that every truth file reports. The `clean_trajectory_carbon_audit` recomputes cl
 including internal carbon pools, before sensor noise and assay sampling. It does not
 claim carbon closure for the observed CSV.
 
+Every truth file also carries `balance.species_ledger`. For biomass, the product and every
+dissolved species the core integrates (hidden pools included) it gives the inventory
+(concentration times volume) at the start and at harvest, the amounts formed and consumed
+taken from the integrated rates, the amount delivered by feeds and boluses and the amount
+withdrawn in samples, so that per pool formed − consumed = final − initial − delivered +
+withdrawn. Each key names its unit: grams (`formed_g`), except CHO biomass, which is in
+10^9 viable cells (`formed_10e9_cells`). Biomass consumed is death; product consumed is
+proteolysis or hydrolysis. Yeast has no `product` entry because its product is the
+`ethanol` species. `truth_metrics.Yxs_formed_*` is biomass formed per gram of carbon source
+consumed (glucose; glucose and lactose for Penicillium; glycerol and methanol for Pichia),
+and `Yxs_net_*` subtracts death from biomass formed. Both count what samples withdrew, which
+`Yxs_observed_g_per_g` does not. Ammonia (CHO, Penicillium) and assimilable nitrogen (yeast,
+Bacillus) are outside the ledger: the core does not integrate them as amounts, and the CHO
+and Penicillium ammonia and yeast nitrogen columns do not close as amount balances.
+
 CHO exports its simulated amino-acid assay in g/L alongside glucose, plus cumulative
 glucose and amino-acid delivery records in kg. The truth sidecar records these in its
 existing `assay` and `process` series groups respectively; the metric catalog identifies
