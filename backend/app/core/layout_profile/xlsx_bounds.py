@@ -26,6 +26,7 @@ LIMITS: dict[str, int] = {
     "relationships": 4_096,
     "defined_names": 65_536,
     "number_formats": 65_536,
+    "format_chars": 4 * MIB,
     "styles": 65_536,
     "shared_strings": 4_000_000,
     "shared_text": 64 * MIB,
@@ -83,11 +84,11 @@ class Tally:
         self.found = dict.fromkeys(LIMITS, 0)
         self.context = context
 
-    def add(self, bound: str) -> None:
-        """Count one more of ``bound``.
+    def add(self, bound: str, count: int = 1) -> None:
+        """Count ``count`` more of ``bound``.
 
         Raises:
             LayoutRefusal: ``layout_bound_exceeded`` past the bound's limit.
         """
-        self.found[bound] += 1
+        self.found[bound] += count
         check(bound, self.found[bound], **self.context)

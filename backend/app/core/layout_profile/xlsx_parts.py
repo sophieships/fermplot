@@ -53,7 +53,7 @@ _BUILTIN_CODES = {
     47: "mmss.0",
 }
 _BUILTIN_DATES = frozenset((*range(14, 23), *range(27, 37), 45, 47, *range(50, 59)))
-_FORMAT_LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
+_FORMAT_LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\][]*\]|_.|\*.')
 _THOUSANDS_SCALE = re.compile(r"[0#?],+(?![0#?,])")
 _END = struct.Struct("<4s4H2LH")
 _END_SIGNATURE = b"PK\x05\x06"
@@ -325,7 +325,8 @@ def _styles(archive: _Archive, member: str | None) -> list[Style]:
 
     Calamine reads ``numFmt`` inside ``numFmts`` and ``xf`` inside ``cellXfs``, each until
     the first end of its kind. It finds a format by the id's raw text, so a style's kind
-    is the stricter of its custom and its built-in format's.
+    is the stricter of its custom and its built-in format's, and reads a format once for
+    each style that uses it, which ``format_chars`` bounds.
     """
     name = member or STYLES
     custom: dict[int, str] = {}
@@ -353,6 +354,7 @@ def _styles(archive: _Archive, member: str | None) -> list[Style]:
 
     if member is not None or archive.has(STYLES):
         archive.read(name, _elements(name, found, ended), copy_as=STYLES)
+    tally.add("format_chars", sum(len(custom.get(number, "")) for number in numbers))
     formats = {number: _style(number, custom.get(number)) for number in set(numbers)}
     return [formats[number] for number in numbers]
 

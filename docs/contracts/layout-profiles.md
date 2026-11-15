@@ -122,6 +122,7 @@ read first.
   | `depth` | 256 nested elements in a part |
   | `sheets`, `relationships`, `defined_names` | 1,024 sheets, 4,096 relationships, 65,536 defined names |
   | `number_formats`, `styles` | 65,536 number formats, 65,536 cell styles |
+  | `format_chars` | 4 Mi characters of number formats, counting a format once for each cell style that uses it, as calamine reads it |
   | `shared_strings` | 4,000,000 shared strings |
   | `shared_text` | 64 Mi characters of shared strings copied into the sheet's cells, counting each copy |
   | `rows`, `cell_elements` | 1,048,576 rows, 4,000,000 cells in the sheet's XML |

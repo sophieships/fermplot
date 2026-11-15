@@ -63,6 +63,7 @@ BOUND_CASES = [
     ("relationships", 2, one_sheet(ROWS)),
     ("defined_names", 1, _edited("xl/workbook.xml", b"</sheets>", NAMES)),
     ("number_formats", 3, one_sheet(ROWS)),
+    ("format_chars", 10, one_sheet(ROWS)),
     ("styles", 7, one_sheet(ROWS)),
     ("shared_strings", 1, one_sheet(ROWS)),
     ("shared_text", 5, one_sheet(ROWS)),
@@ -221,6 +222,35 @@ def test_an_end_record_a_zip_reader_finds_past_the_bound_search_refuses_the_file
     assert (code, context["failure"]) == ("layout_workbook_invalid", "zip")
 
 
+def test_a_format_code_of_open_brackets_is_read_in_linear_time():
+    styles = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="{"[" * 400_000}"/>'
+        '</numFmts><cellXfs><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+    data = with_part(one_sheet(ROWS), "xl/styles.xml", styles.encode())
+
+    started = perf_counter()
+    read_ok(data, ELAPSED)
+
+    assert perf_counter() - started < 5
+
+
+def test_a_number_format_counts_once_for_each_style_that_uses_it(monkeypatch, unread):
+    monkeypatch.setitem(xlsx_bounds.LIMITS, "format_chars", 100)
+    styles = (
+        f'<styleSheet xmlns="{MAIN}"><numFmts><numFmt numFmtId="164" formatCode="{"0" * 60}"/>'
+        '</numFmts><cellXfs><xf numFmtId="164"/><xf numFmtId="164"/></cellXfs></styleSheet>'
+    )
+
+    code, context = refusal(with_part(one_sheet(ROWS), "xl/styles.xml", styles.encode()), ELAPSED)
+
+    assert (code, context["bound"], context["found"]) == (
+        "layout_bound_exceeded",
+        "format_chars",
+        120,
+    )
+
+
 def test_a_hidden_span_past_the_last_column_counts_only_the_profile_columns():
     result = read_ok(one_sheet(ROWS, hidden_columns=[(2, 999_999_999)]), ELAPSED)
 
@@ -344,7 +374,8 @@ def _under_every_bound() -> bytes:
         f'<Relationship Id="rId{i}" Type="{kind}" Target="{target}"/>'
         for i, (kind, target) in enumerate(targets, start=1)
     )
-    formats = '<numFmt numFmtId="164" formatCode="0%' + "&quot;x&quot;" * 2_000 + '"/>'
+    brackets = under["format_chars"] - 4 * (under["styles"] - 1) - 2
+    formats = f'<numFmt numFmtId="164" formatCode="0%{"[" * brackets}"/>'
     formats += "".join(
         f'<numFmt numFmtId="{n}" formatCode="0.00"/>'
         for n in range(165, 164 + under["number_formats"])
@@ -361,7 +392,8 @@ def _under_every_bound() -> bytes:
         ),
         "xl/styles.xml": (
             f'<styleSheet xmlns="{MAIN}"><numFmts>{formats}</numFmts><cellXfs>'
-            + '<xf numFmtId="164"/>' * under["styles"]
+            + '<xf numFmtId="165"/><xf numFmtId="164"/>'
+            + '<xf numFmtId="165"/>' * (under["styles"] - 2)
             + "</cellXfs></styleSheet>"
         ),
         STRINGS: strings + "</sst>",

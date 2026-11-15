@@ -11,6 +11,7 @@ _COUNTS = {
     "relationships": "relationships",
     "defined_names": "defined names",
     "number_formats": "number formats",
+    "format_chars": "characters of number formats",
     "styles": "cell styles",
     "shared_strings": "shared strings",
     "rows": "rows",
