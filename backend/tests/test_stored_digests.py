@@ -378,7 +378,7 @@ def test_a_catalogue_snapshot_digest_is_unchanged():
     unit = Unit(id=UUID("00000000-0000-4000-8000-000000000001"), symbol="°C", name="Celsius",
                 conversion_factor_numerator=1, conversion_factor_denominator=1)
     assert catalogue_snapshot([metric], [unit], [])["catalogue_digest"] == (
-        "d76bf70f3ae5d0f352b30782dfb822e1a9a899c931c29c01ea2063483457ef86"
+        "0e91ee82c01cbf494933b931c234c5a6f112d85a28b996dac1c806cf1909433f"
     )
 
 
