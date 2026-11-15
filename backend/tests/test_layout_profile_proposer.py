@@ -12,6 +12,7 @@ from tests.layout_profile_fixtures import (
     SERIES_KEY,
     file_outcome,
     profile,
+    score,
     stress_scores,
     timestamp,
     value,
@@ -19,6 +20,7 @@ from tests.layout_profile_fixtures import (
 
 IDENTIFIER = {"role": "identifier"}
 UNREAD_TEXT = {"role": "unread", "reason": "text"}
+UNREAD_OTHER = {"role": "unread", "reason": "other"}
 GERMAN = "dd.mm.yyyy hh:mm:ss"
 VESSELS = b"Time (h),Vessel,pH\n0,V1,7.0\n1,V1,7.1\n2,V1,7.2\n0,V2,7.0\n1,V2,7.1\n2,V2,7.2\n"
 NESTED = (
@@ -47,7 +49,7 @@ def test_no_stress_fixture_is_proposed_wrong_without_a_question() -> None:
     outcomes = {name: file_outcome(scores) for name, scores in stress_scores().items()}
     read = {"right", "answered"}
 
-    assert "silent" not in outcomes.values()
+    assert not {"missed", "silent"} & set(outcomes.values())
     assert {name for name, outcome in PROTOTYPE.items() if outcome in read} <= {
         name for name, outcome in outcomes.items() if outcome in read
     }
@@ -185,6 +187,18 @@ def test_a_column_mixing_time_encodings_is_asked_with_the_cells_each_reads() -> 
 
     assert question.kind == "time_encoding"
     assert (offered["elapsed_hms"], offered["number"]) == (2, 2)
+
+
+def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> None:
+    """A file with an answer profile is right or answered; a question elsewhere is not enough."""
+    data = _rows("Time (h),Site,pH,DO (%)", "0,Basel,7.0,40", "1,Basel,7.1,41", "2,Basel,7.2,42")
+    find = ["Time (h)", "Site", "pH", "DO (%)"]
+    target = profile(find, [HOURS, IDENTIFIER, value(), UNREAD_OTHER])
+
+    outcome = score(propose(data), target).outcome
+    refused = score(LayoutRefusal("layout_not_tabular", "No table", {}), target).outcome
+
+    assert (outcome, refused) == ("missed", "missed")
 
 
 @pytest.mark.parametrize(

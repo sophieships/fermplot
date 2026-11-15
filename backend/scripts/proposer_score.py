@@ -52,17 +52,17 @@ def _row(label: str, scores: list[Score], *extra: str) -> str:
 
 
 def main() -> int:
-    """Print the layout and stress fixture tables; exit 1 if any proposal is silently wrong."""
-    columns = "| Answers | Right | Answered | Flagged | Silent | Fields right | Fields wrong "
-    columns += "| Fields open | Questions | Answerable |"
+    """Print the layout and stress fixture tables; exit 1 if any answer profile is missed."""
+    columns = "| Answers | Right | Answered | Flagged | Missed | Silent | Fields right "
+    columns += "| Fields wrong | Fields open | Questions | Answerable |"
     print("| Layout " + columns)
-    print("| --- " + "| ---: " * 10 + "|")
+    print("| --- " + "| ---: " * 11 + "|")
     layouts = layout_scores()
     for layout, scores in layouts.items():
         print(_row(layout, scores))
     print()
     print("| Fixture " + columns + " Proposer | Prototype |")
-    print("| --- " + "| ---: " * 10 + "| --- | --- |")
+    print("| --- " + "| ---: " * 11 + "| --- | --- |")
     stress = stress_scores()
     for name, scores in stress.items():
         print(_row(name, scores, file_outcome(scores), PROTOTYPE[name]))
@@ -74,7 +74,7 @@ def main() -> int:
     print("| Proposer | " + " | ".join(str(ours[o]) for o in OUTCOMES) + " |")
     print("| Prototype | " + " | ".join(str(theirs[o]) for o in OUTCOMES) + " |")
     every = [s for group in (*layouts.values(), *stress.values()) for s in group]
-    return 1 if any(s.outcome == "silent" for s in every) else 0
+    return 1 if any(s.outcome in ("missed", "silent") for s in every) else 0
 
 
 if __name__ == "__main__":

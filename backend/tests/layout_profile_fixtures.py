@@ -20,7 +20,7 @@ TAG = {"role": "tag"}
 DAYS = {"kind": "elapsed", "unit": "d"}
 HMS = {"kind": "elapsed_hms"}
 _LONG = {"shape": "long", "units": "none"}
-OUTCOMES = ("right", "answered", "flagged", "silent")
+OUTCOMES = ("right", "answered", "flagged", "missed", "silent")
 _ABSENT = object()
 
 
@@ -179,7 +179,7 @@ PROTOTYPE = (
         ),
         "answered",
     )
-    | dict.fromkeys(("elapsed_hms_partial.csv", "timestamp_us_ampm.csv"), "flagged")
+    | {"elapsed_hms_partial.csv": "flagged", "timestamp_us_ampm.csv": "missed"}
 )
 
 
@@ -194,8 +194,9 @@ class Score:
         asked: The questions the proposal asks.
         answerable: The questions an option of which the answer profile gives.
         outcome: ``right`` with no question and no wrong field; ``answered`` when the
-            answers give the answer profile; ``flagged`` when the proposal refused or
-            asked and its answers do not; ``silent`` when it asked nothing and is wrong.
+            answers give the answer profile; ``flagged`` when there is no answer profile
+            and the proposer refused or asked; ``missed`` when there is one and it
+            refused, or no answers give it; ``silent`` when it asked nothing and is wrong.
     """
 
     right: int
@@ -225,13 +226,10 @@ def answer_from(question: Question, target: Mapping[str, Any]) -> Answer | None:
 
 
 def score(proposal: Proposal | LayoutRefusal, profile: LayoutProfile | None) -> Score:
-    """Return how a proposal, or the proposer's refusal, fared against an answer profile.
-
-    A file with no answer profile is ``flagged`` when the proposer refused or asked.
-    """
+    """Return how a proposal, or the proposer's refusal, fared against an answer profile."""
     target = {} if profile is None else profile_fields(profile)
     if isinstance(proposal, LayoutRefusal):
-        return Score(0, 0, len(target), 0, 0, "flagged")
+        return Score(0, 0, len(target), 0, 0, "flagged" if profile is None else "missed")
     questions = proposal.questions
     touched = {path for q in questions for o in q.options for path in o.sets}
     touched |= {f"columns.{column}" for q in questions for column in q.columns}
@@ -242,14 +240,16 @@ def score(proposal: Proposal | LayoutRefusal, profile: LayoutProfile | None) -> 
     if not questions:
         exact = profile is not None and right == len(target) and not wrong
         outcome = "right" if exact else "silent"
-    elif profile is None or len(answers) < len(questions):
+    elif profile is None:
         outcome = "flagged"
+    elif len(answers) < len(questions):
+        outcome = "missed"
     else:
         try:
             answered = profile_fields(answer(proposal, answers)) == target
         except LayoutRefusal:
             answered = False
-        outcome = "answered" if answered else "flagged"
+        outcome = "answered" if answered else "missed"
     open_fields = sum(path not in settled for path in target)
     return Score(right, wrong, open_fields, len(questions), len(answers), outcome)
 
