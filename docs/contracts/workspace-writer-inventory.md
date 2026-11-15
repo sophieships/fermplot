@@ -124,10 +124,9 @@ that commit on their own:
   transactions that each commit once. Admit and release re-check live workspace
   authority; none writes a receipt or audit row. Release clears the payload and commits
   the clear with every refusal.
-- **Analysis.** `POST /api/analysis-runs` and
-  `POST /api/runs/{run_id}/derived-metrics/recompute` (`app/api/endpoints/analysis.py`)
-  derive the workspace from the run and commit inside `services/analysis_results.py` and
-  `services/derived_metrics.py`.
+- **Analysis.** `POST /api/runs/{run_id}/derived-metrics/recompute`
+  (`app/api/endpoints/analysis.py`) derives the workspace from the run and commits inside
+  `services/analysis_results.py` and `services/derived_metrics.py`.
 - **Scientific job workers.** The worker's response, preview and artifact job threads
   (`app/workers/job_threads.py`, `response_*`, `preview_*`, `artifact_*`) commit their own
   transactions.

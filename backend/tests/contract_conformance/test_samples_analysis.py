@@ -32,11 +32,13 @@ def lane_world(series_study, authed_client, ids):
             run_id, _biomass_id, _product_id = _seed_growth_run(
                 series_study.engine.url.render_as_string(hide_password=False), dense_points=0,
             )
-            analysis = client.post(
-                "/api/analysis-runs", headers=headers, json={"run_id": str(run_id)},
+            recompute = client.post(
+                f"/api/runs/{run_id}/derived-metrics/recompute", headers=headers, json={},
             )
-            assert analysis.status_code == 200, analysis.text
-            identifiers = ids(series_study, run_id=run_id, analysis_run_id=analysis.json()["id"])
+            assert recompute.status_code == 200, recompute.text
+            identifiers = ids(
+                series_study, run_id=run_id, analysis_run_id=recompute.json()["analysis_run"]["id"],
+            )
         else:
             sample_id = _sample(client, headers, str(series_study.run_ids[0]))
             identifiers = ids(series_study, sample_id=sample_id)
@@ -60,8 +62,7 @@ def _known_error(case, response):
         return (isinstance(case.body, dict)
                 and detail == f"Unknown measurement type code: {case.body.get('measurement_type_code')}")
     if key in {
-        "POST /api/analysis-runs", "GET /api/runs/{run_id}/assay-results",
-        "GET /api/runs/{run_id}/derived-metrics",
+        "GET /api/runs/{run_id}/assay-results", "GET /api/runs/{run_id}/derived-metrics",
         "POST /api/runs/{run_id}/derived-metrics/recompute",
     }:
         return (detail == "quality filter must include at least one of good, suspect, bad"
@@ -72,12 +73,9 @@ def _known_error(case, response):
 def _not_found(case, response, identifiers):
     if response.status_code != 404 or response.json() != {"detail": {"code": "not_found"}}:
         return False
-    key = operation_key(case.operation)
-    if key in {operation_key(op) for op in OPERATIONS if op.path_parameters}:
-        return any(value == identifiers[name][1]
-                   for name, value in (case.path_parameters or {}).items())
-    return (key == "POST /api/analysis-runs" and isinstance(case.body, dict)
-            and case.body.get("run_id") == identifiers["run_id"][1])
+    return (operation_key(case.operation) in {operation_key(op) for op in OPERATIONS if op.path_parameters}
+            and any(value == identifiers[name][1]
+                    for name, value in (case.path_parameters or {}).items()))
 
 
 def _duplicate_sample(case, response):
@@ -88,7 +86,7 @@ def _duplicate_sample(case, response):
 
 def _invalid_utf8(case, response):
     return (operation_key(case.operation) in {
-                "POST /api/samples/{sample_id}/assay-results", "POST /api/analysis-runs",
+                "POST /api/samples/{sample_id}/assay-results",
                 "POST /api/runs/{run_id}/derived-metrics/recompute",
                 "POST /api/runs/{run_id}/samples",
             } and isinstance(case.body, bytes)
@@ -134,16 +132,10 @@ def test_samples_analysis(operation, lane_world):
     def prepare(case, client):
         case.headers = {**(case.headers or {}), "Idempotency-Key": str(uuid4())}
 
-    def prepare_analysis(case, client, *, missing=False):
-        prepare(case, client)
-        if operation_key(operation) == "POST /api/analysis-runs":
-            case.body = {**case.body, "run_id": identifiers["run_id"][int(missing)]}
-            case.body.pop("file_id", None)
-
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        check_case(case, client, known=known, prepare=prepare_analysis)
+        check_case(case, client, known=known, prepare=prepare)
 
     @settings
     @given(case=cases(operation, identifiers, missing=True, headers=headers))
@@ -155,15 +147,7 @@ def test_samples_analysis(operation, lane_world):
     def invalid(case):
         check_case(case, client, invalid_body=True, known=known, prepare=prepare)
 
-    @settings
-    @given(case=cases(operation, identifiers, headers=headers))
-    def missing_analysis_input(case):
-        check_case(case, client, known=known,
-                   prepare=lambda case, client: prepare_analysis(case, client, missing=True))
-
     valid()
-    if operation_key(operation) == "POST /api/analysis-runs":
-        missing_analysis_input()
     if operation.path_parameters:
         missing()
     if any(body.is_negatable for body in operation.body):
@@ -178,7 +162,6 @@ PIN_CASES = [
     ("assay-quality-error", "GET /api/runs/{run_id}/assay-results", {"quality": ""}, None),
     ("metric-quality-error", "GET /api/runs/{run_id}/derived-metrics", {"quality": ""}, None),
     ("recompute-quality-error", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, {"quality": ""}),
-    ("analysis-quality-error", "POST /api/analysis-runs", {}, {"quality": "", "run_id": "REAL_RUN"}),
     ("assay-metric-error", "POST /api/samples/{sample_id}/assay-results", {},
      {"measurement_type_code": "missing-conformance-metric", "unit_symbol": "g/L", "value_numeric": 1}),
     ("duplicate-sample", "POST /api/runs/{run_id}/samples", {}, {"sample_code": "S-1", "sample_time_hours": 8}),
@@ -192,14 +175,12 @@ PIN_CASES += [
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
     ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}}),
-    ("analysis-invalid-utf8", "POST /api/analysis-runs", {}, b"\x80"),
     ("recompute-invalid-utf8", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, b"\x80"),
     ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
     ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
     ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
     ("assay-invalid-utf8", "POST /api/samples/{sample_id}/assay-results", {}, b"\x80"),
-    ("analysis-parameter-nul", "POST /api/analysis-runs", {}, {"run_id": "REAL_RUN", "parameters": {"\x00": None}}),
     ("recompute-parameter-nul", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, {"parameters": {"\x00": None}}),
 ]
 
@@ -212,26 +193,22 @@ PIN_CASES += [
      {} if op.method.upper() == "POST" else None)
     for op in OPERATIONS if op.path_parameters
 ]
-PIN_CASES.append(("missing-analysis-input", "POST /api/analysis-runs", {}, {"file_id": str(uuid4())}))
 
 
 NUL_LOCATIONS = {
     "sample-name-nul": ("body", "sample_name"),
     "sample-metadata-key-nul": ("body", "metadata", "\x00"),
-    "analysis-parameter-nul": ("body", "parameters", "\x00"),
     "recompute-parameter-nul": ("body", "parameters", "\x00"),
 }
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
-    "analysis-invalid-utf8": "contract-conformance undeclared-status: #1561",
     "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
     'sample-cursor-error': "contract-conformance body-schema: #1627",
     'assay-quality-error': "contract-conformance body-schema: #1621",
     'metric-quality-error': "contract-conformance body-schema: #1619",
     'recompute-quality-error': "contract-conformance body-schema: #1619",
-    'analysis-quality-error': "contract-conformance body-schema: #1619",
     'assay-metric-error': "contract-conformance body-schema: #1625",
     'duplicate-sample': "contract-conformance undeclared-status: #1626",
     'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
@@ -243,7 +220,6 @@ PIN_REASONS = {
     'missing-get_sample_api_samples__sample_id__get': "contract-conformance undeclared-status: #1630",
     'missing-list_sample_assay_results_api_samples__sample_id__assay_results_get': "contract-conformance undeclared-status: #1630",
     'missing-create_assay_result_api_samples__sample_id__assay_results_post': "contract-conformance undeclared-status: #1631",
-    'missing-analysis-input': "contract-conformance undeclared-status: #1618",
     'assay-invalid-utf8': "contract-conformance undeclared-status: #1561",
 }
 
@@ -263,8 +239,7 @@ def test_pin_samples_analysis(pin, key, query, body, lane_world):
     headers = {**headers, "Idempotency-Key": str(uuid4())}
     kwargs = {"path_parameters": path_parameters, "query": query, "headers": headers}
     if body is not None:
-        kwargs["body"] = {name: identifiers["run_id"][0] if value == "REAL_RUN" else value
-                          for name, value in body.items()} if isinstance(body, dict) else body
+        kwargs["body"] = dict(body) if isinstance(body, dict) else body
         kwargs["media_type"] = "application/json"
     if pin == "sample-numeric-timestamp":
         kwargs["body"]["sample_code"] = f"numeric-ts-{uuid4().hex}"
