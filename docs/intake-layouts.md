@@ -1,7 +1,8 @@
 # Intake Layouts
 
 `scripts/synth_data/layouts.py` writes a generated run in the layouts other software
-exports, and `scripts/synth_data/workbook_layouts.py` in the xlsx workbooks engineers keep: a
+exports, among them several vessels side by side with each vessel's name inside its column
+names, and `scripts/synth_data/workbook_layouts.py` in the xlsx workbooks engineers keep: a
 title block, a two-row merged header, typed dates, typed durations, a sheet per run and a
 formula column with cached values. `render(runs, layout)` returns the file, and
 `answers(runs, layout)` returns, for each run in it, the grammar 1 layout profile that reads

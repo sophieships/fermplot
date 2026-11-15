@@ -2,8 +2,8 @@
 
 import pytest
 
-from scripts.proposer_score import layout_scores
-from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout
+from scripts.proposer_score import UNDRAFTED, layout_scores
+from scripts.synth_data.layouts import Layout
 from tests.layout_profile_fixtures import Score
 
 pytestmark = pytest.mark.synth
@@ -17,7 +17,7 @@ def scores() -> dict[str, list[Score]]:
 
 @pytest.mark.parametrize(
     "layout",
-    [layout for layout in Layout if layout not in WORKBOOK_LAYOUTS],
+    [layout for layout in Layout if layout not in UNDRAFTED],
     ids=lambda layout: layout.value,
 )
 def test_every_answer_profile_is_drafted_or_answered(

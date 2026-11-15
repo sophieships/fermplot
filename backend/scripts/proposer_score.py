@@ -30,13 +30,15 @@ from tests.layout_profile_fixtures import (
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 _COUNTED = ("right", "wrong", "open", "asked", "answerable")
+# The proposer reads no workbook and drafts no series label.
+UNDRAFTED = WORKBOOK_LAYOUTS | {Layout.VESSELS_SIDE_BY_SIDE}
 
 
 def layout_scores() -> dict[str, list[Score]]:
     """Return the score of every answer profile of every preview-corpus delimited file."""
     runs = read_corpus(PREVIEW_DIR)
     scores: dict[str, list[Score]] = {}
-    for layout in (layout for layout in Layout if layout not in WORKBOOK_LAYOUTS):
+    for layout in (layout for layout in Layout if layout not in UNDRAFTED):
         for held in files(runs, layout):
             proposal = attempt(render(held, layout))
             for key in answers(held, layout):
