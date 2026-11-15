@@ -163,9 +163,7 @@ class TimeShifter:
         self.offset = timedelta(
             days=rng.choice((-1, 1)) * rng.randint(200, 4000), microseconds=within_day
         )
-        grain = self.grain["duration"]
-        steps = rng.randint(60_000_000 // grain, 48 * 3600 * 1_000_000 // grain)
-        self.duration_offset = Decimal(steps * grain).scaleb(-6)
+        grain, high = self.grain["duration"], 48 * 3600 * 1_000_000
         durations = [m for family, m in self.matches.values() if family == "duration"]
         if durations:
             room = min(
@@ -173,10 +171,11 @@ class TimeShifter:
                 for m in durations
             )
             if room >= 60:
-                cap = (room - 1) * 1_000_000 + rng.randint(1, 999999)
-                self.duration_offset = min(
-                    self.duration_offset, Decimal(cap // grain * grain).scaleb(-6)
-                )
+                high = min(high, room * 1_000_000 - 1)
+        # Drawn inside the room, never held at its edge: a fixed shift can keep a field.
+        low = 60_000_000 if high >= 120_000_000 else grain
+        steps = rng.randint(low // grain, high // grain)
+        self.duration_offset = Decimal(steps * grain).scaleb(-6)
         slashed = [m for family, m in self.matches.values() if family == "slashed"]
         ambiguous = slashed if self.order == "unknown" else []
         years = [int(m.group("y")) for m in ambiguous]

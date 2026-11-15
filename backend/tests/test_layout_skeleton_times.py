@@ -132,3 +132,11 @@ def test_times_of_mixed_precision_keep_their_order(seed, earlier, later, listed)
     assert stamps != [earlier, later]
     assert key(stamps[0]) < key(stamps[1])
     assert listed in kept
+
+
+def test_a_duration_shift_inside_a_narrow_room_moves_the_seconds_under_some_seed():
+    data = b"Time,Vessel\n99:58:57.999999,Atlas\n99:58:58,Atlas\n"
+
+    seconds = {_times(data, seed)[0][0].split(":")[2].split(".")[0] for seed in SEEDS}
+
+    assert seconds - {"57"}
