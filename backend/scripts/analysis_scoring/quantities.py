@@ -1,0 +1,320 @@
+"""The scored quantities: what the product computes for one run and what it is compared with.
+
+Each quantity is one function from a run to a measured value, a refusal, or ``None`` when
+the run has nothing to score for it. Adding a quantity is one function, one entry in
+``QUANTITIES`` and, for a relative-error quantity, its limits in ``tolerances.json``.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Callable, Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+import numpy as np
+
+from app.core.calculations import BioprocessCalculator
+from app.schemas.scientific_specs import (
+    IntervalWindow,
+    RateCalculation,
+    RateParameters,
+    ScientificSpecV1,
+    SpecInput,
+    SpecOutput,
+    SpecSelection,
+)
+from app.services import reactor_balance
+from app.services.analysis_methods import GrowthMethod
+from app.services.audit_snapshots import AnalysisVariableState, AnalysisWarning
+from app.services.scientific_methods import (
+    Observation,
+    Outcome,
+    ResolvedAcquisition,
+    RunEvaluationInput,
+    ScalarResult,
+    evaluate,
+)
+from scripts.analysis_scoring.corpus import CorpusRun, Readings
+
+DRY_CELL_WEIGHT = "Dry Cell Weight (g/L)"
+BIOMASS_COLUMNS = (DRY_CELL_WEIGHT, "Viable Cell Density (10^6 cells/mL)")
+GLUCOSE = "Glucose (g/L)"
+ETHANOL = "Ethanol (g/L)"
+VOLUME = "Vessel Volume (L)"
+SAMPLED_VOLUME = "Sampled Volume (L)"
+GLUCOSE_DELIVERED = "Glucose Delivered (kg)"
+GRAMS_PER_KG = 1000.0
+MAX_BRACKET_GAP_HOURS = 0.5
+ETHANOL_G_PER_MOL = 46.069
+GLUCOSE_G_PER_MOL = 180.156
+ETHANOL_ON_GLUCOSE_CEILING = 2 * ETHANOL_G_PER_MOL / GLUCOSE_G_PER_MOL
+
+_SERIES = UUID(int=0)
+_SERIES_BASIS = SpecOutput(unit_id=_SERIES)
+
+
+@dataclass(frozen=True, slots=True)
+class Measured:
+    """The product's value for one run and, for a relative-error quantity, its truth."""
+
+    value: float
+    truth: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Refused:
+    """The run should have a value and the product gave none, with the product's reason."""
+
+    reason: str
+
+
+RunScore = Measured | Refused | None
+
+
+@dataclass(frozen=True, slots=True)
+class Quantity:
+    """One scored row: relative error against truth, or a bound when ``ceiling`` is set."""
+
+    key: str
+    score: Callable[[CorpusRun], RunScore]
+    ceiling: float | None = None
+
+
+def _signature(run: CorpusRun, field: str) -> object:
+    return run.truth.get("signatures", {}).get(field)
+
+
+def _growth_truth(run: CorpusRun) -> float | None:
+    mu = _signature(run, "mu_max_fit_1_per_h")
+    return float(mu) if isinstance(mu, (int, float)) else None
+
+
+def _truth_window(run: CorpusRun) -> tuple[float, float, float] | None:
+    mu = _growth_truth(run)
+    window = _signature(run, "exponential_window_h")
+    if mu is None or not isinstance(window, list):
+        return None
+    start, end = window
+    return mu, float(start), float(end)
+
+
+def _biomass(run: CorpusRun) -> tuple[str, Readings] | None:
+    for column in BIOMASS_COLUMNS:
+        readings = run.channels.get(column)
+        if readings is not None and readings.values:
+            return column, readings
+    return None
+
+
+def _variable(column: str, readings: Readings) -> AnalysisVariableState:
+    return {
+        "code": "biomass",
+        "times": list(readings.times_hours),
+        "values": list(readings.values),
+        "measurement_ids": [],
+        "display_name": column,
+        "unit": None,
+        "units": [],
+        "method": None,
+        "basis": None,
+        "qualities": ["good"] * len(readings.values),
+        "measurement_type_id": None,
+    }
+
+
+def _series(readings: Readings, scale: float = 1.0) -> reactor_balance.Series:
+    return reactor_balance.Series(
+        readings.times_hours, [value * scale for value in readings.values]
+    )
+
+
+def _record(run: CorpusRun) -> reactor_balance.ReactorRecord:
+    channels = run.channels
+    concentrations = {
+        species: _series(channels[column])
+        for species, column in (("glucose", GLUCOSE), ("ethanol", ETHANOL))
+        if column in channels
+    }
+    biomass = _biomass(run)
+    if biomass is not None:
+        concentrations["biomass"] = _series(biomass[1])
+    volume = channels.get(VOLUME)
+    sampled = channels.get(SAMPLED_VOLUME)
+    delivered = channels.get(GLUCOSE_DELIVERED)
+    return reactor_balance.ReactorRecord(
+        volume_l=None if volume is None else _series(volume),
+        concentrations_g_per_l=concentrations,
+        sampled_volume_l=None if sampled is None else _series(sampled),
+        delivered_g={} if delivered is None else {"glucose": _series(delivered, GRAMS_PER_KG)},
+    )
+
+
+def _warning_codes(warnings: Sequence[AnalysisWarning]) -> str:
+    return ",".join(str(warning["code"]) for warning in warnings)
+
+
+def growth_chosen_window(run: CorpusRun) -> RunScore:
+    """The product's growth method on the run's biomass, against ``mu_max_fit_1_per_h``."""
+    mu = _growth_truth(run)
+    if mu is None:
+        return None
+    biomass = _biomass(run)
+    result = GrowthMethod(BioprocessCalculator()).run(
+        {} if biomass is None else {"biomass": _variable(*biomass)}
+    )
+    if not result.result_specs:
+        return Refused(_warning_codes(result.warnings))
+    (spec,) = result.result_specs
+    rate = spec.get("scalar_outputs", {}).get("growth_rate")
+    if isinstance(rate, float):
+        return Measured(rate, mu)
+    return Refused(_warning_codes(spec.get("warnings", [])))
+
+
+def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:
+    spec = ScientificSpecV1(
+        input=SpecInput(metric_id=_SERIES, source_kind="measurements"),
+        selection=SpecSelection(
+            window=IntervalWindow(kind="interval", start_hours=start, end_hours=end)
+        ),
+        calculation=RateCalculation(
+            method="rate:v1",
+            parameters=RateParameters(fit="log_linear", input_basis=_SERIES_BASIS),
+        ),
+        output=_SERIES_BASIS,
+    )
+    observations = [
+        Observation(
+            origin_id=str(index),
+            acquisition_id=_SERIES,
+            quality="good",
+            value=value,
+            time_hours=time,
+        )
+        for index, (time, value) in enumerate(
+            zip(readings.times_hours, readings.values, strict=True)
+        )
+    ]
+    return evaluate(
+        spec,
+        RunEvaluationInput(
+            run_id=_SERIES,
+            acquisition=ResolvedAcquisition(_SERIES),
+            values_unit_id=_SERIES,
+            observations=observations,
+        ),
+    )
+
+
+def growth_truth_window(run: CorpusRun) -> RunScore:
+    """``rate:v1`` log-linear on the biomass over ``exponential_window_h``."""
+    truth = _truth_window(run)
+    if truth is None:
+        return None
+    mu, start, end = truth
+    biomass = _biomass(run)
+    result = _rate_v1(Readings((), ()) if biomass is None else biomass[1], start, end)
+    if result.outcome is Outcome.VALUE and result.value is not None:
+        return Measured(result.value, mu)
+    return Refused(str(result.reason))
+
+
+def window_dilution_per_hour(run: CorpusRun, start: float, end: float) -> float | None:
+    """Mean slope of ``ln V + ∫ dVs / V`` over the volume readings inside a window.
+
+    ``[ln(V_m / V_0) + Σ_k (Vs_k+1 − Vs_k) / V_k] / (τ_m − τ_0)`` over the readings
+    ``τ_0 … τ_m`` of the volume channel in ``[start, end]``, with ``Vs`` interpolated
+    linearly onto them. ``None`` with fewer than two readings or one that is not positive.
+    """
+    volume = run.channels.get(VOLUME)
+    if volume is None:
+        return None
+    times = np.array(volume.times_hours)
+    inside = (times >= start) & (times <= end)
+    times = times[inside]
+    volumes = np.array(volume.values)[inside]
+    if len(times) < 2 or np.any(volumes <= 0):
+        return None
+    sampled_readings = run.channels.get(SAMPLED_VOLUME)
+    sampled = (
+        np.zeros_like(times)
+        if sampled_readings is None
+        else np.interp(times, sampled_readings.times_hours, sampled_readings.values)
+    )
+    change = math.log(volumes[-1] / volumes[0]) + float(np.sum(np.diff(sampled) / volumes[:-1]))
+    return change / float(times[-1] - times[0])
+
+
+def growth_on_amounts(run: CorpusRun) -> RunScore:
+    """Growth on biomass amounts over the truth window, against truth plus window dilution."""
+    truth = _truth_window(run)
+    if truth is None:
+        return None
+    mu, start, end = truth
+    result = reactor_balance.growth_rate_on_amounts(
+        _record(run), "biomass", start, end, max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS
+    )
+    if isinstance(result, reactor_balance.Refusal):
+        return Refused(result.reason.value)
+    dilution = window_dilution_per_hour(run, start, end)
+    if dilution is None:
+        return Refused("no_volume_readings_in_window")
+    return Measured(result.rate_per_hour, mu + dilution)
+
+
+def _yield_on_glucose(run: CorpusRun, formed: str) -> Measured | Refused:
+    result = reactor_balance.species_yield(
+        _record(run),
+        formed=formed,
+        consumed="glucose",
+        start_hours=-math.inf,
+        end_hours=math.inf,
+        max_bracket_gap_hours=MAX_BRACKET_GAP_HOURS,
+    )
+    if isinstance(result, reactor_balance.Refusal):
+        return Refused(result.reason.value)
+    return Measured(result.value_g_per_g)
+
+
+def ethanol_yield(run: CorpusRun) -> RunScore:
+    """Ethanol on glucose over the run, against ``ethanol_yield_g_per_g``."""
+    truth = _signature(run, "ethanol_yield_g_per_g")
+    if not isinstance(truth, (int, float)):
+        return None
+    result = _yield_on_glucose(run, "ethanol")
+    return result if isinstance(result, Refused) else Measured(result.value, float(truth))
+
+
+def ethanol_yield_ceiling(run: CorpusRun) -> RunScore:
+    """Ethanol on glucose over the run, for every run with an ethanol channel."""
+    if ETHANOL not in run.channels:
+        return None
+    return _yield_on_glucose(run, "ethanol")
+
+
+def _ledger_net_formed_g(run: CorpusRun, pool: str) -> float | None:
+    amounts = run.truth.get("balance", {}).get("species_ledger", {}).get(pool, {})
+    if "formed_g" not in amounts:
+        return None
+    return amounts["formed_g"] - amounts["consumed_g"]
+
+
+def biomass_yield(run: CorpusRun) -> RunScore:
+    """Dry cell weight on glucose over the run, against the generator's ledger of both pools."""
+    formed = _ledger_net_formed_g(run, "biomass")
+    glucose = _ledger_net_formed_g(run, "glucose")
+    if formed is None or glucose is None or DRY_CELL_WEIGHT not in run.channels:
+        return None
+    result = _yield_on_glucose(run, "biomass")
+    return result if isinstance(result, Refused) else Measured(result.value, formed / -glucose)
+
+
+QUANTITIES: tuple[Quantity, ...] = (
+    Quantity("growth_rate_chosen_window", growth_chosen_window),
+    Quantity("growth_rate_truth_window", growth_truth_window),
+    Quantity("growth_rate_on_amounts", growth_on_amounts),
+    Quantity("biomass_yield_on_glucose", biomass_yield),
+    Quantity("ethanol_yield_on_glucose", ethanol_yield),
+    Quantity("ethanol_yield_ceiling", ethanol_yield_ceiling, ceiling=ETHANOL_ON_GLUCOSE_CEILING),
+)
