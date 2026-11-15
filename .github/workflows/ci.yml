@@ -23,9 +23,11 @@ concurrency:
   cancel-in-progress: false
   queue: ${{ github.event_name == 'push' && 'single' || 'max' }}
 
-# Runner selection. Every job runs on the self-hosted runners on the runner host. The full
-# lanes run only on `fermplot-full`, so a full run never delays a gate; the pull-request
-# gate and the seconds-long control jobs take any idle runner.
+# Runner selection. Every job runs on the self-hosted runners on the runner host. The
+# Backend lane runs only on `fermplot-full`, so the other runners stay free of the
+# 15-minute lane; every other job takes any idle runner. The host runs two heavy commands
+# at once across all its repositories' runners, and the Backend integration step waits
+# for one of those slots (`ci-slot`).
 # While those runners are down, jobs queue; they never fall back to GitHub-hosted
 # runners. Only Sophie moves CI to hosted runners, with the CI_HOSTED repository
 # variable, and deletes it to move back:
@@ -329,9 +331,13 @@ jobs:
       - name: Start scientific comparison report
         run: uv run python -m tests.scientific_regression.report prepare
 
+      # Unquoted on purpose: empty on a hosted runner. A self-hosted runner without
+      # ci-slot fails here instead of running outside the host's limit.
       - name: Run integration tests
+        env:
+          HOST_SLOT: ${{ runner.environment == 'self-hosted' && 'ci-slot fermplot --' || '' }}
         run: >-
-          uv run python -m app.db.test_database run -- uv run pytest
+          $HOST_SLOT uv run python -m app.db.test_database run -- uv run pytest
           -n "$CI_INTEGRATION_WORKERS" --dist=worksteal --durations=20
           tests -m "integration and not scale and not conformance_sweep"
 
@@ -358,7 +364,7 @@ jobs:
     name: Frontend (lint, typecheck, unit tests, build)
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'full' && needs.detect-changes.outputs.frontend == 'true'
-    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted","fermplot-full"]') }}
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 15
     defaults:
       run:
