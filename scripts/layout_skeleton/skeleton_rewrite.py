@@ -17,7 +17,7 @@ from skeleton_reading import (
     decode,
     split_records,
 )
-from skeleton_times import TimeShifter, time_match
+from skeleton_times import TimeShifter
 from skeleton_values import NumberColumn, TextColumn, has_word_character
 
 
@@ -136,9 +136,8 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
         if category == "number":
             return numbers[scope].get(core)
         if category == "time":
-            family, match = time_match(core)
-            if family == "iso" and match.group("tz"):
-                report.keep("UTC offset", match.group("tz"))
+            for role, text in shifter.kept(core):
+                report.keep(role, text)
             return shifter.shift(core)
         if category == "text":
             return texts[scope].get(core)

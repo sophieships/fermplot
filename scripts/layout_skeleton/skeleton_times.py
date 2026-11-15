@@ -24,6 +24,7 @@ SLASHED_RE = re.compile(
     r"(?:(?P<sp> +)(?P<H>\d{1,2}):(?P<M>\d{2})(?::(?P<S>\d{2})(?:(?P<fs>\.)(?P<f>\d+))?)?"
     r"(?:(?P<apsp> ?)(?P<ap>[AaPp][Mm]))?)?"
 )
+DAY_MICROSECONDS = 86_400_000_000
 DURATION_RE = re.compile(r"(?a)(?P<H>\d+):(?P<M>[0-5]\d):(?P<S>[0-5]\d)(?:(?P<fs>[.,])(?P<f>\d+))?")
 
 
@@ -94,7 +95,8 @@ class TimeShifter:
         self.matches = {token: found for token in set(tokens) if (found := time_match(token))}
         self.padding = self._padding()
         self.order = self._slash_order()
-        self.year_shift, self.second_shift = 0, 0
+        self.year_shift, self.microsecond_shift = 0, 0
+        self.part_shift = {"a": 0, "b": 0}
         for _ in range(ATTEMPTS * 4):
             self._choose()
             try:
@@ -158,11 +160,25 @@ class TimeShifter:
                 and all(self._same_dates(m, shift) for m in ambiguous)
             ]
             self.year_shift = rng.choice(choices) if choices else 0
-            seconds = [self._second_of_day(m) for m in ambiguous if m.group("H") is not None]
-            if seconds:
-                low, high = -min(seconds), 86399 - max(seconds)
-                options = [value for value in (rng.randint(low, high) for _ in range(5)) if value]
-                self.second_shift = options[0] if options else 0
+            for name in ("a", "b"):
+                parts = [int(m.group(name)) for m in ambiguous]
+                # Parts that are all 10 to 12 do not show whether the file pads; staying
+                # there keeps their width.
+                lowest = 1 if min(parts) < 10 else 10
+                if max(parts) <= 12:
+                    self.part_shift[name] = self._nonzero(lowest - min(parts), 12 - max(parts))
+            clocks = [self._microsecond_of_day(m) for m in ambiguous if m.group("H") is not None]
+            if clocks:
+                self.microsecond_shift = self._nonzero(
+                    -min(clocks), DAY_MICROSECONDS - 1 - max(clocks)
+                )
+
+    def _nonzero(self, low: int, high: int) -> int:
+        """Draw a shift from low to high that is not zero; zero when none is drawn."""
+        if low > high:
+            return 0
+        options = [value for value in (self.rng.randint(low, high) for _ in range(5)) if value]
+        return options[0] if options else 0
 
     @staticmethod
     def _same_dates(match: re.Match[str], shift: int) -> bool:
@@ -182,6 +198,11 @@ class TimeShifter:
         if match.group("ap") and match.group("ap").lower() == "pm":
             hour += 12
         return hour * 3600 + int(match.group("M")) * 60 + int(match.group("S") or 0)
+
+    @classmethod
+    def _microsecond_of_day(cls, match: re.Match[str]) -> int:
+        fraction = (match.group("f") or "")[:6].ljust(6, "0")
+        return cls._second_of_day(match) * 1_000_000 + int(fraction)
 
     def shift(self, token: str) -> str:
         """Return the shifted form of a timestamp or duration token."""
@@ -260,12 +281,38 @@ class TimeShifter:
         return text
 
     def _shift_ambiguous(self, match: re.Match[str]) -> str:
-        text = (
-            f"{match.group('a')}/{match.group('b')}/{int(match.group('y')) + self.year_shift:04d}"
+        """Move the day and the month each by one constant and the clock within its day.
+
+        Every date then reads both day-first and month-first, as the file's dates do, and
+        keeps its order under either reading; a clock that crossed midnight would not.
+        """
+        first, second = (
+            pad(int(match.group(name)) + shift, self.padding.get(("slashed", name), True))
+            for name, shift in self.part_shift.items()
         )
+        text = f"{first}/{second}/{int(match.group('y')) + self.year_shift:04d}"
         if match.group("H") is None:
             return text
-        second = self._second_of_day(match) + self.second_shift
-        micro = int((match.group("f") or "")[:6].ljust(6, "0"))
-        moment = datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(0, second, micro)
-        return text + match.group("sp") + self._clock("slashed", match, moment)
+        return text + match.group("sp") + self._ambiguous_clock(match)
+
+    def _ambiguous_clock(self, match: re.Match[str]) -> str:
+        micro = self._microsecond_of_day(match) + self.microsecond_shift
+        moment = datetime(2000, 1, 1, tzinfo=timezone.utc) + timedelta(microseconds=micro)
+        return self._clock("slashed", match, moment)
+
+    def kept(self, token: str) -> list[tuple[str, str]]:
+        """Return the parts of a token that its shifted form writes as they were, by role."""
+        family, match = self.matches[token]
+        if family == "iso":
+            return [("UTC offset", match.group("tz"))] if match.group("tz") else []
+        if family != "slashed" or self.order != "unknown":
+            return []
+        parts = [
+            ("date part", match.group(name)) for name, shift in self.part_shift.items() if not shift
+        ]
+        if not self.year_shift:
+            parts.append(("date part", match.group("y")))
+        clock = token[match.start("H") :] if match.group("H") is not None else ""
+        if clock and self._ambiguous_clock(match) == clock:
+            parts.append(("time of day", clock))
+        return parts

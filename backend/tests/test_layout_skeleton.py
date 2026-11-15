@@ -185,7 +185,7 @@ def test_timestamps_keep_their_format_and_order(seed):
     for name, pattern in (
         ("long_distinct_times", r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z"),
         ("timestamp_german", r"\d{2}\.\d{2}\.\d{4} \d{1,2}:\d{2}:\d{2}"),
-        ("timestamp_us_ampm", r"11/1/\d{4} \d{1,2}:\d{2}:\d{2} [AP]M"),
+        ("timestamp_us_ampm", r"1[0-2]/\d{1,2}/\d{4} \d{1,2}:\d{2}:\d{2} [AP]M"),
         ("elapsed_hms", r"\d{2}:\d{2}:\d{2}"),
     ):
         _, skeleton = _skeleton(name, seed)

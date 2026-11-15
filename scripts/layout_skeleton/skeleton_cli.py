@@ -18,7 +18,15 @@ def print_report(output: Path, report: Report) -> None:
         print("No text was kept; every value was replaced.")
         return
     print("Kept text (read this before sharing the skeleton):")
-    for role in ("preamble key", "header", "units", "UTC offset", "unchanged cell"):
+    for role in (
+        "preamble key",
+        "header",
+        "units",
+        "UTC offset",
+        "date part",
+        "time of day",
+        "unchanged cell",
+    ):
         items = list(dict.fromkeys(text for kept_role, text in report.kept if kept_role == role))
         if items:
             print(f"  {role}: " + " | ".join(items))
