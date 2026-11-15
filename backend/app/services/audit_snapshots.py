@@ -170,7 +170,7 @@ class AnalysisVariableState(TypedDict):
 class AnalysisMethodVersion(StrEnum):
     """Stable method-version identifiers for persisted analysis artifacts."""
 
-    BIOPROCESS_CALCULATOR_V2 = "bioprocess-calculator:v2"
+    BIOPROCESS_CALCULATOR_V3 = "bioprocess-calculator:v3"
 
 
 class AnalysisWarningCode(StrEnum):
@@ -198,6 +198,7 @@ class AnalysisWarningCode(StrEnum):
     INELIGIBLE_OBSERVATIONS = "ineligible_observations"
     MULTIPLE_SERIES = "multiple_series"
     NO_ELIGIBLE_SERIES = "no_eligible_series"
+    NO_EXPONENTIAL_WINDOW = "no_exponential_window"
 
 
 class AnalysisWarning(TypedDict):

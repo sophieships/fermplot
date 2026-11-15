@@ -183,7 +183,7 @@ def _derived_metric(run_id, **overrides):
         measurement_type_id=overrides.get("measurement_type_id", uuid4()),
         variable_code=overrides.get("variable_code", "biomass"),
         variable_display_name=overrides.get("variable_display_name", "Biomass"),
-        method_version=overrides.get("method_version", "bioprocess-calculator:v2"),
+        method_version=overrides.get("method_version", "bioprocess-calculator:v3"),
         version=overrides.get("version", 1),
         lineage_hash=overrides.get("lineage_hash", "stored-hash"),
         value_numeric=overrides.get("value_numeric", 0.4),
@@ -231,7 +231,7 @@ def test_analysis_service_persists_run_inputs_and_results():
         ctx=AuditContext(actor_name="tester", source="test"),
     )
 
-    assert execution.analysis_run.method_version == "bioprocess-calculator:v2"
+    assert execution.analysis_run.method_version == "bioprocess-calculator:v3"
     assert execution.analysis_run.workspace_id == workspace_id
     assert execution.analysis_run.quality_filter == ["good"]
     assert execution.analysis_run.selected_variables["biomass"]["code"] == "biomass"
@@ -533,7 +533,7 @@ def test_derived_metric_service_materializes_append_only_versions():
         id=uuid4(),
         run_id=run_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1", "m2"],
         quality_filter=["good"],
         created_by="tester",
@@ -577,7 +577,7 @@ def test_derived_metric_service_retries_version_collision():
         id=uuid4(),
         run_id=run_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -629,7 +629,7 @@ def _single_result_analysis_run(run_id):
         id=uuid4(),
         run_id=run_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -654,7 +654,7 @@ def _multi_result_analysis_run(run_id, result_specs):
         id=uuid4(),
         run_id=run_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -676,12 +676,12 @@ def _multi_result_analysis_run(run_id, result_specs):
 
 
 def test_advisory_lock_key_is_deterministic_unique_and_in_bigint_range():
-    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v2")
+    parts = ("run-1", "growth_rate", "biomass", "bioprocess-calculator:v3")
     key = _advisory_lock_key(*parts)
 
     assert _advisory_lock_key(*parts) == key
-    assert _advisory_lock_key("run-1", "yield", "biomass", "bioprocess-calculator:v2") != key
-    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v2") != key
+    assert _advisory_lock_key("run-1", "yield", "biomass", "bioprocess-calculator:v3") != key
+    assert _advisory_lock_key("run-2", "growth_rate", "biomass", "bioprocess-calculator:v3") != key
     # pg_advisory_xact_lock requires a signed 64-bit (bigint) key.
     assert -(2**63) <= key < 2**63
 
@@ -880,7 +880,7 @@ def test_derived_metric_recompute_logs_materialization(monkeypatch):
         run_id=run_id,
         workspace_id=workspace_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good", "suspect"],
         created_by="tester",
@@ -945,7 +945,7 @@ def test_recompute_collision_preserves_staged_analysis_transaction(monkeypatch):
         run_id=run_id,
         workspace_id=workspace_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         created_by="tester",
@@ -1228,7 +1228,7 @@ def _unit_analysis_run(run_id, selected_variables):
         id=uuid4(),
         run_id=run_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         quality_filter=["good", "suspect"],
         selected_variables=selected_variables,
         warnings=[],
@@ -1542,7 +1542,7 @@ def test_recompute_run_derived_metrics_labels_units_from_its_own_run(
         id=uuid4(),
         run_id=run_record.id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=[],
         quality_filter=["good", "suspect"],
         selected_variables={"product": {"code": "product", "unit": "g/L"}},
@@ -1588,7 +1588,7 @@ def test_recompute_run_derived_metrics_returns_created_versions(
         id=uuid4(),
         run_id=run_record.id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=[],
         quality_filter=["good", "suspect"],
         selected_variables={},
@@ -1653,7 +1653,7 @@ def _listed_analysis_run(run_id, uploaded_file_id=None) -> AnalysisRun:
         run_id=run_id,
         uploaded_file_id=uploaded_file_id,
         analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
+        method_version="bioprocess-calculator:v3",
         input_measurement_ids=["m1"],
         quality_filter=["good"],
         status="completed",
