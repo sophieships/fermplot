@@ -70,6 +70,12 @@ decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_w
 `insufficient_observations`, `no_shared_interval`, `non_positive_consumption`,
 `non_positive_amount`, `non_positive_volume`, `non_finite_input`.
 
+## Scoring
+
+`make analysis-scoring` scores growth on amounts and the ethanol yield against generator
+truth and the stoichiometric ceiling (`docs/analysis-scoring.md`); the first holdout
+measurement is `docs/evidence/2026-11-15-analysis-scoring-holdout.md`.
+
 ## Not covered
 
 Feed composition (only per-species delivered-mass channels are read), evaporation of a
