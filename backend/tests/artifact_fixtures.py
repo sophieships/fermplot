@@ -176,15 +176,32 @@ def run_all_attempts(engine, tmp_path) -> int:
         published += 1
 
 
-@pytest.fixture
-def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
+def series_environment(monkeypatch) -> None:
+    """Reset the limiter and turn on the development features every series study uses."""
     limiter.reset()
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
     monkeypatch.setenv("FEATURE_ARTIFACTS_ENABLED", "true")
-    engine = create_engine(guarded_database.database_url)
+
+
+def series_actor(principal_factory):
+    """Return the sandbox scientist who owns every series study."""
+    return principal_factory(
+        "scientist",
+        id=DEVELOPER_USER_ID,
+        display_name="Developer",
+        principal_type="user",
+        roles=["scientist"],
+        workspace_id=DEVELOPMENT_SANDBOX_ID,
+        workspace_slug="development-sandbox",
+        workspace_name="Sandbox",
+    )
+
+
+def seed_series_catalogue(engine) -> dict:
+    """Seed the development data and the synthetic unit and metric a series study measures."""
     with Session(engine) as db:
         seed_development(db)
         unit = Unit(
@@ -204,17 +221,15 @@ def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_
         )
         db.add(metric)
         db.commit()
-        catalogue = dict(unit_id=unit.id, metric_id=metric.id)
-    actor = principal_factory(
-        "scientist",
-        id=DEVELOPER_USER_ID,
-        display_name="Developer",
-        principal_type="user",
-        roles=["scientist"],
-        workspace_id=DEVELOPMENT_SANDBOX_ID,
-        workspace_slug="development-sandbox",
-        workspace_name="Sandbox",
-    )
+        return dict(unit_id=unit.id, metric_id=metric.id)
+
+
+@pytest.fixture
+def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_factory):
+    series_environment(monkeypatch)
+    engine = create_engine(guarded_database.database_url)
+    catalogue = seed_series_catalogue(engine)
+    actor = series_actor(principal_factory)
     try:
         yield build_study(api_client(principal=actor), engine, actor, catalogue, tmp_path)
     finally:
@@ -223,6 +238,11 @@ def series_study(guarded_database, monkeypatch, tmp_path, api_client, principal_
 
 @pytest.fixture
 def artifact_study(series_study, tmp_path):
+    return prepare_artifact_study(series_study, tmp_path)
+
+
+def prepare_artifact_study(series_study, tmp_path):
+    """Author a primary mean response on the study and publish its scalars for both runs."""
     client, engine = series_study.client, series_study.engine
     catalogue, experiment_id = series_study.catalogue, series_study.experiment_id
     run_ids = series_study.run_ids

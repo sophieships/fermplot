@@ -23,7 +23,9 @@ from app.db.test_database import (
     derive_worker_database_configs,
     list_disposable_databases,
     prune_sibling_databases,
+    restore_test_database,
     sibling_database_names,
+    snapshot_test_database,
     validate_test_database_environment,
     validate_test_upload_storage_path,
 )
@@ -269,6 +271,20 @@ def test_clone_rejects_mismatched_template_without_connecting(monkeypatch):
 
     with pytest.raises(DatabaseSafetyError, match="must match"):
         clone_test_database(working, wrong_template)
+
+
+@pytest.mark.parametrize("copy", [snapshot_test_database, restore_test_database])
+def test_snapshot_rejects_a_database_outside_the_worker_without_connecting(monkeypatch, copy):
+    config = validate_test_database_environment(_environment())
+    working, _ = derive_worker_database_configs(config, "gw0")
+    other_worker = config.for_sibling_database("fermplot_test_gw1_series")
+    monkeypatch.setattr(
+        "psycopg.connect",
+        lambda *args, **kwargs: pytest.fail("unsafe snapshot opened a socket"),
+    )
+
+    with pytest.raises(DatabaseSafetyError, match="must extend"):
+        copy(working, other_worker)
 
 
 def test_direct_lifecycle_scrubs_and_restores_libpq_routing(monkeypatch):

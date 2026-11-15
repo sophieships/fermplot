@@ -216,21 +216,55 @@ def clone_test_database(
         raise TestDatabaseSafetyError(
             "Template database name must match the working database"
         )
+    _replace_with_copy(working, target=working, source=template)
 
+
+def snapshot_test_database(
+    working: TestDatabaseConfig,
+    snapshot: TestDatabaseConfig,
+) -> None:
+    """Replace ``snapshot``, a sibling named after the working database, with a copy of it."""
+    _require_snapshot(working, snapshot)
+    _replace_with_copy(working, target=snapshot, source=working)
+
+
+def restore_test_database(
+    working: TestDatabaseConfig,
+    snapshot: TestDatabaseConfig,
+) -> None:
+    """Replace the working database with a copy of its ``snapshot`` sibling."""
+    _require_snapshot(working, snapshot)
+    _replace_with_copy(working, target=working, source=snapshot)
+
+
+def _require_snapshot(working: TestDatabaseConfig, snapshot: TestDatabaseConfig) -> None:
+    _require_sibling_targets(working, snapshot)
+    if not snapshot.target.database.startswith(f"{working.target.database}_"):
+        raise TestDatabaseSafetyError(
+            "Snapshot database name must extend the working database"
+        )
+
+
+def _replace_with_copy(
+    config: TestDatabaseConfig,
+    *,
+    target: TestDatabaseConfig,
+    source: TestDatabaseConfig,
+) -> None:
     with without_libpq_routing_environment():
-        with psycopg.connect(_admin_dsn(working), autocommit=True) as connection:
+        with psycopg.connect(_admin_dsn(config), autocommit=True) as connection:
             with connection.cursor() as cursor:
-                _terminate_connections(cursor, working.target.database)
-                _terminate_connections(cursor, template.target.database)
+                _terminate_connections(cursor, target.target.database)
+                _terminate_connections(cursor, source.target.database)
                 cursor.execute(
                     sql.SQL("DROP DATABASE IF EXISTS {}").format(
-                        sql.Identifier(working.target.database)
+                        sql.Identifier(target.target.database)
                     )
                 )
                 cursor.execute(
                     sql.SQL("CREATE DATABASE {} TEMPLATE {}").format(
-                        sql.Identifier(working.target.database),
-                        sql.Identifier(template.target.database),
+                        sql.Identifier(target.target.database),
+                        sql.Identifier(source.target.database),
                     )
                 )
 
