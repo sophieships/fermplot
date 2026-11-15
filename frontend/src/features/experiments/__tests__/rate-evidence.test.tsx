@@ -98,8 +98,61 @@ describe('retained rate evidence', () => {
     );
     expect(screen.getByText('Undefined — constant response')).toBeVisible();
     view.rerender(<RateEvidence scalar={{ ...scalar, fit: undefined }} units={[]} />);
-    expect(screen.getAllByText('Not recorded')).toHaveLength(5);
+    expect(screen.getAllByText('Not recorded')).toHaveLength(6);
     expect(screen.queryByText('0')).not.toBeInTheDocument();
+  });
+
+  it('shows the 95% half-width, or why the standard error is withheld', () => {
+    const uncertain = RetainedScalarResultSchema.parse({
+      ...scalar,
+      evaluator_version: 2,
+      fit: {
+        ...scalar.fit,
+        standard_error: 0.25,
+        degrees_of_freedom: 1,
+        residual_autocorrelation: -9 / 14,
+        standard_error_reason: null,
+      },
+    });
+    const view = render(
+      <RateEvidence
+        scalar={uncertain}
+        rate={rate}
+        units={[]}
+        interval={{ interval_low: -2.75, interval_high: 3.5 }}
+      />
+    );
+    expect(screen.getByText('± 3.13 (95%)')).toBeVisible();
+    const withheld = {
+      ...uncertain,
+      fit: {
+        ...uncertain.fit!,
+        standard_error: null,
+        standard_error_reason: 'autocorrelated_residuals' as const,
+      },
+    };
+    expect(RetainedScalarResultSchema.safeParse(withheld).success).toBe(true);
+    view.rerender(
+      <RateEvidence
+        scalar={withheld}
+        rate={rate}
+        units={[]}
+        interval={{ interval_low: null, interval_high: null }}
+      />
+    );
+    expect(screen.getByText('Withheld — autocorrelated residuals')).toBeVisible();
+    expect(
+      RetainedScalarResultSchema.safeParse({ ...uncertain, evaluator_version: 1 }).success
+    ).toBe(false);
+    expect(
+      RetainedScalarResultSchema.safeParse({
+        ...uncertain,
+        fit: { ...uncertain.fit, standard_error: null },
+      }).success
+    ).toBe(false);
+    const current = { ...legacy, method: 'rate:v1', scalar: uncertain };
+    const read = { ...current, rate_interval: { interval_low: -2.75, interval_high: 3.5 } };
+    expect(PreparedCellSchema.parse(read)).toEqual(read);
   });
 
   it('explains rate admission refusals', () => {

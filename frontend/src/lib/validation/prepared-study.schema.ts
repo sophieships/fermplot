@@ -88,25 +88,56 @@ const RetainedAccountingSchema = z
   })
   .strict();
 
+const rateFitShape = {
+  n: CountSchema,
+  r_squared: z.number().finite().min(0).max(1).nullable(),
+  r_squared_reason: z.enum(['constant_response', 'fit_unavailable']).nullable(),
+  actual_start_hours: z.number().finite().nullable(),
+  actual_end_hours: z.number().finite().nullable(),
+};
+
+function consistentFit(fit: {
+  n: number;
+  r_squared: number | null;
+  r_squared_reason: string | null;
+  actual_start_hours: number | null;
+  actual_end_hours: number | null;
+}) {
+  return (
+    (fit.r_squared === null) === (fit.r_squared_reason !== null) &&
+    (fit.n === 0
+      ? fit.actual_start_hours === null && fit.actual_end_hours === null
+      : fit.actual_start_hours !== null &&
+        fit.actual_end_hours !== null &&
+        fit.actual_start_hours <= fit.actual_end_hours)
+  );
+}
+
+const FIT_MESSAGE = 'Fit evidence needs consistent R² and included bounds.';
+
+const RetainedRateFitV1Schema = z.object(rateFitShape).strict().refine(consistentFit, FIT_MESSAGE);
+
 const RetainedRateFitSchema = z
   .object({
-    n: CountSchema,
-    r_squared: z.number().finite().min(0).max(1).nullable(),
-    r_squared_reason: z.enum(['constant_response', 'fit_unavailable']).nullable(),
-    actual_start_hours: z.number().finite().nullable(),
-    actual_end_hours: z.number().finite().nullable(),
+    ...rateFitShape,
+    standard_error: z.number().finite().min(0).nullable(),
+    degrees_of_freedom: z.number().int().min(1).nullable(),
+    residual_autocorrelation: z.number().min(-1).max(1).nullable(),
+    standard_error_reason: z.enum(['autocorrelated_residuals', 'fit_unavailable']).nullable(),
   })
   .strict()
+  .refine(consistentFit, FIT_MESSAGE)
   .refine(
-    (fit) =>
-      (fit.r_squared === null) === (fit.r_squared_reason !== null) &&
-      (fit.n === 0
-        ? fit.actual_start_hours === null && fit.actual_end_hours === null
-        : fit.actual_start_hours !== null &&
-          fit.actual_end_hours !== null &&
-          fit.actual_start_hours <= fit.actual_end_hours),
-    'Fit evidence needs consistent R² and included bounds.'
+    (fit) => (fit.standard_error === null) === (fit.standard_error_reason !== null),
+    'A standard error needs a value or its withheld reason.'
   );
+
+export const RateIntervalSchema = z
+  .object({
+    interval_low: z.number().finite().nullable(),
+    interval_high: z.number().finite().nullable(),
+  })
+  .strict();
 
 export const RetainedScalarResultSchema = z
   .object({
@@ -121,15 +152,19 @@ export const RetainedScalarResultSchema = z
     time_hours: z.number().finite().nullable(),
     event_time_hours: z.number().finite().nullable(),
     distance_hours: z.number().finite().nullable(),
-    evaluator_version: z.literal(1),
+    evaluator_version: z.union([z.literal(1), z.literal(2)]),
     implementation_digest: DigestSchema,
-    fit: RetainedRateFitSchema.optional(),
+    fit: z.union([RetainedRateFitSchema, RetainedRateFitV1Schema]).optional(),
   })
   .strict()
   .refine(
     (scalar) =>
       !scalar.fit || (scalar.method === 'rate:v1' && scalar.fit.n === scalar.accounting.included),
     'Rate fit n must equal included observations.'
+  )
+  .refine(
+    (scalar) => !scalar.fit || 'standard_error' in scalar.fit === (scalar.evaluator_version === 2),
+    'Rate fit evidence must match its evaluator version.'
   );
 
 export const RetainedUnitSchema = z
@@ -407,6 +442,7 @@ export const PreparedCellSchema = z
     freshness_reasons: z.array(FreshnessReasonSchema),
     unavailable_reason: z.literal('retained_payload_unavailable').nullable(),
     scalar: RetainedScalarResultSchema.nullable(),
+    rate_interval: RateIntervalSchema.optional(),
     evidence: PreparedEvidenceSchema.nullable(),
     latest_job: PreparedJobSchema.nullable(),
   })
@@ -501,6 +537,7 @@ export type FreshnessReason = z.infer<typeof FreshnessReasonSchema>;
 export type PreparedSampleRole = z.infer<typeof PreparedSampleRoleSchema>;
 export type SortDirection = z.infer<typeof SortDirectionSchema>;
 export type RetainedScalarResult = z.infer<typeof RetainedScalarResultSchema>;
+export type RateInterval = z.infer<typeof RateIntervalSchema>;
 export type RetainedUnit = z.infer<typeof RetainedUnitSchema>;
 export type RetainedWindow = z.infer<typeof RetainedWindowSchema>;
 export type PreparedResponse = z.infer<typeof PreparedResponseSchema>;
