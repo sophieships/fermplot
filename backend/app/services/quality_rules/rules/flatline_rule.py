@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import deque
 from collections.abc import Mapping, Sequence
 from typing import Any
 
@@ -15,7 +16,12 @@ from app.services.quality_rules.base import (
 
 
 class FlatlineRule:
-    """Flag long runs of nearly unchanged numeric values."""
+    """Flag long runs of nearly unchanged numeric values.
+
+    A row is flat when it lies in at least ``min_consecutive`` consecutive numeric rows
+    whose maximum minus minimum is at most ``epsilon``. Flat windows that share a row are
+    reported as one span, so a span can cover a wider range than ``epsilon``.
+    """
 
     code = "flatline"
     _SUPPORTED_PARAMS = ("min_consecutive", "epsilon")
@@ -55,18 +61,37 @@ class FlatlineRule:
         min_consecutive = int(params.get("min_consecutive", 10))
         epsilon = float(params.get("epsilon", 0.01))
         numeric_rows = [row for row in rows if row.value_numeric is not None]
-        results: list[RuleEvaluation] = []
-        span: list[MeasurementNormalized] = []
-        previous_value: float | None = None
-        for row in numeric_rows:
-            value = float(row.value_numeric)
-            if previous_value is None or abs(value - previous_value) <= epsilon:
-                span.append(row)
+        values = [float(value) for row in rows if (value := row.value_numeric) is not None]
+        spans: list[tuple[int, int]] = []
+        highest: deque[int] = deque()
+        lowest: deque[int] = deque()
+        left = 0
+        for right, value in enumerate(values):
+            while highest and values[highest[-1]] <= value:
+                highest.pop()
+            highest.append(right)
+            while lowest and values[lowest[-1]] >= value:
+                lowest.pop()
+            lowest.append(right)
+            while values[highest[0]] - values[lowest[0]] > epsilon:
+                left += 1
+                if highest[0] < left:
+                    highest.popleft()
+                if lowest[0] < left:
+                    lowest.popleft()
+            if right - left + 1 < min_consecutive:
+                continue
+            if spans and left <= spans[-1][1]:
+                spans[-1] = (spans[-1][0], right)
             else:
-                results.extend(self._flags_for_span(span, min_consecutive, epsilon, severity))
-                span = [row]
-            previous_value = value
-        results.extend(self._flags_for_span(span, min_consecutive, epsilon, severity))
+                spans.append((left, right))
+        results: list[RuleEvaluation] = []
+        for first, last in spans:
+            results.extend(
+                self._flags_for_span(
+                    numeric_rows[first : last + 1], min_consecutive, epsilon, severity
+                )
+            )
         return results
 
     def _flags_for_span(
@@ -76,8 +101,6 @@ class FlatlineRule:
         epsilon: float,
         severity: str,
     ) -> list[RuleEvaluation]:
-        if len(span) < min_consecutive:
-            return []
         return [
             {
                 "row": row,

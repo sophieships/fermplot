@@ -18,6 +18,12 @@ from app.services.quality_rules.base import (
 class SpikeRule:
     """Flag values far from the prior rolling window.
 
+    A value is a spike when its distance from the rolling mean exceeds
+    ``threshold_sigma`` rolling standard deviations and reaches ``min_delta``. On a
+    constant window the deviation is 0, so any non-zero distance passes the first test
+    and ``min_delta`` alone decides; a quantised channel needs ``min_delta`` of at least
+    a few quanta.
+
     ``min_delta`` (metric units, default 0) also requires the jump from the rolling mean
     to reach an absolute size, so sensor ripple on a very smooth trace is not a spike.
     ``require_return`` (default false) also requires the next point to fall back nearer
@@ -82,8 +88,6 @@ class SpikeRule:
             prior_values = [r.value_numeric for r in numeric_rows[idx - window : idx]]
             prior = [float(value) for value in prior_values if value is not None]
             sigma = pstdev(prior)
-            if sigma == 0:
-                continue
             expected = mean(prior)
             value = float(row.value_numeric)
             delta = abs(value - expected)

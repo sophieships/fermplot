@@ -120,6 +120,49 @@ def test_spike_rule_require_return_ignores_a_level_shift():
     ) == [40.0]
 
 
+def test_spike_rule_flags_an_excursion_from_a_constant_baseline():
+    metric = _metric()
+
+    assert _flagged_values(
+        [10.0, 10.0, 10.0, 10.0, 10.0, 100.0, 10.0],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
+    ) == [100.0]
+
+
+def test_spike_rule_ignores_a_constant_trace():
+    metric = _metric()
+
+    assert (
+        _flagged_values(
+            [10.0] * 12,
+            metric,
+            [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
+        )
+        == []
+    )
+
+
+def test_spike_rule_min_delta_ignores_a_small_step_off_a_constant_baseline():
+    metric = _metric()
+
+    assert _flagged_values(
+        [50.0, 50.0, 50.0, 50.0, 50.0, 50.1, 50.0, 50.0, 50.0, 50.0, 50.0, 80.0],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "min_delta": 15.0}}],
+    ) == [80.0]
+
+
+def test_spike_rule_require_return_on_a_constant_baseline():
+    metric = _metric()
+    configs = [
+        {"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "require_return": True}}
+    ]
+
+    assert _flagged_values([10.0] * 5 + [40.0] * 4, metric, configs) == []
+    assert _flagged_values([10.0] * 5 + [40.0] + [10.0] * 3, metric, configs) == [40.0]
+
+
 def test_flatline_rule_flags_consecutive_span():
     metric = _metric()
 
@@ -135,6 +178,57 @@ def test_flatline_rule_flags_consecutive_span():
     )
 
     assert flagged == [7.0, 7.001, 7.002, 7.001, 7.0]
+
+
+def _flatline_spans(values: list[float], params: dict) -> list[tuple[float, float, float]]:
+    evaluations = RuleEngine().evaluate(
+        _rows(values), _metric(), [{"rule": "flatline", "params": params}]
+    )
+    return [
+        (
+            evaluation["row"].time_hours,
+            evaluation["flag"]["params"]["span_start_time_hours"],
+            evaluation["flag"]["params"]["span_end_time_hours"],
+        )
+        for evaluation in evaluations
+    ]
+
+
+def test_flatline_rule_ignores_a_slow_ramp():
+    ramp = [index * 0.009 for index in range(101)]
+
+    assert _flatline_spans(ramp, {"min_consecutive": 10, "epsilon": 0.01}) == []
+
+
+def test_flatline_rule_flags_only_the_plateau_after_a_ramp():
+    ramp = [index * 0.009 for index in range(100)]
+    values = [*ramp, *([0.9] * 12)]
+
+    spans = _flatline_spans(values, {"min_consecutive": 10, "epsilon": 0.01})
+
+    assert spans == [(float(index), 99.0, 111.0) for index in range(99, 112)]
+
+
+def test_flatline_rule_exact_equality_needs_identical_values():
+    values = [7.0, 7.0, 7.0, 7.0, 7.0000001, 7.0, 7.0, 7.0, 7.0, 7.0, 7.1]
+
+    spans = _flatline_spans(values, {"min_consecutive": 4, "epsilon": 0.0})
+
+    assert spans == [
+        *[(float(index), 0.0, 3.0) for index in range(4)],
+        *[(float(index), 5.0, 9.0) for index in range(5, 10)],
+    ]
+
+
+def test_flatline_rule_reports_two_spans_across_a_jump():
+    values = [*([5.0] * 6), *([9.0] * 7)]
+
+    spans = _flatline_spans(values, {"min_consecutive": 5, "epsilon": 0.01})
+
+    assert spans == [
+        *[(float(index), 0.0, 5.0) for index in range(6)],
+        *[(float(index), 6.0, 12.0) for index in range(6, 13)],
+    ]
 
 
 def test_warmup_rule_flags_initial_window():
