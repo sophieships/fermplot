@@ -18,7 +18,13 @@ from xml.parsers import expat
 
 from app.core.layout_profile.refusal import LAYOUT_SHEET_NOT_FOUND, LayoutRefusal, echo
 from app.core.layout_profile.xlsx_bounds import Tally, check, integer, invalid
-from app.core.layout_profile.xlsx_sheet import Handlers, SheetFacts, SheetScan, local_name
+from app.core.layout_profile.xlsx_sheet import (
+    XML_TRUE,
+    Handlers,
+    SheetFacts,
+    SheetScan,
+    local_name,
+)
 
 REPORTED_SHEET_LIMIT = 20
 _CHUNK = 1024 * 1024
@@ -31,7 +37,6 @@ SHARED_STRINGS = "xl/sharedStrings.xml"
 _SCALING_BUILTINS = {9: "0%", 10: "0.00%"}
 _FORMAT_LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
 _THOUSANDS_SCALE = re.compile(r"[0#?],+(?![0#?,])")
-_TRUE = frozenset({"1", "true"})
 _END = struct.Struct("<4s4H2LH")
 _END_SIGNATURE = b"PK\x05\x06"
 _ZIP64_LOCATOR = b"PK\x06\x07"
@@ -94,11 +99,10 @@ def _directory_bytes(data: bytes) -> int | None:
 
 def _elements(member: str, found: Found | None = None, ended: Ended | None = None) -> Handlers:
     depth = [0]
-    tally = Tally(member=member)
 
     def start(name: str, attrs: dict[str, str]) -> None:
         depth[0] += 1
-        tally.reach("depth", depth[0])
+        check("depth", depth[0], member=member)
         if found is not None:
             found(local_name(name), attrs)
 
@@ -204,7 +208,7 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool]:
         elif local == "definedName":
             book_tally.add("defined_names")
         elif local == "workbookPr":
-            epoch["date1904"] = attrs.get("date1904") in _TRUE
+            epoch["date1904"] = attrs.get("date1904") in XML_TRUE
 
     relations: dict[str, tuple[str, str, str | None]] = {}
     rels_tally = Tally(member=WORKBOOK_RELS)

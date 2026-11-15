@@ -80,7 +80,6 @@ class Tally:
     """Counts of what one part declares, each refused as it passes its limit."""
 
     def __init__(self, **context: object) -> None:
-        self.limits = dict(LIMITS)
         self.found = dict.fromkeys(LIMITS, 0)
         self.context = context
 
@@ -90,16 +89,5 @@ class Tally:
         Raises:
             LayoutRefusal: ``layout_bound_exceeded`` past the bound's limit.
         """
-        found = self.found[bound] + 1
-        self.found[bound] = found
-        if found > self.limits[bound]:
-            raise bound_refusal(bound, self.limits[bound], found, **self.context)
-
-    def reach(self, bound: str, found: int) -> None:
-        """Refuse when ``found`` passes the limit of ``bound``.
-
-        Raises:
-            LayoutRefusal: ``layout_bound_exceeded`` past the bound's limit.
-        """
-        if found > self.limits[bound]:
-            raise bound_refusal(bound, self.limits[bound], found, **self.context)
+        self.found[bound] += 1
+        check(bound, self.found[bound], **self.context)

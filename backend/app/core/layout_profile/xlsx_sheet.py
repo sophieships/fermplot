@@ -15,11 +15,11 @@ from functools import cache
 
 from app.core.layout_profile.grammar import MAX_COLUMNS
 from app.core.layout_profile.refusal import bound_refusal, echo
-from app.core.layout_profile.xlsx_bounds import Tally, check_area, integer, invalid
+from app.core.layout_profile.xlsx_bounds import Tally, check, check_area, integer, invalid
 
 _REFERENCE = re.compile(r"([A-Z]{1,3})([1-9][0-9]{0,6})", re.ASCII)
 _CELL_PARTS = frozenset({"v", "is", "f"})
-_TRUE = frozenset({"1", "true"})
+XML_TRUE = frozenset({"1", "true"})
 
 Position = tuple[int, int]
 Handlers = Mapping[str, Callable[..., None]]
@@ -105,7 +105,7 @@ class SheetScan:
         local = local_name(name)
         parent = self.open[-1] if self.open else ""
         self.open.append(local)
-        self.tally.reach("depth", len(self.open))
+        check("depth", len(self.open), sheet=self.sheet)
         if local == "sheetData":
             self.sheet_data += 1
             self._structure(self.sheet_data == 1, "a second sheetData")
@@ -114,7 +114,7 @@ class SheetScan:
             self.tally.add("rows")
             number = attrs.get("r")
             self.row = self.row + 1 if number is None else self._position(number, "a row") - 1
-            if attrs.get("hidden") in _TRUE:
+            if attrs.get("hidden") in XML_TRUE:
                 self.facts.hidden_rows.add(self.row)
         elif local == "c":
             self._structure(parent == "row", "a cell outside a row")
@@ -131,7 +131,7 @@ class SheetScan:
                 self.text = []
         elif local == "mergeCell":
             self.tally.add("merges")
-        elif local == "col" and attrs.get("hidden") in _TRUE:
+        elif local == "col" and attrs.get("hidden") in XML_TRUE:
             self.tally.add("column_spans")
             first = self._position(attrs.get("min", "1"), "a column span")
             last = min(self._position(attrs.get("max", str(first)), "a column span"), MAX_COLUMNS)
@@ -192,7 +192,7 @@ class SheetScan:
         if self.kind == "s" and self.cached:
             index = integer("".join(self.text), "a shared string index", sheet=self.sheet)
             self.shared_text += self.strings[index] if index < len(self.strings) else 0
-            self.tally.reach("shared_text", self.shared_text)
+            check("shared_text", self.shared_text, sheet=self.sheet)
         if self.formula and not self.cached:
             facts.uncached.add(cell)
         elif self.kind == "e":
