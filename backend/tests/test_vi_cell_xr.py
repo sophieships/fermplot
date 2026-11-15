@@ -127,6 +127,24 @@ REFUSALS = [
         ),
     ),
     (
+        _edited(22, None) + b"\r\nResults:\r\nAverage diameter (microns) : 99.9",
+        "report_line_invalid",
+        {"row": 67, "column": "line", "value": "Results:"},
+        (
+            "Row 67, column 'line': 'Results:' is not a heading in the order 'Results:' then "
+            "'Settings:', each once."
+        ),
+    ),
+    (
+        _edited(13, "Settings:"),
+        "report_line_invalid",
+        {"row": 13, "column": "line", "value": "Settings:"},
+        (
+            "Row 13, column 'line': 'Settings:' is not a heading in the order 'Results:' then "
+            "'Settings:', each once."
+        ),
+    ),
+    (
         _edited(16, "Total cells: 4263"),
         "report_line_invalid",
         {"row": 16, "column": "line", "value": "Total cells: 4263"},

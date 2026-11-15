@@ -28,7 +28,7 @@ PARSER_VERSION = "fermplot_vicell_xr_v1"
 TIMESTAMP_POLICY = "vi_cell_xr_local_time_v1"
 TITLES = ("Vi-CELL XR 2.06.3",)
 
-_HEADINGS = frozenset({"Results:", "Settings:"})
+_HEADINGS = ("Results:", "Settings:")
 _KEY_VALUE = re.compile(r"(?P<key>.+?) :(?: (?P<value>.*))?")
 _MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
 _TIME = re.compile(
@@ -51,8 +51,15 @@ def _lines(text: list[str]) -> list[Line]:
             supported=list(TITLES),
         )
     lines: list[Line] = []
+    headings = iter(_HEADINGS)
     for index, raw in enumerate(text[1:], start=1):
-        if not raw.strip() or raw in _HEADINGS:
+        if not raw.strip():
+            continue
+        if raw in _HEADINGS:
+            if raw != next(headings, None):
+                order = " then ".join(repr(heading) for heading in _HEADINGS)
+                rule = f"is not a heading in the order {order}, each once"
+                raise line_refusal(REPORT_LINE_INVALID, rule, index, raw)
             continue
         match = _KEY_VALUE.fullmatch(raw)
         if match is None:
