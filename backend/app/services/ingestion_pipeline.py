@@ -12,6 +12,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
+from app.core.assay_rows import ParsedAssayRow
 from app.core.clock import database_now
 from app.core.digests import sha256_hex
 from app.core.duplicate_timestamps import (
@@ -62,7 +63,6 @@ from app.models.domain import (
 )
 from app.services.assay_csv import (
     AssayCSVError,
-    ParsedAssayRow,
     ResolvedSampleMetadata,
     parse_assay_csv,
     resolve_sample_metadata,
@@ -1018,6 +1018,7 @@ class IngestionPipeline:
         unit_resolver = load_unit_resolver(self._db)
 
         column_names = sorted({r.column_name for r in raw_rows})
+        column_units = {r.column_name: r.unit_raw for r in raw_rows}
         self._column_labels = {name: producer.column_label(name) for name in column_names}
         mapping_cache: dict[str, MetricMapping] = {}
 
@@ -1064,7 +1065,7 @@ class IngestionPipeline:
                     )
                     continue
 
-            unit_raw = producer.extract_unit(col_name)
+            unit_raw = column_units[col_name]
             resolution = unit_resolver.resolve(unit_raw)
             unit_state = resolution.state
             unit_id = resolution.unit.id if resolution.unit is not None else None
@@ -1623,7 +1624,10 @@ class IngestionPipeline:
                 self._stage_sample_import(sample, job, data_source_id)
                 samples_by_code[row.sample_code] = sample
 
-            result_metadata = {"source_row_number": row.row_number, "source_field": "value"}
+            result_metadata = {
+                "source_row_number": row.row_number,
+                "source_field": row.source_field,
+            }
             if row.deviation_note:
                 result_metadata["deviation_note"] = row.deviation_note
             create_assay_result(

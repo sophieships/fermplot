@@ -100,3 +100,4 @@ frontend/scripts/performance/results/
 .scientific-regression-candidates/
 
 backend/.contract-conformance/
+/layout_skeleton.pyz

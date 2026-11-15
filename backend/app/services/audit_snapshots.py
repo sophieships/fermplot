@@ -165,7 +165,6 @@ class AnalysisVariableState(TypedDict):
     basis: str | None
     qualities: list[str]
     measurement_type_id: UUID | None
-    run_id: UUID | None
 
 
 class AnalysisMethodVersion(StrEnum):

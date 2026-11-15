@@ -36,6 +36,7 @@ from app.schemas.response_history import (
     ResponseHistoryPage,
     ResponseHistoryScience,
 )
+from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedManifestContext, RetainedScalarResult
 from app.services.experiments import visible_experiment
 
@@ -176,6 +177,7 @@ def _entry(row, *, workspace_id, run_id, current_execution_id):
         analysis_run_id=row.analysis_run_id, analysis_result_id=row.analysis_result_id,
         input_manifest_id=row.input_manifest_id, created_at=row.created_at,
         is_current=row.analysis_run_id == current_execution_id,
+        rate_interval=rate_interval(scalar),
         science=ResponseHistoryScience(
             spec=context.spec, scalar=scalar, units=units, rate=context.rate,
             input_evidence=ResponseInputEvidence(

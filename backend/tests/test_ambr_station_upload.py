@@ -15,11 +15,10 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     MeasurementRaw,
-    MeasurementType,
-    Unit,
 )
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
+    adopt_default_units,
     create_run,
     curated_codes,
     keyed,
@@ -45,12 +44,7 @@ CANONICAL_UNITS = {"temperature": "C", "ph": "pH", "do": "%"}
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        units = {unit.symbol: unit.id for unit in db.query(Unit).all()}
-        for code, symbol in CANONICAL_UNITS.items():
-            metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
-            metric.default_unit_id = units[symbol]
-        db.commit()
+    adopt_default_units(CANONICAL_UNITS)
     return api_key
 
 
