@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from app.core.cedex_bio_ht import CedexBioHtOptions, CedexBioHtReader, bio_ht_interpretation
+from app.core.cedex_bio_ht import CedexBioHtOptions, CedexBioHtReader
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.kernel.refusals import CodedError
 from app.services.ingestion_failure_messages import safe_failure_message
@@ -27,7 +27,7 @@ V7_CENSORED = ("AC2B", "IGGHB", "TP2B", "ASNLB")
 
 def _read(data: bytes, analytes: dict[str, str | None], timezone: str | None = "UTC"):
     options = CedexBioHtOptions(reader="cedex_bio_ht", analytes=analytes)
-    return CedexBioHtReader.read(data, bio_ht_interpretation(options, timezone))
+    return CedexBioHtReader.read(data, options.interpretation(timezone))
 
 
 def _bytes(name: str) -> bytes:
@@ -348,7 +348,7 @@ def test_a_naive_measurement_time_without_a_declared_timezone_refuses():
 
 def test_a_stored_interpretation_whose_options_no_longer_read_is_unsupported():
     options = CedexBioHtOptions(reader="cedex_bio_ht", analytes=V6_MAP)
-    interpretation = bio_ht_interpretation(options, "UTC")
+    interpretation = options.interpretation("UTC")
     stale = replace(interpretation, options='{"reader": "x"}')
 
     with pytest.raises(LayoutRefusal) as caught:

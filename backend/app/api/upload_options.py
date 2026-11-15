@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
+from app.core.assay_reader_options import ReaderOptions
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
@@ -101,7 +102,7 @@ def _assay_reader_invalid(message: str, **context: object) -> HTTPException:
 
 def parse_assay_reader(
     raw: str | None, file_kind: str, profile: LayoutProfile | None
-) -> CedexBioHtOptions | None:
+) -> ReaderOptions | None:
     """Return the analyser reader the ``assay_reader`` field names, or None when it is absent.
 
     Raises:
