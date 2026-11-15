@@ -546,3 +546,68 @@ dimension (`assay_unit_incompatible`). A result's `metadata` holds its `source_r
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Each fails
 the job on its first attempt, and its safe message names the row, the column and the
 value.
+
+## Cedex Bio HT reader
+
+An `assay` upload whose `assay_reader` form field is a JSON object of at most 64 KiB,
+`{"reader": "cedex_bio_ht", "analytes": {test code: metric code or null}}`, is read
+as a Roche Cedex Bio HT result export under `source_kind = assay`, `parser_version =
+fermplot_cedex_bio_ht_v1` and `timestamp_policy = strict_iso8601_v1`. Nothing reads
+the file to choose this reader. The route takes a `.txt` file whose MIME type is CSV
+or plain text. `assay_reader` sent with another `file_kind` or with a `layout_profile`,
+or one that does not validate (an unknown key, another reader, an empty map, a test
+code with whitespace), is `422 assay_reader_invalid` and creates no data source.
+`interpretation_options` holds the object's canonical JSON, so the same bytes with
+another analyte map on the same run are `409 source_interpretation_conflict`, and
+reprocess reads the stored map.
+
+**Format.** A tab-separated UTF-8 file with no header. Line 1 is the title row: row
+type `0`, `#ARC-FILE#`, `1.1a` and `CEDEX BIO HT` in fields 1, 3, 4 and 7, and the
+software version in field 9. Every other non-blank line is a result row of type `40`,
+one per sample and test, whose fields depend on the version. Version
+`5.0.0.1206 (1206.0)` writes 12 fields: row type, measurement time, test code, two
+blank fields, sample identifier, sample role, unit, flag, result, an unread number and
+`R`. Versions `6.0.0.1905 (1905)` and `7.0.0.2410 (2410)` write 13: row type,
+measurement time, sample identifier, batch identifier, sample role, field 6, test code,
+dilution, unit, flag, result, an unread number and `R`. Fields past these are empty
+padding.
+
+**Reading.** Each result row's test code must be a key of the analyte map. A null value
+sets that test's results aside unread; any other value is the metric code its results
+become, which then takes the plain assay path (`unknown_analyte`, `unknown_unit`,
+`assay_unit_incompatible`, `assay_duplicate_result`). A read result keeps:
+
+- the trimmed sample identifier as its sample code; a v6 or v7 file holds one batch
+  identifier throughout;
+- the result as a number, and the unit the row states, never a default;
+- the test code as `method`, a `1/N` dilution as `dilution_factor` N, and a `1/N` field 6
+  verbatim as `preparation`. Neither is applied to the value;
+- quality `suspect` and a `deviation_note` naming the flag when the row has a flag
+  (`< TEST RNG`, `> TEST RNG`, `v`, `c` or `p`), else `good`;
+- `metadata.source_row_number`, the physical line, and `metadata.source_field`
+  `result`.
+
+The file states no draw time, so a sample's time is the earliest measurement time
+among its read results, placed in the interpretation timezone under "Timestamp
+interpretation". A result's own measurement time stays in its source row.
+
+**Refusals.** The file is refused whole at the first rule it breaks, each failing the
+job on its first attempt with a safe message that names the row, the field and the
+value:
+
+- `bio_ht_title_invalid`: line 1 is not a Cedex Bio HT title row.
+- `bio_ht_version_unsupported`: the software version is not one of the three above.
+- `bio_ht_field_count`: a row has fewer fields than its version writes, or text past them.
+- `bio_ht_code_unknown`: a row type other than `40`, a sample role other than `SAM`, a
+  last field other than `R`, a v5 blank field that is not blank, or a flag not listed
+  above.
+- `bio_ht_analyte_unmapped`: a test code the analyte map does not name.
+- `bio_ht_unit_missing`: a read result with a blank unit.
+- `bio_ht_dilution_invalid`: a dilution or field 6 that is neither blank nor `1/N`.
+- `value_not_numeric` or `non_finite_value`: a read result that is not a finite number,
+  including a censored `< 10.04` or `> 0.264`.
+- `layout_sample_code_missing`, `layout_identifier_changed` (a second batch) and
+  `layout_bound_exceeded` (a file over 50 MiB, a line over 131,072 characters, a sample
+  identifier over 100 characters, or more than 2,000,000 results).
+- the `timestamp_*` codes for a measurement time, and `csv_parse_invalid` for a file
+  that is not UTF-8 or holds a NUL character.
