@@ -339,6 +339,15 @@ def test_vulgar_fractions_are_replaced_by_digits():
     assert all(row[1].isdigit() for row in after[1:])
 
 
+def test_a_timestamp_offset_is_kept_and_listed():
+    data = b"Time,Temp\n2026-11-01T13:00:00+09:00,37\n2026-11-01T14:00:00+09:00,38\n"
+
+    skeleton = layout_skeleton.skeletonize(data, seed=0)
+
+    assert skeleton.data.decode().splitlines()[1].split(",")[0].endswith("+09:00")
+    assert ("UTC offset", "+09:00") in skeleton.report.kept
+
+
 def test_a_footer_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
 

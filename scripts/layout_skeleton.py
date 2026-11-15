@@ -817,6 +817,9 @@ def rewrite(data: bytes, mask_headers: bool, rng: random.Random) -> Skeleton:
         if category == "number":
             return numbers[scope].get(core)
         if category == "time":
+            family, match = time_match(core)
+            if family == "iso" and match.group("tz"):
+                report.keep("UTC offset", match.group("tz"))
             return shifter.shift(core)
         if category == "text":
             return texts[scope].get(core)
@@ -863,7 +866,7 @@ def print_report(output: Path, report: Report) -> None:
         print("No text was kept; every value was replaced.")
         return
     print("Kept text (read this before sharing the skeleton):")
-    for role in ("preamble key", "header", "units", "unchanged cell"):
+    for role in ("preamble key", "header", "units", "UTC offset", "unchanged cell"):
         items = list(dict.fromkeys(text for kept_role, text in report.kept if kept_role == role))
         if items:
             print(f"  {role}: " + " | ".join(items))
