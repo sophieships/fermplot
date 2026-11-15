@@ -144,7 +144,6 @@ def _metric(code, name, role, **overrides):
 def _measurement(metric, time_hours, value, quality="good", unit="g/L"):
     return SimpleNamespace(
         id=uuid4(),
-        file_id=uuid4(),
         run_id=uuid4(),
         acquisition_id=metric.id,
         measurement_type_id=metric.id,
@@ -216,11 +215,7 @@ def test_analysis_service_persists_run_inputs_and_results():
         (_measurement(peak, 2.0, 1.0), peak),
     ]
     workspace_id = uuid4()
-    file_record = SimpleNamespace(
-        id=uuid4(),
-        filename="analysis.csv",
-        workspace_id=workspace_id,
-    )
+    run_record = SimpleNamespace(id=uuid4(), workspace_id=workspace_id)
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass, product, substrate, peak]),
@@ -228,9 +223,9 @@ def test_analysis_service_persists_run_inputs_and_results():
         ]
     )
 
-    execution = AnalysisService().run_file_analysis(
+    execution = AnalysisService().run_run_analysis(
         db,
-        file_record=file_record,
+        run_record=run_record,
         quality_filter=("good",),
         parameters={"window": "auto"},
         ctx=AuditContext(actor_name="tester", source="test"),
@@ -261,11 +256,7 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
         (_measurement(biomass, 2.0, 99.0, quality="bad"), biomass),
         (_measurement(biomass, 3.0, 1.4), biomass),
     ]
-    file_record = SimpleNamespace(
-        id=uuid4(),
-        filename="analysis.csv",
-        workspace_id=uuid4(),
-    )
+    run_record = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass]),
@@ -273,9 +264,9 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
         ]
     )
 
-    execution = AnalysisService().run_file_analysis(
+    execution = AnalysisService().run_run_analysis(
         db,
-        file_record=file_record,
+        run_record=run_record,
         quality_filter=None,
         parameters=None,
         ctx=AuditContext(actor_name="tester", source="test"),
@@ -296,11 +287,7 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
         (_measurement(biomass, 1.0, 0.5, quality="suspect"), biomass),
         (_measurement(biomass, 2.0, 1.4, quality="bad"), biomass),
     ]
-    file_record = SimpleNamespace(
-        id=uuid4(),
-        filename="analysis.csv",
-        workspace_id=uuid4(),
-    )
+    run_record = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass]),
@@ -308,9 +295,9 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
         ]
     )
 
-    execution = AnalysisService().run_file_analysis(
+    execution = AnalysisService().run_run_analysis(
         db,
-        file_record=file_record,
+        run_record=run_record,
         quality_filter=("suspect", "good"),
         parameters=None,
         ctx=AuditContext(actor_name="tester", source="test"),
@@ -340,11 +327,7 @@ def test_analysis_service_records_structured_warnings():
         (_measurement(substrate, 0.0, 10.0, unit="mM"), substrate),
         (_measurement(substrate, 2.0, 5.0, unit="mM"), substrate),
     ]
-    file_record = SimpleNamespace(
-        id=uuid4(),
-        filename="analysis.csv",
-        workspace_id=uuid4(),
-    )
+    run_record = SimpleNamespace(id=uuid4(), workspace_id=uuid4())
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
@@ -352,9 +335,9 @@ def test_analysis_service_records_structured_warnings():
         ]
     )
 
-    execution = AnalysisService().run_file_analysis(
+    execution = AnalysisService().run_run_analysis(
         db,
-        file_record=file_record,
+        run_record=run_record,
         quality_filter=("good", "suspect"),
         parameters=None,
         ctx=AuditContext(actor_name="tester", source="test"),
