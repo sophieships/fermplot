@@ -17,6 +17,8 @@ LAYOUT_IDENTIFIER_CHANGED = "layout_identifier_changed"
 LAYOUT_SEVERAL_SERIES = "layout_several_series"
 LAYOUT_SERIES_KEY_MISSING = "layout_series_key_missing"
 LAYOUT_TAG_MISSING = "layout_tag_missing"
+LAYOUT_ANSWER_INVALID = "layout_answer_invalid"
+LAYOUT_ANSWER_UNREADABLE = "layout_answer_unreadable"
 
 
 class LayoutRefusal(CodedError, ValueError):
