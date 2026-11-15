@@ -1,55 +1,84 @@
+import math
+
 import numpy as np
+import pytest
+
 from app.core.calculations import BioprocessCalculator
 
 
-def test_growth_rate_with_sparse_data():
-    time = [0, 4, 8, 12, 16, 20]
-    biomass = [0.1, 0.4, 1.6, 5.5, 15.9, 47.6]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["growth_rate"] > 0
-    assert result["r_squared"] > 0.9
-    assert result["doubling_time"] is not None
-    assert result["doubling_time"] > 0
-    assert result["exponential_phase"][0] is not None
-    assert result["exponential_phase"][1] is not None
-
-    assert 0.2 < result["growth_rate"] < 0.4
+def _noisy_exponential(rate, hours, points, seed):
+    rng = np.random.default_rng(seed)
+    time = np.linspace(0, hours, points)
+    return time.tolist(), np.exp(rate * time + rng.normal(0, 0.02, points)).tolist()
 
 
-def test_growth_rate_insufficient_data():
-    time = [0, 4]
-    biomass = [0.1, 0.4]
+def test_growth_window_is_the_shortest_span_in_which_the_fit_doubles():
+    window = BioprocessCalculator.growth_window(
+        [0, 1, 2, 3, 4, 5, 6], [1, 2, 4, 8, 16, 16, 16]
+    )
 
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is None
-    assert result["r_squared"] is None
-    assert result["error"] == "Insufficient data points"
+    assert (window.start_hours, window.end_hours) == (0.0, 4.0)
+    assert window.nonpositive_excluded == 0
 
 
-def test_growth_rate_with_none_values():
-    time = [0, 4, 8, 12, 16, 20]
-    biomass = [0.1, None, 1.6, 5.5, None, 47.6]
+def test_growth_window_skips_and_counts_nonpositive_biomass():
+    time = list(range(12))
+    biomass = [0.1 * math.exp(0.4 * min(hour, 7)) for hour in time]
+    biomass[0] = 0
 
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
+    window = BioprocessCalculator.growth_window(time, biomass)
 
-    assert result["growth_rate"] is not None or result["error"] is not None
+    assert (window.start_hours, window.end_hours) == (1.0, 5.0)
+    assert window.nonpositive_excluded == 1
 
 
-def test_growth_rate_negative_biomass():
-    time = [0, 4, 8, 12, 16, 20]
-    biomass = [0, 0.4, -1.6, 5.5, 15.9, 47.6]
+def test_growth_window_needs_three_positive_points():
+    window = BioprocessCalculator.growth_window([0, 4, 8, 12], [0.1, None, 0.4, -1.6])
 
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
+    assert (window.start_hours, window.end_hours) == (None, None)
+    assert window.nonpositive_excluded == 1
 
-    assert result["growth_rate"] is not None or result["error"] is not None
+
+@pytest.mark.parametrize("points", [25, 721])
+def test_flat_noisy_biomass_has_no_growth_window(points):
+    for seed in range(20):
+        window = BioprocessCalculator.growth_window(*_noisy_exponential(0.0, 24, points, seed))
+
+        assert window.start_hours is None, seed
+
+
+def test_growth_short_of_a_doubling_has_no_growth_window():
+    time = list(range(10))
+    biomass = [math.exp(math.log(1.9) * hour / 9) for hour in time]
+
+    window = BioprocessCalculator.growth_window(time, biomass)
+
+    assert window.start_hours is None
+
+
+def test_slow_growth_over_a_long_run_has_a_growth_window():
+    window = BioprocessCalculator.growth_window(*_noisy_exponential(0.03, 240, 241, 0))
+
+    assert window.end_hours - window.start_hours >= math.log(2) / 0.035
+
+
+def test_equally_steep_growth_windows_resolve_to_the_earliest():
+    first = [2.0**hour for hour in range(5)]
+    plateau = [16.0] * 5
+    second = [16.0 * math.exp(math.log(2) * (1 + 1e-11) * step) for step in range(1, 5)]
+
+    window = BioprocessCalculator.growth_window(list(range(14)), first + plateau + second)
+
+    assert (window.start_hours, window.end_hours) == (0.0, 4.0)
+
+
+def test_growth_window_does_not_depend_on_input_order():
+    time = [0, 1, 2, 3, 4, 5, 6]
+    biomass = [1, 2, 4, 8, 16, 16, 16]
+
+    window = BioprocessCalculator.growth_window(time[::-1], biomass[::-1])
+
+    assert (window.start_hours, window.end_hours) == (0.0, 4.0)
 
 
 def test_yield_calculation_with_different_time_points():
@@ -277,10 +306,9 @@ def test_bioprocess_calculator_integration():
 
     calc = BioprocessCalculator()
 
-    growth_result = calc.calculate_growth_rate(time_hours, od_600)
-    assert growth_result["growth_rate"] is not None
-    assert growth_result["growth_rate"] > 0
-    assert growth_result["doubling_time"] is not None
+    window = calc.growth_window(time_hours, od_600)
+    assert window.start_hours == 0
+    assert window.end_hours <= 24
 
     yield_result = calc.calculate_yield(product, time_hours, glucose, time_hours)
     assert yield_result["yield"] is not None
@@ -290,154 +318,3 @@ def test_bioprocess_calculator_integration():
     peaks_result = calc.detect_peaks(time_hours, od_600)
     assert isinstance(peaks_result["peak_times"], list)
     assert isinstance(peaks_result["peak_values"], list)
-
-
-def test_growth_rate_synthetic_data_01_case():
-    time = [
-        0.0,
-        4.0,
-        8.0,
-        12.0,
-        16.0,
-        20.0,
-        24.0,
-        28.0,
-        32.0,
-        36.0,
-        40.0,
-        44.0,
-        48.0,
-        52.0,
-        56.0,
-        60.0,
-        64.0,
-    ]
-    biomass = [
-        0.13,
-        0.45,
-        1.54,
-        5.29,
-        15.9,
-        47.6,
-        95.2,
-        99.2,
-        103.2,
-        107.2,
-        111.2,
-        115.2,
-        119.2,
-        123.2,
-        127.2,
-        131.2,
-        135.2,
-    ]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["exponential_phase"][0] < 20.0
-    assert result["growth_rate"] > 0.25
-    assert result["doubling_time"] < 5.0
-
-
-def test_growth_rate_with_high_r2_stationary_phase():
-    exp_time = [0, 4, 8, 12]
-    exp_biomass = [0.1, 0.38, 1.47, 5.12]
-
-    stat_time = [16, 20, 24, 28, 32, 36, 40]
-    stat_biomass = [100.0, 100.5, 101.0, 101.5, 102.0, 102.5, 103.0]
-
-    time = exp_time + stat_time
-    biomass = exp_biomass + stat_biomass
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["exponential_phase"][0] < 16.0
-    assert result["growth_rate"] > 0.05
-
-
-def test_growth_rate_similar_r2_prefer_earlier():
-    early_time = [0, 4, 8, 12]
-    early_biomass = [0.1, 0.4, 1.6, 6.4]
-
-    late_time = [16, 20, 24, 28]
-    late_biomass = [10.0, 14.0, 19.6, 27.4]
-
-    transition_time = [32, 36, 40]
-    transition_biomass = [30.0, 31.0, 32.0]
-
-    time = early_time + late_time + transition_time
-    biomass = early_biomass + late_biomass + transition_biomass
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["exponential_phase"][0] <= 4.0
-    assert result["growth_rate"] > 0.25
-
-
-def test_growth_rate_multiple_phases():
-    time = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24, 26, 28, 30]
-    biomass = [
-        0.1,
-        0.12,
-        0.15,
-        0.3,
-        0.8,
-        2.2,
-        2.5,
-        2.8,
-        3.0,
-        3.5,
-        4.2,
-        5.1,
-        5.2,
-        5.3,
-        5.4,
-        5.4,
-    ]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["growth_rate"] > 0.05
-    assert result["exponential_phase"][0] is not None
-    assert result["exponential_phase"][0] < 22.0
-
-
-def test_growth_rate_edge_case_fallback():
-    time = [0, 4, 8, 12, 16]
-    biomass = [100.0, 100.01, 100.02, 100.03, 100.04]
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None or result["error"] is not None
-    if result["growth_rate"] is not None:
-        assert result["growth_rate"] > 0
-        assert result["r_squared"] is not None
-
-
-def test_growth_rate_ratio_enforcement():
-    high_growth_time = [0, 4, 8, 12]
-    high_growth_biomass = [0.1, 0.4, 1.6, 6.4]
-
-    low_growth_time = [16, 20, 24, 28]
-    low_growth_biomass = [10.0, 11.0, 12.1, 13.31]
-
-    time = high_growth_time + low_growth_time
-    biomass = high_growth_biomass + low_growth_biomass
-
-    calc = BioprocessCalculator()
-    result = calc.calculate_growth_rate(time, biomass)
-
-    assert result["growth_rate"] is not None
-    assert result["exponential_phase"][0] <= 4.0
-    assert result["growth_rate"] > 0.25
-
-    assert result["growth_rate"] > 0.15

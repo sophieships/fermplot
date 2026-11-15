@@ -1,129 +1,100 @@
 """Bioprocess calculations for growth, yield, and peak detection."""
 
+import math
+from dataclasses import dataclass
+
 import numpy as np
 from scipy.signal import find_peaks
+
+LN_2 = math.log(2)
+MIN_WINDOW_POINTS = 5
+MIN_WINDOW_R_SQUARED = 0.95
+SLOPE_TIE_TOLERANCE = 1e-9
+
+
+@dataclass(frozen=True, slots=True)
+class GrowthWindow:
+    """Closed native-hour bounds of the chosen exponential window, or none.
+
+    ``nonpositive_excluded`` counts the finite observations the search skipped because
+    a logarithm needs a positive value.
+    """
+
+    start_hours: float | None
+    end_hours: float | None
+    nonpositive_excluded: int
 
 
 class BioprocessCalculator:
     """Bioprocess-specific calculations handling sparse data."""
 
     @staticmethod
-    def _select_best_growth_window(valid_windows, t, log_x, window_size):
-        """Select best growth window using dual criteria: growth rate and R²."""
-        R2_IMPROVEMENT_THRESHOLD = 0.05
-        GROWTH_RATE_RATIO_MIN = 0.7
+    def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
+        """Choose the steepest log-linear window in which the fitted biomass doubles.
 
-        if not valid_windows:
-            return BioprocessCalculator._fallback_window_search(t, log_x, window_size)
-
-        max_growth_window = max(valid_windows, key=lambda x: x["slope"])
-        max_growth_rate = max_growth_window["slope"]
-        min_acceptable_growth = max_growth_rate * GROWTH_RATE_RATIO_MIN
-        windows_by_r2 = sorted(valid_windows, key=lambda x: -x["r2"])
-
-        for window in windows_by_r2:
-            if window == max_growth_window:
-                continue
-            r2_improvement = window["r2"] - max_growth_window["r2"]
-            if r2_improvement > R2_IMPROVEMENT_THRESHOLD:
-                if window["slope"] >= min_acceptable_growth:
-                    return window["r2"], window["slope"], window["range"]
-
-        return max_growth_window["r2"], max_growth_window["slope"], max_growth_window["range"]
-
-    @staticmethod
-    def _fallback_window_search(t, log_x, window_size):
-        """Find best growth window when no windows meet initial criteria."""
-        best_r2 = 0
-        best_slope = 0
-        best_range = (0, 0)
-
-        for i in range(len(t) - window_size + 1):
-            t_window = t[i : i + window_size]
-            log_x_window = log_x[i : i + window_size]
-
-            coeffs = np.polyfit(t_window, log_x_window, 1)
-            slope = coeffs[0]
-
-            y_pred = np.polyval(coeffs, t_window)
-            ss_res = np.sum((log_x_window - y_pred) ** 2)
-            ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
-            r2 = 1 - (ss_res / (ss_tot + 1e-10))
-
-            if r2 > best_r2 and slope > 0:
-                best_r2 = r2
-                best_slope = slope
-                best_range = (float(t[i]), float(t[i + window_size - 1]))
-
-        return best_r2, best_slope, best_range
-
-    @staticmethod
-    def calculate_growth_rate(time: list[float], biomass: list[float]) -> dict:
-        """Calculate specific growth rate (μ) during exponential phase via sliding window."""
-        if len(time) < 3 or len(biomass) < 3:
-            return {
-                "growth_rate": None,
-                "r_squared": None,
-                "exponential_phase": (None, None),
-                "doubling_time": None,
-                "error": "Insufficient data points",
-            }
-
-        valid_pairs = [
-            (t, b) for t, b in zip(time, biomass, strict=True) if b is not None and b > 0
+        A candidate is, for each start point, the shortest run of at least
+        ``min(5, n)`` consecutive finite positive points whose fitted slope times its
+        span reaches ln 2. It qualifies with a positive slope and R² of at least 0.95.
+        The steepest qualifying candidate wins and, among slopes within a relative
+        1e-9 of it, the earliest. The fit only ranks candidates; callers compute the
+        reported rate over the returned bounds.
+        """
+        finite = [
+            (float(t), float(x))
+            for t, x in zip(time, biomass, strict=True)
+            if t is not None and x is not None and math.isfinite(t) and math.isfinite(x)
         ]
-        if len(valid_pairs) < 3:
-            return {
-                "growth_rate": None,
-                "r_squared": None,
-                "exponential_phase": (None, None),
-                "doubling_time": None,
-                "error": "Insufficient valid data points",
-            }
+        points = sorted((pair for pair in finite if pair[1] > 0), key=lambda pair: pair[0])
+        nonpositive = len(finite) - len(points)
+        n = len(points)
+        if n < 3:
+            return GrowthWindow(None, None, nonpositive)
 
-        t, x = zip(*valid_pairs, strict=True)
-        t = np.array(t)
-        x = np.array(x)
-        log_x = np.log(x)
-
-        window_size = min(5, len(t))
-        MIN_GROWTH_RATE = 0.05
-        MIN_R2 = 0.95
-
-        valid_windows = []
-
-        for i in range(len(t) - window_size + 1):
-            t_window = t[i : i + window_size]
-            log_x_window = log_x[i : i + window_size]
-
-            coeffs = np.polyfit(t_window, log_x_window, 1)
-            slope = coeffs[0]
-
-            y_pred = np.polyval(coeffs, t_window)
-            ss_res = np.sum((log_x_window - y_pred) ** 2)
-            ss_tot = np.sum((log_x_window - np.mean(log_x_window)) ** 2)
-            r2 = 1 - (ss_res / (ss_tot + 1e-10))
-
-            if slope > MIN_GROWTH_RATE and r2 > MIN_R2:
-                valid_windows.append(
-                    {
-                        "index": i,
-                        "slope": slope,
-                        "r2": r2,
-                        "range": (float(t[i]), float(t[i + window_size - 1])),
-                    }
-                )
-
-        best_r2, best_slope, best_range = BioprocessCalculator._select_best_growth_window(
-            valid_windows, t, log_x, window_size
+        # Times are offset to the first point so the prefix sums of t and t² keep their
+        # low digits on long runs.
+        t_array = np.array([pair[0] - points[0][0] for pair in points])
+        y_array = np.log(np.array([pair[1] for pair in points]))
+        t = t_array.tolist()
+        st, sy, stt, sty, syy = (
+            [0.0, *np.cumsum(terms).tolist()]
+            for terms in (
+                t_array,
+                y_array,
+                t_array * t_array,
+                t_array * y_array,
+                y_array * y_array,
+            )
         )
 
-        return {
-            "growth_rate": best_slope if best_slope > 0 else None,
-            "r_squared": best_r2,
-            "exponential_phase": best_range,
-            "doubling_time": np.log(2) / best_slope if best_slope > 0 else None,
-        }
+        min_points = min(MIN_WINDOW_POINTS, n)
+        candidates: list[tuple[float, int, int]] = []
+        j = 0
+        for i in range(n - min_points + 1):
+            j = max(j, i + min_points - 1)
+            while True:
+                m = j - i + 1
+                sum_t = st[j + 1] - st[i]
+                sum_y = sy[j + 1] - sy[i]
+                sxx = stt[j + 1] - stt[i] - sum_t * sum_t / m
+                sxy = sty[j + 1] - sty[i] - sum_t * sum_y / m
+                doubled = sxx > 0 and sxy / sxx * (t[j] - t[i]) >= LN_2
+                if doubled or j == n - 1:
+                    break
+                j += 1
+            if doubled:
+                ss_y = syy[j + 1] - syy[i] - sum_y * sum_y / m
+                if ss_y > 0 and sxy * sxy / (sxx * ss_y) >= MIN_WINDOW_R_SQUARED:
+                    candidates.append((sxy / sxx, i, j))
+        if not candidates:
+            return GrowthWindow(None, None, nonpositive)
+
+        steepest = max(slope for slope, _i, _j in candidates)
+        _slope, i, j = next(
+            candidate
+            for candidate in candidates
+            if candidate[0] >= steepest * (1 - SLOPE_TIE_TOLERANCE)
+        )
+        return GrowthWindow(points[i][0], points[j][0], nonpositive)
 
     @staticmethod
     def calculate_yield(

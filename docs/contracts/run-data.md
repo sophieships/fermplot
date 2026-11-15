@@ -871,13 +871,45 @@ excluded.
 ## Derived metric quality filters (2026-10-15)
 
 `GET /api/runs/{run_id}/derived-metrics` also returns `computed_quality_filters`: every
-quality filter the run has derived metrics under, normalized, newest first by the newest
-row computed under each, with ties ordered by the filter text. Rows with no recorded
-filter are not listed. The field does not depend on the requested filter, and an omitted
+quality filter the run has current derived metrics under, normalized, newest first by the
+newest row computed under each, with ties ordered by the filter text. Rows with no
+recorded filter are not listed. The field does not depend on the requested filter, and an omitted
 `quality` still reads the shared default.
 
 With no quality selected, the run Analysis tab opens on the first listed filter, so the
 filter it opens on never depends on how many analysis runs the run has.
+
+## Derived metric method version (2026-11-14)
+
+A run's current derived metrics are the rows computed by the current analysis method
+version (`METHOD_VERSION`, `services/analysis_results.py`), one per result type and
+variable under the requested quality filter. Rows an earlier method version computed
+stay stored and are neither returned nor counted in `computed_quality_filters`, so a
+run that has only such rows reads as a run with no derived metrics until it is
+recomputed. A change to what an analysis method computes bumps the method version.
+
+## Growth rate window (2026-11-14)
+
+The `growth_rate` result is `rate:v1` with `fit=log_linear`
+(`scientific-specifications.md`) over one inclusive interval of the biomass series. The
+window search only chooses that interval; no other fit reaches the result.
+
+The search reads the finite, positive observations in time order. For each start
+observation the candidate is the shortest run of at least `min(5, n)` consecutive
+observations whose fitted log-linear change spans a doubling:
+`slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of at least 0.95. The
+chosen window is the qualifying candidate with the largest slope and, among slopes
+within a relative 1e-9 of it, the earliest. There is no minimum rate and no fallback:
+with no qualifying candidate, or fewer than three positive observations, `growth_rate`,
+`r_squared` and `doubling_time` are null, `exponential_phase` is `[null, null]` and the
+result carries the warning `no_exponential_window`.
+
+`window_outputs.diagnostics` names the rule (`window_strategy:
+shortest_fitted_doubling`), the number of non-positive observations the search skipped
+(`search_nonpositive_excluded`) and, when a window was evaluated, the `rate:v1`
+evidence under `rate`: `method`, `fit`, `evaluator_version`, `outcome`, `reason`, the
+fit's `n` and the full observation `accounting`, in which observations outside the
+window are `outside_window`.
 
 ## Unavailable observation quality amendment (2026-10-17)
 

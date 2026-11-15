@@ -28,6 +28,7 @@ from app.models.domain import (
 )
 from app.services.analysis_results import (
     ANALYSIS_INPUT_COLUMNS,
+    METHOD_VERSION,
     AnalysisService,
     analysis_input_statement,
 )
@@ -261,10 +262,11 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
         workspace_id: UUID | None = None,
     ) -> DerivedMetricLatest:
-        """Return the latest derived metric version per run/result/method key.
+        """Return the latest derived metric per result and variable under the current method.
 
-        ``computed_quality_filters`` lists every filter the run has metrics under, newest
-        first by each filter's newest row.
+        Rows an earlier method version computed stay stored and are never returned or
+        counted. ``computed_quality_filters`` lists every filter the run has metrics
+        under, newest first by each filter's newest row.
         """
         requested_quality_filter = normalize_quality_filter(
             quality_filter,
@@ -279,11 +281,14 @@ class DerivedMetricService:
         rows: Sequence[DerivedMetric] = (
             db.query(DerivedMetric)
             .options(defer(DerivedMetric.input_measurement_ids))
-            .filter(DerivedMetric.run_id == run_id)
+            .filter(
+                DerivedMetric.run_id == run_id,
+                DerivedMetric.method_version == METHOD_VERSION.value,
+            )
             .order_by(DerivedMetric.version.desc(), DerivedMetric.created_at.desc())
             .all()
         )
-        latest: dict[tuple[str, str | None, str], DerivedMetric] = {}
+        latest: dict[tuple[str, str | None], DerivedMetric] = {}
         newest_by_filter: dict[tuple[str, ...], datetime] = {}
         for row in rows:
             computed_quality_filter = normalize_quality_filter(row.quality_filter)
@@ -294,7 +299,7 @@ class DerivedMetricService:
                 newest_by_filter[computed_quality_filter] = row.created_at
             if computed_quality_filter != requested_quality_filter:
                 continue
-            key = (row.result_type, row.variable_code, row.method_version)
+            key = (row.result_type, row.variable_code)
             if key not in latest:
                 latest[key] = row
         selected_variables = _SelectedVariablesCache(db)

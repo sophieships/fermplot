@@ -2,9 +2,20 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+import math
+from dataclasses import asdict, dataclass, field
+from uuid import UUID
 
 from app.core.calculations import BioprocessCalculator
+from app.schemas.scientific_specs import (
+    IntervalWindow,
+    RateCalculation,
+    RateParameters,
+    ScientificSpecV1,
+    SpecInput,
+    SpecOutput,
+    SpecSelection,
+)
 from app.services.audit_snapshots import (
     AnalysisResultSpec,
     AnalysisVariableSnapshot,
@@ -16,6 +27,15 @@ from app.services.audit_snapshots import (
     analysis_warning_snapshot,
     json_object,
 )
+from app.services.scientific_methods import (
+    Observation,
+    ResolvedAcquisition,
+    RateScalarResult,
+    RunEvaluationInput,
+    evaluate,
+)
+
+WINDOW_STRATEGY = "shortest_fitted_doubling"
 
 
 @dataclass
@@ -172,6 +192,51 @@ def _qualifier_warnings(
     return warnings
 
 
+# `evaluate` checks these identities only against each other. The role's series is
+# already one acquisition of one metric, and analysis roles carry no catalogue unit.
+_SERIES = UUID(int=0)
+_SERIES_BASIS = SpecOutput(unit_id=_SERIES)
+
+
+def _rate_v1_over_window(
+    variable: AnalysisVariableState, start_hours: float, end_hours: float
+) -> RateScalarResult:
+    """Evaluate ``rate:v1`` log-linear over a closed interval of the role's series."""
+    spec = ScientificSpecV1(
+        input=SpecInput(metric_id=_SERIES, source_kind="measurements"),
+        selection=SpecSelection(
+            window=IntervalWindow(kind="interval", start_hours=start_hours, end_hours=end_hours)
+        ),
+        calculation=RateCalculation(
+            method="rate:v1",
+            parameters=RateParameters(fit="log_linear", input_basis=_SERIES_BASIS),
+        ),
+        output=_SERIES_BASIS,
+    )
+    result = evaluate(
+        spec,
+        RunEvaluationInput(
+            run_id=_SERIES,
+            acquisition=ResolvedAcquisition(_SERIES),
+            values_unit_id=_SERIES,
+            observations=(
+                Observation(
+                    origin_id=str(index),
+                    acquisition_id=_SERIES,
+                    quality="good",
+                    value=value,
+                    time_hours=time,
+                )
+                for index, (time, value) in enumerate(
+                    zip(variable["times"], variable["values"], strict=True)
+                )
+            ),
+        ),
+    )
+    assert isinstance(result, RateScalarResult), "rate:v1 returns fit evidence"
+    return result
+
+
 class GrowthMethod:
     """Specific growth-rate analysis."""
 
@@ -179,15 +244,30 @@ class GrowthMethod:
         self.calculator = calculator
 
     def run(self, variables: dict[str, AnalysisVariableState]) -> AnalysisMethodResult:
-        """Calculate growth rate and growth-window diagnostics."""
+        """Report the ``rate:v1`` growth rate over the chosen exponential window."""
         biomass = variables.get("biomass")
         if biomass is None:
             return AnalysisMethodResult(warnings=[_missing_role("biomass")])
 
-        growth = json_object(
-            self.calculator.calculate_growth_rate(biomass["times"], biomass["values"])
-        )
-        growth["variable_used"] = biomass["display_name"]
+        window = self.calculator.growth_window(biomass["times"], biomass["values"])
+        diagnostics: dict[str, JsonValue] = {
+            "window_strategy": WINDOW_STRATEGY,
+            "search_nonpositive_excluded": window.nonpositive_excluded,
+        }
+        growth_rate = r_squared = None
+        if window.start_hours is not None and window.end_hours is not None:
+            rate = _rate_v1_over_window(biomass, window.start_hours, window.end_hours)
+            growth_rate = rate.value
+            r_squared = rate.fit.r_squared
+            diagnostics["rate"] = {
+                "method": rate.method,
+                "fit": "log_linear",
+                "evaluator_version": rate.evaluator_version,
+                "outcome": rate.outcome.value,
+                "reason": rate.reason.value if rate.reason else None,
+                "n": rate.fit.n,
+                "accounting": json_object(asdict(rate.accounting)),
+            }
         warnings = [
             *_low_quality_warnings("biomass", biomass),
             *_mixed_unit_warnings(
@@ -195,18 +275,20 @@ class GrowthMethod:
                 role="biomass",
                 variable=biomass,
             ),
-            *filter(
-                None,
-                [
-                    _sparse_warning(
-                        result_type="growth_rate",
-                        variable=biomass,
-                        minimum_points=3,
-                    ),
-                    _error_warning("growth_rate", growth),
-                ],
-            ),
         ]
+        sparse = _sparse_warning(result_type="growth_rate", variable=biomass, minimum_points=3)
+        if sparse is not None:
+            warnings.append(sparse)
+        if growth_rate is None:
+            warnings.append(
+                _warning(
+                    AnalysisWarningCode.NO_EXPONENTIAL_WINDOW,
+                    "No log-linear window in which biomass doubled.",
+                    result_type="growth_rate",
+                    variable_code=biomass["code"],
+                    nonpositive_excluded=window.nonpositive_excluded,
+                )
+            )
         return AnalysisMethodResult(
             selected_variables={"biomass": analysis_variable_snapshot(biomass)},
             result_specs=[
@@ -216,13 +298,14 @@ class GrowthMethod:
                     "variable_code": biomass["code"],
                     "variable_display_name": biomass["display_name"],
                     "scalar_outputs": {
-                        key: value
-                        for key, value in growth.items()
-                        if key not in {"exponential_phase"}
+                        "growth_rate": growth_rate,
+                        "r_squared": r_squared,
+                        "doubling_time": math.log(2) / growth_rate if growth_rate else None,
+                        "variable_used": biomass["display_name"],
                     },
                     "window_outputs": {
-                        "exponential_phase": growth.get("exponential_phase"),
-                        "diagnostics": {"window_strategy": "sliding_log_linear"},
+                        "exponential_phase": [window.start_hours, window.end_hours],
+                        "diagnostics": diagnostics,
                     },
                     "warnings": warnings,
                 }

@@ -49,7 +49,7 @@ from app.services.retained_measurements import (
 )
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
-METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V2
+METHOD_VERSION = AnalysisMethodVersion.BIOPROCESS_CALCULATOR_V3
 ANALYSIS_TYPE = "growth_yield_productivity_peak"
 ANALYSIS_ROLES = ("biomass", "product", "substrate", "peak")
 ANALYSIS_INPUT_COLUMNS = (

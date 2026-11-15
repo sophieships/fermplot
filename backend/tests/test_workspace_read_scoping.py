@@ -37,6 +37,7 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
+from app.services.analysis_results import METHOD_VERSION
 from app.services.derived_metrics import DerivedMetricService
 
 pytestmark = pytest.mark.core
@@ -195,7 +196,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     result_type="summary",
                     variable_code=metric.code,
                     variable_display_name=metric.name,
-                    method_version=analysis.method_version,
+                    method_version=METHOD_VERSION.value,
                     version=1,
                     lineage_hash=lineage_hash,
                     value_numeric=1.5,
