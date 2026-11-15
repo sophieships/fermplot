@@ -120,6 +120,49 @@ def test_spike_rule_require_return_ignores_a_level_shift():
     ) == [40.0]
 
 
+def test_spike_rule_flags_an_excursion_from_a_constant_baseline():
+    metric = _metric()
+
+    assert _flagged_values(
+        [10.0, 10.0, 10.0, 10.0, 10.0, 100.0, 10.0],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
+    ) == [100.0]
+
+
+def test_spike_rule_ignores_a_constant_trace():
+    metric = _metric()
+
+    assert (
+        _flagged_values(
+            [10.0] * 12,
+            metric,
+            [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0}}],
+        )
+        == []
+    )
+
+
+def test_spike_rule_min_delta_ignores_a_small_step_off_a_constant_baseline():
+    metric = _metric()
+
+    assert _flagged_values(
+        [50.0, 50.0, 50.0, 50.0, 50.0, 50.1, 50.0, 50.0, 50.0, 50.0, 50.0, 80.0],
+        metric,
+        [{"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "min_delta": 15.0}}],
+    ) == [80.0]
+
+
+def test_spike_rule_require_return_on_a_constant_baseline():
+    metric = _metric()
+    configs = [
+        {"rule": "spike", "params": {"window": 5, "threshold_sigma": 4.0, "require_return": True}}
+    ]
+
+    assert _flagged_values([10.0] * 5 + [40.0] * 4, metric, configs) == []
+    assert _flagged_values([10.0] * 5 + [40.0] + [10.0] * 3, metric, configs) == [40.0]
+
+
 def test_flatline_rule_flags_consecutive_span():
     metric = _metric()
 
