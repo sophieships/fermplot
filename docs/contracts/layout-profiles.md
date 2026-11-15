@@ -38,14 +38,12 @@ Column roles:
 - `unread`, with `reason` `text`, `comment` or `other`, for a column that cannot be
   read as numbers. A numeric channel nobody wants is a `value` column.
 
-Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss`, `dd.mm.yyyy hh:mm`,
-`dd/mm/yyyy hh:mm:ss`, `dd/mm/yyyy hh:mm`, `mm/dd/yyyy hh:mm:ss`, `mm/dd/yyyy hh:mm`,
-`mm/dd/yyyy hh:mm:ss am/pm`, `mm/dd/yyyy hh:mm am/pm` and `yyyy/mm/dd hh:mm:ss`.
+Timestamp formats: `iso8601`, `dd.mm.yyyy hh:mm:ss` and `mm/dd/yyyy hh:mm:ss am/pm`.
 `iso8601` is `strict_timestamp`'s ISO-8601 policy (`parse_iso`), the plain CSV parser's.
-In the others, day, month and hour take one or two digits and minutes and seconds take
-two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a space and
-then `AM` or `PM` in either case, with an hour from 1 to 12. The declared format settles
-day-first against month-first.
+In the other two, day, month and hour take one or two digits and minutes and seconds
+take two. Seconds may carry a fraction of one to six digits after `.`. `am/pm` is a
+space and then `AM` or `PM` in either case, with an hour from 1 to 12. The declared
+format settles day-first against month-first.
 
 A profile also refuses when:
 
@@ -113,15 +111,14 @@ records. The same bytes, profile and arguments give the same result.
 - An `identifier` column holds one trimmed value across all data rows, missing cells
   aside; a second value refuses with `layout_identifier_changed`.
 - A row with a missing series key refuses with `layout_series_key_missing`. With
-  `select`, a row of another series is excluded: counted, not read. When no row is
-  selected the file refuses with `layout_series_not_found`, listing up to 20 keys.
-  Without `select`, a second key refuses with `layout_several_series`.
+  `select`, a row of another series is excluded: counted, not read; when no row is
+  selected, the result has no records. Without `select`, a second key refuses with
+  `layout_several_series`.
 - Every time cell of a read row is read. A wide table keeps one clock per time column; a
   long table one per tag. A time earlier than the last on its clock refuses with
   `clock_restart`, naming the earlier row. An equal time does not.
 - A value cell whose time cell is missing refuses with `time_missing`.
-- In a long table a missing tag refuses with `layout_tag_missing`, and a tag whose unit
-  changes refuses with `layout_unit_changed`.
+- In a long table a missing tag refuses with `layout_tag_missing`.
 - Two values of one channel at the same instant refuse with `duplicate_timestamp`. A
   repeated relative time is read.
 - More than 2,000,000 records refuse.
@@ -148,7 +145,6 @@ There is one `RawRecord` per non-missing value cell.
 `metadata.accounting` holds `preamble_rows`, `header_row` and `units_row` (one-based),
 `rows_read`, `rows_excluded`, `blank_rows` and `records_per_channel`. The preamble, the
 header, the units row, and the rows read, excluded and blank sum to `total_rows`.
-`metadata.identifiers` gives each identifier column's value.
 
 ### Refusals
 
@@ -168,8 +164,8 @@ bound refusal's context holds `bound`, `limit` and `found`.
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
 | `layout_elapsed_hms_invalid` | An `elapsed_hms` cell |
 | `layout_identifier_changed` | An identifier column |
-| `layout_series_key_missing`, `layout_series_not_found`, `layout_several_series` | The series key |
-| `layout_tag_missing`, `layout_unit_changed` | A long table |
+| `layout_series_key_missing`, `layout_several_series` | The series key |
+| `layout_tag_missing` | A long table |
 
 Where the plain CSV parser keeps the same rule, it uses the same code. Here a cell's
 `row` is its physical line, not its data-row number.

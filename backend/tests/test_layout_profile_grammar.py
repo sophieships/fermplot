@@ -20,15 +20,8 @@ TIDY = document(["Time (h)", "Temperature (°C)"], [HOURS, value()])
 NOV_1 = "2026-11-01T"
 TIMESTAMP_EXAMPLES = {
     "iso8601": ("2026-11-01T13:05:09.5+01:00", f"{NOV_1}12:05:09.500000+00:00"),
-    "dd.mm.yyyy hh:mm:ss": ("1.11.2026 13:05:09", f"{NOV_1}13:05:09+00:00"),
-    "dd.mm.yyyy hh:mm": ("01.11.2026 13:05", f"{NOV_1}13:05:00+00:00"),
-    "dd/mm/yyyy hh:mm:ss": ("01/11/2026 13:05:09.25", f"{NOV_1}13:05:09.250000+00:00"),
-    "dd/mm/yyyy hh:mm": ("01/11/2026 13:05", f"{NOV_1}13:05:00+00:00"),
-    "mm/dd/yyyy hh:mm:ss": ("11/01/2026 13:05:09", f"{NOV_1}13:05:09+00:00"),
-    "mm/dd/yyyy hh:mm": ("11/1/2026 13:05", f"{NOV_1}13:05:00+00:00"),
-    "mm/dd/yyyy hh:mm:ss am/pm": ("11/1/2026 1:05:09 pm", f"{NOV_1}13:05:09+00:00"),
-    "mm/dd/yyyy hh:mm am/pm": ("11/1/2026 12:05 AM", f"{NOV_1}00:05:00+00:00"),
-    "yyyy/mm/dd hh:mm:ss": ("2026/11/01 13:05:09", f"{NOV_1}13:05:09+00:00"),
+    "dd.mm.yyyy hh:mm:ss": ("1.11.2026 13:05:09.25", f"{NOV_1}13:05:09.250000+00:00"),
+    "mm/dd/yyyy hh:mm:ss am/pm": ("11/1/2026 12:05:09 AM", f"{NOV_1}00:05:09+00:00"),
 }
 
 
@@ -182,7 +175,11 @@ def test_every_enumerated_timestamp_format_reads_its_example(form):
 
 @pytest.mark.parametrize(
     ("form", "text"),
-    [("mm/dd/yyyy hh:mm am/pm", "11/1/2026 13:05 PM"), ("iso8601", "2026-11-01T13:05+24:00")],
+    [
+        ("mm/dd/yyyy hh:mm:ss am/pm", "11/1/2026 13:05:09 PM"),
+        ("dd.mm.yyyy hh:mm:ss", "01.11.2026 13:05"),
+        ("iso8601", "2026-11-01T13:05+24:00"),
+    ],
 )
 def test_a_timestamp_outside_its_format_is_refused(form, text):
     layout = parse_profile(

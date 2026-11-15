@@ -18,18 +18,7 @@ Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
 Units = Literal["none", "in_header", "row_below_header"]
 ElapsedUnit = Literal["s", "min", "h", "d"]
 UnreadReason = Literal["text", "comment", "other"]
-TimestampFormat = Literal[
-    "iso8601",
-    "dd.mm.yyyy hh:mm:ss",
-    "dd.mm.yyyy hh:mm",
-    "dd/mm/yyyy hh:mm:ss",
-    "dd/mm/yyyy hh:mm",
-    "mm/dd/yyyy hh:mm:ss",
-    "mm/dd/yyyy hh:mm",
-    "mm/dd/yyyy hh:mm:ss am/pm",
-    "mm/dd/yyyy hh:mm am/pm",
-    "yyyy/mm/dd hh:mm:ss",
-]
+TimestampFormat = Literal["iso8601", "dd.mm.yyyy hh:mm:ss", "mm/dd/yyyy hh:mm:ss am/pm"]
 
 
 class _Closed(BaseModel):

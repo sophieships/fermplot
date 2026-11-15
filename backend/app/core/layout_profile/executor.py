@@ -29,10 +29,8 @@ from app.core.layout_profile.refusal import (
     DUPLICATE_TIMESTAMP,
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SERIES_KEY_MISSING,
-    LAYOUT_SERIES_NOT_FOUND,
     LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
-    LAYOUT_UNIT_CHANGED,
     TIME_MISSING,
     LayoutRefusal,
     bound_refusal,
@@ -44,7 +42,6 @@ from app.core.strict_timestamp import ParsedTimestamp
 
 MAX_RECORDS = 2_000_000
 UNIT_RAW_LIMIT = 50
-REPORTED_SERIES_LIMIT = 20
 FINITE_CONDITION = "finite"
 
 
@@ -71,8 +68,6 @@ class _Execution:
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
-        self.keys_seen: set[str] = set()
-        self.channel_units: dict[str, str | None] = {}
         self.counts = {"rows_read": 0, "rows_excluded": 0, "blank_rows": 0}
 
     def _value_column(self, position: int) -> ValueColumn:
@@ -120,20 +115,6 @@ class _Execution:
                 self._read_row(index, cells)
             else:
                 self.counts["rows_excluded"] += 1
-        series = self.profile.series
-        if series is not None and self.counts["rows_read"] == 0:
-            assert self.key_position is not None
-            column = self.find[self.key_position]
-            raise LayoutRefusal(
-                LAYOUT_SERIES_NOT_FOUND,
-                f"No row's {echo(column)!r} is {echo(series.select)!r}",
-                {
-                    "column": echo(column),
-                    "column_position": self.key_position,
-                    "select": echo(series.select),
-                    "values": [echo(key) for key in sorted(self.keys_seen)],
-                },
-            )
 
     def _selected(self, index: int, cells: list[str]) -> bool:
         for position in self.identifier_positions:
@@ -166,8 +147,6 @@ class _Execution:
             )
         key = text.strip()
         if self.profile.series is not None:
-            if len(self.keys_seen) < REPORTED_SERIES_LIMIT:
-                self.keys_seen.add(key)
             return key == self.profile.series.select
         if self.first_key is None:
             self.first_key = (index, key)
@@ -295,18 +274,6 @@ class _Execution:
         if self.unit_position is not None:
             unit_text = cells[self.unit_position]
             unit = None if is_missing(unit_text, self.missing) else bare_unit(unit_text)
-            known = self.channel_units.setdefault(name, unit)
-            if known != unit:
-                raise self._refuse(
-                    LAYOUT_UNIT_CHANGED,
-                    f"differs from the unit {known!r} tag {echo(name)!r} had",
-                    index,
-                    self.unit_position,
-                    unit_text,
-                    "unit",
-                    tag=echo(name),
-                    previous_unit=None if known is None else echo(known),
-                )
         self._advance(
             (time_position, name), index, time_position, cells[time_position], when, tag=echo(name)
         )
@@ -385,16 +352,6 @@ class _Execution:
                 "origin_provenance": "relative_frame" if relative else None,
                 "origin_candidate_ts_utc": min(instants, default=None),
                 "origin_ts_utc": origin,
-                "identifiers": [
-                    {
-                        "column": self.find[position],
-                        "column_position": position,
-                        "value": self.identifiers[position][1]
-                        if position in self.identifiers
-                        else None,
-                    }
-                    for position in self.identifier_positions
-                ],
                 "accounting": {
                     "preamble_rows": header_index,
                     "header_row": header_index + 1,

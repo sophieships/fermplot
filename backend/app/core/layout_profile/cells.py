@@ -42,16 +42,9 @@ _SECONDS = r":(?P<second>\d{2})(?P<fraction>\.\d{1,6})?"
 _MERIDIEM = r" (?P<meridiem>[AaPp][Mm])"
 _TIMESTAMPS: dict[TimestampFormat, re.Pattern[str]] = {
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
-    "dd.mm.yyyy hh:mm": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}", re.ASCII),
-    "dd/mm/yyyy hh:mm:ss": re.compile(rf"{_DAY}/{_MONTH}/{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
-    "dd/mm/yyyy hh:mm": re.compile(rf"{_DAY}/{_MONTH}/{_YEAR}{_CLOCK}", re.ASCII),
-    "mm/dd/yyyy hh:mm:ss": re.compile(rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
-    "mm/dd/yyyy hh:mm": re.compile(rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
     ),
-    "mm/dd/yyyy hh:mm am/pm": re.compile(rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_MERIDIEM}", re.ASCII),
-    "yyyy/mm/dd hh:mm:ss": re.compile(rf"{_YEAR}/{_MONTH}/{_DAY}{_CLOCK}{_SECONDS}", re.ASCII),
 }
 _BRACKETS = {")": "(", "]": "["}
 

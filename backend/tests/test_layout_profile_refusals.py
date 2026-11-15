@@ -129,20 +129,6 @@ CELL_CASES = [
         "tag",
         " ",
     ),
-    (
-        b"Time (h),tag,value,unit\n0,T,1,degC\n1,T,2,K\n",
-        profile(
-            ["Time (h)", "tag", "value", "unit"],
-            [HOURS, TAG, value(), {"role": "unit"}],
-            shape="long",
-            units="none",
-        ),
-        None,
-        "layout_unit_changed",
-        3,
-        "unit",
-        "K",
-    ),
 ]
 
 
@@ -189,17 +175,6 @@ def test_a_restart_a_series_key_explains_reads_each_series():
 
     assert unexplained == "clock_restart"
     assert [(r[0], r[5]) for r in readings(selected)] == [(3, 3.0), (4, 4.0)]
-
-
-def test_a_selected_series_absent_from_the_file_refuses_it():
-    layout = profile(
-        ["Time (h)", "Vessel", "Temperature (°C)"], [HOURS, SERIES_KEY, value()], series="V3"
-    )
-
-    code, context = _refusal(stress_bytes("several_vessels_relative.csv"), layout)
-
-    assert code == "layout_series_not_found"
-    assert context["values"] == ["V1", "V2"]
 
 
 def test_a_long_table_keeps_one_clock_per_tag():
@@ -301,13 +276,3 @@ def test_blank_rows_are_counted_and_carry_nothing():
 
     assert [r[0] for r in readings(result)] == [1, 4]
     assert result["metadata"]["accounting"]["blank_rows"] == 2
-
-
-def test_an_identifier_reports_its_one_value():
-    layout = profile(VESSEL, [HOURS, {"role": "identifier"}, value()])
-
-    result = execute(b"Time (h),Vessel,T\n0,B42,1\n1,,2\n", layout, timezone=None)
-
-    assert result["metadata"]["identifiers"] == [
-        {"column": "Vessel", "column_position": 1, "value": "B42"}
-    ]

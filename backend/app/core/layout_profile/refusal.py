@@ -23,9 +23,7 @@ LAYOUT_ELAPSED_HMS_INVALID = "layout_elapsed_hms_invalid"
 LAYOUT_IDENTIFIER_CHANGED = "layout_identifier_changed"
 LAYOUT_SEVERAL_SERIES = "layout_several_series"
 LAYOUT_SERIES_KEY_MISSING = "layout_series_key_missing"
-LAYOUT_SERIES_NOT_FOUND = "layout_series_not_found"
 LAYOUT_TAG_MISSING = "layout_tag_missing"
-LAYOUT_UNIT_CHANGED = "layout_unit_changed"
 
 
 class LayoutRefusal(CodedError, ValueError):
