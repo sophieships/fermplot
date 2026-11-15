@@ -75,7 +75,13 @@ def _reject(
     )
 
 
-def _parse_iso(raw: str, *, row_number: int, column_name: str) -> datetime:
+def parse_iso(raw: str, *, row_number: int, column_name: str) -> datetime:
+    """Return the naive or offset-aware datetime a strict ISO-8601 timestamp writes.
+
+    Raises:
+        TimestampParseError: If ``raw`` is a locale-ambiguous numeric date or is not
+            strict ISO-8601.
+    """
     match = _ISO_TIMESTAMP.fullmatch(raw)
     if match is None:
         if _NUMERIC_DATE.match(raw):
@@ -206,7 +212,30 @@ def parse_timestamp(
             ),
         )
 
-    parsed = _parse_iso(raw, row_number=row_number, column_name=column_name)
+    parsed = parse_iso(raw, row_number=row_number, column_name=column_name)
+    return place_timestamp(
+        parsed,
+        interpretation.timezone,
+        raw=raw,
+        row_number=row_number,
+        column_name=column_name,
+    )
+
+
+def place_timestamp(
+    parsed: datetime,
+    timezone_name: str | None,
+    *,
+    raw: str,
+    row_number: int,
+    column_name: str,
+) -> ParsedTimestamp:
+    """Return a parsed timestamp's instant: by its own offset, else as a wall time in a zone.
+
+    Raises:
+        TimestampParseError: If the offset is invalid, or a naive wall time has no zone or
+            falls in a DST gap or fold of the zone.
+    """
     if parsed.tzinfo is not None:
         offset = parsed.utcoffset()
         if offset is None:
@@ -226,7 +255,7 @@ def parse_timestamp(
             source_offset=f"{sign}{hours:02d}:{minutes:02d}",
         )
 
-    if interpretation.timezone is None:
+    if timezone_name is None:
         raise _reject(
             TIMESTAMP_TIMEZONE_REQUIRED,
             raw,
@@ -237,11 +266,11 @@ def parse_timestamp(
     return ParsedTimestamp(
         utc=localize_strict(
             parsed,
-            interpretation.timezone,
+            timezone_name,
             raw=raw,
             row_number=row_number,
             column_name=column_name,
         ),
-        timezone=interpretation.timezone,
+        timezone=timezone_name,
         source_offset=None,
     )
