@@ -3889,6 +3889,17 @@
             "title": "Force Reprocess",
             "type": "boolean"
           },
+          "layout_profile": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Profile"
+          },
           "run_id": {
             "anyOf": [
               {
@@ -25699,6 +25710,25 @@
             "title": "Accepted Media Types",
             "type": "array"
           },
+          "layout_profile_extensions": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layout Profile Extensions",
+            "type": "array"
+          },
+          "layout_profile_max_bytes": {
+            "minimum": 1.0,
+            "title": "Layout Profile Max Bytes",
+            "type": "integer"
+          },
+          "layout_profile_media_types": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Layout Profile Media Types",
+            "type": "array"
+          },
           "max_file_size_bytes": {
             "minimum": 1.0,
             "title": "Max File Size Bytes",
@@ -25708,7 +25738,10 @@
         "required": [
           "max_file_size_bytes",
           "accepted_extensions",
-          "accepted_media_types"
+          "accepted_media_types",
+          "layout_profile_extensions",
+          "layout_profile_media_types",
+          "layout_profile_max_bytes"
         ],
         "title": "UploadLimits",
         "type": "object"
@@ -44326,7 +44359,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``).\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
+        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nupload may carry a grammar 1 ``layout_profile`` JSON document, which then reads a\n``.csv``, ``.tsv`` or ``.txt`` file.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.",
         "operationId": "upload_file_api_upload_post",
         "parameters": [
           {

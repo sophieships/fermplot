@@ -55,6 +55,28 @@ def profile(find: list[str], columns: list[dict[str, Any]], **fields: Any) -> La
     return parse_profile(json.dumps(document(find, columns, **fields)))
 
 
+CONTROLLER_GERMAN = document(
+    ["Datum", "Temp (°C)", "pH", "DO (%)"],
+    [timestamp("dd.mm.yyyy hh:mm:ss"), value(), value(), value()],
+    encoding="cp1252",
+    delimiter="semicolon",
+    decimal=",",
+)
+PREAMBLE_UNITS_ROW = document(
+    ["Time", "Temperature", "DO", "Comment"],
+    [HOURS, value(), value(), {"role": "unread", "reason": "comment"}],
+    units="row_below_header",
+    missing=("--",),
+)
+LONG_VESSELS = document(
+    ["Timestamp", "Vessel", "Tag", "Value", "Unit"],
+    [timestamp(), SERIES_KEY, TAG, value(), {"role": "unit"}],
+    shape="long",
+    units="none",
+    series="V2",
+)
+
+
 def stress_bytes(name: str) -> bytes:
     """Return the bytes of one text intake stress fixture."""
     return (STRESS_FIXTURES / name).read_bytes()
