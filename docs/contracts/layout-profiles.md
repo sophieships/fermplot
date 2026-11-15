@@ -69,7 +69,8 @@ A profile also refuses when:
   `wide` and `timeseries`, has a `series_key` column, sets no `series`, or selects a label
   no value column declares. Each names a value column, or the selected label.
 - A `wide` profile has no value column, has a `tag` or `unit` column, or repeats a value
-  column's header text.
+  column's header text within one series. Value columns of different series labels may
+  share a header text.
 - A `long` profile has other than one `tag` and one `value` column, more than one
   `unit` column, or `units` other than `none`.
 - A `timeseries` profile has a `sample_code` or `analyte` column.

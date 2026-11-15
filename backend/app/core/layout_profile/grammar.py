@@ -331,10 +331,11 @@ class LayoutProfile(_Closed):
             raise ValueError("a wide table has no value column")
         if self.positions("tag") or self.positions("unit"):
             raise ValueError("a wide table has no tag or unit column")
-        names = Counter(self.header.find[index] for index in values)
-        repeated = sorted(name for name, count in names.items() if count > 1)
+        labels = self._labels()
+        names = Counter((labels.get(index), self.header.find[index]) for index in values)
+        repeated = sorted(name for (_, name), count in names.items() if count > 1)
         if repeated:
-            raise ValueError(f"value columns repeat the header text {repeated}")
+            raise ValueError(f"value columns of one series repeat the header text {repeated}")
 
     def _samples_fit(self, times: set[int], values: list[int]) -> None:
         if self.shape != "wide":
