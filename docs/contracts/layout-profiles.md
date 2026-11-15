@@ -98,7 +98,10 @@ The executor reads the value columns whose label is `select` and the time column
 name. The value columns of other series, and the time columns no selected value column
 names, are accounted for by the profile and never read: no cell rule applies to their
 cells, so a bad cell in one series refuses only that series' reading. The container's rules, the header,
-the units row, `identifier` columns and the row accounting still cover the whole file. A
+the units row, `identifier` columns and the row accounting still cover the whole file. So
+do the workbook checks made before any column is read, because calamine reads the whole
+sheet: a NUL, a bound, or a date or duration serial calamine cannot convert refuses every
+series, naming its cell. A
 data row is read when any of its cells holds content, whichever series it belongs to. The
 records, clocks and refusals of the selected series are those of any wide profile.
 
