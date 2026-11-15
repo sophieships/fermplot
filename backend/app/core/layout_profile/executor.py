@@ -32,6 +32,7 @@ from app.core.layout_profile.refusal import (
     LAYOUT_SEVERAL_SERIES,
     LAYOUT_TAG_MISSING,
     TIME_MISSING,
+    TIME_NOT_NUMERIC,
     LayoutRefusal,
     bound_refusal,
     cell_refusal,
@@ -61,7 +62,6 @@ class _Execution:
         self.key_position = next(iter(profile.positions("series_key")), None)
         self.tag_position = next(iter(profile.positions("tag")), None)
         self.unit_position = next(iter(profile.positions("unit")), None)
-        self.tag_clocked = {self._value_column(self.values[0]).time_column} if self.long else set()
         self.units = [self._wide_unit(position) for position in range(len(self.find))]
         self.records: list[RawRecord] = []
         self.clocks: dict[object, tuple[int, str, float]] = {}
@@ -84,12 +84,15 @@ class _Execution:
         if self.profile.units == "in_header":
             return trailing_unit(self.find[position])
         if self.profile.units == "row_below_header" and self.table.units is not None:
-            return bare_unit(self.table.units[position])
+            return self._unit(self.table.units[position])
         return None
+
+    def _unit(self, text: str) -> str | None:
+        return None if is_missing(text, self.missing) else bare_unit(text)
 
     def _time_field(self, position: int) -> str:
         encoding = self._time_column(position).time
-        return "elapsed_time" if isinstance(encoding, Elapsed | ElapsedHms) else "timestamp"
+        return "time_hours" if isinstance(encoding, Elapsed | ElapsedHms) else "timestamp"
 
     def _refuse(
         self, code: str, rule: str, index: int, position: int, text: str, field: str, **extra: Any
@@ -165,6 +168,7 @@ class _Execution:
         return True
 
     def _read_row(self, index: int, cells: list[str]) -> None:
+        tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | None] = {}
         for position in self.times:
             text = cells[position]
@@ -185,10 +189,26 @@ class _Execution:
                     exc.code, exc.rule, index, position, text, self._time_field(position)
                 ) from exc
             times[position] = when
-            if position not in self.tag_clocked:
+            if tag is None:
                 self._advance(position, index, position, text, when)
+            else:
+                self._advance((position, tag), index, position, text, when, tag=echo(tag))
         for position in self.values:
-            self._read_value(index, cells, position, times)
+            self._read_value(index, cells, position, times, tag)
+
+    def _tag(self, index: int, cells: list[str]) -> str:
+        assert self.tag_position is not None
+        text = cells[self.tag_position]
+        if is_missing(text, self.missing):
+            raise self._refuse(
+                LAYOUT_TAG_MISSING,
+                "is missing, so the row names no channel",
+                index,
+                self.tag_position,
+                text,
+                "tag",
+            )
+        return text.strip()
 
     def _advance(
         self, key: object, index: int, position: int, text: str, when: When, **extra: Any
@@ -211,7 +231,12 @@ class _Execution:
         self.clocks[key] = (index, text, moment_now)
 
     def _read_value(
-        self, index: int, cells: list[str], position: int, times: dict[int, When | None]
+        self,
+        index: int,
+        cells: list[str],
+        position: int,
+        times: dict[int, When | None],
+        tag: str | None,
     ) -> None:
         text = cells[position]
         if is_missing(text, self.missing):
@@ -232,52 +257,30 @@ class _Execution:
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
-        name, unit = self._channel(index, cells, position, time_position, when)
+        name = self.find[position] if tag is None else tag
         if isinstance(when, ParsedTimestamp):
             first = self.first_at_instant.setdefault((name, when.utc), index)
             if first != index:
-                raise LayoutRefusal(
+                raise self._refuse(
                     DUPLICATE_TIMESTAMP,
-                    f"Column {echo(name)!r} reports two values at {when.utc.isoformat()}: "
-                    f"rows {first + 1} and {index + 1}",
-                    {
-                        "column": echo(name),
-                        "ts_utc": when.utc.isoformat(),
-                        "row_indexes": [first, index],
-                    },
+                    f"is a second reading of {echo(name)!r} at {when.utc.isoformat()}, "
+                    f"after row {first + 1}",
+                    index,
+                    position,
+                    text,
+                    "value",
+                    channel=echo(name),
+                    ts_utc=when.utc.isoformat(),
+                    previous_row=first + 1,
                 )
         if len(self.records) >= MAX_RECORDS:
             raise bound_refusal("records", MAX_RECORDS, len(self.records) + 1, row=index + 1)
+        unit = self.units[position]
+        if tag is not None and self.unit_position is not None:
+            unit = self._unit(cells[self.unit_position])
         self.records.append(
             self._record(index, cells, position, time_position, when, name, unit, value)
         )
-
-    def _channel(
-        self, index: int, cells: list[str], position: int, time_position: int, when: When
-    ) -> tuple[str, str | None]:
-        if not self.long:
-            return self.find[position], self.units[position]
-        assert self.tag_position is not None
-        tag = cells[self.tag_position]
-        if is_missing(tag, self.missing):
-            raise self._refuse(
-                LAYOUT_TAG_MISSING,
-                f"is missing for the reading in column {self.find[position]!r}",
-                index,
-                self.tag_position,
-                tag,
-                "tag",
-                value_column=echo(self.find[position]),
-            )
-        name = tag.strip()
-        unit = None
-        if self.unit_position is not None:
-            unit_text = cells[self.unit_position]
-            unit = None if is_missing(unit_text, self.missing) else bare_unit(unit_text)
-        self._advance(
-            (time_position, name), index, time_position, cells[time_position], when, tag=echo(name)
-        )
-        return name, unit
 
     def _record(
         self,
@@ -323,6 +326,20 @@ class _Execution:
             record["time_hours"] = when
         return record
 
+    def _projected(self, record: RawRecord, origin: datetime) -> datetime:
+        try:
+            return project_instant(record["time_hours"], origin)
+        except OverflowError as exc:
+            position = record["time_column_position"]
+            raise self._refuse(
+                TIME_NOT_NUMERIC,
+                "is too many hours after the run's origin to name a date",
+                record["row_index"],
+                position,
+                record["time_raw"],
+                self._time_field(position),
+            ) from exc
+
     def result(self, origin_ts_utc: datetime | None, origin_kind: OriginKind | None) -> ParseResult:
         """Place every record on the run's elapsed axis and report the file's accounting."""
         declared = origin_kind == "declared"
@@ -339,7 +356,7 @@ class _Execution:
             if ts_utc is not None:
                 record["time_hours"] = 0.0 if origin is None else elapsed_hours(ts_utc, origin)
             elif relative and declared and origin_ts_utc is not None:
-                record["ts_utc"] = project_instant(record["time_hours"], origin_ts_utc)
+                record["ts_utc"] = self._projected(record, origin_ts_utc)
                 record["time_source"] = "projected"
                 record["raw_metadata"] = {"time_source": "projected"}
         header_index = self.table.header_index

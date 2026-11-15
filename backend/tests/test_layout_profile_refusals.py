@@ -1,5 +1,7 @@
 """One file per executor rule: each refuses whole, naming its rule and the cell at fault."""
 
+from datetime import UTC, datetime
+
 import pytest
 
 from app.core.layout_profile import executor
@@ -24,6 +26,14 @@ STAMP = profile(["timestamp", "T"], [timestamp(), value()])
 LONG = ["timestamp", "tag", "value"]
 LONG_PROFILE = profile(LONG, [timestamp(), TAG, value()], shape="long", units="none")
 BERLIN = "Europe/Berlin"
+PLAIN = profile(["t", "v"], [HOURS, value()], units="none")
+HMS = profile(
+    ["t", "v"], [{"role": "time", "time": {"kind": "elapsed_hms"}}, value()], units="none"
+)
+ISO = profile(["t", "v"], [timestamp(), value()], units="none")
+LONG_UNITS = profile(
+    ["t", "tag", "v", "unit"], [HOURS, TAG, value(), {"role": "unit"}], shape="long", units="none"
+)
 
 
 def _refusal(data, layout, timezone=None):
@@ -156,13 +166,22 @@ def test_a_repeated_relative_time_is_not_a_restart():
     assert [r[3] for r in readings(result)] == [1.0, 1.0]
 
 
-def test_a_repeated_instant_in_one_channel_refuses_the_file():
+def test_a_repeated_instant_in_one_channel_refuses_at_the_second_reading():
     code, context = _refusal(
         b"timestamp,T\n2026-11-01T13:00:00Z,1\n2026-11-01T13:00:00Z,2\n", STAMP
     )
+    named = ("row", "row_index", "column", "column_position", "field", "value", "previous_row")
 
     assert code == "duplicate_timestamp"
-    assert context["row_indexes"] == [1, 2]
+    assert {key: context[key] for key in named} == {
+        "row": 3,
+        "row_index": 2,
+        "column": "T",
+        "column_position": 1,
+        "field": "value",
+        "value": "2",
+        "previous_row": 2,
+    }
 
 
 def test_a_restart_a_series_key_explains_reads_each_series():
@@ -276,3 +295,74 @@ def test_blank_rows_are_counted_and_carry_nothing():
 
     assert [r[0] for r in readings(result)] == [1, 4]
     assert result["metadata"]["accounting"]["blank_rows"] == 2
+
+
+@pytest.mark.parametrize(
+    ("data", "code", "row"),
+    [
+        (b"t,tag,v,unit\n0,A,1,g/L\n2,A,,g/L\n1,A,2,g/L\n", "clock_restart", 4),
+        (b"t,tag,v,unit\n0,A,1,g/L\n1,,,g/L\n", "layout_tag_missing", 3),
+    ],
+)
+def test_a_long_row_without_a_value_still_keeps_its_tag_and_clock(data, code, row):
+    refused_code, context = _refusal(data, LONG_UNITS)
+
+    assert (refused_code, context["row"]) == (code, row)
+
+
+def test_an_elapsed_time_too_large_for_hours_is_not_finite():
+    days = profile(
+        ["t", "v"],
+        [{"role": "time", "time": {"kind": "elapsed", "unit": "d"}}, value()],
+        units="none",
+    )
+
+    code, context = _refusal(b"t,v\n1e308,1\n", days)
+
+    assert (code, context["field"], context["value"]) == ("non_finite_value", "time_hours", "1e308")
+
+
+@pytest.mark.parametrize(
+    ("layout", "cell", "origin", "code"),
+    [
+        (HMS, "9" * 309 + ":00:00", None, "layout_elapsed_hms_invalid"),
+        (HMS, "9" * 5000 + ":00:00", None, "layout_elapsed_hms_invalid"),
+        (ISO, "0001-01-01T00:00:00+01:00", None, "timestamp_format_invalid"),
+        (PLAIN, "1e20", datetime(2026, 1, 1, tzinfo=UTC), "time_not_numeric"),
+    ],
+)
+def test_a_time_past_the_range_of_numbers_or_dates_refuses_at_its_cell(layout, cell, origin, code):
+    result = execute(
+        f"t,v\n{cell},1\n".encode(),
+        layout,
+        timezone=None,
+        origin_ts_utc=origin,
+        origin_kind=None if origin is None else "declared",
+    )
+
+    assert result["raw_records"] == []
+    assert (result["error_code"], result["error_context"]["row"]) == (code, 2)
+    assert result["error_context"]["column"] == "t"
+
+
+def test_a_header_that_does_not_tokenize_strictly_refuses():
+    code, context = _refusal(b't,"v\n0,1\n', PLAIN)
+
+    assert (code, context["failure"], context["row"]) == ("csv_parse_invalid", "tokenize", 1)
+
+
+@pytest.mark.parametrize("marker", ["ERR", "NA"])
+def test_a_missing_marker_in_the_units_row_is_no_unit(marker):
+    layout = profile(["t", "v"], [HOURS, value()], units="row_below_header", missing=("ERR",))
+
+    result = execute(f"t,v\nh,{marker}\n0,1\n".encode(), layout, timezone=None)
+
+    assert [reading[2] for reading in readings(result)] == [None]
+
+
+def test_a_one_microsecond_restart_far_from_the_epoch_refuses():
+    data = b"t,v\n2250-01-01T00:00:00.000002Z,1\n2250-01-01T00:00:00.000001Z,2\n"
+
+    code, context = _refusal(data, ISO)
+
+    assert (code, context["row"]) == ("clock_restart", 3)

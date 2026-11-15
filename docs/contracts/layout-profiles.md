@@ -79,7 +79,8 @@ records. The same bytes, profile and arguments give the same result.
 - The header is the first row whose trimmed cells equal `header.find`, so a preamble
   that grows still matches. Rows above it are the preamble: counted, never read. When no
   row matches but one starts with those cells and has more, `layout_header_cell_unnamed`
-  names the first extra cell; otherwise `layout_header_not_found`.
+  names the first extra cell; otherwise `layout_header_not_found`. The header row then
+  tokenizes like a data row, or refuses as one.
 - With `row_below_header`, the row after the header is the units row.
 - A data row that does not tokenize refuses with `csv_parse_invalid` (`tokenize`). A
   quoted field that spans lines refuses (`line_break_in_field`), so a row is one line.
@@ -94,8 +95,10 @@ records. The same bytes, profile and arguments give the same result.
   number, and `,` becomes `.` before reading. A non-finite number refuses with
   `non_finite_value`, anything else unread with `value_not_numeric`.
 - An `elapsed` cell is a number read the same way, times its unit in hours, or
-  `time_not_numeric`. An `elapsed_hms` cell is `h:mm:ss` with an optional `.` fraction,
-  minutes and seconds below 60, or `layout_elapsed_hms_invalid`.
+  `time_not_numeric`; hours that are not finite refuse with `non_finite_value`. An
+  `elapsed_hms` cell is `h:mm:ss` with an optional `.` fraction, minutes and seconds
+  below 60 and finite hours, or `layout_elapsed_hms_invalid`. An elapsed cell's `field`
+  is `time_hours`.
 - A `timestamp` cell matches its declared format or refuses with
   `timestamp_format_invalid`, as does a date that does not exist, an AM/PM hour outside
   1 to 12, an invalid offset or an instant outside the dates a datetime holds. A numeric
@@ -114,13 +117,15 @@ records. The same bytes, profile and arguments give the same result.
   `select`, a row of another series is excluded: counted, not read; when no row is
   selected, the result has no records. Without `select`, a second key refuses with
   `layout_several_series`.
-- Every time cell of a read row is read. A wide table keeps one clock per time column; a
-  long table one per tag. A time earlier than the last on its clock refuses with
-  `clock_restart`, naming the earlier row. An equal time does not.
+- Every read row of a long table has a tag, or refuses with `layout_tag_missing`.
+- Every time cell of a read row is read, whether or not its values are missing. A wide
+  table keeps one clock per time column; a long table one per time column and tag. A
+  time earlier than the last on its clock refuses with `clock_restart`, naming the
+  earlier row. An equal time does not. Instants compare to the microsecond.
 - A value cell whose time cell is missing refuses with `time_missing`.
-- In a long table a missing tag refuses with `layout_tag_missing`.
-- Two values of one channel at the same instant refuse with `duplicate_timestamp`. A
-  repeated relative time is read.
+- A second value of one channel at the same instant refuses with `duplicate_timestamp`
+  at its value cell, naming the channel, the instant and the earlier row. A repeated
+  relative time is read.
 - More than 2,000,000 records refuse.
 
 ### Records
@@ -133,11 +138,12 @@ There is one `RawRecord` per non-missing value cell.
 - `column_position` and `time_column_position` are header positions.
 - `time_raw` and `value_raw` are the cells as written.
 - `unit_raw` comes from the header's trailing bracket, from the units-row cell without
-  one enclosing bracket pair, or from the unit column. It is null when blank and holds
-  at most 50 characters.
+  one enclosing bracket pair, or from the unit column. It is null when blank or a
+  missing marker, and holds at most 50 characters.
 - `channel_descriptor` holds `header`, `tag` (long tables) and `unit`.
 - An elapsed record is `source_relative` with its `time_hours`. With a declared origin,
-  its `ts_utc` is projected and `time_source` is `projected`.
+  its `ts_utc` is projected and `time_source` is `projected`; hours that place it past
+  the dates a datetime holds refuse with `time_not_numeric` at the time cell.
 - A timestamp record is `absolute_utc` with `ts_utc`, `timestamp_timezone` and
   `source_offset`. Its `time_hours` is measured from `elapsed_origin`: the declared
   origin, otherwise the earliest instant.

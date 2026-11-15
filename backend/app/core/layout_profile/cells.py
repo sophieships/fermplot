@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import math
 import re
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 
 from app.core.layout_profile.grammar import (
     Elapsed,
@@ -47,6 +48,7 @@ _TIMESTAMPS: dict[TimestampFormat, re.Pattern[str]] = {
     ),
 }
 _BRACKETS = {")": "(", "]": "["}
+_EPOCH = datetime(1970, 1, 1, tzinfo=UTC)
 
 
 def is_missing(text: str, declared: frozenset[str]) -> bool:
@@ -73,8 +75,10 @@ When = float | ParsedTimestamp
 
 
 def moment(when: When) -> float:
-    """Return a comparable number for a time: hours, or seconds since the epoch."""
-    return when.utc.timestamp() if isinstance(when, ParsedTimestamp) else when
+    """Return a comparable number for a time: hours, or whole microseconds since the epoch."""
+    if isinstance(when, ParsedTimestamp):
+        return (when.utc - _EPOCH) // timedelta(microseconds=1)
+    return when
 
 
 def _read_number(text: str, decimal: str) -> tuple[CellReading, float | None]:
@@ -108,7 +112,12 @@ def _elapsed_hours(text: str, encoding: Elapsed, decimal: str) -> float:
     if value is None:
         raise CellRejected(TIME_NOT_NUMERIC, f"is not a number of {encoding.unit}")
     multiplier, divisor = _HOURS_PER_UNIT[encoding.unit]
-    return value * multiplier / divisor
+    hours = value * multiplier / divisor
+    if not math.isfinite(hours):
+        raise CellRejected(
+            NON_FINITE_VALUE, f"is too many {encoding.unit} to hold as a number of hours"
+        )
+    return hours
 
 
 def _hms_hours(text: str) -> float:
@@ -116,7 +125,10 @@ def _hms_hours(text: str) -> float:
     if match is None:
         raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "is not elapsed time written h:mm:ss")
     hours, minutes, seconds, fraction = match.groups()
-    return int(hours) + int(minutes) / 60 + (int(seconds) + float(fraction or 0)) / 3600
+    total = float(hours) + int(minutes) / 60 + (int(seconds) + float(fraction or 0)) / 3600
+    if not math.isfinite(total):
+        raise CellRejected(LAYOUT_ELAPSED_HMS_INVALID, "has too many hours to hold as a number")
+    return total
 
 
 def _wall_time(text: str, form: TimestampFormat) -> datetime:

@@ -128,21 +128,28 @@ def _unnamed_cell(index: int, cells: list[str], width: int) -> LayoutRefusal:
     )
 
 
+def _tokenize_header_strictly(lines: list[str], index: int, delimiter: str, width: int) -> None:
+    next(data_rows(lines, index, delimiter, width))
+
+
 def read_table(data: bytes, profile: LayoutProfile) -> Table:
     """Decode the file, bound it and find the header and units rows the profile declares.
 
     Raises:
-        LayoutRefusal: When the file exceeds a bound, does not decode, or has no header.
+        LayoutRefusal: When the file exceeds a bound, does not decode, or has no header
+            that tokenizes strictly.
     """
     delimiter = _DELIMITERS[profile.container.delimiter]
+    width = len(profile.header.find)
     lines = _lines(_decode(data, profile.container.encoding))
     header_index = _find_header(lines, profile.header.find, delimiter)
+    _tokenize_header_strictly(lines, header_index, delimiter, width)
     start = header_index + 1
     units = None
     if profile.units == "row_below_header" and start < len(lines):
-        units = next(data_rows(lines, start, delimiter, len(profile.header.find)))[1]
+        units = next(data_rows(lines, start, delimiter, width))[1]
         if units is None:
-            units = [""] * len(profile.header.find)
+            units = [""] * width
         start += 1
     return Table(
         lines=lines, delimiter=delimiter, header_index=header_index, units=units, data_start=start
