@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from decimal import Decimal
 from pathlib import Path
 
@@ -378,3 +379,86 @@ def test_date_shaped_identifiers_that_name_no_date_are_replaced_as_text():
 
     assert not survivors
     assert all(re.fullmatch(r"\d{4}-\d{2}-\d{2}", row[1]) for row in after[1:])
+
+
+@pytest.mark.parametrize("codec", ["utf-16-le", "utf-16-be"])
+def test_utf16_without_a_bom_is_read_in_the_byte_order_that_has_line_breaks(codec):
+    note = "一" * 80
+    data = f"Time\tNote\tTemp\n0\t{note}\t32\n1\t{note}\t33\n".encode(codec)
+
+    survivors, after = _unlisted_survivors(data, codec, "\t")
+
+    assert not survivors
+    assert after[0] == ["Time", "Note", "Temp"]
+    assert [len(row) for row in after] == [3, 3, 3]
+
+
+@pytest.mark.parametrize(
+    ("data", "delimiter"),
+    [
+        (b"Time,Note,Temp\n0,Recipe;11;22;33;44,37\n1,Recipe;11;22;33;44,38\n", ","),
+        (
+            (
+                b'"Time"\t"Note"\t"Temp"\n"0"\t"Recipe;11;22;33;44"\t"37"\n'
+                b'"1"\t"Recipe;11;22;33;44"\t"38"\n'
+            ),
+            "\t",
+        ),
+        (b"Time|Note|Temp\n0|Recipe,11,22,33,44|37\n1|Recipe,11,22,33,44|38\n", "|"),
+    ],
+)
+def test_digits_inside_text_do_not_choose_the_delimiter(data, delimiter):
+    survivors, after = _unlisted_survivors(data, "utf-8", delimiter)
+
+    assert not survivors
+    assert after[0] == ["Time", "Note", "Temp"]
+    assert [len(row) for row in after] == [3, 3, 3]
+
+
+def test_the_header_is_the_row_with_the_most_values_below_it():
+    data = b"Operator,Alice\nCalibration,1\nCalibration,2\nTime,Temp\n0,37\n"
+
+    skeleton = layout_skeleton.skeletonize(data, seed=0)
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert not survivors
+    assert after[0][1] != "Alice"
+    assert after[3] == ["Time", "Temp"]
+    assert ("header", "Time") in skeleton.report.kept
+
+
+@pytest.mark.parametrize("preamble", [b"", b"Operator: Alice\n"])
+def test_a_header_over_an_index_column_is_kept(preamble):
+    data = preamble + b",Temp\n0,37\n1,38\n"
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert not survivors
+    assert ["", "Temp"] in after
+    if preamble:
+        assert after[0][0].startswith("Operator: ")
+
+
+@pytest.mark.parametrize("year", ["1899-12-30", "2100-01-01"])
+def test_timestamps_outside_the_common_years_are_shifted_as_timestamps(year):
+    data = f"Time,Temp\n{year}T00:00:00Z,37\n{year}T01:00:00Z,38\n".encode()
+
+    survivors, after = _unlisted_survivors(data, "utf-8", ",")
+
+    assert not survivors
+    stamps = [row[0] for row in after[1:]]
+    moments = [datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%S%z") for stamp in stamps]
+    assert moments[1] - moments[0] == timedelta(hours=1)
+
+
+def test_a_value_that_would_survive_is_refused_and_nothing_is_written(
+    tmp_path, capsys, monkeypatch
+):
+    source = tmp_path / "export.csv"
+    source.write_bytes(b"Time,Vessel\n0,Atlas\n1,Atlas\n")
+    monkeypatch.setattr(layout_skeleton.TextColumn, "get", lambda self, token: token)
+
+    assert layout_skeleton.main([str(source)]) == 2
+
+    assert not (tmp_path / "export.skeleton.csv").exists()
+    assert "could not be skeletonized safely" in capsys.readouterr().err
