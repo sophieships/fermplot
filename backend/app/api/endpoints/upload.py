@@ -53,6 +53,11 @@ from app.core.authorization import (
 )
 from app.core.cedex_bio_ht import bio_ht_interpretation
 from app.core.commands import require_idempotency_key
+from app.core.layout_profile.admission import (
+    DELIMITED_EXTENSIONS,
+    WORKBOOK_EXTENSIONS,
+    admit_name,
+)
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.profiled_samples import samples_interpretation
 from app.core.profiled_table import profiled_interpretation
@@ -101,7 +106,7 @@ except OSError as exc:
 MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 AMBR_FILE_KIND = "ambr250_station"
-LAYOUT_PROFILE_EXTENSIONS = (".csv", ".tsv", ".txt")
+LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 ASSAY_READER_EXTENSIONS = (".txt",)
@@ -241,9 +246,10 @@ def upload_file(
     ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``
     or ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose
     ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
-    ``.tsv`` or ``.txt`` file. An ``assay`` upload may instead carry an ``assay_reader``
-    JSON object that names an analyser reader and its analyte map, which then reads a
-    ``.txt`` export.
+    ``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under
+    a workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object
+    that names an analyser reader and its analyte map, which then reads a ``.txt``
+    export.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
     is_ambr = file_kind == AMBR_FILE_KIND
@@ -264,6 +270,12 @@ def upload_file(
             )
         )
     reader = parse_assay_reader(assay_reader, file_kind, profile)
+    workbook = False
+    if not is_ambr:
+        try:
+            workbook = admit_name(file.filename, profile)
+        except LayoutRefusal as exc:
+            raise coded_refusal(exc) from exc
 
     ambr_request = None
     if is_ambr:
@@ -284,19 +296,16 @@ def upload_file(
                 f"ambr_options applies only to file_kind {AMBR_FILE_KIND!r}",
             )
         )
-    elif profile is not None:
-        if not file.filename.lower().endswith(LAYOUT_PROFILE_EXTENSIONS):
-            raise HTTPException(400, "Only .csv, .tsv and .txt files are read with a profile")
     elif reader is not None:
         if not file.filename.lower().endswith(ASSAY_READER_EXTENSIONS):
             raise HTTPException(400, "Only .txt files are read with an assay_reader")
-    elif not file.filename.lower().endswith(".csv"):
+    elif profile is None and not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
     if file.size is not None and file.size > MAX_FILE_SIZE:
         raise HTTPException(413, detail={"code": "upload_too_large"})
 
-    if is_ambr:
+    if is_ambr or workbook:
         validate_zip_upload(file)
     else:
         validate_mime_type(

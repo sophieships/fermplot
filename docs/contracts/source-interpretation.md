@@ -488,10 +488,24 @@ field, at most 512 KiB of UTF-8, validated before anything is stored. A field th
 too long or is not a profile, or a profile whose `target` the `file_kind` does not take
 (`timeseries` takes a `timeseries` profile, `assay` a `samples` one, "Profiled samples
 adapter"), is refused with `422 layout_profile_invalid`; a grammar failure's detail
-carries its `problems`, and a mismatch's its `target` and `file_kind`. With a profile the route takes `.csv`, `.tsv` and `.txt` names and the
-plain CSV media types plus `text/tab-separated-values`; without one it takes `.csv`
-only. `GET /api/upload/limits` reports the profiled set as `layout_profile_extensions`,
-`layout_profile_media_types` and `layout_profile_max_bytes`.
+carries its `problems`, and a mismatch's its `target` and `file_kind`.
+
+The profile's container decides the names the route takes:
+
+- A `delimited` profile takes `.csv`, `.tsv` and `.txt` names with the plain CSV media
+  types plus `text/tab-separated-values`.
+- A `workbook` profile takes an `.xlsx` name whose bytes open as a ZIP archive, else
+  `415`. The reader's bounds apply from there (`layout-profiles.md`, "Workbook
+  container").
+- Any other name under a profile is refused with `422 layout_container_mismatch`. Its
+  detail carries the `container` and the `extensions` it takes.
+
+Without a profile the route takes `.csv` only, and refuses an `.xlsx` name with `422
+layout_workbook_profile_required`. A `timeseries` or `assay` upload named `.xls`,
+`.xlsm` or `.xlsb` is refused by name, with or without a profile, with `422
+layout_workbook_format_unsupported`, whose detail carries the `extension`. `GET
+/api/upload/limits` reports every profiled name as `layout_profile_extensions`, the
+delimited media types as `layout_profile_media_types`, and `layout_profile_max_bytes`.
 
 **Interpretation identity.** `interpretation_options` holds the profile's
 `canonical_json`, defaults included, and the fingerprint covers it, so a profile that

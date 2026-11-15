@@ -45,6 +45,8 @@ def workbook_message(
         return f"The workbook has no worksheet named {sheet}."
     if code == "layout_workbook_invalid" and detail.get("failure") == "dtd":
         return "The workbook declares a DTD, which is never read."
+    if code == "layout_workbook_invalid" and detail.get("failure") == "nul_character":
+        return f"Cell {cell} holds a NUL character, which no stored text can."
     if code != "layout_bound_exceeded":
         return None
     bound = str(detail.get("bound"))
