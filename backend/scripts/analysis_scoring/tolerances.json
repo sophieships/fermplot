@@ -1,6 +1,22 @@
 {
-  "growth_rate_chosen_window": {"median": 0.04, "p95": 0.12},
-  "growth_rate_truth_window": {"median": 0.04, "p95": 0.12},
-  "growth_rate_on_amounts": {"median": 0.04, "p95": 0.12},
-  "ethanol_yield_on_glucose": {"median": 0.05, "p95": 0.12}
+  "minimum_runs": {
+    "median": 10,
+    "p95": 20
+  },
+  "growth_rate_chosen_window": {
+    "median": 0.04,
+    "p95": 0.12
+  },
+  "growth_rate_truth_window": {
+    "median": 0.04,
+    "p95": 0.12
+  },
+  "growth_rate_on_amounts": {
+    "median": 0.04,
+    "p95": 0.12
+  },
+  "ethanol_yield_on_glucose": {
+    "median": 0.05,
+    "p95": 0.12
+  }
 }

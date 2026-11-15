@@ -3,9 +3,11 @@
 A row is one quantity for one organism model, or for every model (``ALL``). A
 relative-error row ranks its runs by ``|value − truth| / |truth|`` with every refused run
 ranked above every measured error, and takes the nearest-rank median and p95: the
-smallest error with at least half, or 95%, of the row's runs at or below it. It passes
-when both are within their limits, so a refused run is never within a limit. A bound row
-passes when it measured at least one run and no measured value is above its ceiling.
+smallest error with at least half, or 95%, of the row's runs at or below it. A statistic
+is judged only on a row with at least the tolerance file's minimum number of runs for it;
+the row passes when every judged statistic is within its limit, so a refused run is never
+within a limit. A bound row passes when it measured at least one run and no measured
+value is above its ceiling.
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ ALL_MODELS = "ALL"
 MEDIAN = Fraction(1, 2)
 P95 = Fraction(95, 100)
 _LIMIT_KEYS = frozenset({"median", "p95"})
+MINIMUM_RUNS = "minimum_runs"
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,11 +37,20 @@ class Limits:
 
 
 @dataclass(frozen=True, slots=True)
+class MinimumRuns:
+    """Fewest runs a row needs for its median and its p95 to be judged."""
+
+    median: int
+    p95: int
+
+
+@dataclass(frozen=True, slots=True)
 class Tolerances:
-    """Limits per quantity, and the reviewed exceptions for one organism model."""
+    """Limits per quantity, the reviewed exceptions for one organism model, and row sizes."""
 
     limits: Mapping[str, Limits]
     overrides: Mapping[tuple[str, str], Limits]
+    minimum_runs: MinimumRuns
 
     def for_row(self, quantity: str, model: str) -> Limits:
         """Return the override for this quantity and model, else the quantity's limits."""
@@ -66,14 +78,30 @@ def _limits(entry: Mapping[str, object], where: str) -> Limits:
     return Limits(**values)
 
 
+def _minimum_runs(value: object) -> MinimumRuns:
+    entry = _object(value, _LIMIT_KEYS, MINIMUM_RUNS)
+    counts = {}
+    for key in ("median", "p95"):
+        count = entry.get(key)
+        if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+            raise ValueError(
+                f"{MINIMUM_RUNS}: {key} must be a positive whole number, not {count!r}"
+            )
+        counts[key] = count
+    return MinimumRuns(**counts)
+
+
 def parse_tolerances(document: object, quantities: Collection[str]) -> Tolerances:
     """Validate a tolerance document that names exactly the relative-error quantities.
 
     Raises:
-        ValueError: a quantity is missing or unknown, a limit is not a positive finite
-            number, or an override has no ``reason``.
+        ValueError: ``minimum_runs`` or a quantity is missing or unknown, a limit is not a
+            positive finite number, or an override has no ``reason``.
     """
-    entries = _object(document, quantities, "tolerances")
+    entries = dict(_object(document, {*quantities, MINIMUM_RUNS}, "tolerances"))
+    if MINIMUM_RUNS not in entries:
+        raise ValueError(f"tolerances: no {MINIMUM_RUNS}")
+    minimum_runs = _minimum_runs(entries.pop(MINIMUM_RUNS))
     missing = sorted(set(quantities) - set(entries))
     if missing:
         raise ValueError(f"tolerances: no limits for {', '.join(missing)}")
@@ -89,7 +117,7 @@ def parse_tolerances(document: object, quantities: Collection[str]) -> Tolerance
             if not isinstance(reason, str) or not reason.strip():
                 raise ValueError(f"{where}: an override needs a reason")
             overrides[(quantity, model)] = _limits(override, where)
-    return Tolerances(limits, overrides)
+    return Tolerances(limits, overrides, minimum_runs)
 
 
 @dataclass(frozen=True, slots=True)
@@ -132,6 +160,8 @@ class RowScore:
     relative-error row the statistics are relative errors and ``median`` or ``p95`` is
     infinite when it ranks on a refusal; ``maximum`` is the largest measured error. For a
     bound row they are the measured values. Each is ``None`` when nothing was measured.
+    ``judged`` names the statistics the row had enough runs to be held to; a row with
+    none passes.
     """
 
     quantity: str
@@ -142,6 +172,7 @@ class RowScore:
     p95: float | None
     maximum: float | None
     limit: Limits | float
+    judged: frozenset[str]
     passed: bool
 
 
@@ -177,12 +208,17 @@ def _bound_row(
         p95=nearest_rank(values, P95) if values else None,
         maximum=values[-1] if values else None,
         limit=ceiling,
+        judged=frozenset({"maximum"}),
         passed=bool(values) and values[-1] <= ceiling,
     )
 
 
 def _error_row(
-    quantity: Quantity, model: str, limits: Limits, results: Sequence[RunResult]
+    quantity: Quantity,
+    model: str,
+    limits: Limits,
+    minimum_runs: MinimumRuns,
+    results: Sequence[RunResult],
 ) -> RowScore:
     errors = []
     for result in results:
@@ -195,6 +231,11 @@ def _error_row(
     refused = len(results) - len(errors)
     ranked = [*errors, *[math.inf] * refused]
     median, p95 = nearest_rank(ranked, MEDIAN), nearest_rank(ranked, P95)
+    judged = frozenset(
+        name
+        for name, minimum in (("median", minimum_runs.median), ("p95", minimum_runs.p95))
+        if len(ranked) >= minimum
+    )
     return RowScore(
         quantity=quantity.key,
         model=model,
@@ -204,7 +245,9 @@ def _error_row(
         p95=p95,
         maximum=errors[-1] if errors else None,
         limit=limits,
-        passed=median <= limits.median and p95 <= limits.p95,
+        judged=judged,
+        passed=("median" not in judged or median <= limits.median)
+        and ("p95" not in judged or p95 <= limits.p95),
     )
 
 
@@ -228,7 +271,7 @@ def score_rows(
             row = by_row[(quantity.key, model)]
             if quantity.ceiling is None:
                 limits = tolerances.for_row(quantity.key, model)
-                rows.append(_error_row(quantity, model, limits, row))
+                rows.append(_error_row(quantity, model, limits, tolerances.minimum_runs, row))
             else:
                 rows.append(_bound_row(quantity, model, quantity.ceiling, row))
     return rows
@@ -247,10 +290,19 @@ def _statistic(value: float | None, bound: bool) -> str:
     return "refused" if math.isinf(value) else f"{100 * value:.2f}%"
 
 
-def _limit(limit: Limits | float) -> str:
-    if isinstance(limit, Limits):
-        return f"{100 * limit.median:g}% / {100 * limit.p95:g}%"
-    return f"max <= {limit:.4f}"
+def _limit(row: RowScore) -> str:
+    if isinstance(row.limit, Limits):
+        return " / ".join(
+            f"{100 * value:g}%" if name in row.judged else "-"
+            for name, value in (("median", row.limit.median), ("p95", row.limit.p95))
+        )
+    return f"max <= {row.limit:.4f}"
+
+
+def _result(row: RowScore) -> str:
+    if not row.judged:
+        return "too few runs"
+    return "pass" if row.passed else "FAIL"
 
 
 def render(rows: Sequence[RowScore], results: Sequence[RunResult]) -> str:
@@ -268,8 +320,8 @@ def render(rows: Sequence[RowScore], results: Sequence[RunResult]) -> str:
                 _statistic(row.median, bound),
                 _statistic(row.p95, bound),
                 _statistic(row.maximum, bound),
-                _limit(row.limit),
-                "pass" if row.passed else "FAIL",
+                _limit(row),
+                _result(row),
             )
         )
     widths = [max(len(line[column]) for line in table) for column in range(len(header))]
@@ -288,6 +340,13 @@ def render(rows: Sequence[RowScore], results: Sequence[RunResult]) -> str:
             f"  {result.quantity}  {result.model}  {result.run}  {result.outcome.reason}"
             for result in sorted(refusals, key=lambda item: (item.quantity, item.model, item.run))
         ]
-    breaches = sum(not row.passed for row in rows)
-    verdict = f"{breaches} of {len(rows)} rows breach" if breaches else f"all {len(rows)} rows pass"
+    judged = [row for row in rows if row.judged]
+    breaches = sum(not row.passed for row in judged)
+    verdict = (
+        f"{breaches} of {len(judged)} judged rows breach"
+        if breaches
+        else f"all {len(judged)} judged rows pass"
+    )
+    if len(judged) < len(rows):
+        verdict += f"; {len(rows) - len(judged)} rows have too few runs to judge"
     return "\n".join([*lines, "", verdict])

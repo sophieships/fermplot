@@ -58,9 +58,14 @@ The median and p95 are nearest-rank over all `n` runs: the smallest error with a
 half, or 95%, of the runs at or below it. A refused run ranks above every measured error,
 so **a refused run never passes**: p95 within its limit means at least 95% of the row's
 runs gave a value within it, and a row with more than 5% of its runs refused fails, its
-p95 cell reading `refused`. Below 20 runs the p95 is the largest error. `max` is the
-largest measured error and is not judged. A row passes when its median and p95 are both
-within their limits.
+p95 cell reading `refused`. `max` is the largest measured error and is not judged.
+
+A statistic is judged only on a row with enough runs for it to mean something: below 20
+runs the p95 is the largest error, and the median of a handful of runs moves with one of
+them. The tolerance file's `minimum_runs` sets both sizes. A row passes when every
+statistic it is judged on is within its limit; its limit column shows `-` for a statistic
+that is not judged, and a row judged on neither reads `too few runs` and does not fail.
+Its runs still count in the `ALL` row.
 
 A bound row shows the measured values, not errors. It passes when it measured at least
 one run and no value is above the bound. A refused run is not above the bound; it is
@@ -71,16 +76,17 @@ counted here and judged by the relative-error row of the same value.
 `backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
 `median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
 override replaces both limits for one model's row, never the `ALL` row, and needs a
-reason:
+reason. `minimum_runs` is the fewest runs a row needs for each statistic to be judged:
 
+    "minimum_runs": {"median": 10, "p95": 20},
     "growth_rate_on_amounts": {
       "median": 0.04,
       "p95": 0.12,
       "overrides": {"cho_fed_batch": {"median": 0.05, "p95": 0.15, "reason": "..."}}
     }
 
-The harness refuses a file that misses a quantity, names an unknown quantity or key, or
-has a limit that is not a positive number.
+The harness refuses a file that misses `minimum_runs` or a quantity, names an unknown
+quantity or key, or has a limit that is not a positive number.
 
 Whoever judges a lane owns this file, the truth fields and the holdout seeds; a lane the
 harness scores edits none of them. Limits only tighten, and a pull request that loosens
@@ -90,7 +96,8 @@ one says which and why in its body.
 
 `backend/tests/test_synth_analysis_scoring.py` (marker `synth`, `make test-synth`)
 generates the `company_history_preview` campaign with every seed raised by 9,120,000, so
-it shares no seed with a corpus, scores it and fails on any breach.
+it shares no seed with a corpus, scores it and fails on any breach. Its twelve runs are
+enough to judge the median of each `ALL` row and the bound, not a model's row.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
 results.
 

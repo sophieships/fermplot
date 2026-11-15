@@ -20,6 +20,7 @@ from scripts.analysis_scoring.scoring import (
 GROWTH = Quantity("growth", lambda run: None)
 CEILING = Quantity("ceiling", lambda run: None, ceiling=0.5)
 TOLERANCES = {"growth": {"median": 0.25, "p95": 1.0}}
+EVERY_ROW = {"median": 1, "p95": 1}
 
 
 def _results(model, errors, *, refused=0, quantity="growth"):
@@ -35,8 +36,11 @@ def _results(model, errors, *, refused=0, quantity="growth"):
     return measured + refusals
 
 
-def _rows(results, document=TOLERANCES, quantities=(GROWTH,)):
-    tolerances = parse_tolerances(document, [q.key for q in quantities if q.ceiling is None])
+def _rows(results, document=TOLERANCES, quantities=(GROWTH,), minimum_runs=EVERY_ROW):
+    tolerances = parse_tolerances(
+        {"minimum_runs": minimum_runs, **document},
+        [q.key for q in quantities if q.ceiling is None],
+    )
     return {(row.quantity, row.model): row for row in score_rows(results, quantities, tolerances)}
 
 
@@ -105,25 +109,64 @@ def test_an_override_applies_to_its_model_and_not_to_the_all_row():
     assert not rows[("growth", ALL_MODELS)].passed
 
 
+def test_a_statistic_is_judged_only_on_a_row_with_enough_runs():
+    results = _results("yeast", [0] * 9 + [32]) + _results("ecoli", [32] * 4)
+    limits = {"median": 5, "p95": 10}
+
+    rows = _rows(results, minimum_runs=limits)
+
+    yeast, ecoli = rows[("growth", "yeast")], rows[("growth", "ecoli")]
+    assert yeast.judged == {"median", "p95"}
+    assert not yeast.passed
+    assert _rows(results, minimum_runs={"median": 5, "p95": 11})[("growth", "yeast")].passed
+    assert ecoli.judged == frozenset()
+    assert ecoli.passed
+    table = render(list(rows.values()), results)
+    assert "too few runs" in table
+    assert table.endswith("2 of 2 judged rows breach; 1 rows have too few runs to judge")
+
+
 @pytest.mark.parametrize(
     ("document", "message"),
     [
-        ({}, "no limits for growth"),
-        ({"growth": {"median": 0.1, "p95": 0.2}, "yield": {}}, "unknown keys yield"),
-        ({"growth": {"median": 0.1}}, "p95 must be a number"),
-        ({"growth": {"median": 0.1, "p95": True}}, "p95 must be a number"),
-        ({"growth": {"median": 0.0, "p95": 0.2}}, "median must be positive"),
+        ({"minimum_runs": EVERY_ROW}, "no limits for growth"),
+        ({"growth": {"median": 0.1, "p95": 0.2}}, "no minimum_runs"),
         (
-            {"growth": {"median": 0.1, "p95": 0.2, "overrides": {"cho": {"median": 1, "p95": 2}}}},
+            {"minimum_runs": {"median": 0, "p95": 1}, "growth": {"median": 0.1, "p95": 0.2}},
+            "median must be a positive whole number",
+        ),
+        (
+            {"minimum_runs": EVERY_ROW, "growth": {"median": 0.1, "p95": 0.2}, "yield": {}},
+            "unknown keys yield",
+        ),
+        ({"minimum_runs": EVERY_ROW, "growth": {"median": 0.1}}, "p95 must be a number"),
+        (
+            {"minimum_runs": EVERY_ROW, "growth": {"median": 0.1, "p95": True}},
+            "p95 must be a number",
+        ),
+        (
+            {"minimum_runs": EVERY_ROW, "growth": {"median": 0.0, "p95": 0.2}},
+            "median must be positive",
+        ),
+        (
+            {
+                "minimum_runs": EVERY_ROW,
+                "growth": {
+                    "median": 0.1,
+                    "p95": 0.2,
+                    "overrides": {"cho": {"median": 1, "p95": 2}},
+                },
+            },
             "an override needs a reason",
         ),
         (
             {
+                "minimum_runs": EVERY_ROW,
                 "growth": {
                     "median": 0.1,
                     "p95": 0.2,
                     "overrides": {"cho": {"median": 1, "p95": 2, "reason": "  "}},
-                }
+                },
             },
             "an override needs a reason",
         ),
@@ -174,7 +217,7 @@ def test_the_table_shows_a_refused_rank_and_lists_each_refused_run_with_its_reas
 
     assert "refused" in table.splitlines()[1]
     assert "growth  cho  cho-refused-0  no_exponential_window" in table
-    assert table.endswith("2 of 2 rows breach")
+    assert table.endswith("2 of 2 judged rows breach")
 
 
 def test_an_unreadable_corpus_exits_with_status_two(tmp_path, capsys):
