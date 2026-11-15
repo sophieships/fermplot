@@ -74,3 +74,12 @@ def test_two_digit_date_parts_keep_two_digits_when_the_file_does_not_show_its_pa
         stamps, _ = _times(data, seed)
         assert all(re.fullmatch(r"1[0-2]/1[0-2]/\d{4} \d{1,2}:\d{2}", stamp) for stamp in stamps)
 
+
+@pytest.mark.parametrize("seed", SEEDS)
+def test_a_duration_shift_held_to_the_hours_width_still_moves_the_fraction(seed):
+    data = b"Time,Vessel\n99:58:58.123456,Atlas\n99:58:59.654321,Atlas\n"
+
+    stamps, _ = _times(data, seed)
+
+    assert all(re.fullmatch(r"\d{2}:\d{2}:\d{2}\.\d{6}", stamp) for stamp in stamps)
+    assert {stamp.rsplit(".", 1)[1] for stamp in stamps}.isdisjoint({"123456", "654321"})

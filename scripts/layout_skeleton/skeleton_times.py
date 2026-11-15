@@ -146,7 +146,8 @@ class TimeShifter:
                 for m in durations
             )
             if room >= 60:
-                self.duration_offset = min(self.duration_offset, Decimal(room))
+                fraction = Decimal(rng.randint(1, 999999)).scaleb(-6)
+                self.duration_offset = min(self.duration_offset, room - 1 + fraction)
         slashed = [m for family, m in self.matches.values() if family == "slashed"]
         ambiguous = slashed if self.order == "unknown" else []
         years = [int(m.group("y")) for m in ambiguous]
