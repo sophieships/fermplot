@@ -12,6 +12,7 @@ from app.core.assay_reader_options import ReaderOptions
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.nucleoview import NucleoViewOptions
 from app.core.source_interpretation import SourceInterpretation
 from app.core.vi_cell_xr import ViCellXrOptions
 from app.kernel.refusals import CodedError
@@ -20,7 +21,9 @@ AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
 ASSAY_READER_MAX_BYTES = 64 * 1024
 _ASSAY_READERS = TypeAdapter(
-    Annotated[CedexBioHtOptions | ViCellXrOptions, Field(discriminator="reader")]
+    Annotated[
+        CedexBioHtOptions | ViCellXrOptions | NucleoViewOptions, Field(discriminator="reader")
+    ]
 )
 
 
@@ -130,8 +133,8 @@ def parse_assay_reader(
         return _ASSAY_READERS.validate_json(raw)
     except ValidationError as exc:
         raise _assay_reader_invalid(
-            'assay_reader must be {"reader": "cedex_bio_ht" or "vi_cell_xr", "analytes": '
-            "{test code or result key: metric code or null}}",
+            'assay_reader must be {"reader": "cedex_bio_ht", "vi_cell_xr" or "nucleoview", '
+            '"analytes": {test code or result key: metric code or null}}',
             errors=[error["msg"] for error in exc.errors()[:20]],
         ) from exc
 

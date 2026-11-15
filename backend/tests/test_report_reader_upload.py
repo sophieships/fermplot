@@ -3,14 +3,15 @@
 from __future__ import annotations
 
 import json
+from fractions import Fraction
 from pathlib import Path
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 
-from app.core import vi_cell_xr
+from app.core import nucleoview, vi_cell_xr
 from app.db.database import SessionLocal
-from app.models.domain import DataSource
+from app.models.domain import DataSource, Unit
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     adopt_default_units,
@@ -23,19 +24,34 @@ pytestmark = pytest.mark.integration
 
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
 VI_CELL = "Beckman_Vi-Cell-XR_example07_instrumentOutput.txt"
+NUCLEOVIEW = "chemometec_nucleoview_example01.csv"
 READ = {
     "Viability (%)": "viability_percent",
     "Total viable cells / ml (x 10^6)": "viable_cell_density",
     "Average diameter (microns)": "cell_diameter",
+    "Live (cells/ml)": "viable_cell_density",
+    "Estimated cell diameter (um)": "cell_diameter",
+    "Estimated cell diameter [um]": "cell_diameter",
 }
 MAPS = {
     "vi_cell_xr": {key: READ.get(key) for key in vi_cell_xr.SPEC.results},
+    "nucleoview": {key: READ.get(key) for key in nucleoview.SPEC.results},
 }
 
 
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    with SessionLocal() as db:
+        if db.query(Unit).filter(Unit.symbol == "cells/mL").first() is None:
+            millions = db.query(Unit).filter(Unit.symbol == "10^6 cells/mL").one()
+            unit = Unit(
+                id=uuid4(), symbol="cells/mL", name="cells/mL", unit_type=millions.unit_type
+            )
+            unit.base_unit_id = millions.id
+            unit.set_conversion_factor(Fraction(1, 10**6))
+            db.add(unit)
+            db.commit()
     adopt_default_units(
         {"viable_cell_density": "10^6 cells/mL", "viability_percent": "%", "cell_diameter": "um"}
     )
@@ -118,6 +134,8 @@ def _sources(run_id: str) -> list[DataSource]:
 
 
 VI_CELL_MEASURED = "2023-09-29T03:21:32+00:00"
+NUCLEOVIEW_MEASURED = "2023-11-20T14:30:16+00:00"
+NUCLEOVIEW_SAMPLE = "20231120-0012-c-cellsABCD"
 READS = {
     "vi_cell_xr": (
         VI_CELL,
@@ -149,6 +167,47 @@ READS = {
         ],
         VI_CELL_MEASURED,
         "fermplot_vicell_xr_v1",
+    ),
+    "nucleoview": (
+        NUCLEOVIEW,
+        {NUCLEOVIEW_SAMPLE: (None, None)},
+        [
+            (
+                4,
+                NUCLEOVIEW_SAMPLE,
+                "viability_percent",
+                68.2,
+                "%",
+                68.2,
+                1.0,
+                "good",
+                "Viability (%)",
+            ),
+            (
+                5,
+                NUCLEOVIEW_SAMPLE,
+                "viable_cell_density",
+                2_450_000.0,
+                "cells/mL",
+                2.45,
+                1.0,
+                "good",
+                "Live (cells/ml)",
+            ),
+            (
+                9,
+                NUCLEOVIEW_SAMPLE,
+                "cell_diameter",
+                9.1,
+                "um",
+                9.1,
+                1.0,
+                "good",
+                "Estimated cell diameter (um)",
+            ),
+        ],
+        NUCLEOVIEW_MEASURED,
+        "fermplot_nucleoview_v1",
     ),
 }
 
@@ -188,6 +247,18 @@ def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, cli
     assert _read_back(client, ingest_env, run_id) == before
 
 
+def test_a_nucleoview_report_places_its_time_by_its_own_offset_with_no_declared_zone(
+    ingest_env, client
+):
+    run_id = create_run("nucleoview-no-zone")
+
+    detail = _ingest(client, ingest_env, run_id, NUCLEOVIEW, "nucleoview", timezone=None)
+
+    assert detail["status"] == "completed", detail
+    _, rows = _read_back(client, ingest_env, run_id)
+    assert {row[-1] for row in rows} == {NUCLEOVIEW_MEASURED}
+
+
 def _density_as_percent() -> bytes:
     data = (ANALYSERS / VI_CELL).read_bytes()
     return data.replace(
@@ -219,8 +290,29 @@ def _density_as_percent() -> bytes:
                 "upload declared no IANA timezone."
             ),
         ),
+        (
+            "chemometec_nucleoview_example05.csv",
+            "nucleoview",
+            None,
+            {},
+            "is not a number",
+            "value_not_numeric",
+            "Row 9, column 'Estimated cell diameter [um]': '<8' is not a number.",
+        ),
+        (
+            "chemometec_nucleoview_example08.csv",
+            "nucleoview",
+            None,
+            {},
+            "not a NucleoView NC-200 report",
+            "report_format_unknown",
+            (
+                "Row 1, column 'line': 'Source ID:\t99999999-00009' is not a protocol title and "
+                "a blank value, so the file is not a NucleoView NC-200 report."
+            ),
+        ),
     ],
-    ids=["density_as_percent", "vi_cell_no_zone"],
+    ids=["density_as_percent", "vi_cell_no_zone", "nucleoview_censored", "nc_202"],
 )
 def test_a_report_the_run_cannot_take_fails_the_job_naming_the_line(
     ingest_env, client, name, reader, payload, form, refusal, code, message
@@ -248,10 +340,12 @@ def test_a_report_the_run_cannot_take_fails_the_job_naming_the_line(
             {"assay_reader": _reader("vi_cell_xr", {"Sample ID": "viable_cell_density"})},
             422,
         ),
-        (VI_CELL, {"assay_reader": _reader("vi_cell_xr", {})}, 422),
+        (VI_CELL, {"assay_reader": _reader("nucleoview", MAPS["vi_cell_xr"])}, 422),
+        (NUCLEOVIEW, {"assay_reader": _reader("nucleoview", {})}, 422),
         (VI_CELL, {"assay_reader": _reader("vi_cell_xr"), "upload_name": "report.csv"}, 400),
+        (NUCLEOVIEW, {"assay_reader": _reader("nucleoview"), "upload_name": "report.txt"}, 400),
     ],
-    ids=["not_a_result", "no_analytes", "vi_cell_as_csv"],
+    ids=["not_a_result", "other_format_keys", "no_analytes", "vi_cell_as_csv", "nucleoview_as_txt"],
 )
 def test_a_reader_the_route_cannot_take_is_refused_before_anything_is_stored(
     ingest_env, client, name, form, status

@@ -634,7 +634,7 @@ value:
 
 ## Analyser report readers
 
-An `assay` upload whose `assay_reader` names `vi_cell_xr` is read as one
+An `assay` upload whose `assay_reader` names `vi_cell_xr` or `nucleoview` is read as one
 cell-counter report: a single sample's results, written one key and value per line. The
 form field, its 64 KiB bound, `422 assay_reader_invalid`, the canonical
 `interpretation_options`, `409 source_interpretation_conflict` and reprocess follow
@@ -644,10 +644,13 @@ below; any other key does not validate. Nothing reads the file to choose a reade
 | `reader` | `parser_version` | `timestamp_policy` | File |
 | --- | --- | --- | --- |
 | `vi_cell_xr` | `fermplot_vicell_xr_v1` | `vi_cell_xr_local_time_v1` | `.txt` |
+| `nucleoview` | `fermplot_nucleoview_v1` | `nucleoview_offset_time_v1` | `.csv` |
 
-**Every line is accounted for.** The reader skips blank lines and the format's
-headings. Every other line is a key and a value, and its key is one of:
+**Every line is accounted for.** The reader skips blank lines and the format's headings
+and spacers. Every other line is a key and a value, and its key is one of:
 
+- a format marker, whose value must be the one the reader supports. Markers are checked
+  before any value is read, so a report of another format version refuses as such;
 - the sample, time or dilution key, which the reader reads;
 - a result key, which must be in the analyte map. A null sets the result aside unread;
   a metric code reads the value as that metric, which then takes the plain assay path
@@ -663,10 +666,12 @@ exactly one catalogue symbol: Vi-CELL XR's `cells / ml (x 10^6)` is `10^6 cells/
 No value is multiplied, and a percent stays a `%` value. A result key that states no
 unit (a count, a circularity) may only be set aside; mapped to a metric it refuses.
 
-**Numbers.** A read value is a plain finite number in `.` decimal notation (`1.12E+06`
-reads). The format documents no empty or censored marker, so a blank value, `10.00%`, a
-value carrying a scale or unit such as `87.4 x10^6 cells/ml`, and any other text all
-refuse with `value_not_numeric` at their line. A result set aside is not read.
+**Numbers.** A read value is a plain finite number in `.` decimal notation (`2.45E6`
+reads). Neither format documents an empty or censored marker, so a blank value,
+`Not determined`, `<8`, `10.00%`, a value carrying a scale or unit such as
+`87.4 x10^6 cells/ml`, and a value carrying a note such as
+`3.58E3 (Out of optimal range)` all refuse with `value_not_numeric` at their line. A
+result set aside is not read.
 
 **A read result keeps** the trimmed sample value as its sample code, the number and the
 unit its key states, the dilution as `dilution_factor` (not applied to the value),
@@ -694,19 +699,39 @@ Other lines are `key : value`, or `key :` with an empty value; `Results:` and
   numbers. The file name, serial number, user, analysis version, cell type, field of
   view, image size, comment, per-image data arrays and image paths are not read.
 
+**NucleoView.** A NucleoView NC-200 result report, UTF-8 `key;value` lines with an
+optional empty third field. Line 1 is the protocol title and a blank value. A line whose
+fields are all blank is a spacer. The last non-blank line may be a trailer of `//[`,
+eight uppercase hex digits and `]`, whose checksum is not verified. `Instrument type`
+must be `NucleoView NC-200` and `csv file version` must be `2`. An NC-202 report and one
+whose lines end `;,` are not this format.
+
+- Sample: `Image`, verbatim. Dilution: `Multiplication factor`, a number above 0.
+- Measurement time: `Date time`, written `yyyymmdd hhmmss`, at `Time zone offset` whole
+  hours from UTC, at most 14 either way. The interpretation timezone is not used.
+- Results: `Viability (%)` and `(%) of cells in aggregates with five or more cells` in
+  `%`; `Live (cells/ml)`, `Dead (cells/ml)` and `Total (cells/ml)` in `cells/mL`;
+  `Estimated cell diameter (um)`, `Estimated cell diameter [um]` and
+  `Cell diameter standard deviation (um)` in `um`.
+- `Sample Volume (ul)` and `Dilution Volume (ul)` must be numbers. The operator,
+  protocol, file name, instrument serial number, login, PC, software, 21 CFR Part 11 and
+  event log lines are not read.
+
 **Refusals.** The file is refused whole at the first rule it breaks, each failing the
 job on its first attempt with a safe message that names the row, the key and the value,
 or the line the file lacks:
 
-- `report_format_unknown`: line 1 is not the format's title.
-- `report_line_invalid`: a line that is not a key and a value.
+- `report_format_unknown`: line 1 is not the format's title, or a format marker is
+  missing or names another value.
+- `report_line_invalid`: a line that is not a key and a value, including a trailer that
+  is not last.
 - `report_key_unknown`: a key the format does not have.
 - `report_key_repeated`: a key stated a second time.
 - `report_key_missing`: no sample line or no time line.
 - `report_result_unmapped`: a result key the analyte map does not name.
 - `report_unit_missing`: a result without a unit mapped to a metric.
-- `report_value_unexpected`: a Vi-CELL XR `Time` that is not blank, or a dilution not
-  above 0.
+- `report_value_unexpected`: a Vi-CELL XR `Time` that is not blank, a dilution not above
+  0, or a NucleoView offset that is not whole hours within 14.
 - `value_not_numeric` or `non_finite_value`: a read result or numeric setting that is not
   a finite number.
 - `layout_sample_code_missing` (a blank sample value) and `layout_bound_exceeded` (a file

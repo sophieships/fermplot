@@ -14,6 +14,27 @@ e634381a9c94b6ed759a10b2e6fa5e6e8153bba6:
   SampleResultsDEVICE1232021-02-18_104838.csv
     tests/parsers/novabio_flex2/testdata/SampleResultsDEVICE1232021-02-18_104838.csv
     sha256 25ad1fa4f166e20a411311505004afd1cd8e7b21332e9a9e687426d242cd56d8
+  chemometec_nucleoview_example01.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example01.csv
+    sha256 7f29f969f3a33aadbc6b920fc0d22a5649bdc99ce397ca59df306897ca526a62
+  chemometec_nucleoview_example02.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example02.csv
+    sha256 428cfac1b25a6e7b155aad27a66504d2b21d1d1f1ee80b59ba883b215b3c0942
+  chemometec_nucleoview_example03.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example03.csv
+    sha256 f0367ca343455ca89d92838302487618b95ecbe152687cca6c0aef2502919b83
+  chemometec_nucleoview_example04.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example04.csv
+    sha256 1828b913077d218d0f3af6e76eec506ff4fd6fe646d6fc73379a41c903089992
+  chemometec_nucleoview_example05.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example05.csv
+    sha256 56e2ff9bc093e5da88be287085a386770b3e159207515a3e02a2caa2c324238a
+  chemometec_nucleoview_example06.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example06.csv
+    sha256 17fbeaeb93b6374bac64000802b01de0db89b5561602e0211490b7f329fdfbeb
+  chemometec_nucleoview_example08.csv
+    tests/parsers/chemometec_nucleoview/testdata/chemometec_nucleoview_example08.csv
+    sha256 daf8d5e73b7414b72250ad8f46d9e046aaef940e832a987125dd38bd54ee57a2
   roche_cedex_hires_example_3.csv
     tests/parsers/roche_cedex_hires/testdata/roche_cedex_hires_example_3.csv
     sha256 0fc88aad65b97fae68c3ad023407aa89de3cf5fd01f4589603fab36e8530d1e2
