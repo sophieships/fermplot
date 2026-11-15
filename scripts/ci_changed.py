@@ -23,11 +23,12 @@ GATE_DEFINITION = (
     "scripts/test_sets.py",
     "scripts/ci_gate.py",
 )
-# Root scripts whose tests are backend unit tests.
+# Root scripts and script directories whose tests are backend unit tests.
 BACKEND_SCRIPTS = (
     "scripts/check-worker-compose.py",
     "scripts/check_session_commits.py",
     "scripts/check_type_baseline.py",
+    "scripts/layout_skeleton/",
     "scripts/pack_ambr_station.py",
     "scripts/ops/pg-backup-to-s3.sh",
     "infra/alpha/bootstrap-host.sh",
@@ -164,7 +165,7 @@ def classify_paths(paths: list[str]) -> tuple[LaneSelection, list[str]]:
             lanes.enable("backend")
         if path.startswith(GATE_DEFINITION):
             lanes = LaneSelection.all()
-        elif path in BACKEND_SCRIPTS or path.startswith(
+        elif path.startswith(BACKEND_SCRIPTS) or path.startswith(
             ("docker/db/", "docker-compose")
         ) or path == ".env.prod.example":
             lanes.enable("backend")
