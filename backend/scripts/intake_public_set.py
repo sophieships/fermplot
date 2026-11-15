@@ -1,0 +1,148 @@
+"""Download the public intake file set, verify it, and report what the plain CSV parser does.
+
+``intake_public_set.jsonl`` names each file's source, deposit, licence, size and SHA-256.
+Files land in an ignored directory and are read only as bytes. A file whose size or digest
+differs from the ledger's is deleted and reported as refused. ``make intake-public-set``
+runs it under ``python -I``; it never runs in CI.
+"""
+
+from __future__ import annotations
+
+import http.client
+import json
+import subprocess
+import sys
+import urllib.request
+from dataclasses import dataclass
+from pathlib import Path, PurePosixPath
+
+# `python -I` keeps the working and script directories off sys.path, so no downloaded file
+# can shadow a module; the backend root is added by its absolute path instead.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from app.core.csv_processor import CSVProcessor
+from app.core.digests import Sha256Stream
+
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+LEDGER = Path(__file__).with_name("intake_public_set.jsonl")
+DOWNLOAD_DIR = BACKEND_DIR / "generated-data" / "intake-public-set"
+CHUNK_BYTES = 1 << 16
+TIMEOUT_S = 120
+USER_AGENT = "sample-fetch/1.0"
+
+
+@dataclass(frozen=True)
+class Sample:
+    """One ledger entry: a public file and the facts it is verified against."""
+
+    file: str
+    licence: str
+    source_url: str
+    deposit: str
+    bytes: int
+    sha256: str
+
+
+class Refused(ValueError):
+    """A download that does not match its ledger entry."""
+
+
+def read_ledger(path: Path = LEDGER) -> list[Sample]:
+    """Return the ledger's entries.
+
+    Raises:
+        ValueError: When an entry's file name leaves the download directory or its source
+            is not an https address.
+    """
+    samples = []
+    for line in path.read_text().splitlines():
+        entry = json.loads(line)
+        sample = Sample(**{name: entry[name] for name in Sample.__dataclass_fields__})
+        name = PurePosixPath(sample.file)
+        if name.is_absolute() or ".." in name.parts:
+            raise ValueError(f"ledger file name {sample.file!r} leaves the download directory")
+        if not sample.source_url.startswith("https://"):
+            raise ValueError(f"ledger source {sample.source_url!r} is not https")
+        samples.append(sample)
+    return samples
+
+
+def _require_ignored(directory: Path) -> None:
+    probe = directory / ".git-ignore-probe"
+    ignored = subprocess.run(
+        ["git", "check-ignore", "--quiet", "--", str(probe)], cwd=BACKEND_DIR, check=False
+    )
+    if ignored.returncode != 0:
+        raise SystemExit(f"refusing to download: {directory} is not ignored by git")
+
+
+def _digest(path: Path) -> str:
+    stream = Sha256Stream()
+    with path.open("rb") as handle:
+        while chunk := handle.read(CHUNK_BYTES):
+            stream.update(chunk)
+    return stream.hexdigest()
+
+
+def fetch(sample: Sample, directory: Path = DOWNLOAD_DIR) -> Path:
+    """Return the verified local copy of a sample, downloading it unless one is there.
+
+    Raises:
+        Refused: When the download's size or SHA-256 differs from the ledger's; the
+            download is deleted.
+    """
+    target = directory / sample.file
+    if target.exists() and target.stat().st_size == sample.bytes:
+        if _digest(target) == sample.sha256:
+            return target
+    target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(target.name + ".part")
+    stream = Sha256Stream()
+    size = 0
+    request = urllib.request.Request(sample.source_url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=TIMEOUT_S) as response, partial.open("wb") as out:
+        while (chunk := response.read(CHUNK_BYTES)) and size <= sample.bytes:
+            size += len(chunk)
+            stream.update(chunk)
+            out.write(chunk)
+    digest = stream.hexdigest()
+    if size != sample.bytes or digest != sample.sha256:
+        partial.unlink()
+        target.unlink(missing_ok=True)
+        raise Refused(f"{size} bytes with SHA-256 {digest}; the ledger says {sample.bytes} bytes")
+    partial.replace(target)
+    return target
+
+
+def plain_parser(path: Path) -> str:
+    """Return what today's plain CSV parser makes of a file: its records or its refusal code."""
+    result = CSVProcessor(require_db=False).parse_to_raw(str(path))
+    if result["success"]:
+        return f"{len(result['raw_records'])} records"
+    return f"refused `{result.get('error_code')}`"
+
+
+def main() -> int:
+    """Fetch every ledger file, print one report row per file, and return the exit status."""
+    _require_ignored(DOWNLOAD_DIR)
+    print("| File | Licence | Bytes | Download | Plain CSV parser |")
+    print("| --- | --- | ---: | --- | --- |")
+    failed = 0
+    for sample in read_ledger():
+        try:
+            path = fetch(sample)
+        except Refused as exc:
+            failed += 1
+            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | refused: {exc} | |")
+            continue
+        except (OSError, http.client.HTTPException) as exc:
+            failed += 1
+            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | failed: {exc} | |")
+            continue
+        row = f"| {sample.file} | {sample.licence} | {sample.bytes} | verified |"
+        print(f"{row} {plain_parser(path)} |", flush=True)
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
