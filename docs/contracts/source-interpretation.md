@@ -464,11 +464,23 @@ A time-series source whose stored interpretation holds a grammar 1 profile
 (`docs/contracts/layout-profiles.md`) is read under `source_kind = timeseries`,
 `parser_version = fermplot_table_v1` and `timestamp_policy = declared_format_v1`.
 
+**Admission.** A `timeseries` upload carries the profile in its `layout_profile` form
+field, at most 512 KiB of UTF-8, validated before anything is stored. A field that is
+too long or is not a profile, or one sent with a `file_kind` other than `timeseries`,
+is refused with `422 layout_profile_invalid`; a grammar failure's detail carries its
+`problems`. With a profile the route takes `.csv`, `.tsv` and `.txt` names and the
+plain CSV media types plus `text/tab-separated-values`; without one it takes `.csv`
+only. `GET /api/upload/limits` reports the profiled set as `layout_profile_extensions`,
+`layout_profile_media_types` and `layout_profile_max_bytes`.
+
 **Interpretation identity.** `interpretation_options` holds the profile's
 `canonical_json`, defaults included, and the fingerprint covers it, so a profile that
-differs in any field is a different interpretation. The interpretation timezone places
-naive timestamps, and the rules of "Timestamp interpretation" apply to every timestamp
-the declared format reads.
+differs in any field is a different interpretation. The same bytes under the same
+profile take the duplicate response; under another profile, on the same run, they are
+refused with `409 source_interpretation_conflict` under "Reinterpreted upload
+amendment". The interpretation timezone, the upload's `timezone`, places naive
+timestamps, and the rules of "Timestamp interpretation" apply to every timestamp the
+declared format reads.
 
 **Reading.** The ingestion worker parses the stored options and executes them over
 the stored bytes, and reprocess reads the same stored interpretation. Stored options
