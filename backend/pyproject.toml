@@ -24,6 +24,7 @@ dependencies = [
     "pyjwt==2.15.0",
     "boto3>=1.43.78",
     "requests==2.33.0",
+    "python-calamine==0.9.1",
 ]
 
 [dependency-groups]
