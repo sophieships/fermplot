@@ -6,6 +6,8 @@ from sqlalchemy.exc import IntegrityError
 
 from app.db.database import SessionLocal
 from app.db.seeds.runner import seed_metrics
+from scripts.synth_data.models import RunRecipe
+from scripts.synth_data.organisms.registry import SIMULATORS
 from tests.factories.catalogue_metrics import catalog_state, create_metric
 from tests.factories.platform_admins import commit_platform_admin
 from tests.migration_fixtures import _alembic, prepared_target
@@ -286,3 +288,16 @@ def test_the_old_product_name_and_the_generator_header_resolve_to_product(seeded
     assert _resolved_codes(client, [OLD_PRODUCT_NAME, "Product (kg)"]) == {
         OLD_PRODUCT_NAME: "product", "Product (kg)": "product",
     }
+
+
+def test_every_column_the_synthetic_generator_emits_resolves_to_a_seeded_metric(seeded, client):
+    columns = sorted(
+        {
+            column
+            for model_key, simulate in SIMULATORS.items()
+            for group in simulate(RunRecipe(model_key=model_key)).series_groups
+            for column in group["metrics"]
+        }
+    )
+
+    assert set(_resolved_codes(client, columns)) == set(columns)
