@@ -21,9 +21,8 @@ from app.models.domain import (
     Measurement,
     Run,
     TargetType,
-    UploadedFile,
 )
-from app.schemas.analysis_results import AnalysisRunCreate, DerivedMetricRecomputeRequest
+from app.schemas.analysis_results import DerivedMetricRecomputeRequest
 from app.services.analysis_results import AnalysisService
 from app.services.audit_context import AuditContext
 from app.services.derived_metrics import (
@@ -57,14 +56,12 @@ class FakeAnalysisDB:
 
     def __init__(
         self,
-        file_record=None,
         run_record=None,
         analysis_runs=None,
         derived_metrics=None,
         measurements=None,
         query_sequence=None,
     ):
-        self.file_record = file_record
         self.run_record = run_record
         self.analysis_runs = list(analysis_runs or [])
         self.derived_metrics = list(derived_metrics or [])
@@ -79,8 +76,6 @@ class FakeAnalysisDB:
     def query(self, *models):
         if self.query_sequence:
             return self.query_sequence.pop(0)
-        if models == (UploadedFile,):
-            return FakeQuery(first=self.file_record)
         if models == (Run,):
             return FakeQuery(first=self.run_record)
         if models == (AnalysisRun,):
@@ -1412,89 +1407,6 @@ def test_derived_metric_latest_degrades_when_the_parent_run_cannot_label_it(capl
     assert sum("recorded no selected_variables" in message for message in messages) == 1
 
 
-def test_create_analysis_run_returns_persisted_results(
-    monkeypatch, principal_factory, http_request
-):
-    file_record = SimpleNamespace(id=uuid4(), filename="analysis.csv")
-    now = datetime.now(timezone.utc)
-    analysis_run = AnalysisRun(
-        id=uuid4(),
-        uploaded_file_id=file_record.id,
-        analysis_type="growth_yield_peak",
-        method_version="bioprocess-calculator:v1",
-        parameters={},
-        input_query={"file_id": str(file_record.id)},
-        input_measurement_ids=[],
-        quality_filter=["good"],
-        selected_variables={"biomass": {"code": "biomass"}},
-        warnings=[],
-        status="completed",
-        created_at=now,
-        created_by="tester",
-    )
-    result = AnalysisResult(
-        id=uuid4(),
-        analysis_run_id=analysis_run.id,
-        result_type="growth_rate",
-        scalar_outputs={"growth_rate": 0.4},
-        warnings=[],
-        created_at=now,
-    )
-    analysis_run.results.append(result)
-    db = FakeAnalysisDB(file_record=file_record, analysis_runs=[analysis_run])
-    monkeypatch.setattr(
-        analysis.analysis_service,
-        "run_file_analysis",
-        lambda *args, **kwargs: SimpleNamespace(analysis_run=analysis_run),
-    )
-
-    response = analysis.create_analysis_run(
-        request=http_request("POST", "/api/analysis-runs"),
-        payload=AnalysisRunCreate(file_id=file_record.id, quality="good"),
-        actor=principal_factory("scientist"),
-        db=db,
-    )
-
-    assert response.id == analysis_run.id
-    assert response.results[0].result_type == "growth_rate"
-
-
-def test_create_analysis_run_accepts_run_input(monkeypatch, principal_factory, http_request):
-    run_record = SimpleNamespace(id=uuid4())
-    now = datetime.now(timezone.utc)
-    analysis_run = AnalysisRun(
-        id=uuid4(),
-        run_id=run_record.id,
-        analysis_type="growth_yield_productivity_peak",
-        method_version="bioprocess-calculator:v2",
-        parameters={},
-        input_query={"run_id": str(run_record.id), "source": "run"},
-        input_measurement_ids=[],
-        quality_filter=["good", "suspect"],
-        selected_variables={},
-        warnings=[],
-        status="completed",
-        created_at=now,
-        created_by="tester",
-    )
-    db = FakeAnalysisDB(run_record=run_record, analysis_runs=[analysis_run])
-    monkeypatch.setattr(
-        analysis.analysis_service,
-        "run_run_analysis",
-        lambda *args, **kwargs: SimpleNamespace(analysis_run=analysis_run),
-    )
-
-    response = analysis.create_analysis_run(
-        request=http_request("POST", "/api/analysis-runs"),
-        payload=AnalysisRunCreate(run_id=run_record.id),
-        actor=principal_factory("scientist"),
-        db=db,
-    )
-
-    assert response.run_id == run_record.id
-    assert response.input_query == {"run_id": str(run_record.id), "source": "run"}
-
-
 def test_get_analysis_run_returns_nested_results(principal_factory, http_request):
     now = datetime.now(timezone.utc)
     analysis_run = AnalysisRun(
@@ -1516,7 +1428,7 @@ def test_get_analysis_run_returns_nested_results(principal_factory, http_request
     db = FakeAnalysisDB(analysis_runs=[analysis_run])
 
     response = analysis.get_analysis_run(
-        request=http_request("POST", f"/api/analysis-runs/{analysis_run.id}"),
+        request=http_request("GET", f"/api/analysis-runs/{analysis_run.id}"),
         analysis_run_id=analysis_run.id,
         actor=principal_factory("viewer"),
         db=db,
@@ -1769,7 +1681,7 @@ def _listed_analysis_run(run_id, uploaded_file_id=None) -> AnalysisRun:
 
 def _list_analysis_runs(http_request, principal_factory, items, run_id, file_id=None):
     return analysis.list_analysis_runs(
-        request=http_request("POST", "/api/analysis-runs"),
+        request=http_request("GET", "/api/analysis-runs"),
         file_id=file_id,
         run_id=run_id,
         limit=50,
