@@ -40,7 +40,7 @@ SCALES = "which scales the stored number"
 INHERITED = "set on its row or column, which the reader does not apply to the stored number"
 
 Position = tuple[int, int]
-Handlers = Mapping[str, Callable[..., None]]
+Handlers = Mapping[str, Callable[..., None] | bool]
 
 
 class Style(NamedTuple):
@@ -148,7 +148,10 @@ class SheetScan:
         self.position: Callable[[], int]
 
     def handlers(self) -> Handlers:
-        """Return the handlers to parse the worksheet part with."""
+        """Return the handlers to parse the worksheet part with, its text unbuffered.
+
+        Unbuffered text makes a reference inside a value its own run.
+        """
         return {
             "StartElementHandler": self.start,
             "EndElementHandler": self.end,
@@ -156,11 +159,11 @@ class SheetScan:
             "CommentHandler": self.markup,
             "ProcessingInstructionHandler": self.markup,
             "StartCdataSectionHandler": self.markup,
+            "buffer_text": False,
         }
 
     def bind(self, parser: XMLParserType) -> None:
-        """Take text unbuffered from ``parser``, so a reference in a value is its own run."""
-        parser.buffer_text = False
+        """Read byte positions from ``parser``."""
         self.position = lambda: parser.CurrentByteIndex
 
     def start(self, name: str, attrs: dict[str, str]) -> None:

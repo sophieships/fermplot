@@ -263,11 +263,14 @@ def _parser(name: str, handlers: Handlers) -> expat.XMLParserType:
         raise invalid("dtd", f"The workbook part {name!r} declares a DTD or an entity", member=name)
 
     parser = expat.ParserCreate(namespace_separator=" ")
-    parser.StartDoctypeDeclHandler = refuse
-    parser.EntityDeclHandler = refuse
-    parser.buffer_text = True
-    for handler, function in handlers.items():
-        setattr(parser, handler, function)
+    settings = {
+        "StartDoctypeDeclHandler": refuse,
+        "EntityDeclHandler": refuse,
+        "buffer_text": True,
+        **handlers,
+    }
+    for attribute, value in settings.items():
+        setattr(parser, attribute, value)
     return parser
 
 
