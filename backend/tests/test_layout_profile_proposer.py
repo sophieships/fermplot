@@ -12,6 +12,7 @@ from tests.layout_profile_fixtures import (
     SERIES_KEY,
     file_outcome,
     profile,
+    readings,
     score,
     stress_scores,
     timestamp,
@@ -187,6 +188,19 @@ def test_a_column_mixing_time_encodings_is_asked_with_the_cells_each_reads() -> 
 
     assert question.kind == "time_encoding"
     assert (offered["elapsed_hms"], offered["number"]) == (2, 2)
+
+
+def test_a_clock_from_midnight_asks_whether_it_is_the_time_of_day() -> None:
+    """h:mm:ss under 24 hours fits a time of day as well as elapsed time, so it is asked."""
+    data = _rows("Time of day,pH", "00:00:00,7.0", "01:00:00,7.1", "02:00:00,7.2")
+    proposal = propose(data)
+    (question,) = proposal.questions
+
+    elapsed = execute(data, answer(proposal, {question.id: "elapsed_hms"}), timezone="UTC")
+
+    assert question.kind == "time_encoding"
+    assert [r[3] for r in readings(elapsed)] == [0.0, 1.0, 2.0]
+    assert _refusal(data, {question.id: "time_of_day"}).code == "layout_answer_unreadable"
 
 
 @pytest.mark.parametrize(

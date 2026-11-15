@@ -173,9 +173,7 @@ def _elapsed(
 
 def _hms(matches: list[re.Match[str]], shown: _Shown) -> TimeTyping:
     encoding = ElapsedHms(kind="elapsed_hms")
-    first = matches[0]
-    from_zero = not any(int(part) for part in first.groups())
-    if from_zero or any(int(match[1]) >= 24 for match in matches):
+    if any(int(match[1]) >= 24 for match in matches):
         return TimeTyping(encoding, evidence=shown)
     choices = (
         Choice("elapsed_hms", "Elapsed h:mm:ss", time_role(encoding)),
