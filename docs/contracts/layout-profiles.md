@@ -3,7 +3,7 @@
 **Related contracts:** `docs/contracts/source-interpretation.md`,
 `docs/contracts/run-data.md`
 
-A layout profile declares the facts a delimited export cannot settle about itself.
+A layout profile declares the facts an export's file cannot settle about itself.
 `app.core.layout_profile` validates a profile, executes it over a file's bytes, and
 drafts one from them for a person to review. An upload carries one in its
 `layout_profile` field, and `app.core.profiled_table` reads a stored file under the
@@ -24,6 +24,7 @@ The schema is closed and frozen. An unknown field, a value of the wrong JSON typ
 | --- | --- |
 | `grammar_version` | `1` |
 | `container` | `kind` `delimited`; `encoding` `utf-8` (a BOM is optional), `utf-16` (a BOM is required), `cp1252` or `latin-1`; `delimiter` `comma`, `semicolon`, `tab` or `pipe` |
+| | or `kind` `workbook`; `sheet`, the sheet's name (1 to 31 characters); `header_rows` `1` or `2` |
 | `header.find` | The ordered header cells: 1 to 4,096 of them, none with surrounding whitespace |
 | `units` | `none`, `in_header` (a trailing `(…)` or `[…]` in the header cell) or `row_below_header` |
 | `number` | `decimal` `.` or `,`; `missing`, extra missing markers added to `read_cell`'s set, none blank, padded or repeated ignoring case |
@@ -80,7 +81,7 @@ default do not change it. `profile_digest` is the SHA-256 hex digest of its UTF-
 `ParseResult`. A refusal has `success` false, `error_code`, `error_context` and no
 records. The same bytes, profile and arguments give the same result.
 
-### Container
+### Delimited container
 
 - A file over 50 MiB refuses.
 - The bytes decode in the declared encoding with no fallback. A byte that does not
@@ -103,7 +104,73 @@ records. The same bytes, profile and arguments give the same result.
   A row whose cells are all blank is a blank row. Any other row has exactly the header's
   field count or refuses (`field_count`).
 
+### Workbook container
+
+A workbook is an xlsx file, read by python-calamine from parts the standard library has
+read first.
+
+- A file over 50 MiB, an archive of more than 1,024 parts, a part that inflates past
+  96 MiB or parts that together inflate past 128 MiB refuse with `layout_bound_exceeded`
+  (`bytes`, `members`, `member_bytes`, `read_bytes`). Sizes count the bytes actually
+  inflated, not the sizes the archive declares.
+- Only `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, its relationships,
+  `xl/styles.xml`, `xl/sharedStrings.xml` and the sheet's own part are read. Each is
+  parsed as XML with a DTD or entity declaration refused, so no entity is expanded, and
+  copied into the stored archive calamine reads. No other part is opened.
+- A file that is not a ZIP archive, a needed part that is missing, repeated (names
+  compare ignoring case) or encrypted, XML that is not well formed, a DTD, a cell
+  reference that is not one, a sheet that names no part, or a sheet calamine cannot read
+  refuses with `layout_workbook_invalid`; its `failure` is `zip`, `member_missing`,
+  `member_duplicate`, `encrypted`, `xml`, `dtd`, `reference`, `sheet_part` or `calamine`.
+- The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
+  No such sheet, or a chart or dialog sheet by that name, refuses with
+  `layout_sheet_not_found`; the context lists up to 20 of the workbook's sheet names.
+- A sheet whose rows from row 1 to its last cell with content, times the columns its
+  cells span, exceed 4,000,000 refuses (`cells`), as does a cell past column 4,096
+  (`columns`).
+- The header is found by its text, never by a fixed range: the first sheet row whose
+  trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
+  With `header_rows` 2, that row holds group labels and the row below holds names. Each
+  header cell is the group label and the name joined by ` / ` (space, slash, space), or
+  whichever of the two is present. A merged group label covers every column of its merge
+  span. `header.find` lists the combined cells, and every one is checked.
+- When no row holds the header alone but one holds it beside other cells,
+  `layout_header_cell_unnamed` names the first of them. When no row holds it but a
+  column holds it downward, the sheet is transposed and refuses with
+  `layout_sheet_transposed`; otherwise, as for a text report, `layout_header_not_found`.
+- With `in_header`, a unit is the combined cell's trailing bracket, else the group
+  label's.
+- A merged range that reaches a data row within the table's columns refuses with
+  `layout_merged_data_cell`. Outside it, a merged range's value is its top-left cell's,
+  and its other cells are blank.
+- A units or data row with content outside the table's columns refuses with
+  `layout_cell_outside_table`.
+- Hidden rows and columns are read like any other.
+
 ### Cells
+
+A workbook cell is read from its cached value only. A read cell, header and units cells
+included, that holds a formula with no cached value refuses with
+`layout_formula_uncached`. An error value such as `#DIV/0!` or `#N/A` refuses with
+`layout_cell_error`, except in an `unread` column, which keeps its text. A text cell is
+read as a delimited cell is. A typed cell, as python-calamine types it from its value
+and number format, is read by its column's kind:
+
+- A value column takes a number, the stored double, not its display. A boolean, a date
+  or a duration refuses with `layout_cell_type_mismatch`.
+- A `timestamp` column takes a date and time, or a date at midnight, under the
+  workbook's 1900 or 1904 epoch. It is a naive wall time placed in `timezone` like a
+  text one. A number refuses with `layout_cell_type_mismatch`: its display is not read.
+- An `elapsed` column takes a duration or a time of day as its length, or a number in
+  the declared unit. An `elapsed_hms` column takes a duration or a time of day only.
+- A number in a time or value column whose number format scales its display refuses
+  with `layout_display_scaled`: a percent (built-in formats 9 and 10, or a `%` outside
+  quotes, escapes and brackets) or a trailing thousands comma (`0,`, `#,##0,"k"`). Other
+  formats show the stored number and are read as stored.
+- A typed cell in any other column is its raw text (`source-interpretation.md`, "Raw
+  workbook text").
+
+The rules below hold for both containers.
 
 - A cell is missing when, trimmed and case-folded, it is one of `read_cell`'s markers or
   a declared one. This holds for every read cell.
@@ -148,15 +215,17 @@ records. The same bytes, profile and arguments give the same result.
 
 There is one `RawRecord` per non-missing value cell.
 
-- `row_index` is the zero-based physical line, preamble included. A refusal's `row` is
-  the same line, one-based.
+- `row_index` is the zero-based physical line, preamble included, or in a workbook the
+  zero-based sheet row. A refusal's `row` is the same line or sheet row, one-based.
 - `column_name` is the header text, or in a long table the tag.
 - `column_position` and `time_column_position` are header positions.
-- `time_raw` and `value_raw` are the cells as written.
+- `time_raw` and `value_raw` are the cells as written, or a typed workbook cell's raw
+  text.
 - `unit_raw` comes from the header's trailing bracket, from the units-row cell without
   one enclosing bracket pair, or from the unit column. It is null when blank or a
   missing marker, and holds at most 50 characters.
-- `channel_descriptor` holds `header`, `tag` (long tables) and `unit`.
+- `channel_descriptor` holds `header`, `tag` (long tables) and `unit`, and in a
+  workbook `sheet` and `column`, the column's letters.
 - An elapsed record is `source_relative` with its `time_hours`. With a declared origin,
   its `ts_utc` is projected and `time_source` is `projected`; hours that place it past
   the dates a datetime holds refuse with `time_not_numeric` at the time cell.
@@ -166,7 +235,10 @@ There is one `RawRecord` per non-missing value cell.
 
 `metadata.accounting` holds `preamble_rows`, `header_row` and `units_row` (one-based),
 `rows_read`, `rows_excluded`, `blank_rows` and `records_per_channel`. The preamble, the
-header, the units row, and the rows read, excluded and blank sum to `total_rows`.
+header's rows, the units row, and the rows read, excluded and blank sum to `total_rows`,
+a workbook's sheet rows from row 1 to its last with content. A workbook's accounting
+also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_rows`, and
+`hidden_rows` and `hidden_columns`, the hidden data rows and table columns.
 
 ### Samples
 
@@ -198,8 +270,10 @@ rows, as it does a plain assay CSV.
 
 A cell refusal's context holds `row`, `row_index`, `column`, `column_position`,
 `field`, `value` (the source text, at most 200 characters), `rule` (what the value
-broke, worded to follow it) and the rule's own fields. A bound refusal's context holds
-`bound`, `limit` and `found`.
+broke, worded to follow it) and the rule's own fields. In a workbook it also holds
+`sheet` and `cell`, the reference with its sheet (`'Vessel 1'!C24`, a quote in the name
+doubled), and so does a refusal that names a sheet cell outside the table. A bound
+refusal's context holds `bound`, `limit` and `found`.
 
 | Code | Rule |
 | --- | --- |
@@ -209,8 +283,13 @@ broke, worded to follow it) and the rule's own fields. A bound refusal's context
 | `duplicate_timestamp` | One channel, one instant, two values |
 | `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
 | `layout_profile_invalid` | The profile is not grammar 1 |
-| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records` or `sample_code_chars` |
+| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records`, `sample_code_chars`, `members`, `member_bytes`, `read_bytes` or `cells` |
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
+| `layout_workbook_invalid` | The file is not an xlsx workbook that can be read |
+| `layout_sheet_not_found`, `layout_sheet_transposed` | The declared sheet |
+| `layout_merged_data_cell`, `layout_cell_outside_table` | The table's cells in a sheet |
+| `layout_formula_uncached`, `layout_cell_error` | A workbook cell's cached value |
+| `layout_cell_type_mismatch`, `layout_display_scaled` | A typed workbook cell |
 | `layout_elapsed_hms_invalid` | An `elapsed_hms` cell |
 | `layout_identifier_changed` | An identifier column |
 | `layout_series_key_missing`, `layout_several_series` | The series key |

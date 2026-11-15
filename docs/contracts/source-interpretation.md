@@ -101,6 +101,25 @@ supersedes the pandas-formatted text (`0` stored as `0.0`) that the parser wrote
 before, and the value-fidelity fixture pins `time_raw` on every raw row from
 this date.
 
+## Raw workbook text
+
+A workbook cell read under a layout profile (`layout-profiles.md`, "Workbook
+container") has no text as written when it is typed, so its `value_raw` and
+`time_raw` are:
+
+- For a number, the shortest decimal that reads back as the stored double
+  (Python's `repr`) with a trailing `.0` dropped: `3`, `0.1`, `1e-05`.
+- For a date, a date and time, or a time of day, ISO 8601 with no offset:
+  `2026-03-01`, `2026-03-01T08:00:00`, `00:30:00`. It is the wall time the
+  workbook stores, placed by the interpretation's time zone.
+- For a duration, an ISO 8601 duration in hours, minutes and seconds:
+  `PT36H30M0S`.
+
+A text cell keeps its text, as a delimited cell does. `value_numeric`, `ts_utc`
+and `time_hours` come from the typed value, not from this text. A typed cell in
+a tag, unit, identifier or series key column reads as the same text, a boolean
+as `TRUE` or `FALSE`.
+
 ## Plain CSV reading
 
 The plain time-series CSV parser, `fermplot_csv_v3`, reads a file in full or refuses it.
