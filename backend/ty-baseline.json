@@ -1981,14 +1981,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/quality_rules/rules/flatline_rule.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 26,
-        "endColumn": 43,
-        "lineCount": 1
-      }
-    ],
     "app/services/quality_rules/rules/spike_rule.py": [
       {
         "rule": "invalid-argument-type",
