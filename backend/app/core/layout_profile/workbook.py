@@ -100,6 +100,9 @@ class SheetTable:
         last_row, right = (-1, -1) if parts.facts.extent is None else parts.facts.extent[::2]
         self.width = max(offset + max((len(row) for row in grid), default=0), right + 1)
         self.merges = sorted(merges)
+        self.group_spans: dict[int, list[tuple[int, int]]] = {}
+        for (top, first), (_, last) in self.merges:
+            self.group_spans.setdefault(top, []).append((first, last))
         self.find = profile.header.find
         self.columns = profile.columns
         self.header_rows = container.header_rows
@@ -139,10 +142,9 @@ class SheetTable:
         if self.header_rows == 1:
             return self._texts(row), None
         groups = self._texts(row)
-        for (top, first), (_, last) in self.merges:
-            if top == row:
-                for column in range(first + 1, min(last + 1, self.width)):
-                    groups[column] = groups[first]
+        for first, last in self.group_spans.get(row, ()):
+            for column in range(first + 1, min(last + 1, self.width)):
+                groups[column] = groups[first]
         names = self._texts(row + 1)
         return [combine(g, n) for g, n in zip(groups, names, strict=True)], groups
 

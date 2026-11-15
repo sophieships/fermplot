@@ -128,7 +128,8 @@ read first.
 - The sheet's elements are matched by local name whatever their namespace, as calamine
   matches them. A sheet whose rows from row 1 to its last cell with content, times the
   columns its cells span, exceed 4,000,000 refuses (`cells`), counted both in the scan
-  and in the range calamine reports, as does a cell past column 4,096 (`columns`).
+  and in the range calamine reports, as does a cell past column 4,096 (`columns`) or a
+  sheet of more than 10,000 merged ranges (`merges`).
 - The header is found by its text, never by a fixed range: the first sheet row whose
   trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
   With `header_rows` 2, that row holds group labels and the row below holds names. Each
@@ -284,7 +285,7 @@ refusal's context holds `bound`, `limit` and `found`.
 | `duplicate_timestamp` | One channel, one instant, two values |
 | `timestamp_*` | `strict_timestamp`'s codes for a timestamp cell |
 | `layout_profile_invalid` | The profile is not grammar 1 |
-| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records`, `sample_code_chars`, `members`, `member_bytes`, `read_bytes` or `cells` |
+| `layout_bound_exceeded` | `bound` `bytes`, `line_chars`, `columns`, `records`, `sample_code_chars`, `members`, `member_bytes`, `read_bytes`, `cells` or `merges` |
 | `layout_header_not_found`, `layout_header_cell_unnamed` | The header row |
 | `layout_workbook_invalid` | The file is not an xlsx workbook that can be read |
 | `layout_sheet_not_found`, `layout_sheet_transposed` | The declared sheet |

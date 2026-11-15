@@ -477,6 +477,16 @@ def test_a_workbook_past_a_bound_refuses(monkeypatch, module, name, limit, bound
     assert str(limit) in safe_failure_message(code, context)
 
 
+def test_a_sheet_with_more_merged_ranges_than_the_bound_refuses(monkeypatch):
+    monkeypatch.setattr(xlsx_parts, "MAX_MERGES", 2)
+    data = one_sheet([["Run 7"], ["Time (h)", "pH"], [0, 7.0]], merges=["A1:B1", "C1:D1", "E1:F1"])
+
+    code, context = _refusal(data, ELAPSED)
+
+    assert (code, context["bound"], context["found"]) == ("layout_bound_exceeded", "merges", 3)
+    assert "2 merged ranges" in safe_failure_message(code, context)
+
+
 OTHER_NAMESPACE = (
     '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
     'xmlns:o="urn:other"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Time (h)</t>'

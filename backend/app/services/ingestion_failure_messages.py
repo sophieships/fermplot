@@ -305,6 +305,7 @@ def _workbook_message(code: str, detail: Mapping[str, object]) -> str | None:
         "member_bytes": f"A part of the workbook expands past {limit} bytes.",
         "read_bytes": f"The workbook expands past {limit} bytes.",
         "cells": f"Sheet {sheet} spans {found} cells, over the limit of {limit}.",
+        "merges": f"Sheet {sheet} has more than {limit} merged ranges.",
     }
     if code == "layout_bound_exceeded" and detail.get("bound") in bounds:
         return bounds[str(detail["bound"])]

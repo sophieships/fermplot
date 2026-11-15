@@ -28,6 +28,7 @@ MAX_MEMBERS = 1_024
 MAX_MEMBER_BYTES = 96 * 1024 * 1024
 MAX_READ_BYTES = 128 * 1024 * 1024
 MAX_CELLS = 4_000_000
+MAX_MERGES = 10_000
 REPORTED_SHEET_LIMIT = 20
 _CHUNK = 1024 * 1024
 CONTENT_TYPES = "[Content_Types].xml"
@@ -97,6 +98,7 @@ class SheetFacts:
         hidden_rows: Zero-based rows marked hidden.
         hidden_columns: Zero-based inclusive column spans marked hidden.
         extent: The last row and the first and last columns of any cell with content.
+        merges: How many merged ranges the sheet declares.
     """
 
     errors: dict[Position, str] = field(default_factory=dict)
@@ -105,6 +107,7 @@ class SheetFacts:
     hidden_rows: set[int] = field(default_factory=set)
     hidden_columns: list[tuple[int, int]] = field(default_factory=list)
     extent: tuple[int, int, int] | None = None
+    merges: int = 0
 
     def column_hidden(self, column: int) -> bool:
         """Return whether a zero-based column lies in a hidden span."""
@@ -167,6 +170,10 @@ class _SheetScan:
             self.text = []
         elif self.cell is not None and local == "f":
             self.content = self.formula = True
+        elif local == "mergeCell":
+            self.facts.merges += 1
+            if self.facts.merges > MAX_MERGES:
+                raise bound_refusal("merges", MAX_MERGES, self.facts.merges, sheet=self.sheet)
         elif local == "col" and attrs.get("hidden") in _TRUE:
             first = self._number(attrs.get("min"), 1)
             self.facts.hidden_columns.append((first - 1, self._number(attrs.get("max"), first) - 1))
@@ -411,7 +418,7 @@ def read_parts(data: bytes, sheet: str) -> Parts:
     Raises:
         LayoutRefusal: ``layout_workbook_invalid``, ``layout_sheet_not_found`` or
             ``layout_bound_exceeded`` (``members``, ``member_bytes``, ``read_bytes``,
-            ``columns`` or ``cells``).
+            ``columns``, ``merges`` or ``cells``).
     """
     archive = _Archive(data)
     for optional in (CONTENT_TYPES, PACKAGE_RELS):
