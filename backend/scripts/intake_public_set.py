@@ -4,6 +4,10 @@
 Files land in an ignored directory and are read only as bytes. A file whose size or digest
 differs from the ledger's is deleted and reported as refused. ``make intake-public-set``
 runs it under ``python -I``; it never runs in CI.
+
+``intake_public_workbooks.jsonl`` names every sheet of the ledger's workbooks with the
+profile in ``intake_public_profiles/`` it is read under, or why no profile fits it. The
+profiles are fermPlot's own, written for this report.
 """
 
 from __future__ import annotations
@@ -23,12 +27,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import Sha256Stream
 from app.core.layout_profile.executor import execute
+from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer, parse_profile
 from app.core.layout_profile.proposal import answer
 from app.core.layout_profile.proposer import propose
 from app.core.layout_profile.refusal import LayoutRefusal
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LEDGER = Path(__file__).with_name("intake_public_set.jsonl")
+SHEETS = Path(__file__).with_name("intake_public_workbooks.jsonl")
+PROFILES = Path(__file__).with_name("intake_public_profiles")
 DOWNLOAD_DIR = BACKEND_DIR / "generated-data" / "intake-public-set"
 CHUNK_BYTES = 1 << 16
 TIMEOUT_S = 120
@@ -45,6 +52,23 @@ class Sample:
     deposit: str
     bytes: int
     sha256: str
+
+
+@dataclass(frozen=True)
+class SheetPlan:
+    """One sheet of a ledger workbook and the profile it is read under, or why there is none.
+
+    Attributes:
+        file: The workbook's ledger file name.
+        sheet: The sheet's name.
+        profile: The profile that reads the sheet, or None.
+        unprofiled: Why no profile fits the sheet, when there is none.
+    """
+
+    file: str
+    sheet: str
+    profile: LayoutProfile | None
+    unprofiled: str | None = None
 
 
 class Refused(ValueError):
@@ -69,6 +93,33 @@ def read_ledger(path: Path = LEDGER) -> list[Sample]:
             raise ValueError(f"ledger source {sample.source_url!r} is not https")
         samples.append(sample)
     return samples
+
+
+def read_sheets(path: Path = SHEETS, profiles: Path = PROFILES) -> list[SheetPlan]:
+    """Return every ledger workbook sheet with the profile it is read under.
+
+    Raises:
+        ValueError: When an entry names both a profile and a reason, or neither, or names a
+            profile that reads another sheet or a profile file outside ``profiles``.
+        LayoutRefusal: ``layout_profile_invalid`` when a profile is not grammar 1.
+    """
+    plans = []
+    for line in path.read_text().splitlines():
+        entry = json.loads(line)
+        file, sheet, name = entry["file"], entry["sheet"], entry.get("profile")
+        if (name is None) == ("unprofiled" not in entry):
+            raise ValueError(f"sheet {sheet!r} of {file!r} needs a profile or a reason, not both")
+        if name is None:
+            plans.append(SheetPlan(file, sheet, None, entry["unprofiled"]))
+            continue
+        if PurePosixPath(name).name != name:
+            raise ValueError(f"profile {name!r} is not a file in {profiles}")
+        profile = parse_profile((profiles / name).read_bytes())
+        container = profile.container
+        if not isinstance(container, WorkbookContainer) or container.sheet != sheet:
+            raise ValueError(f"profile {name!r} does not read sheet {sheet!r}")
+        plans.append(SheetPlan(file, sheet, profile))
+    return plans
 
 
 def _require_ignored(directory: Path) -> None:
@@ -142,12 +193,46 @@ def proposer(path: Path) -> str:
     return "asks " + ", ".join(f"{q.kind} ({len(q.columns)})" for q in proposal.questions)
 
 
+def _table_text(text: str) -> str:
+    return " ".join(text.split()).replace("|", "\\|")
+
+
+def workbook_reader(data: bytes, plan: SheetPlan) -> str:
+    """Return what the workbook reader makes of one sheet: its records or its refusal.
+
+    A refusal is its code, the rule the cell broke or the reason, and the cell it names.
+    """
+    if plan.profile is None:
+        return f"no profile: {plan.unprofiled}"
+    result = execute(data, plan.profile, timezone="UTC")
+    if result["success"]:
+        return f"read: {len(result['raw_records'])} records"
+    context = result.get("error_context") or {}
+    rule = context.get("rule") or result.get("error") or ""
+    cell = context.get("cell")
+    where = f" at {cell}" if cell and cell not in rule else ""
+    return f"refused `{result.get('error_code')}`: {_table_text(rule + where)}"
+
+
+def _report_workbooks(plans: list[SheetPlan], paths: dict[str, Path]) -> None:
+    print()
+    print("| Workbook | Sheet | Workbook reader |")
+    print("| --- | --- | --- |")
+    for plan in plans:
+        path = paths.get(plan.file)
+        outcome = "not verified" if path is None else workbook_reader(path.read_bytes(), plan)
+        name = PurePosixPath(plan.file).name
+        print(f"| {name} | {_table_text(plan.sheet)} | {outcome} |", flush=True)
+
+
 def main() -> int:
-    """Fetch every ledger file, print one report row per file, and return the exit status."""
+    """Fetch every ledger file, print the per-file and per-sheet tables, return the status."""
     _require_ignored(DOWNLOAD_DIR)
+    plans = read_sheets()
     print("| File | Licence | Bytes | Download | Plain CSV parser | Proposer |")
     print("| --- | --- | ---: | --- | --- | --- |")
     failed = 0
+    paths: dict[str, Path] = {}
     for sample in read_ledger():
         try:
             path = fetch(sample)
@@ -159,8 +244,10 @@ def main() -> int:
             failed += 1
             print(f"| {sample.file} | {sample.licence} | {sample.bytes} | failed: {exc} | | |")
             continue
+        paths[sample.file] = path
         row = f"| {sample.file} | {sample.licence} | {sample.bytes} | verified |"
         print(f"{row} {plain_parser(path)} | {proposer(path)} |", flush=True)
+    _report_workbooks(plans, paths)
     return 1 if failed else 0
 
 

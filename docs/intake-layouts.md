@@ -13,4 +13,7 @@ hours, the unit spellings, and which columns hold readings and which hold setpoi
 `make intake-public-set` downloads the public third-party files that
 `scripts/intake_public_set.jsonl` lists into `backend/generated-data/intake-public-set/`,
 refuses any whose size or SHA-256 differs from the ledger, and reports per file what the
-plain CSV parser does. It never runs in CI.
+plain CSV parser and the layout proposer do. For each sheet of the ledger's workbooks it
+reports what the workbook reader does under the fermPlot profile that
+`scripts/intake_public_workbooks.jsonl` names in `scripts/intake_public_profiles/`. It never
+runs in CI.
