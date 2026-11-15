@@ -12697,6 +12697,16 @@
             ],
             "title": "Plan Registration Id"
           },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "refresh": {
             "anyOf": [
               {
@@ -15444,6 +15454,40 @@
         "title": "RateCalculation",
         "type": "object"
       },
+      "RateInterval": {
+        "additionalProperties": false,
+        "description": "Bounds of ``slope ± t(0.975, n - 2) × standard error``, null when withheld.\n\nThe interval covers the scatter of the observations about the fit. It does not\ncover calibration, model form or the choice of window.",
+        "properties": {
+          "interval_high": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval High"
+          },
+          "interval_low": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Interval Low"
+          }
+        },
+        "required": [
+          "interval_low",
+          "interval_high"
+        ],
+        "title": "RateInterval",
+        "type": "object"
+      },
       "RateParameters": {
         "additionalProperties": false,
         "description": "The reviewed numeric input basis and natural-log or linear fit.",
@@ -16725,6 +16769,16 @@
           "metadata": {
             "$ref": "#/components/schemas/ResponseHistoryMetadata"
           },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "science": {
             "$ref": "#/components/schemas/ResponseHistoryScience"
           },
@@ -17592,7 +17646,7 @@
       },
       "ResponsePreview": {
         "additionalProperties": false,
-        "description": "Uncommitted scalar evidence with real input identities and no domain result IDs.\n\nAttributes:\n    study: Experiment identity with the record and context revisions that were read.\n    spec_digest: Canonical digest of the effective spec that was evaluated.\n    plan_registration_id: Trusted catalogue plan registration the evaluation consumed.\n    input_digest: Digest of the verified source evidence and the selected row count.\n    context_digest: Digest of the whole detached snapshot context.\n    snapshot: Every identity, interpretation and scalar outcome of the snapshot.\n    sources: Verified source artifacts, with their real checksums and byte lengths.",
+        "description": "Uncommitted scalar evidence with real input identities and no domain result IDs.\n\nAttributes:\n    study: Experiment identity with the record and context revisions that were read.\n    spec_digest: Canonical digest of the effective spec that was evaluated.\n    plan_registration_id: Trusted catalogue plan registration the evaluation consumed.\n    input_digest: Digest of the verified source evidence and the selected row count.\n    context_digest: Digest of the whole detached snapshot context.\n    snapshot: Every identity, interpretation and scalar outcome of the snapshot.\n    rate_interval: 95% interval of a rate slope, derived when the preview is released.\n    sources: Verified source artifacts, with their real checksums and byte lengths.",
         "properties": {
           "committed": {
             "const": false,
@@ -17620,6 +17674,16 @@
             "format": "uuid",
             "title": "Plan Registration Id",
             "type": "string"
+          },
+          "rate_interval": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RateInterval"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "schema_version": {
             "const": 1,
