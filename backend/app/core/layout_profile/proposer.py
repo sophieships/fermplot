@@ -335,7 +335,7 @@ class _Draft:
             if p not in keyed and len(self.filled[p]) == complete
         ]
         rows = dict(self.sheet.rows)
-        labels = [p for p in candidates if p in texts and not _UNIT_NAME.fullmatch(self.find[p])]
+        labels = [p for p in candidates if p in texts]
         question = series_question(rows, clocks, self.decimal, tag, candidates, self.find, labels)
         if question is not None:
             self.questions.append(question)

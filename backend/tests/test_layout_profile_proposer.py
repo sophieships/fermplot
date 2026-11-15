@@ -220,9 +220,10 @@ def test_a_long_table_whose_tag_header_is_unknown_asks_its_shape(tag: str) -> No
     ]
 
 
-def test_a_text_column_that_changes_asks_the_series_without_a_restart() -> None:
+@pytest.mark.parametrize("key", ["Vessel", "Unit"])
+def test_a_text_column_that_changes_asks_the_series_without_a_restart(key: str) -> None:
     """Vessels written one after another, on a clock that never restarts, are asked."""
-    data = _rows("Time (h),Vessel,pH", "0,V1,7.0", "1,V1,7.1", "2,V2,8.0", "3,V2,8.1")
+    data = _rows(f"Time (h),{key},pH", "0,V1,7.0", "1,V1,7.1", "2,V2,8.0", "3,V2,8.1")
     proposal = propose(data)
     (question,) = proposal.questions
 

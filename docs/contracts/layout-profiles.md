@@ -225,7 +225,7 @@ question.
 | `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
 | `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
 | `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
-| `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change |
+| `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
 | `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
