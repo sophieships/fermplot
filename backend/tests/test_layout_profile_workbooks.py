@@ -477,6 +477,38 @@ def test_a_workbook_past_a_bound_refuses(monkeypatch, module, name, limit, bound
     assert str(limit) in safe_failure_message(code, context)
 
 
+OTHER_NAMESPACE = (
+    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+    'xmlns:o="urn:other"><sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>Time (h)</t>'
+    '</is></c><c r="B1" t="inlineStr"><is><t>pH</t></is></c></row><o:row r="2">'
+    '<o:c r="A2"><o:v>0</o:v></o:c>{cell}</o:row></sheetData></worksheet>'
+)
+
+
+@pytest.mark.parametrize(
+    ("cell", "code"),
+    [
+        ('<o:c r="B2"><o:f>A2*2</o:f></o:c>', "layout_formula_uncached"),
+        ('<o:c r="B2" t="e"><o:v>#N/A</o:v></o:c>', "layout_cell_error"),
+    ],
+)
+def test_a_cell_in_another_namespace_is_checked_as_calamine_reads_it(cell, code):
+    data = with_part(one_sheet([[]]), SHEET, OTHER_NAMESPACE.format(cell=cell).encode())
+
+    refused, context = _refusal(data, ELAPSED)
+
+    assert (refused, context["cell"]) == (code, "'Vessel 1'!B2")
+
+
+def test_the_range_calamine_reads_is_bounded_whatever_the_scan_counted(monkeypatch):
+    monkeypatch.setattr(xlsx_parts, "MAX_CELLS", 3)
+    monkeypatch.setattr(xlsx_parts._SheetScan, "_close_cell", lambda scan, cell: None)
+
+    code, context = _refusal(one_sheet([["Time (h)", "pH"], [0, 7.0]]), ELAPSED)
+
+    assert (code, context["bound"], context["found"]) == ("layout_bound_exceeded", "cells", 4)
+
+
 def test_a_cell_past_the_column_bound_refuses():
     data = workbook({"Vessel 1": Sheet([["x"]], left=MAX_COLUMNS)})
 

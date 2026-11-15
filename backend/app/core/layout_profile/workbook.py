@@ -32,7 +32,13 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.workbook_cells import Cell, TypedValue, raw_text, typed
-from app.core.layout_profile.xlsx_parts import Parts, column_letters, invalid, read_parts
+from app.core.layout_profile.xlsx_parts import (
+    Parts,
+    bound_cells,
+    column_letters,
+    invalid,
+    read_parts,
+)
 
 REPORTED_HEADER_LIMIT = 20
 GROUP_SEPARATOR = " / "
@@ -342,7 +348,9 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
     try:
         book = CalamineWorkbook.from_filelike(io.BytesIO(parts.archive))
         sheet = book.get_sheet_by_name(container.sheet)
-        start = sheet.start
+        start, end = sheet.start, sheet.end
+        if start is not None and end is not None:
+            bound_cells(container.sheet, end[0], start[1], end[1])
         grid: list[list[Value]] = list(sheet.iter_rows())
         merges = sheet.merged_cell_ranges or []
     except CalamineError as exc:

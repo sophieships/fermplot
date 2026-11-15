@@ -125,9 +125,10 @@ read first.
 - The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
   No such sheet, or a chart or dialog sheet by that name, refuses with
   `layout_sheet_not_found`; the context lists up to 20 of the workbook's sheet names.
-- A sheet whose rows from row 1 to its last cell with content, times the columns its
-  cells span, exceed 4,000,000 refuses (`cells`), as does a cell past column 4,096
-  (`columns`).
+- The sheet's elements are matched by local name whatever their namespace, as calamine
+  matches them. A sheet whose rows from row 1 to its last cell with content, times the
+  columns its cells span, exceed 4,000,000 refuses (`cells`), counted both in the scan
+  and in the range calamine reports, as does a cell past column 4,096 (`columns`).
 - The header is found by its text, never by a fixed range: the first sheet row whose
   trimmed cells, from any column, equal `header.find`. Rows above it are the preamble.
   With `header_rows` 2, that row holds group labels and the row below holds names. Each

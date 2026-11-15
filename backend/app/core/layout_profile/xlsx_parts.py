@@ -36,12 +36,6 @@ WORKBOOK = "xl/workbook.xml"
 WORKBOOK_RELS = "xl/_rels/workbook.xml.rels"
 STYLES = "xl/styles.xml"
 SHARED_STRINGS = "xl/sharedStrings.xml"
-_MAIN = frozenset(
-    {
-        "http://schemas.openxmlformats.org/spreadsheetml/2006/main",
-        "http://purl.oclc.org/ooxml/spreadsheetml/main",
-    }
-)
 _SCALING_BUILTINS = {9: "0%", 10: "0.00%"}
 _FORMAT_LITERAL = re.compile(r'"[^"]*"|\\.|\[[^\]]*\]|_.|\*.')
 _THOUSANDS_SCALE = re.compile(r"[0#?],+(?![0#?,])")
@@ -73,6 +67,17 @@ def column_letters(column: int) -> str:
         column, rest = divmod(column - 1, 26)
         letters = chr(65 + rest) + letters
     return letters
+
+
+def bound_cells(sheet: str, last_row: int, left: int, right: int) -> None:
+    """Refuse a sheet whose rows from row 1 to ``last_row``, times its columns, pass the bound.
+
+    Raises:
+        LayoutRefusal: ``layout_bound_exceeded`` (``cells``).
+    """
+    cells = (last_row + 1) * (right - left + 1)
+    if cells > MAX_CELLS:
+        raise bound_refusal("cells", MAX_CELLS, cells, sheet=sheet)
 
 
 def scales(code: str) -> bool:
@@ -123,9 +128,8 @@ class Parts:
     facts: SheetFacts
 
 
-def _local(name: str) -> tuple[bool, str]:
-    uri, _, local = name.rpartition(" ")
-    return uri in _MAIN or not uri, local
+def _local(name: str) -> str:
+    return name.rpartition(" ")[2]
 
 
 class _SheetScan:
@@ -149,9 +153,7 @@ class _SheetScan:
         }
 
     def start(self, name: str, attrs: dict[str, str]) -> None:
-        main, local = _local(name)
-        if not main:
-            return
+        local = _local(name)
         if local == "row":
             self.row = self._number(attrs.get("r"), self.row + 1) - 1
             self.column = -1
@@ -170,10 +172,10 @@ class _SheetScan:
             self.facts.hidden_columns.append((first - 1, self._number(attrs.get("max"), first) - 1))
 
     def end(self, name: str) -> None:
-        main, local = _local(name)
-        if main and local == "v":
+        local = _local(name)
+        if local == "v":
             self.in_value = False
-        elif main and local == "c" and self.cell is not None:
+        elif local == "c" and self.cell is not None:
             self._close_cell(self.cell)
             self.cell = None
 
@@ -420,10 +422,6 @@ def read_parts(data: bytes, sheet: str) -> Parts:
     if archive.has(SHARED_STRINGS):
         archive.read(SHARED_STRINGS)
     archive.read(member, scan.handlers())
-    extent = scan.facts.extent
-    if extent is not None:
-        last, left, right = extent
-        cells = (last + 1) * (right - left + 1)
-        if cells > MAX_CELLS:
-            raise bound_refusal("cells", MAX_CELLS, cells, sheet=sheet)
+    if scan.facts.extent is not None:
+        bound_cells(sheet, *scan.facts.extent)
     return Parts(archive.archive(), hidden, date1904, scan.facts)
