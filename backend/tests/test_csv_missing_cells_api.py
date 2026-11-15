@@ -55,5 +55,5 @@ def test_upload_refuses_a_file_with_text_in_a_value_column_and_names_the_cell(
 
     assert detail["status"] == "dead_letter"
     assert detail["error_code"] == "value_not_numeric"
-    assert detail["safe_error_message"] == "Data row 2, column 'od600': '<0.5' is not a number."
+    assert detail["safe_error_message"] == "Row 3, column 'od600': '<0.5' is not a number."
     assert _stored(run_id) == []

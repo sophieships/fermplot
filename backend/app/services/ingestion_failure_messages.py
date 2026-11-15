@@ -159,8 +159,8 @@ def _quoted(text: object) -> str:
     return f"'{value}'"
 
 
-def _csv_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
-    """Name the row, column and text a plain CSV refusal came from, when it recorded them."""
+def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
+    """Name the row, column and text a parse refusal came from, when it recorded them."""
     if code == "csv_time_column_missing" and isinstance(detail.get("headers"), list):
         headers = ", ".join(_quoted(header) for header in detail["headers"])
         return f"The file has no 'Time (h)' or 'Timestamp' column. Its headers are {headers}."
@@ -172,7 +172,11 @@ def _csv_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
     row, column = detail.get("row"), detail.get("column")
     if row is None or column is None:
         return None
-    where = f"Data row {row}, column {_quoted(column)}"
+    where = f"Row {row}, column {_quoted(column)}"
+    if code.startswith("timestamp_") and detail.get("rule") is not None:
+        return f"{where}: timestamp {_quoted(detail.get('value'))} {detail['rule']}."
+    if code == "non_finite_value":
+        return f"{where}: {_quoted(detail.get('value'))} is not a finite number."
     if code == "value_not_numeric":
         return f"{where}: {_quoted(detail.get('value'))} is not a number."
     if code == "time_not_numeric":
@@ -182,7 +186,7 @@ def _csv_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
     if code == "clock_restart" and detail.get("previous_row") is not None:
         return (
             f"{where}: time {_quoted(detail.get('value'))} is earlier than "
-            f"{_quoted(detail.get('previous_value'))} in data row {detail['previous_row']}."
+            f"{_quoted(detail.get('previous_value'))} in row {detail['previous_row']}."
         )
     return None
 
@@ -190,7 +194,7 @@ def _csv_refusal_message(code: str, detail: Mapping[str, object]) -> str | None:
 def safe_failure_message(code: str | None, detail: Mapping[str, object]) -> str:
     """Return the public cause for one stable failure code and its safe context."""
     if code is not None:
-        named = _csv_refusal_message(code, detail)
+        named = _named_refusal_message(code, detail)
         if named is not None:
             return named
     if code == "assay_unit_incompatible":

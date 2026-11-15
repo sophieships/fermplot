@@ -58,13 +58,12 @@ def _cell_refusal(
     text: str,
     **extra: object,
 ) -> CsvRefusal:
-    """Name the cell that refuses the file by its data row, column and source text."""
+    """Name the cell that refuses the file by its row, column and source text."""
     return CsvRefusal(
-        f"Row {row_index + 1}, column {column_name!r}: {field} {text!r} {rule}",
+        f"Row {_row(row_index)}, column {column_name!r}: {field} {text!r} {rule}",
         code=code,
         context={
-            # One-based, counting data rows below the header as a spreadsheet user does.
-            "row": row_index + 1,
+            "row": _row(row_index),
             "row_index": row_index,
             "column": column_name,
             "field": field,
@@ -72,6 +71,11 @@ def _cell_refusal(
             **extra,
         },
     )
+
+
+def _row(row_index: int) -> int:
+    """Number a data row as a spreadsheet does, the header being row 1."""
+    return row_index + 2
 
 
 def _refusal(code: str, error: Exception, context: dict[str, Any] | None) -> ParseResult:
@@ -151,12 +155,12 @@ def _read_elapsed_hours(texts: Sequence[str], column_name: str) -> list[float | 
             previous_row_index, previous_text, _ = previous
             raise _cell_refusal(
                 CLOCK_RESTART,
-                f"is earlier than {previous_text!r} in row {previous_row_index + 1}",
+                f"is earlier than {previous_text!r} in row {_row(previous_row_index)}",
                 row_index=row_index,
                 column_name=column_name,
                 field="time_hours",
                 text=text,
-                previous_row=previous_row_index + 1,
+                previous_row=_row(previous_row_index),
                 previous_value=previous_text,
             )
         previous = (row_index, text, value)
@@ -429,8 +433,7 @@ class CSVProcessor:
             else parse_timestamp(
                 text,
                 self.interpretation,
-                # The header is line 1, so a data row's line is its index plus two.
-                row_number=row_index + 2,
+                row_number=_row(row_index),
                 column_name=column_name,
             )
             for row_index, text in enumerate(texts)

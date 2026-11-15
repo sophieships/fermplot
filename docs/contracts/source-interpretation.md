@@ -99,7 +99,7 @@ this date.
 
 The plain time-series CSV parser, `fermplot_csv_v3`, reads a file in full or refuses it.
 It never drops a cell it cannot read and ingests the rest. A refusal stages no row and
-fails the job under the rule's code, naming the data row, column and cell text
+fails the job under the rule's code, naming the row, column and cell text
 (`ingestion-worker.md`, "Rejected parse values").
 
 - The file is comma-separated UTF-8, with or without a byte-order mark. A line that

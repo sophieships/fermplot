@@ -84,7 +84,7 @@ def test_a_tidy_stress_file_reads_in_full(fixture, readings):
             "csv_time_column_missing",
             {"headers": ["Instrument", "Controller 7", "Unnamed: 2"], "header_count": 3},
         ),
-        ("units_row", "time_not_numeric", {"row": 1, "column": "Time (h)", "value": "h"}),
+        ("units_row", "time_not_numeric", {"row": 2, "column": "Time (h)", "value": "h"}),
         (
             "semicolon_decimal_comma",
             "csv_parse_invalid",
@@ -92,12 +92,12 @@ def test_a_tidy_stress_file_reads_in_full(fixture, readings):
         ),
         ("timestamp_german", "timestamp_locale_ambiguous", {"value": "01.11.2026 13:00:00"}),
         ("timestamp_us_ampm", "timestamp_locale_ambiguous", {"value": "11/1/2026 1:00:00 PM"}),
-        ("elapsed_hms", "time_not_numeric", {"row": 1, "value": "00:00:00"}),
-        ("elapsed_hms_partial", "time_not_numeric", {"row": 2, "value": "01:30:00"}),
+        ("elapsed_hms", "time_not_numeric", {"row": 2, "value": "00:00:00"}),
+        ("elapsed_hms_partial", "time_not_numeric", {"row": 3, "value": "01:30:00"}),
         (
             "decimal_comma_partial",
             "value_not_numeric",
-            {"row": 1, "column": TEMPERATURE, "value": "37,0"},
+            {"row": 2, "column": TEMPERATURE, "value": "37,0"},
         ),
         (
             "elapsed_decimal_days",
@@ -149,7 +149,7 @@ def test_every_stress_fixture_has_an_expected_outcome():
         (
             "Time (h),OD\n0,1\nend,\n",
             "time_not_numeric",
-            {"row": 2, "row_index": 1, "column": "Time (h)", "field": "time_hours", "value": "end"},
+            {"row": 3, "row_index": 1, "column": "Time (h)", "field": "time_hours", "value": "end"},
         ),
         (
             "Timestamp,OD\n2025-01-01T00:00:00Z,1\nend of export,\n",
@@ -160,7 +160,7 @@ def test_every_stress_fixture_has_an_expected_outcome():
             "Time (h),OD\n0,1\n,2\n",
             "time_missing",
             {
-                "row": 2,
+                "row": 3,
                 "row_index": 1,
                 "column": "Time (h)",
                 "field": "time_hours",
@@ -171,18 +171,18 @@ def test_every_stress_fixture_has_an_expected_outcome():
         (
             "Time (h),OD\n0,1\n1,sensor fault\n",
             "value_not_numeric",
-            {"row": 2, "row_index": 1, "column": "OD", "field": "value", "value": "sensor fault"},
+            {"row": 3, "row_index": 1, "column": "OD", "field": "value", "value": "sensor fault"},
         ),
         (
             "Time (h),OD\n0,1\n2,2\n1,\n",
             "clock_restart",
             {
-                "row": 3,
+                "row": 4,
                 "row_index": 2,
                 "column": "Time (h)",
                 "field": "time_hours",
                 "value": "1",
-                "previous_row": 2,
+                "previous_row": 3,
                 "previous_value": "2",
             },
         ),
@@ -252,17 +252,17 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
         (
             "value_not_numeric",
             {"row": 2, "column": "DO", "value": "x" * 70},
-            f"Data row 2, column 'DO': '{'x' * 60}…' is not a number.",
+            f"Row 2, column 'DO': '{'x' * 60}…' is not a number.",
         ),
         (
             "time_not_numeric",
             {"row": 1, "column": "Time (h)", "value": "00:00:00"},
-            "Data row 1, column 'Time (h)': '00:00:00' is not a number of hours.",
+            "Row 1, column 'Time (h)': '00:00:00' is not a number of hours.",
         ),
         (
             "time_missing",
             {"row": 4, "column": "Time (h)", "value": "", "value_column": "DO"},
-            "Data row 4, column 'Time (h)' has no time for the reading in column 'DO'.",
+            "Row 4, column 'Time (h)' has no time for the reading in column 'DO'.",
         ),
         (
             "clock_restart",
@@ -273,7 +273,25 @@ def test_a_repeated_relative_time_is_two_readings(write_csv):
                 "previous_row": 2,
                 "previous_value": "2",
             },
-            "Data row 3, column 'Time (h)': time '1' is earlier than '2' in data row 2.",
+            "Row 3, column 'Time (h)': time '1' is earlier than '2' in row 2.",
+        ),
+        (
+            "non_finite_value",
+            {"row": 3, "column": "OD", "value": "inf"},
+            "Row 3, column 'OD': 'inf' is not a finite number.",
+        ),
+        (
+            "timestamp_locale_ambiguous",
+            {
+                "row": 2,
+                "column": "timestamp",
+                "value": "01.11.2026 13:00:00",
+                "rule": "uses a locale-ambiguous numeric date",
+            },
+            (
+                "Row 2, column 'timestamp': timestamp '01.11.2026 13:00:00' "
+                "uses a locale-ambiguous numeric date."
+            ),
         ),
     ],
 )

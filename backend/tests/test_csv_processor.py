@@ -293,7 +293,7 @@ def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
     assert result["error_code"] == "non_finite_value"
     assert "must be a finite number" in result["error"]
     assert result["error_context"] == {
-        "row": 2,
+        "row": 3,
         "row_index": 1,
         "column": "OD 600",
         "field": "value",
@@ -331,7 +331,7 @@ def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     assert result["error_code"] == "non_finite_value"
     assert result["error_context"]["field"] == "time_hours"
     assert result["error_context"]["column"] == "Time (h)"
-    assert result["error_context"]["row"] == 2
+    assert result["error_context"]["row"] == 3
 
 
 def test_parse_to_raw_reads_nan_text_as_a_missing_cell(write_csv):
@@ -430,7 +430,7 @@ def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write
 
     assert result["success"] is False
     assert result["error_context"] == {
-        "row": 4,
+        "row": 5,
         "row_index": 3,
         "column": "OD 600.1",
         "field": "value",

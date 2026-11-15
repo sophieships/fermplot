@@ -721,10 +721,12 @@ The parse step skips no cell. The plain CSV parser reads every cell of a file or
 refuses the file under "Plain CSV reading" in `source-interpretation.md`, so the parse
 step detail carries no skipped counters. A refusal fails the job before any row is
 staged, as a permanent input failure under the rule's code. `error_detail` names where:
-the one-based data `row`, the zero-based `row_index`, the `column`, the `field`
-(`value`, `time_hours` or `timestamp`) and the cell `value` as written, plus what the
-rule compared it with. The public message names the same data row, column and value,
-with the value cut at sixty characters.
+the `row` as a spreadsheet numbers it (the header is row 1; pandas does not count blank
+lines), the zero-based `row_index` among data rows, the `column`, the `field` (`value`,
+`time_hours` or `timestamp`) and the cell `value` as written, plus what the rule
+compared it with. A timestamp refusal names the `row`, `column`, the trimmed `value` and
+the `rule` from "Timestamp interpretation" in `source-interpretation.md`. The public
+message names the row, column and value, with the value cut at sixty characters.
 
 
 ## Retry and reprocess on the command runner amendment (2026-10-28)
