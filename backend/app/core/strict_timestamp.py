@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
-from app.core.source_interpretation import SourceInterpretation
+from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInterpretation
 from app.kernel.refusals import CodedError
 
 TIMESTAMP_FORMAT_INVALID = "timestamp_format_invalid"
@@ -191,6 +191,26 @@ def localize_strict(
     return unique_instants.pop()
 
 
+def unsupported_profile(
+    interpretation: SourceInterpretation,
+    raw: str,
+    *,
+    row_number: int,
+    column_name: str,
+) -> TimestampParseError:
+    """Return the refusal for a timestamp stored under a profile this runtime cannot reproduce."""
+    return _reject(
+        SOURCE_INTERPRETATION_UNSUPPORTED,
+        raw,
+        row_number,
+        column_name,
+        (
+            "requires unavailable parser profile "
+            f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}"
+        ),
+    )
+
+
 def parse_timestamp(
     value: object,
     interpretation: SourceInterpretation,
@@ -200,16 +220,9 @@ def parse_timestamp(
 ) -> ParsedTimestamp:
     """Parse one source timestamp under the stored strict interpretation profile."""
     raw = str(value).strip()
-    if not interpretation.is_current:
-        raise _reject(
-            SOURCE_INTERPRETATION_UNSUPPORTED,
-            raw,
-            row_number,
-            column_name,
-            (
-                "requires unavailable parser profile "
-                f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}"
-            ),
+    if interpretation.timestamp_policy != CURRENT_TIMESTAMP_POLICY:
+        raise unsupported_profile(
+            interpretation, raw, row_number=row_number, column_name=column_name
         )
 
     parsed = parse_iso(raw, row_number=row_number, column_name=column_name)

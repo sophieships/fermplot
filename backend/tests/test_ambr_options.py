@@ -9,6 +9,7 @@ import pytest
 from app.core.ambr import catalog as ambr_catalog
 from app.core.ambr.options import channel_token, plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
+from app.core.record_producer_registry import is_current
 
 FIXTURES = Path(__file__).parent / "fixtures" / "ambr"
 PH_MEMBER = "01/pH (pH) 2622D5774C5568A15FF2F5CFC4E07FD0D67ED78D.all.csv"
@@ -26,7 +27,7 @@ def test_default_channels_are_the_eligible_core_keys_present_in_the_zip(ambr_sta
     options = json.loads(interpretation.options)
 
     assert (interpretation.kind, interpretation.timezone) == ("timeseries", "UTC")
-    assert interpretation.is_current
+    assert is_current(interpretation)
     assert options["channels"] == ["DO (% air sat.)", "Temperature (°C)", "pH (pH)"]
     assert [member["path"] for member in options["members"]] == [
         "01/DO (% air sat.) A3989317B910D16E95FF83D48979CF4B0286F75A.all.csv",

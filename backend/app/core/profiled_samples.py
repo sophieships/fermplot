@@ -6,6 +6,7 @@ from app.core.assay_rows import AssayRead
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.samples import read_samples
+from app.core.record_producers import implements
 from app.core.source_interpretation import SourceInterpretation
 from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
@@ -51,7 +52,7 @@ class ProfiledSamplesReader:
                 interpretation is not one this reader reproduces, or the code of the
                 first rule the file breaks.
         """
-        if not interpretation.is_current:
+        if not implements(cls, interpretation):
             raise _unsupported(interpretation)
         try:
             profile = parse_profile(interpretation.options or "")

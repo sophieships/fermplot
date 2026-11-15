@@ -26,6 +26,7 @@ from app.core.record_producers import (
     OriginKind,
     ParseResult,
     RawRecord,
+    implements,
     unsupported_interpretation_result,
 )
 from app.core.source_interpretation import SourceInterpretation
@@ -165,7 +166,7 @@ class Ambr250Producer:
             A successful result with every record of every selected member inside the
             interval, or a failure carrying the refusal's code and context.
         """
-        if not self.interpretation.is_current:
+        if not implements(self, self.interpretation):
             return unsupported_interpretation_result(self.interpretation)
         timezone = self.interpretation.timezone
         if not timezone:
