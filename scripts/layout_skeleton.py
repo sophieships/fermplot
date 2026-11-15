@@ -178,11 +178,7 @@ def is_cleanly_split(cell: Cell, delimiter: str) -> bool:
 
 
 def detect_delimiter(text: str) -> str:
-    """Pick the delimiter whose table rows have the fewest fields holding another delimiter.
-
-    Table rows are those with a number or time; a delimiter giving none loses. Ties go to
-    the steadiest field count, then the most numbers and times.
-    """
+    """Pick the delimiter whose table rows have the fewest fields holding another delimiter."""
     best, best_score = ",", (False, -sys.maxsize, 0, 0)
     for delimiter in DELIMITERS:
         records = split_records(text, delimiter)[:DELIMITER_SAMPLE]
@@ -348,16 +344,15 @@ class NumberColumn(Column):
 
 
 def shape_placeholder(text: str, rng: random.Random) -> str:
-    """Replace every letter and digit by another of its class."""
+    """Replace every word character: a numeral by a digit, the rest by an ASCII letter."""
     out = []
     for char in text:
-        if char.isalpha():
-            pool = string.ascii_uppercase if char.isupper() else string.ascii_lowercase
-        elif char.isalnum():
-            pool = string.digits
-        else:
+        if char.isascii() and not char.isalnum():
             out.append(char)
             continue
+        pool = string.ascii_uppercase if char.isupper() else string.ascii_lowercase
+        if char.isnumeric():
+            pool = string.digits
         out.append(rng.choice(pool.replace(char, "")))
     return "".join(out)
 
@@ -381,8 +376,8 @@ class TextColumn(Column):
 
 
 def has_word_character(text: str) -> bool:
-    """Tell whether text holds a letter or a digit."""
-    return any(char.isalnum() for char in text)
+    """Tell whether text holds a word character: a letter, a digit or any non-ASCII one."""
+    return any(char.isalnum() or not char.isascii() for char in text)
 
 
 def time_match(token: str) -> tuple[str, re.Match[str]] | None:
@@ -755,7 +750,7 @@ def first_survivor(source: bytes, skeleton: bytes, codec: str, kept: list[str]) 
     """Return the line of the first input field a reader could still find in the skeleton.
 
     Every codec that decodes both files is tried with every delimiter. A field counts when
-    it equals its skeleton field and holds a letter or digit outside the kept text.
+    it equals its skeleton field and holds a word character outside the kept text.
     """
     for reading in dict.fromkeys((codec, *READING_CODECS)):
         try:

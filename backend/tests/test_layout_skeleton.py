@@ -339,6 +339,23 @@ def test_vulgar_fractions_are_replaced_by_digits():
     assert all(row[1].isdigit() for row in after[1:])
 
 
+@pytest.mark.parametrize(
+    "cell",
+    [
+        pytest.param(b"\x8d\x82a", id="shift_jis_in_a_text_cell"),
+        pytest.param(b"\x91\x85\x8a\x90\x85\x92", id="cp866_read_as_controls"),
+        pytest.param(b"\x82\x84\x85", id="cp866_read_as_cp1252_punctuation"),
+    ],
+)
+def test_legacy_text_that_reads_as_symbols_is_replaced(cell):
+    data = b"Time,Vessel\n0," + cell + b"\n1," + cell + b"\n"
+
+    skeleton = layout_skeleton.skeletonize(data, seed=0)
+
+    assert all(byte < 0x80 for byte in skeleton.data)
+    assert "unchanged cell" not in {role for role, _ in skeleton.report.kept}
+
+
 def test_a_footer_is_not_taken_for_the_header():
     data = b"Vessel,Time,Temp\nAtlas,0,37\nAtlas,1,38\nOperator,Alice,\nElapsed,12,\n"
 
