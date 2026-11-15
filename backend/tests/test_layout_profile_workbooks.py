@@ -519,6 +519,18 @@ def test_the_range_calamine_reads_is_bounded_whatever_the_scan_counted(monkeypat
     assert (code, context["bound"], context["found"]) == ("layout_bound_exceeded", "cells", 4)
 
 
+def test_a_header_is_found_past_a_partial_match_of_its_leading_cells():
+    blank = {"role": "unread", "reason": "other"}
+    layout = sheet_profile(["", "", "Time (h)", "pH"], [blank, blank, HOURS, value(2)])
+
+    result = _read(
+        one_sheet([[None, None, None, "Time (h)", "pH"], [None, None, None, 0, 7.0]]), layout
+    )
+
+    assert readings(result) == [(1, "pH", None, 0.0, None, 7.0)]
+    assert result["raw_records"][0]["channel_descriptor"]["column"] == "E"
+
+
 def test_a_cell_past_the_column_bound_refuses():
     data = workbook({"Vessel 1": Sheet([["x"]], left=MAX_COLUMNS)})
 

@@ -65,11 +65,29 @@ def _field(column: Column) -> str:
     return column.role
 
 
-def _span(cells: list[str], find: tuple[str, ...]) -> int | None:
-    width = len(find)
-    for start in range(len(cells) - width + 1):
-        if cells[start] == find[0] and tuple(cells[start : start + width]) == find:
-            return start
+def _fallbacks(find: tuple[str, ...]) -> list[int]:
+    table, matched = [0] * len(find), 0
+    for index in range(1, len(find)):
+        while matched and find[index] != find[matched]:
+            matched = table[matched - 1]
+        matched += find[index] == find[matched]
+        table[index] = matched
+    return table
+
+
+def _span(cells: list[str], find: tuple[str, ...], fallbacks: list[int]) -> int | None:
+    """Return where ``find`` first starts in ``cells``.
+
+    One Knuth-Morris-Pratt pass, so a long header with a repeated prefix costs a row's
+    length, not its length times the header's.
+    """
+    matched = 0
+    for index, cell in enumerate(cells):
+        while matched and cell != find[matched]:
+            matched = fallbacks[matched - 1]
+        matched += cell == find[matched]
+        if matched == len(find):
+            return index - matched + 1
     return None
 
 
@@ -104,6 +122,7 @@ class SheetTable:
         for (top, first), (_, last) in self.merges:
             self.group_spans.setdefault(top, []).append((first, last))
         self.find = profile.header.find
+        self.fallbacks = _fallbacks(self.find)
         self.columns = profile.columns
         self.header_rows = container.header_rows
         self.total_rows = max(len(grid), last_row + 1)
@@ -164,7 +183,7 @@ class SheetTable:
         width = len(self.find)
         for row in range(self.total_rows - self.header_rows + 1):
             cells, groups = self._header_cells(row)
-            left = _span(cells + [""] * width, self.find)
+            left = _span(cells + [""] * width, self.find, self.fallbacks)
             if left is None:
                 continue
             stray = next(
@@ -206,7 +225,7 @@ class SheetTable:
             return
         for column in range(self.width):
             texts = [self._text(row, column).strip() for row in range(self.total_rows)]
-            row = _span(texts, self.find)
+            row = _span(texts, self.find, self.fallbacks)
             if row is not None:
                 cell = reference(self.sheet, row, column)
                 raise LayoutRefusal(
