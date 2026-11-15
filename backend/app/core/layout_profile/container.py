@@ -7,7 +7,12 @@ import csv
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from app.core.layout_profile.grammar import MAX_COLUMNS, Delimiter, LayoutProfile
+from app.core.layout_profile.grammar import (
+    MAX_COLUMNS,
+    DelimitedContainer,
+    Delimiter,
+    LayoutProfile,
+)
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_CELL_UNNAMED,
     LAYOUT_HEADER_NOT_FOUND,
@@ -44,10 +49,32 @@ class Table:
     header_index: int
     units: list[str] | None
     data_start: int
+    header_rows: int = 1
+
+    @property
+    def total_rows(self) -> int:
+        """Return the number of physical lines."""
+        return len(self.lines)
 
     def rows(self, width: int) -> Iterator[tuple[int, list[str] | None]]:
         """Yield each data row's index with its cells, or None for a blank row."""
         return data_rows(self.lines, self.data_start, self.delimiter, width)
+
+    def where(self, index: int, position: int) -> dict[str, str]:
+        """Return nothing: a line and a header position name a delimited cell."""
+        return {}
+
+    def descriptor(self, position: int) -> dict[str, str | None]:
+        """Return nothing: a delimited channel is named by its header alone."""
+        return {}
+
+    def group_unit(self, position: int) -> str | None:
+        """Return None: a delimited header has no group labels."""
+        return None
+
+    def accounting(self) -> dict[str, object]:
+        """Return nothing beyond the executor's own accounting."""
+        return {}
 
 
 def decode(data: bytes, encoding: str) -> str:
@@ -178,16 +205,16 @@ def _tokenize_header_strictly(lines: list[str], index: int, delimiter: str, widt
     next(data_rows(lines, index, delimiter, width))
 
 
-def read_table(data: bytes, profile: LayoutProfile) -> Table:
+def read_table(data: bytes, profile: LayoutProfile, container: DelimitedContainer) -> Table:
     """Decode the file, bound it and find the header and units rows the profile declares.
 
     Raises:
         LayoutRefusal: When the file exceeds a bound, does not decode, holds a NUL character,
             or has no header that tokenizes strictly.
     """
-    delimiter = DELIMITERS[profile.container.delimiter]
+    delimiter = DELIMITERS[container.delimiter]
     width = len(profile.header.find)
-    text = decode(data, profile.container.encoding)
+    text = decode(data, container.encoding)
     lines = split_lines(text)
     if NUL in text:
         cells = ((index, loose_cells(line, delimiter)) for index, line in enumerate(lines))

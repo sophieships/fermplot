@@ -23,6 +23,15 @@ LAYOUT_UNIT_CONFLICT = "layout_unit_conflict"
 LAYOUT_NOT_TABULAR = "layout_not_tabular"
 LAYOUT_ANSWER_INVALID = "layout_answer_invalid"
 LAYOUT_ANSWER_UNREADABLE = "layout_answer_unreadable"
+LAYOUT_WORKBOOK_INVALID = "layout_workbook_invalid"
+LAYOUT_SHEET_NOT_FOUND = "layout_sheet_not_found"
+LAYOUT_SHEET_TRANSPOSED = "layout_sheet_transposed"
+LAYOUT_MERGED_DATA_CELL = "layout_merged_data_cell"
+LAYOUT_CELL_OUTSIDE_TABLE = "layout_cell_outside_table"
+LAYOUT_FORMULA_UNCACHED = "layout_formula_uncached"
+LAYOUT_CELL_ERROR = "layout_cell_error"
+LAYOUT_CELL_TYPE_MISMATCH = "layout_cell_type_mismatch"
+LAYOUT_DISPLAY_SCALED = "layout_display_scaled"
 
 
 class LayoutRefusal(CodedError, ValueError):
@@ -55,14 +64,18 @@ def cell_refusal(
     column_position: int,
     field: str,
     text: str,
+    cell: str | None = None,
     **extra: object,
 ) -> LayoutRefusal:
-    """Refuse the file at one cell, named by its line, header text and source text."""
+    """Refuse the file at one cell, named by its line or sheet cell, header text and source text."""
     shown = echo(text)
+    where = f"Row {row_index + 1}" if cell is None else f"Cell {cell}"
+    located = {} if cell is None else {"cell": cell}
     return LayoutRefusal(
         code,
-        f"Row {row_index + 1}, column {echo(column)!r}: {field} {shown!r} {rule}",
+        f"{where}, column {echo(column)!r}: {field} {shown!r} {rule}",
         {
+            **located,
             "row": row_index + 1,
             "row_index": row_index,
             "column": echo(column),

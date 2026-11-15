@@ -1,4 +1,4 @@
-"""Layout profile grammar version 1: the declared facts a delimited export cannot settle."""
+"""Layout profile grammar version 1: the declared facts an export's file cannot settle."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from app.core.digests import UTF8_COMPACT, canonical_bytes, sha256_hex
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal, echo
 
 MAX_COLUMNS = 4_096
+MAX_SHEET_NAME_CHARS = 31
 REPORTED_PROBLEM_LIMIT = 20
 METRIC_CODE_CHARS = 50
 UNIT_CHARS = 50
@@ -29,12 +30,26 @@ class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
 
 
-class Container(_Closed):
+class DelimitedContainer(_Closed):
     """How the bytes become rows: a delimited text file in one declared encoding."""
 
     kind: Literal["delimited"]
     encoding: Encoding
     delimiter: Delimiter
+
+
+class WorkbookContainer(_Closed):
+    """How the bytes become rows: one named sheet of an Excel workbook.
+
+    With two header rows, the upper one holds group labels over the lower one's names.
+    """
+
+    kind: Literal["workbook"]
+    sheet: str = Field(min_length=1, max_length=MAX_SHEET_NAME_CHARS)
+    header_rows: Literal[1, 2]
+
+
+Container = Annotated[DelimitedContainer | WorkbookContainer, Field(discriminator="kind")]
 
 
 class Header(_Closed):
@@ -185,7 +200,7 @@ class Series(_Closed):
 
 
 class LayoutProfile(_Closed):
-    """A closed, frozen description of one delimited export's layout.
+    """A closed, frozen description of one export's layout.
 
     ``columns[i]`` is the role of ``header.find[i]``; a value column's ``time_column``
     is the position of its time column in that list.

@@ -98,17 +98,29 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "This ingestion was queued with a request the worker cannot run."
         ),
         "layout_bound_exceeded": "The file exceeds a limit of the layout profile reader.",
+        "layout_cell_error": "The workbook has an error value where a reading belongs.",
+        "layout_cell_outside_table": "The sheet has content beside the profile's table.",
+        "layout_cell_type_mismatch": (
+            "The workbook has a cell whose type does not fit its column."
+        ),
+        "layout_display_scaled": "The workbook shows a number in a format that scales it.",
         "layout_elapsed_hms_invalid": "The file has an elapsed time that is not h:mm:ss.",
+        "layout_formula_uncached": "The workbook has a formula with no saved result.",
         "layout_header_cell_unnamed": (
             "The file's header row has a cell the layout profile does not name."
         ),
         "layout_header_not_found": "No row of the file matches the layout profile's header.",
         "layout_identifier_changed": "An identifier column holds more than one value.",
+        "layout_merged_data_cell": "The sheet has merged cells among its readings.",
         "layout_sample_code_missing": "The file has a row with no sample code.",
         "layout_series_key_missing": "The file has a row with no series key.",
         "layout_several_series": (
             "The file holds more than one series, and the layout profile selects none."
         ),
+        "layout_sheet_not_found": (
+            "The workbook has no worksheet with the profile's sheet name."
+        ),
+        "layout_sheet_transposed": "The sheet's table runs across rows, not down columns.",
         "layout_tag_missing": "The file has a row with no channel tag.",
         "layout_unit_changed": "A channel's unit changes partway through the file.",
         "layout_unit_conflict": (
@@ -117,6 +129,7 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_unit_missing": (
             "An analyte column has no unit in the file or in the layout profile."
         ),
+        "layout_workbook_invalid": "The file is not an xlsx workbook that can be read.",
         "no_columns_matched_metric_catalog": (
             "No uploaded columns matched the metric catalog."
         ),
@@ -190,13 +203,14 @@ def _named_refusal_message(code: str, detail: Mapping[str, object]) -> str | Non
             f"Column {_quoted(detail['column'])} comes before the first 'Time (h)' or "
             "'Timestamp' column, so its readings have no time."
         )
-    whole = _whole_file_message(code, detail)
+    whole = _whole_file_message(code, detail) or _workbook_message(code, detail)
     if whole is not None:
         return whole
     row, column = detail.get("row"), detail.get("column")
     if row is None or column is None:
         return None
-    where = f"Row {row}, column {_quoted(column)}"
+    place = f"Row {row}" if detail.get("cell") is None else f"Cell {detail['cell']}"
+    where = f"{place}, column {_quoted(column)}"
     rule = detail.get("rule")
     if code.startswith("timestamp_") and rule is not None:
         return f"{where}: timestamp {_quoted(detail.get('value'))} {rule}."
@@ -265,6 +279,38 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
     return None
 
 
+def _workbook_message(code: str, detail: Mapping[str, object]) -> str | None:
+    """Name the sheet cell, range or bound a workbook read refused the file at."""
+    cell, value = detail.get("cell"), _quoted(detail.get("value", ""))
+    found, limit = detail.get("found"), detail.get("limit")
+    sheet = _quoted(detail.get("sheet", ""))
+    named = {
+        "layout_cell_outside_table": f"Cell {cell} holds {value}, outside the profile's columns.",
+        "layout_header_cell_unnamed": f"Cell {cell} holds {value} beside the profile's header.",
+        "layout_merged_data_cell": (
+            f"Cell {cell} is merged over {detail.get('range')}, among the readings."
+        ),
+        "layout_sheet_transposed": (
+            f"Sheet {sheet} holds the profile's header down a column from {cell}."
+        ),
+    }
+    if code in named and cell is not None and "column" not in detail:
+        return named[code]
+    if code == "layout_sheet_not_found" and "sheets" in detail:
+        return f"The workbook has no worksheet named {sheet}."
+    if code == "layout_workbook_invalid" and detail.get("failure") == "dtd":
+        return "The workbook declares a DTD, which is never read."
+    bounds = {
+        "members": f"The workbook has {found} parts, over the limit of {limit}.",
+        "member_bytes": f"A part of the workbook expands past {limit} bytes.",
+        "read_bytes": f"The workbook expands past {limit} bytes.",
+        "cells": f"Sheet {sheet} spans {found} cells, over the limit of {limit}.",
+    }
+    if code == "layout_bound_exceeded" and detail.get("bound") in bounds:
+        return bounds[str(detail["bound"])]
+    return None
+
+
 def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) -> str | None:
     """Name the cell, and the earlier row it disagrees with, of a layout profile refusal."""
     value, first_value = _quoted(detail.get("value", "")), _quoted(detail.get("first_value", ""))
@@ -304,6 +350,12 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
         )
     if code == "layout_bound_exceeded":
         return f"{where}: {value} is longer than {detail.get('limit')} characters."
+    if code == "layout_formula_uncached":
+        return f"{where} is a formula with no saved result."
+    if code == "layout_cell_error":
+        return f"{where} holds the error value {value}."
+    if code in {"layout_cell_type_mismatch", "layout_display_scaled"} and "rule" in detail:
+        return f"{where}: {value} {detail['rule']}."
     return None
 
 
