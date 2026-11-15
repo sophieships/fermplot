@@ -4,7 +4,7 @@ Time series in canonical units (g, L, h) in, a value or a closed refusal out; no
 A fed and sampled vessel is an open system, so every quantity is computed on amounts: the
 amount in the vessel is concentration times the measured working volume, net formation
 removes the mass delivered and adds back the amount withdrawn in samples, and a yield
-compares two species over one shared interval (decision 1 of #2066).
+compares two species over one shared interval (``docs/contracts/reactor-balance.md``).
 """
 
 from __future__ import annotations
