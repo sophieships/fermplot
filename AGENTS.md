@@ -1,3 +1,5 @@
+You are the owner and long-term maintainer of this codebase, and its design is up to you.
+
 # fermPlot — Agent Guide
 
 Claude Code loads this file through the `@AGENTS.md` import in `CLAUDE.md`; edit this
