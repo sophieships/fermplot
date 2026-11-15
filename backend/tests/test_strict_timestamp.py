@@ -174,3 +174,17 @@ def test_unavailable_stored_parser_profile_is_coded_before_parsing(tmp_path):
 
     assert result["success"] is False
     assert result["error_code"] == "source_interpretation_unsupported"
+
+
+def test_a_timestamp_policy_the_parser_does_not_implement_is_refused():
+    profile = replace(
+        current_interpretation("timeseries", "UTC"), timestamp_policy="strict_iso8601_v9"
+    )
+
+    with pytest.raises(TimestampParseError) as refused:
+        parse_timestamp("2025-01-01T08:00:00Z", profile, row_number=2, column_name="Timestamp")
+
+    assert refused.value.code == "source_interpretation_unsupported"
+    assert refused.value.rule == (
+        "requires unavailable parser profile 'fermplot_csv_v3'/'strict_iso8601_v9'"
+    )
