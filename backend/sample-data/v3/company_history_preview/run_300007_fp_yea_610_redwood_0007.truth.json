@@ -33,6 +33,48 @@
     "maximum_working_volume_l": 1.3002773753577856,
     "sampled_volume_l": 0.176,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "biomass": {
+        "consumed_g": 1.42150337,
+        "delivered_g": 0.0,
+        "final_g": 8.35956174,
+        "formed_g": 10.37351981,
+        "initial_g": 0.322515371,
+        "withdrawn_g": 0.9149700674
+      },
+      "dead_cells": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 1.373154308,
+        "formed_g": 1.42150337,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.04834906156
+      },
+      "ethanol": {
+        "consumed_g": 0.41328305,
+        "delivered_g": 0.0,
+        "final_g": 83.84180765,
+        "formed_g": 90.58600881,
+        "initial_g": 0.0,
+        "withdrawn_g": 6.330918104
+      },
+      "glucose": {
+        "consumed_g": 210.1000269,
+        "delivered_g": 98.31689491,
+        "final_g": 2.458225207e-10,
+        "formed_g": 0.0,
+        "initial_g": 120.0,
+        "withdrawn_g": 8.216867963
+      },
+      "glycerol": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 5.505331083,
+        "formed_g": 5.928092917,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.422761834
+      }
+    },
     "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
@@ -243,6 +285,8 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
+    "Yxs_formed_g_per_g": 0.0494,
+    "Yxs_net_g_per_g": 0.0426,
     "ethanol_yield_g_per_g": 0.4312,
     "final_ethanol_g_per_L": 68.708,
     "final_glycerol_g_per_L": 4.512,

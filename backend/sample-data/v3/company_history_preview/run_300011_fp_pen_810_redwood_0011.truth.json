@@ -33,6 +33,56 @@
     "maximum_working_volume_l": 1.4564899669236062,
     "sampled_volume_l": 0.224,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "biomass": {
+        "consumed_g": 7.910054151,
+        "delivered_g": 0.0,
+        "final_g": 27.73501704,
+        "formed_g": 38.86609657,
+        "initial_g": 0.6913715469,
+        "withdrawn_g": 3.912396923
+      },
+      "glucose": {
+        "consumed_g": 344.3485402,
+        "delivered_g": 317.9985371,
+        "final_g": 0.01427836896,
+        "formed_g": 0.0,
+        "initial_g": 26.88,
+        "withdrawn_g": 0.5157185136
+      },
+      "lactose": {
+        "consumed_g": 22.14746436,
+        "delivered_g": 0.0,
+        "final_g": 12.0126508,
+        "formed_g": 0.0,
+        "initial_g": 39.2,
+        "withdrawn_g": 5.039884841
+      },
+      "lysate": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 7.365804974,
+        "formed_g": 7.910054151,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.5442491772
+      },
+      "penicilloic_acid": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 8.886084727,
+        "formed_g": 9.325101092,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.4390163651
+      },
+      "product": {
+        "consumed_g": 8.848525977,
+        "delivered_g": 0.0,
+        "final_g": 37.42856611,
+        "formed_g": 49.03645339,
+        "initial_g": 0.0,
+        "withdrawn_g": 2.759361307
+      }
+    },
     "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
@@ -250,6 +300,8 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
+    "Yxs_formed_g_per_g": 0.106,
+    "Yxs_net_g_per_g": 0.0845,
     "final_lactose_g_per_L": 8.293,
     "final_product_g_per_L": 25.84,
     "hydrolysis_loss_g_per_L": 6.634,

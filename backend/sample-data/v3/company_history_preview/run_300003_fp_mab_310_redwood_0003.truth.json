@@ -35,6 +35,72 @@
     "maximum_working_volume_l": 1.573088584242667,
     "sampled_volume_l": 0.08,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "amino_acids": {
+        "consumed_g": 18.91396606,
+        "delivered_g": 16.66138482,
+        "final_g": 0.5947780636,
+        "formed_g": 0.0,
+        "initial_g": 3.0,
+        "withdrawn_g": 0.1526407005
+      },
+      "biomass": {
+        "consumed_10e9_cells": 17.44039651,
+        "delivered_10e9_cells": 0.0,
+        "final_10e9_cells": 16.26624161,
+        "formed_10e9_cells": 34.0957178,
+        "initial_10e9_cells": 0.4827415442,
+        "withdrawn_10e9_cells": 0.8718212336
+      },
+      "dead_cells": {
+        "consumed_g": 3.805259429,
+        "delivered_g": 0.0,
+        "final_g": 2.257031928,
+        "formed_g": 6.104138778,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.04184742083
+      },
+      "glucose": {
+        "consumed_g": 45.04257551,
+        "delivered_g": 47.82593834,
+        "final_g": 8.370536987,
+        "formed_g": 0.0,
+        "initial_g": 6.0,
+        "withdrawn_g": 0.4128258354
+      },
+      "glutamine": {
+        "consumed_g": 4.374361925,
+        "delivered_g": 4.998415447,
+        "final_g": 1.153700166,
+        "formed_g": 0.0,
+        "initial_g": 0.584584,
+        "withdrawn_g": 0.05493735668
+      },
+      "lactate": {
+        "consumed_g": 9.287348456,
+        "delivered_g": 0.0,
+        "final_g": 1.077809245,
+        "formed_g": 10.41825323,
+        "initial_g": 0.1,
+        "withdrawn_g": 0.1530955288
+      },
+      "lysate": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 3.758207987,
+        "formed_g": 3.805259435,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.04705144772
+      },
+      "product": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 6.676874811,
+        "formed_g": 6.809559363,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.1326845514
+      }
+    },
     "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
@@ -246,6 +312,8 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
+    "Yxs_formed_10e9_cells_per_g": 0.757,
+    "Yxs_net_10e9_cells_per_g": 0.3698,
     "final_product_g_per_L": 4.266,
     "final_viability_percent": 71.61,
     "max_ammonia_mM": 2.594,

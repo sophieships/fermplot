@@ -259,6 +259,21 @@ viscosity, VCD and so on). Family minimums are halved for `underperforming` runs
 reading in a `pathology` run is reported as a warning because the truth file declares it as an
 expected validation flag.
 
+## Layouts
+
+`scripts/synth_data/layouts.py` writes a generated run in the layouts other software
+exports. `render(runs, layout)` returns the file, and `answers(runs, layout)` returns, for
+each run in it, the grammar 1 layout profile that reads it back. `tests/test_synth_layouts.py`
+runs every layout over the preview corpus through the layout-profile executor. It compares
+the reading with the run's own values, units and times through an answer key per layout
+that is declared apart from the writers: the elapsed unit's hours, the unit spellings, and
+which columns hold readings and which hold setpoints.
+
+`make intake-public-set` downloads the public third-party files that
+`scripts/intake_public_set.jsonl` lists into `backend/generated-data/intake-public-set/`,
+refuses any whose size or SHA-256 differs from the ledger, and reports per file what the
+plain CSV parser does. It never runs in CI.
+
 ## Simulators
 
 Every family runs on one mechanistic reactor core (`backend/scripts/synth_data/organisms/core.py`):
@@ -270,6 +285,21 @@ controller, a pulsed base pH controller, sample withdrawal, and carbon, volume a
 that every truth file reports. The `clean_trajectory_carbon_audit` recomputes closure from clean trajectory columns,
 including internal carbon pools, before sensor noise and assay sampling. It does not
 claim carbon closure for the observed CSV.
+
+Every truth file also carries `balance.species_ledger`. For biomass, the product and every
+dissolved species the core integrates (hidden pools included) it gives the inventory
+(concentration times volume) at the start and at harvest, the amounts formed and consumed
+taken from the integrated rates, the amount delivered by feeds and boluses and the amount
+withdrawn in samples, so that per pool formed − consumed = final − initial − delivered +
+withdrawn. Each key names its unit: grams (`formed_g`), except CHO biomass, which is in
+10^9 viable cells (`formed_10e9_cells`). Biomass consumed is death; product consumed is
+proteolysis or hydrolysis. Yeast has no `product` entry because its product is the
+`ethanol` species. `truth_metrics.Yxs_formed_*` is biomass formed per gram of carbon source
+consumed (glucose; glucose and lactose for Penicillium; glycerol and methanol for Pichia),
+and `Yxs_net_*` subtracts death from biomass formed. Both count what samples withdrew, which
+`Yxs_observed_g_per_g` does not. Ammonia (CHO, Penicillium) and assimilable nitrogen (yeast,
+Bacillus) are outside the ledger: the core does not integrate them as amounts, and the CHO
+and Penicillium ammonia and yeast nitrogen columns do not close as amount balances.
 
 CHO exports its simulated amino-acid assay in g/L alongside glucose, plus cumulative
 glucose and amino-acid delivery records in kg. The truth sidecar records these in its

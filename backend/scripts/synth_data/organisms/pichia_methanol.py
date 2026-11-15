@@ -25,6 +25,7 @@ from scripts.synth_data.organisms.core import (
     FeedSolution,
     Rates,
     State,
+    biomass_yields,
     fit_exponential_phase,
     haldane,
     clean_trajectory_carbon_audit,
@@ -202,6 +203,7 @@ class PichiaFamily:
     initial_biomass_g: float = 0.0
     product_compound: str = "protein"
     biomass_g_per_unit: float = 1.0
+    biomass_amount_unit: str = "g"
     dead_species: str = "lysate"
     hidden_species: frozenset[str] = frozenset({"lysate", "peptides"})
     species_compounds: dict[str, str] = field(
@@ -314,6 +316,7 @@ class PichiaFamily:
             death=death,
             consumption=consumption,
             production=production,
+            degradation={"product": degradation},
             proton_mmol_per_l_h=proton,
             kla_factor=self.kla_factor(state),
             custom={
@@ -644,6 +647,7 @@ def simulate_clean(recipe: RunRecipe) -> CleanSimulation:
         "productivity_g_per_L_per_h": round(final["Productivity (g/L/h)"], 4),
         "degraded_product_g_per_L": round(result.state.species.get("peptides", 0.0), 3),
         "total_methanol_delivered_kg": round(final["Methanol Delivered (kg)"], 4),
+        **biomass_yields(result.balance["species_ledger"], ("glycerol", "methanol")),
     }
     return CleanSimulation(
         rows=round_rows(rows),

@@ -171,7 +171,6 @@ until a reprocess writes new evidence. No backfill adds the field. A row without
 creation evidence keeps its existing reason.
 
 Assay results have no metric mapping, so the gate does not apply to them.
-`RESOLVER_VERSION` is 3 from this amendment.
 
 ## Unit origin, pH and absorbance (2026-10-27)
 
@@ -198,7 +197,6 @@ it. A freshly seeded catalogue receives the same units from
 keep their evidence, which no longer matches the metric's fingerprint, until their
 source is reprocessed. The new units change the global catalogue digest, so an active
 pilot plan reads as stale and is registered again.
-`RESOLVER_VERSION` is 4 from this amendment.
 
 ## Absent units adopt the canonical unit only by plan (2026-10-28)
 
