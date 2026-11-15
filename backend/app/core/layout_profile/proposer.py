@@ -281,7 +281,9 @@ class _Draft:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
                 typings[p] = typing
-            elif self._constant(p) and not _ROLE_NAME.search(header):
+            elif self._constant(p) and (
+                is_number(cells[0][1], self.decimal) or not _ROLE_NAME.search(header)
+            ):
                 constants.append(p)
             elif not cells:
                 empty.append(p)

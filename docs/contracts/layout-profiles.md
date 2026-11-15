@@ -208,7 +208,8 @@ The bytes settle:
 - The decimal separator, each time column's encoding, wide or long, and `units`. A
   table is long only when one text column named as a tag (`Parameter`, `Channel`, …)
   sits beside one column named as a value (`Value`, `Wert`, …) and any unit is in a
-  `Unit` column, not the value header; a constant tag or unit column keeps that role.
+  `Unit` column, not the value header; a constant text tag or unit column keeps that
+  role.
 - A column that is not numbers is `unread`: `comment` by its header name, else `text`.
 
 Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
@@ -222,7 +223,7 @@ question.
 | `date_order` | Day-first and month-first both read every cell |
 | `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
 | `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
-| `identifier` | A column not named as a tag or unit holds one value in every row |
+| `identifier` | A column holds one value in every row and is not text named as a tag or unit |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change |
 | `shape` | A column named like a tag, or text beside one value column, does not settle a long table |
 

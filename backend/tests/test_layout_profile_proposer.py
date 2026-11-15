@@ -255,6 +255,18 @@ def test_a_long_table_column_that_never_changes_keeps_its_role(
     assert [(r[1], r[2]) for r in readings(result)] == [(name, unit) for name in channels]
 
 
+def test_a_constant_number_named_like_a_tag_is_asked_as_an_identifier() -> None:
+    """A channel number that never changes names no channel, so it is asked like any constant."""
+    data = _rows("Time (h),Channel,pH", "0,2,7.0", "1,2,7.1", "2,2,7.2")
+    proposal = propose(data)
+    (question,) = proposal.questions
+
+    result = execute(data, answer(proposal, {question.id: "identifier"}), timezone="UTC")
+
+    assert (question.kind, question.columns) == ("identifier", (1,))
+    assert [r[1] for r in readings(result)] == ["pH", "pH", "pH"]
+
+
 def test_a_long_table_with_its_unit_in_the_value_header_is_refused_long() -> None:
     """Grammar 1 reads a long table's units only from a unit column, so that reading refuses."""
     data = _rows("Time (h),Parameter,Value (mg/L)", "0,Glucose,1.0", "1,Lactate,2.0")
