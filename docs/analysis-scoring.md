@@ -15,9 +15,9 @@ or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
 The corpus is a directory of `*.csv` files, each with the `*.truth.json` that
 `scripts/synth_data/generate.py` writes beside it; a file without its pair is an error.
 The command prints one row per quantity and organism model, then an `ALL` row per
-quantity, then every refused run with its reason. The script exits 0 when every row
-passes, 1 on a breach and 2 when it cannot read the corpus or the tolerance file, naming
-the file and what it could not read.
+quantity, with the coverage rows in a second table, then every refused run with its
+reason. The script exits 0 when every row passes, 1 on a breach and 2 when it cannot read
+the corpus or the tolerance file, naming the file and what it could not read.
 
 ## What each row computes
 
@@ -32,6 +32,7 @@ as grams, with online readings at most 0.5 h apart around each observation.
 | --- | --- | --- | --- |
 | `growth_rate_chosen_window` | `GrowthMethod.run`, the Analysis tab's growth rate (`contracts/run-data.md`, "Growth rate window") | `signatures.mu_max_fit_1_per_h` | every run with that field |
 | `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
+| `growth_rate_interval_coverage` | the 95% interval `rate_interval` derives for that same result (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_on_amounts` | `reactor_balance.growth_rate_on_amounts` over the truth window | `mu_max_fit_1_per_h + D` | runs with both fields |
 | `biomass_yield_on_glucose` | `reactor_balance.species_yield`, dry cell weight formed over glucose consumed, over the whole run | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
 | `ethanol_yield_on_glucose` | `reactor_balance.species_yield`, ethanol formed over glucose consumed, over the whole run | `signatures.ethanol_yield_g_per_g` | runs with that field |
@@ -77,22 +78,38 @@ A bound row shows the measured values, not errors. It passes when it measured at
 one run and no value is above the bound. A refused run is not above the bound; it is
 counted here and judged by the relative-error row of the same value.
 
+A coverage row counts the runs whose interval holds the truth, bounds included, as a
+share of the runs with an interval. A run without one is refused with the product's
+reason, `autocorrelated_residuals` when the standard error is withheld or the rate's own
+code when there is no rate, and is left out of the share; a withheld run's rate is still
+judged by `growth_rate_truth_window`. The `ALL` row passes when the share is at least the
+band's `minimum` and at most its `maximum`: above the maximum the intervals are wider than
+a 95% interval should be. It is judged once `minimum_runs.p95` runs have an interval,
+since the band, like the p95, turns on the one run in twenty outside it; below that it
+reads `too few runs` and does not fail. A model's row is shown with the result `-`, and
+is neither judged nor counted as having too few runs: the band is set for the quantity
+(#2066, decision 2), and rows of exactly calibrated intervals fall inside it on 57% of
+20-run rows and 69% of 51-run rows, against 98% at 180 runs.
+
 ## Tolerance file
 
 `backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
 `median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
 override replaces both limits for one model's row, never the `ALL` row, and needs a
-reason. `minimum_runs` is the fewest runs a row needs for each statistic to be judged:
+reason. A coverage quantity has a `minimum` and a `maximum` share instead, with no
+overrides. `minimum_runs` is the fewest runs a row needs for each statistic to be judged:
 
     "minimum_runs": {"median": 10, "p95": 20},
     "growth_rate_on_amounts": {
       "median": 0.04,
       "p95": 0.12,
       "overrides": {"cho_fed_batch": {"median": 0.05, "p95": 0.15, "reason": "..."}}
-    }
+    },
+    "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 
 The harness refuses a file that misses `minimum_runs` or a quantity, names an unknown
-quantity or key, or has a limit that is not a positive number.
+quantity or key, has a limit that is not a positive number, or has a band that is not
+two shares in (0, 1] with its minimum at or below its maximum.
 
 Whoever judges a lane owns this file, the truth fields and the holdout seeds; a lane the
 harness scores edits none of them. Limits only tighten, and a pull request that loosens
@@ -103,12 +120,15 @@ one says which and why in its body.
 `backend/tests/test_synth_analysis_scoring.py` (marker `synth`, `make test-synth`)
 generates the `company_history_preview` campaign with every seed raised by 9,120,000, so
 it shares no seed with a corpus, scores it and fails on any breach. Its twelve runs are
-enough to judge the median of each `ALL` row and the bound, not a model's row.
+enough to judge the median of each `ALL` row and the bound, not a model's row or the
+coverage band; the test checks that each interval is centred on that run's truth-window
+rate and each coverage refusal carries the product's reason.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
-results.
+results, and the coverage quantity on hand-made runs.
 
 ## Adding a quantity
 
 Add one function to `scripts/analysis_scoring/quantities.py` that returns `Measured`,
 `Refused`, or `None` for a run with nothing to score, list it in `QUANTITIES`, and give it
-limits in `tolerances.json`; a bound sets `ceiling` instead and has no limits.
+limits in `tolerances.json`; a bound sets `ceiling` instead and has no limits. A coverage
+quantity sets `coverage`, returns `Interval`, and has a band.

@@ -58,5 +58,6 @@
   "ethanol_yield_on_glucose": {
     "median": 0.05,
     "p95": 0.12
-  }
+  },
+  "growth_rate_interval_coverage": {"minimum": 0.90, "maximum": 0.98}
 }

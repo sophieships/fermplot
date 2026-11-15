@@ -1,8 +1,9 @@
 """The scored quantities: what the product computes for one run and what it is compared with.
 
-Each quantity is one function from a run to a measured value, a refusal, or ``None`` when
-the run has nothing to score for it. Adding a quantity is one function, one entry in
-``QUANTITIES`` and, for a relative-error quantity, its limits in ``tolerances.json``.
+Each quantity is one function from a run to a measured value, an interval, a refusal, or
+``None`` when the run has nothing to score for it. Adding a quantity is one function, one
+entry in ``QUANTITIES`` and, for a relative-error or coverage quantity, its limits in
+``tolerances.json``.
 """
 
 from __future__ import annotations
@@ -15,6 +16,8 @@ from uuid import UUID
 import numpy as np
 
 from app.core.calculations import BioprocessCalculator
+from app.schemas.rate_interval import rate_interval
+from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
 from app.schemas.scientific_specs import (
     IntervalWindow,
     RateCalculation,
@@ -63,22 +66,40 @@ class Measured:
 
 
 @dataclass(frozen=True, slots=True)
+class Interval:
+    """The product's 95% interval for one run and the truth it should hold."""
+
+    low: float
+    high: float
+    truth: float
+
+    @property
+    def covers(self) -> bool:
+        """Whether the truth lies in the closed interval."""
+        return self.low <= self.truth <= self.high
+
+
+@dataclass(frozen=True, slots=True)
 class Refused:
     """The run should have a value and the product gave none, with the product's reason."""
 
     reason: str
 
 
-RunScore = Measured | Refused | None
+RunScore = Measured | Interval | Refused | None
 
 
 @dataclass(frozen=True, slots=True)
 class Quantity:
-    """One scored row: relative error against truth, or a bound when ``ceiling`` is set."""
+    """One scored row: relative error against truth, a bound, or interval coverage.
+
+    A bound sets ``ceiling``. A coverage quantity sets ``coverage`` and scores ``Interval``.
+    """
 
     key: str
     score: Callable[[CorpusRun], RunScore]
     ceiling: float | None = None
+    coverage: bool = False
 
 
 def _signature(run: CorpusRun, field: str) -> object:
@@ -207,17 +228,43 @@ def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:
     )
 
 
-def growth_truth_window(run: CorpusRun) -> RunScore:
-    """``rate:v1`` log-linear on the biomass over ``exponential_window_h``."""
+def _truth_window_rate(run: CorpusRun) -> tuple[float, ScalarResult] | None:
     truth = _truth_window(run)
     if truth is None:
         return None
     mu, start, end = truth
     biomass = _biomass(run)
-    result = _rate_v1(Readings((), ()) if biomass is None else biomass[1], start, end)
+    return mu, _rate_v1(Readings((), ()) if biomass is None else biomass[1], start, end)
+
+
+def growth_truth_window(run: CorpusRun) -> RunScore:
+    """``rate:v1`` log-linear on the biomass over ``exponential_window_h``."""
+    evaluated = _truth_window_rate(run)
+    if evaluated is None:
+        return None
+    mu, result = evaluated
     if result.outcome is Outcome.VALUE and result.value is not None:
         return Measured(result.value, mu)
     return Refused(str(result.reason))
+
+
+def growth_interval_coverage(run: CorpusRun) -> RunScore:
+    """The 95% interval of the truth-window growth rate, against ``mu_max_fit_1_per_h``."""
+    evaluated = _truth_window_rate(run)
+    if evaluated is None:
+        return None
+    mu, result = evaluated
+    if result.outcome is not Outcome.VALUE:
+        return Refused(str(result.reason))
+    retained = RetainedScalarResult.from_result(result)
+    interval = rate_interval(retained)
+    assert interval is not None and isinstance(retained.fit, RetainedRateFit), (
+        "a rate:v1 value retains its uncertainty"
+    )
+    low, high = interval.interval_low, interval.interval_high
+    if low is None or high is None:
+        return Refused(retained.fit.standard_error_reason or "non_finite_value")
+    return Interval(low, high, mu)
 
 
 def window_dilution_per_hour(run: CorpusRun, start: float, end: float) -> float | None:
@@ -313,6 +360,7 @@ def biomass_yield(run: CorpusRun) -> RunScore:
 QUANTITIES: tuple[Quantity, ...] = (
     Quantity("growth_rate_chosen_window", growth_chosen_window),
     Quantity("growth_rate_truth_window", growth_truth_window),
+    Quantity("growth_rate_interval_coverage", growth_interval_coverage, coverage=True),
     Quantity("growth_rate_on_amounts", growth_on_amounts),
     Quantity("biomass_yield_on_glucose", biomass_yield),
     Quantity("ethanol_yield_on_glucose", ethanol_yield),
