@@ -150,6 +150,10 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   names no part, or a sheet calamine cannot read refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
   `member_missing`, `member_duplicate`, `encrypted`, `xml`, `dtd`, `structure`,
   `reference`, `attribute`, `sheet_part` or `calamine`.
+- A text cell anywhere in the sheet that holds a NUL character once calamine decodes it,
+  as Excel's `_x0000_` escape does, refuses with `layout_workbook_invalid` (`failure`
+  `nul_character`) naming the cell: no stored text can hold one. The refusal never
+  repeats the cell's text.
 - The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
   No such sheet, or a chart or dialog sheet by that name, refuses with
   `layout_sheet_not_found`; the context lists up to 20 of the workbook's sheet names.
