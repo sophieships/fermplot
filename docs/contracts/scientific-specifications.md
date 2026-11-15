@@ -188,14 +188,8 @@ carry it as `rate_interval` beside the retained scalar.
 
 The interval covers the scatter of the observations about the fit and nothing else. It
 does not cover calibration, the form of the model or the choice of window. With few
-points serial correlation cannot be detected: no residual vector exceeds the bound for
-n ≤ 5, and at 12 points the gate keeps 94% of simulated first-order autocorrelated
-series (ρ=0.8), whose interval contains the truth 56% of the time. The interval then
-rests on independence unverified. On the same noise at 241 and 721 points the plain
-interval covers 47% and the gate withholds every series, while keeping 99% of series
-with independent noise. On the development corpus (180 runs, median five points per
-window) the gate never fires and the interval contains generator truth on 118 of 129 runs
-for dry cell weight and 109 of 115 for optical density (#2072).
+points serial correlation cannot be detected (no residual vector exceeds the bound for
+n ≤ 5), so the interval of a short series rests on independence that was not checked.
 
 Closed fit evidence is `{n,r_squared,r_squared_reason,actual_start_hours,actual_end_hours,
 standard_error,degrees_of_freedom,residual_autocorrelation,standard_error_reason}`.
