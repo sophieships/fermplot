@@ -1,0 +1,29 @@
+"""The assay row every assay reader produces and the sample and result writers store."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from datetime import datetime
+
+
+@dataclass
+class ParsedAssayRow:
+    """One validated assay result: sample-level fields plus a single value."""
+
+    row_number: int
+    sample_code: str
+    analyte: str
+    value: float
+    unit: str
+    sample_name: str | None = None
+    sample_time_hours: float | None = None
+    sample_ts_utc: datetime | None = None
+    sample_ts_raw: str | None = None
+    timestamp_timezone: str | None = None
+    source_offset: str | None = None
+    phase_label: str | None = None
+    method: str | None = None
+    preparation: str | None = None
+    dilution_factor: float | None = None
+    deviation_note: str | None = None
+    quality: str = "good"

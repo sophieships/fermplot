@@ -6,6 +6,7 @@ from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 
+from app.core.assay_rows import ParsedAssayRow
 from app.core.digests import sha256_hex
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.quality import QUALITY_VALUES
@@ -16,28 +17,6 @@ from app.services.csv_reader import CsvStructureError, read_csv_document
 
 REQUIRED_COLUMNS = ("sample_code", "analyte", "value", "unit")
 TIME_COLUMNS = ("sample_time_hours", "sample_timestamp")
-
-@dataclass
-class ParsedAssayRow:
-    """One validated assay CSV row: sample-level fields plus a single result."""
-
-    row_number: int
-    sample_code: str
-    analyte: str
-    value: float
-    unit: str
-    sample_name: str | None = None
-    sample_time_hours: float | None = None
-    sample_ts_utc: datetime | None = None
-    sample_ts_raw: str | None = None
-    timestamp_timezone: str | None = None
-    source_offset: str | None = None
-    phase_label: str | None = None
-    method: str | None = None
-    preparation: str | None = None
-    dilution_factor: float | None = None
-    deviation_note: str | None = None
-    quality: str = "good"
 
 
 @dataclass(frozen=True)
