@@ -3,6 +3,7 @@
 import hashlib
 import logging
 import re
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any, Optional
 
@@ -20,145 +21,147 @@ from app.core.source_interpretation import (
     SourceInterpretation,
     current_interpretation,
 )
-from app.core.strict_timestamp import TimestampParseError, parse_timestamp
+from app.core.strict_timestamp import ParsedTimestamp, parse_timestamp
+from app.kernel.refusals import CodedError
 from app.models.domain import MeasurementType, ValueCondition
 from app.services.metric_resolver import TRAILING_HEADER_UNIT, MetricResolver
 
 logger = logging.getLogger(__name__)
 
-NON_FINITE_ERROR_CODE = "non_finite_value"
 CSV_PARSE_INVALID = "csv_parse_invalid"
-REPORTED_SKIPPED_VALUE_LIMIT = 20
+CSV_TIME_COLUMN_MISSING = "csv_time_column_missing"
+CSV_COLUMN_BEFORE_TIME = "csv_column_before_time"
+NON_FINITE_VALUE = "non_finite_value"
+VALUE_NOT_NUMERIC = "value_not_numeric"
+TIME_NOT_NUMERIC = "time_not_numeric"
+TIME_MISSING = "time_missing"
+CLOCK_RESTART = "clock_restart"
+REPORTED_HEADER_LIMIT = 20
 # pandas suffixes duplicate headers with ".1", ".2"; both patterns accept that.
-TIME_HOURS_HEADER = re.compile(r"^\s*\ufeff?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
+TIME_HOURS_HEADER = re.compile(r"^\s*﻿?time\s*\(h\)(?:\.\d+)?\s*$", re.IGNORECASE)
 TIMESTAMP_HEADER = re.compile(r"^\s*timestamp(?:\.\d+)?\s*$", re.IGNORECASE)
 PANDAS_ERROR_LINE = re.compile(r"\bline (\d+)")
 HEADER_UNIT = re.compile(r"\(([^)]+)\)|\[([^\]]+)\]")
 
 
-class NonFiniteValueError(ValueError):
-    """Raised when a measurement value or relative time parses to a non-finite float.
-
-    Unparseable text is skipped and counted; ``inf`` parses as a number, so skipping it
-    would hide a corrupt export behind a series that looks complete. The row and column
-    travel with the error so the ingestion job can name them.
-    """
-
-    code = NON_FINITE_ERROR_CODE
-
-    def __init__(
-        self,
-        *,
-        row_number: int,
-        row_index: int,
-        column_name: str,
-        field: str,
-        raw: str,
-    ) -> None:
-        self.row_number = row_number
-        self.row_index = row_index
-        self.column_name = column_name
-        self.field = field
-        self.raw = raw
-        super().__init__(
-            f"Row {row_number}, column {column_name!r}: "
-            f"{field} must be a finite number, got {raw!r}"
-        )
-
-    @property
-    def context(self) -> dict[str, Any]:
-        """Row and column detail for the ingestion job's structured error record."""
-        return {
-            "row": self.row_number,
-            "row_index": self.row_index,
-            "column": self.column_name,
-            "field": self.field,
-        }
+class CsvRefusal(CodedError, ValueError):
+    """Raised when the file cannot be read in full; ``code`` names the rule it broke."""
 
 
-def _skip(
-    skipped: list[dict[str, Any]],
+def _cell_refusal(
+    code: str,
+    rule: str,
     *,
     row_index: int,
     column_name: str,
     field: str,
     text: str,
-    reason: CellReading,
-) -> None:
-    """List one skipped cell, up to ``REPORTED_SKIPPED_VALUE_LIMIT`` entries."""
-    if len(skipped) < REPORTED_SKIPPED_VALUE_LIMIT:
-        skipped.append(
-            {
-                # One-based to match how a spreadsheet counts data rows.
-                "row": row_index + 1,
-                "row_index": row_index,
-                "column": column_name,
-                "field": field,
-                "value": text,
-                "reason": reason.value,
-            }
-        )
+    **extra: object,
+) -> CsvRefusal:
+    """Name the cell that refuses the file by its data row, column and source text."""
+    return CsvRefusal(
+        f"Row {row_index + 1}, column {column_name!r}: {field} {text!r} {rule}",
+        code=code,
+        context={
+            # One-based, counting data rows below the header as a spreadsheet user does.
+            "row": row_index + 1,
+            "row_index": row_index,
+            "column": column_name,
+            "field": field,
+            "value": text,
+            **extra,
+        },
+    )
 
 
-def _parse_finite(
-    text: str,
-    *,
-    row_index: int,
-    column_name: str,
-    field: str,
-    skipped: list[dict[str, Any]],
-) -> Optional[float]:
-    """Parse one cell's source text into a finite float.
-
-    Returns:
-        The parsed float, or None when the cell is missing or not a number; such a
-        cell is listed in ``skipped`` with its reason.
-
-    Raises:
-        NonFiniteValueError: If the cell is an infinity.
-    """
-    reading, value = read_cell(text)
-    if reading is CellReading.NON_FINITE:
-        raise NonFiniteValueError(
-            # One-based to match how a spreadsheet counts data rows; row_index stays zero-based.
-            row_number=row_index + 1,
-            row_index=row_index,
-            column_name=column_name,
-            field=field,
-            raw=text,
-        )
-    if value is None:
-        _skip(
-            skipped,
-            row_index=row_index,
-            column_name=column_name,
-            field=field,
-            text=text,
-            reason=reading,
-        )
-    return value
-
-
-class CsvStructureError(ValueError):
-    """Raised when the file's rows do not fit its header; ``context`` says how."""
-
-    def __init__(self, message: str, context: dict[str, Any]) -> None:
-        super().__init__(message)
-        self.context = context
-
-
-def _parse_invalid(error: Exception, context: dict[str, Any] | None) -> ParseResult:
-    """Return the ``csv_parse_invalid`` refusal for a file that is not readable CSV."""
+def _refusal(code: str, error: Exception, context: dict[str, Any] | None) -> ParseResult:
+    """Return the failed parse result for one refusal of the whole file."""
     result: ParseResult = {
         "success": False,
         "error": str(error),
-        "error_code": CSV_PARSE_INVALID,
+        "error_code": code,
         "raw_records": [],
         "metadata": {},
     }
     if context is not None:
         result["error_context"] = context
     return result
+
+
+def _read_value(text: str, *, row_index: int, column_name: str) -> float | None:
+    """Return a value cell's number, or None when the cell is missing.
+
+    Raises:
+        CsvRefusal: If the cell is not a number or not finite.
+    """
+    reading, value = read_cell(text)
+    if reading is CellReading.NON_FINITE:
+        raise _cell_refusal(
+            NON_FINITE_VALUE,
+            "must be a finite number",
+            row_index=row_index,
+            column_name=column_name,
+            field="value",
+            text=text,
+        )
+    if reading is CellReading.NOT_NUMERIC:
+        raise _cell_refusal(
+            VALUE_NOT_NUMERIC,
+            "is not a number",
+            row_index=row_index,
+            column_name=column_name,
+            field="value",
+            text=text,
+        )
+    return value
+
+
+def _read_elapsed_hours(texts: Sequence[str], column_name: str) -> list[float | None]:
+    """Read every cell of a ``Time (h)`` column; a missing cell reads as None.
+
+    Raises:
+        CsvRefusal: If a cell is not a finite number, or is earlier than the cell above.
+    """
+    hours: list[float | None] = []
+    previous: tuple[int, str, float] | None = None
+    for row_index, text in enumerate(texts):
+        reading, value = read_cell(text)
+        if reading is CellReading.MISSING:
+            hours.append(None)
+            continue
+        if reading is CellReading.NON_FINITE:
+            raise _cell_refusal(
+                NON_FINITE_VALUE,
+                "must be a finite number",
+                row_index=row_index,
+                column_name=column_name,
+                field="time_hours",
+                text=text,
+            )
+        if value is None:
+            raise _cell_refusal(
+                TIME_NOT_NUMERIC,
+                "is not a number of hours",
+                row_index=row_index,
+                column_name=column_name,
+                field="time_hours",
+                text=text,
+            )
+        if previous is not None and value < previous[2]:
+            previous_row_index, previous_text, _ = previous
+            raise _cell_refusal(
+                CLOCK_RESTART,
+                f"is earlier than {previous_text!r} in row {previous_row_index + 1}",
+                row_index=row_index,
+                column_name=column_name,
+                field="time_hours",
+                text=text,
+                previous_row=previous_row_index + 1,
+                previous_value=previous_text,
+            )
+        previous = (row_index, text, value)
+        hours.append(value)
+    return hours
 
 
 def _fallback_code(column_name: str) -> str:
@@ -179,6 +182,15 @@ def _update_time_range(summary: dict[str, Any], time_hours: float) -> None:
         summary["time_range"][0] = min(summary["time_range"][0], time_hours)
         summary["time_range"][1] = max(summary["time_range"][1], time_hours)
     summary["point_count"] += 1
+
+
+def _time_kind(header: str) -> str | None:
+    """Return the kind of time a header names, or None for a measurement column."""
+    if TIME_HOURS_HEADER.search(header):
+        return "hours"
+    if TIMESTAMP_HEADER.search(header):
+        return "timestamp"
+    return None
 
 
 class CSVProcessor:
@@ -226,258 +238,235 @@ class CSVProcessor:
         )
 
     def parse_to_raw(self, file_path: str) -> ParseResult:
-        """Parse CSV into raw measurement dicts without metric resolution.
+        """Read a tidy CSV into raw records without metric resolution, or refuse it whole.
 
         Returns:
-            Dict with 'success', 'raw_records' and 'metadata'. A failed parse has 'success'
-            False and 'error'; a non-finite value also carries 'error_code' and
-            'error_context' naming the row and column.
+            Dict with 'success', 'raw_records' and 'metadata'. A refusal has 'success'
+            False, 'error', a stable 'error_code' naming the rule, and 'error_context';
+            where one cell is at fault the context names its row, column and text.
         """
+        if not self.interpretation.is_current:
+            return unsupported_interpretation_result(self.interpretation)
         try:
-            if not self.interpretation.is_current:
-                return unsupported_interpretation_result(self.interpretation)
-            df = pd.read_csv(file_path, encoding="utf-8-sig")
-            # pandas turns the first column into the index when data rows carry one more
-            # field than the header; the loop below reads index labels as row positions.
-            if not isinstance(df.index, pd.RangeIndex):
-                raise CsvStructureError(
-                    "CSV data rows have more fields than the header",
-                    {"failure": "extra_fields", "header_fields": len(df.columns)},
-                )
-            source_text_df = pd.read_csv(
+            texts = pd.read_csv(
                 file_path,
                 dtype=str,
                 keep_default_na=False,
                 encoding="utf-8-sig",
             )
-            time_groups = self._identify_time_groups(source_text_df)
-            relative_origin = self._declared_relative_origin(time_groups)
-
-            raw_records: list[dict[str, Any]] = []
-            timestamp_records: list[dict[str, Any]] = []
-            variable_summaries: dict[str, dict[str, Any]] = {}
-            first_row_at_instant: dict[tuple[str, Any], int] = {}
-            skipped_non_numeric = 0
-            skipped_time_parsing = 0
-            skipped_values: list[dict[str, Any]] = []
-
-            for time_col_idx, group in time_groups.items():
-                variable_cols = group["variables"]
-                kind = group["kind"]
-                time_texts = source_text_df.iloc[:, time_col_idx].to_numpy(dtype=object)
-                for var_col_idx in variable_cols:
-                    var_col_name = df.columns[var_col_idx]
-                    unit = self.extract_unit(var_col_name)
-                    summary = variable_summaries.setdefault(
-                        var_col_name,
-                        {
-                            "column_name": var_col_name,
-                            "unit": unit,
-                            "point_count": 0,
-                            "time_range": None,
-                        },
-                    )
-                    if summary["unit"] is None and unit is not None:
-                        summary["unit"] = unit
-
-                    time_column_name = str(df.columns[time_col_idx])
-                    # Read the time cell from both columns together: their shared dtype sets
-                    # the text a rejected numeric timestamp reports (2025.0 beside floats).
-                    time_cells = df.iloc[:, [time_col_idx, var_col_idx]].to_numpy()[:, 0]
-                    value_texts = source_text_df.iloc[:, var_col_idx].to_numpy(dtype=object)
-
-                    for row_idx, (time_cell, time_text, val_cell) in enumerate(
-                        zip(time_cells, time_texts, value_texts, strict=True)
-                    ):
-                        if pd.isna(time_cell):
-                            if read_cell(val_cell)[0] is not CellReading.MISSING:
-                                skipped_time_parsing += 1
-                                _skip(
-                                    skipped_values,
-                                    row_index=row_idx,
-                                    column_name=time_column_name,
-                                    field="time_hours" if kind == "hours" else "timestamp",
-                                    text=time_text,
-                                    reason=CellReading.MISSING,
-                                )
-                            continue
-                        value_numeric = _parse_finite(
-                            val_cell,
-                            row_index=row_idx,
-                            column_name=str(var_col_name),
-                            field="value",
-                            skipped=skipped_values,
-                        )
-                        if value_numeric is None:
-                            skipped_non_numeric += 1
-                            continue
-
-                        record: dict[str, Any] = {
-                            "row_index": row_idx,
-                            "column_name": var_col_name,
-                            "column_position": int(var_col_idx),
-                            "time_column_position": int(time_col_idx),
-                            "coordinate_frame": (
-                                "source_relative" if kind == "hours" else "absolute_utc"
-                            ),
-                            "value_raw": val_cell,
-                            "value_numeric": value_numeric,
-                            "value_condition": ValueCondition.FINITE.value,
-                            "unit_raw": unit,
-                        }
-
-                        if kind == "hours":
-                            time_hours = _parse_finite(
-                                time_text,
-                                row_index=row_idx,
-                                column_name=time_column_name,
-                                field="time_hours",
-                                skipped=skipped_values,
-                            )
-                            if time_hours is None:
-                                skipped_time_parsing += 1
-                                continue
-                            record["time_raw"] = time_text
-                            record["time_hours"] = time_hours
-                            record["ts_utc"] = (
-                                project_instant(time_hours, relative_origin)
-                                if relative_origin is not None
-                                else None
-                            )
-                            if relative_origin is not None:
-                                record["time_source"] = "projected"
-                                record["raw_metadata"] = {"time_source": "projected"}
-                            else:
-                                record["raw_metadata"] = None
-                            raw_records.append(record)
-                            _update_time_range(summary, time_hours)
-                        else:
-                            parsed_ts = parse_timestamp(
-                                time_cell,
-                                self.interpretation,
-                                row_number=row_idx + 2,
-                                column_name=time_column_name,
-                            )
-                            ts_py = parsed_ts.utc
-                            instant_key = (str(var_col_name), ts_py)
-                            first_row_index = first_row_at_instant.get(instant_key)
-                            if first_row_index is not None:
-                                raise DuplicateTimestampError(
-                                    column_name=str(var_col_name),
-                                    ts_utc=ts_py,
-                                    first_row_index=first_row_index,
-                                    second_row_index=row_idx,
-                                )
-                            first_row_at_instant[instant_key] = row_idx
-                            record["time_raw"] = time_text
-                            record["ts_utc"] = ts_py
-                            record["timestamp_timezone"] = parsed_ts.timezone
-                            record["source_offset"] = parsed_ts.source_offset
-                            record["raw_metadata"] = {
-                                "timestamp_timezone": parsed_ts.timezone,
-                                "source_offset": parsed_ts.source_offset,
-                            }
-                            timestamp_records.append(record)
-
-            origin = elapsed_origin(
-                self.origin_ts_utc,
-                (record["ts_utc"] for record in timestamp_records),
-                declared=self.origin_kind == "declared",
-            )
-            for rec in timestamp_records:
-                rec["time_hours"] = 0.0 if origin is None else elapsed_hours(rec["ts_utc"], origin)
-                raw_records.append(rec)
-                _update_time_range(
-                    variable_summaries[rec["column_name"]],
-                    rec["time_hours"],
-                )
-
-            metadata = {
-                "total_rows": len(df),
-                "original_columns": list(df.columns),
-                "time_columns_found": len(time_groups),
-                "variables": list(variable_summaries.values()),
-                "skipped_non_numeric": skipped_non_numeric,
-                "skipped_time_parsing": skipped_time_parsing,
-                "skipped_values": skipped_values,
-                "origin_provenance": self._origin_provenance(time_groups),
-                "origin_candidate_ts_utc": min(
-                    (record["ts_utc"] for record in timestamp_records),
-                    default=None,
-                ),
-                "origin_ts_utc": origin,
-            }
-
-            return {
-                "success": True,
-                "raw_records": raw_records,
-                "metadata": metadata,
-            }
-
-        except TimestampParseError as e:
-            logger.error("CSV raw parsing rejected a timestamp: %s", e)
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": e.code,
-                "error_context": e.context,
-                "raw_records": [],
-                "metadata": {},
-            }
-
-        except DuplicateTimestampError as e:
-            logger.error("CSV raw parsing rejected a duplicate instant: %s", e)
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": e.code,
-                "error_context": e.context,
-                "raw_records": [],
-                "metadata": {},
-            }
-
-        except NonFiniteValueError as e:
-            logger.error(f"CSV raw parsing rejected a non-finite cell: {e}")
-            return {
-                "success": False,
-                "error": str(e),
-                "error_code": e.code,
-                "error_context": e.context,
-                "raw_records": [],
-                "metadata": {},
-            }
-
-        except CsvStructureError as e:
-            logger.error("CSV raw parsing rejected the file's structure: %s", e)
-            return _parse_invalid(e, e.context)
-
+            return self._read_table(texts)
+        except CodedError as e:
+            logger.info("CSV parse refused the file: %s", e)
+            return _refusal(e.code, e, e.context)
         except pd.errors.ParserError as e:
-            logger.error("CSV raw parsing could not tokenize the file: %s", e)
+            logger.info("CSV parse could not tokenize the file: %s", e)
             line = PANDAS_ERROR_LINE.search(str(e))
-            return _parse_invalid(
-                e, {"failure": "tokenize", "line": int(line[1]) if line else None}
+            return _refusal(
+                CSV_PARSE_INVALID,
+                e,
+                {"failure": "tokenize", "line": int(line[1]) if line else None},
             )
-
         except (ValueError, KeyError) as e:
             logger.error(f"CSV raw parsing failed: {e}", exc_info=True)
-            return _parse_invalid(e, None)
+            return _refusal(CSV_PARSE_INVALID, e, None)
+
+    def _read_table(self, texts: pd.DataFrame) -> ParseResult:
+        """Read every cell of the decoded table into raw records.
+
+        Raises:
+            CsvRefusal: If any cell or column does not fit the tidy layout.
+            TimestampParseError: If a timestamp cell breaks the strict policy.
+            DuplicateTimestampError: If one column repeats a source instant.
+        """
+        # pandas turns the first column into the index when data rows carry one more
+        # field than the header, so the row positions below would be index labels.
+        if not isinstance(texts.index, pd.RangeIndex):
+            raise CsvRefusal(
+                "CSV data rows have more fields than the header",
+                code=CSV_PARSE_INVALID,
+                context={"failure": "extra_fields", "header_fields": len(texts.columns)},
+            )
+        columns = [str(column) for column in texts.columns]
+        time_groups = self._identify_time_groups(texts)
+        relative_origin = self._declared_relative_origin(time_groups)
+
+        raw_records: list[dict[str, Any]] = []
+        timestamp_records: list[dict[str, Any]] = []
+        variable_summaries: dict[str, dict[str, Any]] = {}
+        first_row_at_instant: dict[tuple[str, Any], int] = {}
+
+        for time_col_idx, group in time_groups.items():
+            kind = group["kind"]
+            time_column = columns[time_col_idx]
+            time_texts = texts.iloc[:, time_col_idx].tolist()
+            times: Sequence[float | ParsedTimestamp | None] = (
+                _read_elapsed_hours(time_texts, time_column)
+                if kind == "hours"
+                else self._read_timestamps(time_texts, time_column)
+            )
+            for var_col_idx in group["variables"]:
+                column_name = columns[var_col_idx]
+                unit = self.extract_unit(column_name)
+                summary = variable_summaries.setdefault(
+                    column_name,
+                    {
+                        "column_name": column_name,
+                        "unit": unit,
+                        "point_count": 0,
+                        "time_range": None,
+                    },
+                )
+                if summary["unit"] is None and unit is not None:
+                    summary["unit"] = unit
+
+                value_texts = texts.iloc[:, var_col_idx].tolist()
+                for row_idx, (time_text, value_text, time_value) in enumerate(
+                    zip(time_texts, value_texts, times, strict=True)
+                ):
+                    value_numeric = _read_value(
+                        value_text, row_index=row_idx, column_name=column_name
+                    )
+                    if value_numeric is None:
+                        continue
+                    if time_value is None:
+                        raise _cell_refusal(
+                            TIME_MISSING,
+                            f"is missing for the reading in column {column_name!r}",
+                            row_index=row_idx,
+                            column_name=time_column,
+                            field="time_hours" if kind == "hours" else "timestamp",
+                            text=time_text,
+                            value_column=column_name,
+                        )
+
+                    record: dict[str, Any] = {
+                        "row_index": row_idx,
+                        "column_name": column_name,
+                        "column_position": var_col_idx,
+                        "time_column_position": time_col_idx,
+                        "coordinate_frame": (
+                            "source_relative" if kind == "hours" else "absolute_utc"
+                        ),
+                        "value_raw": value_text,
+                        "value_numeric": value_numeric,
+                        "value_condition": ValueCondition.FINITE.value,
+                        "unit_raw": unit,
+                        "time_raw": time_text,
+                    }
+
+                    if isinstance(time_value, ParsedTimestamp):
+                        instant_key = (column_name, time_value.utc)
+                        first_row_index = first_row_at_instant.get(instant_key)
+                        if first_row_index is not None:
+                            raise DuplicateTimestampError(
+                                column_name=column_name,
+                                ts_utc=time_value.utc,
+                                first_row_index=first_row_index,
+                                second_row_index=row_idx,
+                            )
+                        first_row_at_instant[instant_key] = row_idx
+                        record["ts_utc"] = time_value.utc
+                        record["timestamp_timezone"] = time_value.timezone
+                        record["source_offset"] = time_value.source_offset
+                        record["raw_metadata"] = {
+                            "timestamp_timezone": time_value.timezone,
+                            "source_offset": time_value.source_offset,
+                        }
+                        timestamp_records.append(record)
+                        continue
+
+                    record["time_hours"] = time_value
+                    if relative_origin is not None:
+                        record["ts_utc"] = project_instant(time_value, relative_origin)
+                        record["time_source"] = "projected"
+                        record["raw_metadata"] = {"time_source": "projected"}
+                    else:
+                        record["ts_utc"] = None
+                        record["raw_metadata"] = None
+                    raw_records.append(record)
+                    _update_time_range(summary, time_value)
+
+        origin = elapsed_origin(
+            self.origin_ts_utc,
+            (record["ts_utc"] for record in timestamp_records),
+            declared=self.origin_kind == "declared",
+        )
+        for rec in timestamp_records:
+            rec["time_hours"] = 0.0 if origin is None else elapsed_hours(rec["ts_utc"], origin)
+            raw_records.append(rec)
+            _update_time_range(variable_summaries[rec["column_name"]], rec["time_hours"])
+
+        metadata = {
+            "total_rows": len(texts),
+            "original_columns": columns,
+            "time_columns_found": len(time_groups),
+            "variables": list(variable_summaries.values()),
+            "origin_provenance": self._origin_provenance(time_groups),
+            "origin_candidate_ts_utc": min(
+                (record["ts_utc"] for record in timestamp_records),
+                default=None,
+            ),
+            "origin_ts_utc": origin,
+        }
+
+        return {
+            "success": True,
+            "raw_records": raw_records,
+            "metadata": metadata,
+        }
+
+    def _read_timestamps(
+        self, texts: Sequence[str], column_name: str
+    ) -> list[ParsedTimestamp | None]:
+        """Parse every cell of a timestamp column; a missing cell reads as None.
+
+        Raises:
+            TimestampParseError: If a cell breaks the strict timestamp policy.
+        """
+        return [
+            None
+            if read_cell(text)[0] is CellReading.MISSING
+            else parse_timestamp(
+                text,
+                self.interpretation,
+                # The header is line 1, so a data row's line is its index plus two.
+                row_number=row_index + 2,
+                column_name=column_name,
+            )
+            for row_index, text in enumerate(texts)
+        ]
 
     def _identify_time_groups(self, texts: pd.DataFrame) -> dict[int, dict[str, Any]]:
-        """Map time columns to their dependent measurement columns, skipping empty ones."""
+        """Map each time column to the non-empty measurement columns on its right.
+
+        Raises:
+            CsvRefusal: If no header names a time column, or a column holding data has
+                no time column on its left.
+        """
+        headers = [str(column) for column in texts.columns]
+        kinds = [_time_kind(header) for header in headers]
+        if not any(kinds):
+            raise CsvRefusal(
+                "The header has no 'Time (h)' or 'Timestamp' column",
+                code=CSV_TIME_COLUMN_MISSING,
+                context={
+                    "headers": headers[:REPORTED_HEADER_LIMIT],
+                    "header_count": len(headers),
+                },
+            )
         time_groups: dict[int, dict[str, Any]] = {}
         current_time_col = None
-        current_kind = None
-
-        for i, col in enumerate(texts.columns):
-            if TIME_HOURS_HEADER.search(str(col)):
+        for i, (header, kind) in enumerate(zip(headers, kinds, strict=True)):
+            if kind is not None:
                 current_time_col = i
-                current_kind = "hours"
-                time_groups[i] = {"kind": current_kind, "variables": []}
-            elif TIMESTAMP_HEADER.search(str(col)):
-                current_time_col = i
-                current_kind = "timestamp"
-                time_groups[i] = {"kind": current_kind, "variables": []}
-            elif current_time_col is not None and texts.iloc[:, i].str.strip().ne("").any():
+                time_groups[i] = {"kind": kind, "variables": []}
+            elif texts.iloc[:, i].str.strip().ne("").any():
+                if current_time_col is None:
+                    raise CsvRefusal(
+                        f"Column {header!r} comes before the first time column",
+                        code=CSV_COLUMN_BEFORE_TIME,
+                        context={"column": header, "column_position": i},
+                    )
                 time_groups[current_time_col]["variables"].append(i)
 
         return time_groups

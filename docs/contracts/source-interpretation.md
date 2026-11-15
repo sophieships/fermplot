@@ -95,6 +95,38 @@ supersedes the pandas-formatted text (`0` stored as `0.0`) that the parser wrote
 before, and the value-fidelity fixture pins `time_raw` on every raw row from
 this date.
 
+## Plain CSV reading
+
+The plain time-series CSV parser, `fermplot_csv_v3`, reads a file in full or refuses it.
+It never drops a cell it cannot read and ingests the rest. A refusal stages no row and
+fails the job under the rule's code, naming the data row, column and cell text
+(`ingestion-worker.md`, "Rejected parse values").
+
+- The file is comma-separated UTF-8, with or without a byte-order mark. A line that
+  splits into more fields than the header is `csv_parse_invalid`, and so is a file
+  that does not tokenize.
+- A header `Time (h)` names elapsed hours and a header `Timestamp` names an instant,
+  in any case and with surrounding whitespace. A header with no such column is
+  `csv_time_column_missing`, and the detail lists the headers it found.
+- Each other column belongs to the nearest time column on its left. A column holding
+  any non-blank cell with no time column on its left is `csv_column_before_time`; an
+  entirely blank column is ignored.
+- A value cell reads under the numeric cell rule (`ingestion-worker.md`, #1344). A
+  missing cell carries no reading; a cell that is not a number is
+  `value_not_numeric`, and a non-finite one `non_finite_value`.
+- A `Time (h)` cell is a plain decimal number of hours. A cell that is not one,
+  including `HH:MM:SS` and a units row's `h`, is `time_not_numeric`. A `Timestamp`
+  cell reads under "Timestamp interpretation" above.
+- A reading whose time cell is missing is `time_missing`. A row whose time and value
+  cells are all missing is blank and carries nothing.
+- Down a `Time (h)` column, a time earlier than the last non-missing time above it is
+  `clock_restart`, and the detail names both rows. A repeated time is not a restart.
+- A file that holds no reading at all is `no_rows_parsed`.
+
+A source recorded as `fermplot_csv_v2` read the same cells but dropped a cell it could
+not read. No parser implements it now, so such a source answers
+`source_interpretation_unsupported` on reprocess.
+
 ## Assay CSV header amendment (2026-09-03)
 
 Assay CSV headers are interpreted positionally before any row dictionary is
@@ -193,7 +225,8 @@ naming the metric, the instant, and both source columns; the guarantee is about
 the metric, not about the spelling a file happened to use.
 
 For a `Time (h)` source, two rows that report one metric at one `time_hours` are
-both persisted. Operators do log a repeated manual reading, and the second one is
+both persisted, while a time earlier than the one above it refuses the file
+(`clock_restart`, "Plain CSV reading"). Operators do log a repeated manual reading, and the second one is
 an observation, not a defect. Both rows carry a `duplicate_timestamp` validation
 flag with `warn` severity and therefore `quality = suspect`. The flag is not a
 configurable quality rule: a metric's rule configuration cannot switch it off.

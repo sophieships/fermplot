@@ -36,13 +36,14 @@ def _time_series(cell, write_csv):
     )
     if not result["success"]:
         assert result["error_context"]["column"] == "OD 600"
-        return {"non_finite_value": NON_FINITE}[result["error_code"]]
+        assert result["error_context"]["value"] == cell
+        return {"non_finite_value": NON_FINITE, "value_not_numeric": NOT_NUMERIC}[
+            result["error_code"]
+        ]
     if len(result["raw_records"]) == 2:
         return result["raw_records"][1]["value_numeric"]
-    assert result["metadata"]["skipped_non_numeric"] == 1
-    [skipped] = result["metadata"]["skipped_values"]
-    assert skipped["value"] == cell
-    return skipped["reason"]
+    assert len(result["raw_records"]) == 1
+    return MISSING
 
 
 def _assay(cell, write_csv):

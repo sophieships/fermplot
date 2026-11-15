@@ -1065,8 +1065,7 @@ def test_reverse_remap_marks_original_reversed_before_reprocess(
 @pytest.mark.integration
 @pytest.mark.parametrize("content", [
     "Time (h),OD 600\n",
-    "Time (h),OD 600\n0,unknown\n",
-    "Time (h),OD 600\nnot-a-time,0.1\n",
+    "Time (h),OD 600\n0,n/a\n",
 ])
 def test_initial_ingestion_without_parsed_rows_is_terminal(
     requires_postgres, client, monkeypatch, tmp_path, content,
@@ -1080,7 +1079,7 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
         assert job.terminal_failure is True
         assert job.error_detail["code"] == "no_rows_parsed"
         assert job.error_detail["rows_parsed"] == 0
-        assert {"total_rows", "skipped_non_numeric", "skipped_time_parsing"} <= job.error_detail.keys()
+        assert {"total_rows", "original_columns"} <= job.error_detail.keys()
         assert run.status == "draft"
         assert uploaded.status == "failed"
         assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"

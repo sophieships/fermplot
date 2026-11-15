@@ -297,6 +297,7 @@ def test_parse_to_raw_rejects_non_finite_value(write_csv, bad_value):
         "row_index": 1,
         "column": "OD 600",
         "field": "value",
+        "value": bad_value,
     }
     assert result["raw_records"] == []
 
@@ -333,47 +334,13 @@ def test_parse_to_raw_rejects_non_finite_time(write_csv, bad_time):
     assert result["error_context"]["row"] == 2
 
 
-def test_parse_to_raw_counts_nan_text_as_a_missing_cell(write_csv):
+def test_parse_to_raw_reads_nan_text_as_a_missing_cell(write_csv):
     path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,nan\n2.0,0.3\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
     assert result["success"] is True
     assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
-    assert result["metadata"]["skipped_non_numeric"] == 1
-    assert result["metadata"]["skipped_values"][0]["reason"] == "missing"
-
-
-def test_parse_to_raw_still_skips_unparseable_text(write_csv):
-    path = write_csv("Time (h),OD 600\n0.0,0.1\n1.0,sensor fault\n2.0,0.3\n")
-
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
-
-    assert result["success"] is True
-    assert result["metadata"]["skipped_non_numeric"] == 1
-    assert result["metadata"]["skipped_values"] == [
-        {
-            "row": 2,
-            "row_index": 1,
-            "column": "OD 600",
-            "field": "value",
-            "value": "sensor fault",
-            "reason": "not_numeric",
-        }
-    ]
-    assert [record["value_numeric"] for record in result["raw_records"]] == [0.1, 0.3]
-
-
-def test_parse_to_raw_reports_at_most_twenty_skipped_values(write_csv):
-    rows = "".join(f"{index}.0,fault-{index}\n" for index in range(25))
-    path = write_csv(f"Time (h),OD 600\n{rows}")
-
-    result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
-
-    assert result["metadata"]["skipped_non_numeric"] == 25
-    assert [entry["value"] for entry in result["metadata"]["skipped_values"]] == [
-        f"fault-{index}" for index in range(20)
-    ]
 
 
 @pytest.mark.parametrize("origin_kind", [None, "derived", "declared"])
@@ -423,8 +390,8 @@ MIXED_SPARSE_CSV = (
     "Time (h),OD 600,OD 600,Timestamp,pH,Temperature (C)\n"
     "0,0.10,,2025-01-01T00:00:00Z,7.0,30\n"
     "0.5,,1.5,,,\n"
-    ",0.30,2.5,2025-01-01T01:30:00+01:00,nan,31\n"
-    "1.5,sensor fault,{late_od},2025-01-01T01:00:00Z,6.9,\n"
+    ",,,2025-01-01T01:30:00+01:00,nan,31\n"
+    "1.5,NA,{late_od},2025-01-01T01:00:00Z,6.9,\n"
 )
 
 
@@ -454,20 +421,6 @@ def test_parse_to_raw_keeps_source_positions_across_gaps_and_duplicate_headers(w
         ("Temperature (C)", 5, 3, 0, "2025-01-01T00:00:00Z", "30", 0.0),
         ("Temperature (C)", 5, 3, 2, "2025-01-01T01:30:00+01:00", "31", 0.5),
     ]
-    assert [
-        (entry["row_index"], entry["column"], entry["field"], entry["value"], entry["reason"])
-        for entry in result["metadata"]["skipped_values"]
-    ] == [
-        (1, "OD 600", "value", "", "missing"),
-        (2, "Time (h)", "time_hours", "", "missing"),
-        (3, "OD 600", "value", "sensor fault", "not_numeric"),
-        (0, "OD 600.1", "value", "", "missing"),
-        (2, "Time (h)", "time_hours", "", "missing"),
-        (2, "pH", "value", "nan", "missing"),
-        (3, "Temperature (C)", "value", "", "missing"),
-    ]
-    assert result["metadata"]["skipped_non_numeric"] == 5
-    assert result["metadata"]["skipped_time_parsing"] == 2
 
 
 def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write_csv):
@@ -481,6 +434,7 @@ def test_parse_to_raw_names_the_source_row_of_a_non_finite_cell_after_gaps(write
         "row_index": 3,
         "column": "OD 600.1",
         "field": "value",
+        "value": "inf",
     }
 
 
@@ -501,11 +455,11 @@ def test_parse_to_raw_rejects_rows_longer_than_the_header(write_csv, body):
     assert result["raw_records"] == []
 
 
-def test_parse_to_raw_reports_a_numeric_timestamp_as_the_float_pandas_read(write_csv):
+def test_parse_to_raw_reports_a_numeric_timestamp_as_written(write_csv):
     path = write_csv("Timestamp,OD\n2025,1.5\n")
 
     result = CSVProcessor(db=None, require_db=False).parse_to_raw(path)
 
     assert result["success"] is False
     assert result["error_code"] == "timestamp_format_invalid"
-    assert result["error_context"]["value"] == "2025.0"
+    assert result["error_context"]["value"] == "2025"

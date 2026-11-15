@@ -135,7 +135,9 @@ def test_ambr_channel_and_member_digests_are_unchanged():
 
 
 def test_a_source_interpretation_fingerprint_is_unchanged():
-    interpretation = SourceInterpretation(kind="timeseries", timezone="UTC", options='{"µ":1}')
+    interpretation = SourceInterpretation(
+        kind="timeseries", timezone="UTC", parser_version="fermplot_csv_v2", options='{"µ":1}'
+    )
     assert interpretation.fingerprint == (
         "ba67937dbfe8f860589c457516a2f431990d6f8c2d5c4b9d7534db6220afc5d5"
     )
