@@ -239,7 +239,7 @@ def _domain_filters(
     return filters
 
 
-def _display_name_expression(variable_name):
+def display_name_expression(variable_name):
     """Public display name per `measurement_metric_identity`; `nullif` mirrors `"" or next`."""
     return func.coalesce(
         func.nullif(Measurement.measurement_metadata["variable_display_name"].astext, ""),
@@ -753,7 +753,7 @@ def _run_data_statement(
             retained.c.measurement_id,
             retained.c.run_id,
             retained.c.variable_name,
-            _display_name_expression(retained.c.variable_name),
+            display_name_expression(retained.c.variable_name),
             retained.c.unit,
             retained.c.time_hours,
             Measurement.ts_utc,

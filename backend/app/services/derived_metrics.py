@@ -9,12 +9,11 @@ from itertools import chain
 import logging
 from uuid import UUID, uuid4
 
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, defer
 
 from app.core.digests import ASCII_COMPACT, canonical_sequence_digest, signed_lock_key
-from app.core.measurement_identity import metric_filter
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
     normalize_quality_filter,
@@ -24,11 +23,15 @@ from app.models.domain import (
     AnalysisRun,
     AuditAction,
     DerivedMetric,
-    Measurement,
     Run,
     TargetType,
 )
-from app.services.analysis_results import METHOD_VERSION, AnalysisService
+from app.services.analysis_results import (
+    ANALYSIS_INPUT_COLUMNS,
+    METHOD_VERSION,
+    AnalysisService,
+    analysis_input_statement,
+)
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -215,53 +218,36 @@ class DerivedMetricService:
         quality_filter: tuple[str, ...] | None = DEFAULT_QUALITY_FILTER,
         workspace_id: UUID | None = None,
     ) -> str:
-        """Hash the role metrics and the run's Measurement inputs analysis reads from them."""
+        """Digest what analysis reads for the run under the quality filter.
+
+        The digest covers the filter, each role's metrics in the order role selection
+        tries them, and every column of every ``analysis_input_statement`` row.
+        """
         effective_quality_filter = normalize_quality_filter(
             quality_filter,
             default=DEFAULT_QUALITY_FILTER,
         )
         role_metrics = self._analysis_service.metrics_by_role(db)
-        metrics = [metric for candidates in role_metrics.values() for metric in candidates]
-        query = select(
-            Measurement.id,
-            Measurement.measurement_type_id,
-            Measurement.measurement_type_version,
-            Measurement.quality,
-            Measurement.time_hours,
-            Measurement.value_numeric,
-            Measurement.value_text,
-            Measurement.value_json,
-        ).where(
-            Measurement.run_id == run_id,
-            metric_filter(
-                [str(metric.code) for metric in metrics], [metric.id for metric in metrics]
-            ),
-        )
-        if workspace_id is not None:
-            query = query.where(Measurement.workspace_id == workspace_id)
-        if effective_quality_filter is not None:
-            query = query.where(Measurement.quality.in_(effective_quality_filter))
         rows = db.execute(
-            query.order_by(Measurement.id).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
+            analysis_input_statement(
+                db,
+                run_id=run_id,
+                workspace_id=workspace_id,
+                metrics=[metric for candidates in role_metrics.values() for metric in candidates],
+            ).execution_options(yield_per=LINEAGE_HASH_PAGE_SIZE)
         )
-        roles = {
-            role: sorted(str(metric.id) for metric in candidates)
-            for role, candidates in role_metrics.items()
+        header = {
+            "quality_filter": effective_quality_filter,
+            "roles": {
+                role: [[str(metric.id), str(metric.code)] for metric in candidates]
+                for role, candidates in role_metrics.items()
+            },
         }
         return canonical_sequence_digest(
             chain(
-                [{"roles": roles}],
+                [header],
                 (
-                    {
-                        "id": str(row.id),
-                        "measurement_type_id": str(row.measurement_type_id),
-                        "measurement_type_version": row.measurement_type_version,
-                        "quality": row.quality,
-                        "time_hours": row.time_hours,
-                        "value_numeric": row.value_numeric,
-                        "value_text": row.value_text,
-                        "value_json": json_safe(row.value_json),
-                    }
+                    {name: _digest_value(getattr(row, name)) for name in ANALYSIS_INPUT_COLUMNS}
                     for row in rows
                 ),
             ),
@@ -577,6 +563,10 @@ def _derived_metric_from_result(
         stale=False,
         created_by=analysis_run.created_by,
     )
+
+
+def _digest_value(value: object) -> object:
+    return str(value) if isinstance(value, UUID) else value
 
 
 def _required_workspace_id(run_record: Run) -> UUID:

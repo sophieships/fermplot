@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, event, insert
+from sqlalchemy import create_engine, event, insert, select
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -17,6 +17,7 @@ from app.models.domain import AnalysisRun, Measurement, MeasurementType, Run
 from app.services import derived_metrics
 from app.core.digests import canonical_sequence_digest
 from app.services.derived_metrics import DerivedMetricService
+from app.services.scientific_eligibility import REVIEW_KEY
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 pytestmark = pytest.mark.integration
@@ -339,3 +340,164 @@ def test_derived_metrics_list_no_computed_filters_for_an_unanalysed_run(
     assert listed.status_code == 200, listed.text
     assert listed.json()["metrics"] == []
     assert listed.json()["computed_quality_filters"] == []
+
+
+def _seed_series(database_url: str, series) -> tuple[UUID, list[UUID]]:
+    """Seed one run with one acquisition per ``(name, role, quality)`` entry."""
+    engine = create_engine(database_url)
+    try:
+        with Session(engine) as db:
+            seed_development(db)
+            run = Run(
+                id=uuid4(),
+                workspace_id=DEVELOPMENT_SANDBOX_ID,
+                name="Lineage staleness run",
+                status="completed",
+            )
+            metrics: dict[str, MeasurementType] = {}
+            for name, role, _quality in series:
+                if name not in metrics:
+                    metrics[name] = MeasurementType(
+                        id=uuid4(),
+                        code=f"lineage_{uuid4().hex[:8]}",
+                        name=name,
+                        current_version=1,
+                        analysis_role=role,
+                    )
+            db.add_all([run, *metrics.values()])
+            db.flush()
+            for offset, (name, _role, quality) in enumerate(series):
+                db.execute(
+                    insert(Measurement),
+                    [
+                        {
+                            "id": uuid4(),
+                            "workspace_id": DEVELOPMENT_SANDBOX_ID,
+                            "run_id": run.id,
+                            "measurement_type_id": metrics[name].id,
+                            "measurement_type_version": 1,
+                            "quality": quality,
+                            "time_hours": float(hour),
+                            "value_numeric": (offset + 1) * math.exp(0.2 * hour),
+                        }
+                        for hour in range(SPARSE_POINTS)
+                    ],
+                )
+                establish_scientific_read_fixture(db, run_ids=[run.id], new_acquisition=True)
+            db.commit()
+            return run.id, [metric.id for metric in metrics.values()]
+    finally:
+        engine.dispose()
+
+
+def _stale_after(database_url: str, run_id: UUID, change) -> list[bool]:
+    """Recompute the run, apply ``change`` to the database and read each metric's staleness."""
+    with TestClient(app) as client:
+        recomputed = client.post(f"/api/runs/{run_id}/derived-metrics/recompute", json={})
+        assert recomputed.status_code == 200, recomputed.text
+        assert not any(metric["stale"] for metric in _derived_metrics(client, run_id))
+        engine = create_engine(database_url)
+        try:
+            with Session(engine) as db:
+                change(db)
+                db.commit()
+        finally:
+            engine.dispose()
+        metrics = _derived_metrics(client, run_id)
+    assert metrics
+    return [metric["stale"] for metric in metrics]
+
+
+def test_derived_metrics_read_stale_when_unit_evidence_makes_a_series_ineligible(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, (_biomass_id, product_id) = _seed_series(
+        guarded_database.database_url,
+        [("Biomass", "biomass", "good"), ("Product", "product", "good")],
+    )
+
+    def change_the_product_catalogue_entry(db: Session) -> None:
+        db.get(MeasurementType, product_id).molar_mass = 180.16
+
+    stale = _stale_after(guarded_database.database_url, run_id, change_the_product_catalogue_entry)
+
+    assert all(stale)
+
+
+def test_derived_metrics_read_stale_when_a_rename_changes_which_metric_fills_a_role(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, (first_id, _second_id) = _seed_series(
+        guarded_database.database_url,
+        [("Biomass A", "biomass", "good"), ("Biomass B", "biomass", "good")],
+    )
+
+    def rename_the_selected_metric(db: Session) -> None:
+        db.get(MeasurementType, first_id).name = "Biomass C"
+
+    stale = _stale_after(guarded_database.database_url, run_id, rename_the_selected_metric)
+
+    assert all(stale)
+
+
+def test_derived_metrics_read_stale_when_a_row_outside_the_quality_filter_is_withheld(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, (biomass_id, _product_id) = _seed_series(
+        guarded_database.database_url,
+        [
+            ("Biomass", "biomass", "good"),
+            ("Biomass", "biomass", "bad"),
+            ("Product", "product", "good"),
+        ],
+    )
+
+    def withhold_the_bad_biomass_series(db: Session) -> None:
+        rows = db.scalars(
+            select(Measurement).where(
+                Measurement.run_id == run_id,
+                Measurement.measurement_type_id == biomass_id,
+                Measurement.quality == "bad",
+            )
+        ).all()
+        for row in rows:
+            row.measurement_metadata = {
+                **(row.measurement_metadata or {}),
+                REVIEW_KEY: {
+                    "schema_version": 1,
+                    "decision": "withheld",
+                    "metric_id": str(row.measurement_type_id),
+                    "normalized_id": str(row.normalized_measurement_id),
+                    "unit_id": str(row.unit_id),
+                    "metric_version": row.measurement_type_version,
+                },
+            }
+
+    stale = _stale_after(guarded_database.database_url, run_id, withhold_the_bad_biomass_series)
+
+    assert all(stale)
+
+
+def test_derived_metrics_stay_current_when_a_column_analysis_does_not_read_changes(
+    guarded_database, monkeypatch
+):
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("AUTH_MODE", "disabled")
+    run_id, _metric_ids = _seed_series(
+        guarded_database.database_url,
+        [("Biomass", "biomass", "good"), ("Product", "product", "good")],
+    )
+
+    def annotate_every_row(db: Session) -> None:
+        for row in db.scalars(select(Measurement).where(Measurement.run_id == run_id)):
+            row.measurement_metadata = {**(row.measurement_metadata or {}), "note": "checked"}
+
+    stale = _stale_after(guarded_database.database_url, run_id, annotate_every_row)
+
+    assert not any(stale)

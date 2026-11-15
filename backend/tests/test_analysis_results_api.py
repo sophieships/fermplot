@@ -44,6 +44,9 @@ class FakeExecuteResult:
     def __iter__(self):
         return iter(self.rows)
 
+    def all(self):
+        return list(self.rows)
+
     def mappings(self):
         return SimpleNamespace(all=lambda: [])
 
@@ -154,22 +157,32 @@ def _measurement(metric, time_hours, value, quality="good", unit="g/L"):
     )
 
 
+def _input_row(measurement, metric, reason=None):
+    return SimpleNamespace(
+        measurement_id=measurement.id,
+        measurement_type_id=metric.id,
+        acquisition_id=measurement.acquisition_id,
+        variable_code=metric.code,
+        display_name=metric.name,
+        method=metric.method,
+        basis=metric.basis,
+        unit=measurement.measurement_metadata["unit_symbol"],
+        quality=measurement.quality,
+        time_hours=measurement.time_hours,
+        value_numeric=measurement.value_numeric,
+        ineligibility_reason=reason,
+    )
+
+
 def _eligible(rows):
-    return [(measurement, metric, None) for measurement, metric in rows]
+    return [_input_row(measurement, metric) for measurement, metric in rows]
 
 
 def _lineage_measurement(run_id, metric_id, value, quality="good"):
-    return SimpleNamespace(
-        id=uuid4(),
-        run_id=run_id,
-        measurement_type_id=metric_id,
-        measurement_type_version=1,
-        quality=quality,
-        time_hours=1.0,
-        value_numeric=value,
-        value_text=None,
-        value_json=None,
-    )
+    metric = SimpleNamespace(id=metric_id, code="biomass", name="Biomass", method=None, basis=None)
+    measurement = _measurement(metric, 1.0, value, quality=quality)
+    measurement.run_id = run_id
+    return _input_row(measurement, metric)
 
 
 def _derived_metric(run_id, **overrides):
@@ -219,8 +232,8 @@ def test_analysis_service_persists_run_inputs_and_results():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass, product, substrate, peak]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -260,8 +273,8 @@ def test_analysis_service_defaults_exclude_bad_quality_measurements():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -291,8 +304,8 @@ def test_analysis_service_stores_quality_filters_in_canonical_order():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -331,8 +344,8 @@ def test_analysis_service_records_structured_warnings():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -369,8 +382,8 @@ def test_nonpositive_substrate_consumption_materializes_null_yield_with_warning(
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -427,8 +440,8 @@ def test_yield_pairs_each_series_with_its_own_sample_times(product_points, subst
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -465,8 +478,8 @@ def test_mixed_product_units_warn_and_leave_derived_metrics_unlabelled():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -508,8 +521,8 @@ def test_analysis_service_can_run_against_run_input():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[biomass]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     workspace_id = uuid4()
@@ -1728,8 +1741,8 @@ def test_analysis_run_stores_numpy_tuple_and_mapping_parameters_as_plain_json():
     db = FakeAnalysisDB(
         query_sequence=[
             FakeQuery(items=[product, substrate]),
-            FakeQuery(items=_eligible(rows)),
-        ]
+        ],
+        measurements=_eligible(rows),
     )
 
     execution = AnalysisService().run_run_analysis(
@@ -1770,78 +1783,49 @@ def test_derived_metric_stores_numpy_tuple_and_mapping_outputs_as_plain_json():
     )
 
 
-def test_lineage_hash_reads_numpy_tuple_and_mapping_measurement_json_as_plain_json():
-    run_id = uuid4()
-    measurement = _lineage_measurement(
-        run_id,
-        UUID("00000000-0000-0000-0000-0000000000b2"),
-        1.0,
-    )
-    measurement.id = UUID("00000000-0000-0000-0000-0000000000a1")
-    measurement.value_json = MappingProxyType(
-        {"reading": np.float64(2.5), "replicates": (np.int64(1), 2)}
-    )
+def test_lineage_hash_digest_matches_the_stored_format():
+    cdw = _metric("cdw", "Cell dry weight", "biomass", method="gravimetric", basis="dry_weight")
+    cdw.id = UUID("00000000-0000-0000-0000-0000000000b1")
+    od600 = _metric("od600", "OD600", "biomass")
+    od600.id = UUID("00000000-0000-0000-0000-0000000000b3")
 
-    lineage_hash = DerivedMetricService().current_lineage_hash(
-        FakeAnalysisDB(measurements=[measurement]),
-        run_id=run_id,
+    class RoleMetricsAnalysisService:
+        def metrics_by_role(self, db):
+            return {"biomass": [od600, cdw], "product": [], "substrate": [], "peak": []}
+
+    eligible = _measurement(cdw, 0.5, 1.25)
+    eligible.id = UUID("00000000-0000-0000-0000-0000000000a1")
+    unresolved = _measurement(cdw, 2.0, None, quality="suspect", unit=None)
+    unresolved.id = UUID("00000000-0000-0000-0000-0000000000a2")
+    unresolved.acquisition_id = None
+
+    lineage_hash = DerivedMetricService(RoleMetricsAnalysisService()).current_lineage_hash(
+        FakeAnalysisDB(
+            measurements=[
+                _input_row(eligible, cdw),
+                _input_row(unresolved, cdw, reason="acquisition_unresolved"),
+            ]
+        ),
+        run_id=uuid4(),
+        quality_filter=("suspect", "good"),
     )
 
     canonical = (
-        '[{"roles":{"biomass":[],"peak":[],"product":[],"substrate":[]}},'
-        '{"id":"00000000-0000-0000-0000-0000000000a1",'
-        '"measurement_type_id":"00000000-0000-0000-0000-0000000000b2",'
-        '"measurement_type_version":1,"quality":"good","time_hours":1.0,'
-        '"value_json":{"reading":2.5,"replicates":[1,2]},'
-        '"value_numeric":1.0,"value_text":null}]'
+        '[{"quality_filter":["good","suspect"],"roles":{"biomass":'
+        '[["00000000-0000-0000-0000-0000000000b3","od600"],'
+        '["00000000-0000-0000-0000-0000000000b1","cdw"]],'
+        '"peak":[],"product":[],"substrate":[]}},'
+        '{"acquisition_id":"00000000-0000-0000-0000-0000000000b1","basis":"dry_weight",'
+        '"display_name":"Cell dry weight","ineligibility_reason":null,'
+        '"measurement_id":"00000000-0000-0000-0000-0000000000a1",'
+        '"measurement_type_id":"00000000-0000-0000-0000-0000000000b1",'
+        '"method":"gravimetric","quality":"good","time_hours":0.5,"unit":"g/L",'
+        '"value_numeric":1.25,"variable_code":"cdw"},'
+        '{"acquisition_id":null,"basis":"dry_weight","display_name":"Cell dry weight",'
+        '"ineligibility_reason":"acquisition_unresolved",'
+        '"measurement_id":"00000000-0000-0000-0000-0000000000a2",'
+        '"measurement_type_id":"00000000-0000-0000-0000-0000000000b1",'
+        '"method":"gravimetric","quality":"suspect","time_hours":2.0,"unit":null,'
+        '"value_numeric":null,"variable_code":"cdw"}]'
     )
     assert lineage_hash == hashlib.sha256(canonical.encode()).hexdigest()
-
-
-def test_lineage_hash_digest_matches_the_stored_format():
-    class RoleMetricsAnalysisService:
-        def metrics_by_role(self, db):
-            return {
-                "biomass": [
-                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b3"), code="od600"),
-                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b1"), code="cdw"),
-                ],
-                "product": [
-                    SimpleNamespace(id=UUID("00000000-0000-0000-0000-0000000000b2"), code="titer")
-                ],
-                "substrate": [],
-                "peak": [],
-            }
-
-    run_id = UUID("00000000-0000-0000-0000-0000000000c1")
-    measurements = [
-        SimpleNamespace(
-            id=UUID("00000000-0000-0000-0000-0000000000a1"),
-            run_id=run_id,
-            measurement_type_id=UUID("00000000-0000-0000-0000-0000000000b1"),
-            measurement_type_version=1,
-            quality="good",
-            time_hours=0.5,
-            value_numeric=1.25,
-            value_text=None,
-            value_json=None,
-        ),
-        SimpleNamespace(
-            id=UUID("00000000-0000-0000-0000-0000000000a2"),
-            run_id=run_id,
-            measurement_type_id=UUID("00000000-0000-0000-0000-0000000000b2"),
-            measurement_type_version=2,
-            quality="suspect",
-            time_hours=2.0,
-            value_numeric=None,
-            value_text="7.1",
-            value_json={"reading": 6.8, "probe": "A"},
-        ),
-    ]
-
-    lineage_hash = DerivedMetricService(RoleMetricsAnalysisService()).current_lineage_hash(
-        FakeAnalysisDB(measurements=measurements),
-        run_id=run_id,
-    )
-
-    assert lineage_hash == "c3c5d7f3abe59118add87b972eeba869917380f91500ae112b87d54d3b2143e2"
