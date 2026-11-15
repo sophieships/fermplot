@@ -447,6 +447,39 @@ def test_synthetic_data_tests_run_only_when_their_generator_or_tests_change(real
     assert tests == ["backend/tests/test_synth_cho.py"]
 
 
+SCORING_TESTS = ["backend/tests/test_analysis_scoring.py", "backend/tests/test_synth_analysis_scoring.py"]
+
+
+@pytest.mark.parametrize("path", [
+    "backend/app/services/reactor_balance.py",
+    "backend/app/core/calculations.py",
+    "backend/app/services/scientific_methods.py",
+    "backend/scripts/analysis_scoring/quantities.py",
+    "backend/scripts/analysis_scoring/tolerances.json",
+])
+def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_test(real_graphs, path):
+    _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
+
+    assert [test for test in selected if "scoring" in test or "test_synth_" in test] == SCORING_TESTS
+
+
+@pytest.mark.parametrize("path", [
+    "backend/app/services/access_requests.py",
+    "backend/app/models/boards.py",
+    "backend/app/core/exact_ratio.py",
+])
+def test_a_change_outside_the_harness_and_its_direct_imports_does_not_run_it(real_graphs, path):
+    _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
+
+    assert "backend/tests/test_synth_analysis_scoring.py" not in selected
+
+
+def test_a_generator_change_selects_the_analysis_scoring_with_the_other_synthetic_tests(real_graphs):
+    tests, _ = test_changed.select_backend_tests(["backend/scripts/synth_data/simulator.py"], real_graphs[0])
+
+    assert {"backend/tests/test_synth_data.py", "backend/tests/test_synth_analysis_scoring.py"} <= set(tests)
+
+
 @pytest.fixture(scope="module")
 def real_graphs():
     return test_changed.backend_graph(), test_changed.frontend_graph()
