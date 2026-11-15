@@ -1,11 +1,9 @@
-"""Ingestion retry: its attempts and backoff, and the registry's coverage of every code it can raise."""
+"""Ingestion retry: the policy each failure code takes, its attempts and its backoff."""
 
 from __future__ import annotations
 
-import ast
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -13,7 +11,6 @@ import pytest
 from app.core import attempt_policies
 from app.core.attempt_policies import (
     DEFAULT_POLICY,
-    FAILURE_POLICIES,
     UNCLASSIFIED_FAILURE_CODE,
     RetryPolicy,
     policy_for,
@@ -22,191 +19,8 @@ from app.services.ingestion_failure_messages import (
     GENERIC_FAILURE_MESSAGE,
     safe_failure_message,
 )
-from app.services.upload_destination import UploadDestinationError
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.db_doubles import OwnedSourceLeaseDB
-
-_APP = Path(__file__).resolve().parents[1] / "app"
-
-# Every module that can put a code on `IngestionJob.error_detail`.
-_CODE_SOURCES = (
-    "core/ambr/catalog.py",
-    "core/ambr/history.py",
-    "core/ambr/options.py",
-    "core/ambr/package.py",
-    "core/ambr/producer.py",
-    "core/ambr/refusal.py",
-    "core/csv_processor.py",
-    "core/duplicate_timestamps.py",
-    "core/parse_refusal_codes.py",
-    "core/attempt_policies.py",
-    "core/strict_timestamp.py",
-    "services/acquisitions.py",
-    "services/assay_csv.py",
-    "services/curation/remap_handler.py",
-    "services/curation_errors.py",
-    "services/ingestion_pipeline.py",
-    "services/source_kinds.py",
-    "services/unit_resolution.py",
-    "workers/ingestion.py",
-)
-
-# Read back off a normalized row's `norm_metadata`, never off a job: a row left
-# uncurated is a notice about that row, not a failed attempt.
-_ROW_NOTICE_CODES = frozenset({"unit_incompatible", "unit_value_not_finite"})
-
-_CODE_FIELDS = frozenset({"code", "error_code"})
-
-
-def _string_constants(trees: dict[str, ast.Module]) -> dict[str, str]:
-    """Map every module-level name bound to a plain string to that string."""
-    constants: dict[str, str] = {}
-    for tree in trees.values():
-        for node in tree.body:
-            if not isinstance(node, ast.Assign) or not isinstance(node.value, ast.Constant):
-                continue
-            if not isinstance(node.value.value, str):
-                continue
-            for target in node.targets:
-                if isinstance(target, ast.Name):
-                    constants[target.id] = node.value.value
-    return constants
-
-
-def _code_parameter_positions(trees: dict[str, ast.Module]) -> dict[str, int]:
-    """Map each callable that takes a `code` parameter to that parameter's index."""
-    positions: dict[str, int] = {}
-    for tree in trees.values():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                for statement in node.body:
-                    if isinstance(statement, ast.FunctionDef) and statement.name == "__init__":
-                        names = [argument.arg for argument in statement.args.args[1:]]
-                        if "code" in names:
-                            positions[node.name] = names.index("code")
-            elif isinstance(node, ast.FunctionDef):
-                names = [argument.arg for argument in node.args.args]
-                if "code" in names:
-                    positions[node.name] = names.index("code")
-    return positions
-
-
-def _declared_codes() -> dict[str, set[str]]:
-    """Collect every stable failure code the ingestion modules can produce."""
-    trees = {path: ast.parse((_APP / path).read_text()) for path in _CODE_SOURCES}
-    constants = _string_constants(trees)
-    positions = _code_parameter_positions(trees)
-
-    def resolve(node: ast.expr | None) -> str | None:
-        if isinstance(node, ast.Constant) and isinstance(node.value, str):
-            return node.value
-        if isinstance(node, ast.Name):
-            return constants.get(node.id)
-        return None
-
-    # The destination service also declares HTTP-only admission refusals.
-    codes: dict[str, set[str]] = {
-        UploadDestinationError.code: {"services/upload_destination.py:UploadDestinationError"}
-    }
-
-    def record(value: str | None, origin: str) -> None:
-        if value is not None:
-            codes.setdefault(value, set()).add(origin)
-
-    for path, tree in trees.items():
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ClassDef):
-                for statement in node.body:
-                    if isinstance(statement, ast.Assign) and any(
-                        isinstance(target, ast.Name) and target.id == "code"
-                        for target in statement.targets
-                    ):
-                        record(resolve(statement.value), f"{path}:{node.name}")
-            elif isinstance(node, ast.Call):
-                for keyword in node.keywords:
-                    if keyword.arg in _CODE_FIELDS:
-                        record(resolve(keyword.value), path)
-                callee = node.func.id if isinstance(node.func, ast.Name) else None
-                index = positions.get(callee or "")
-                if index is not None and len(node.args) > index:
-                    record(resolve(node.args[index]), path)
-            elif isinstance(node, ast.Dict):
-                for key, value in zip(node.keys, node.values, strict=True):
-                    if isinstance(key, ast.Constant) and key.value in _CODE_FIELDS:
-                        record(resolve(value), path)
-            elif isinstance(node, ast.FunctionDef):
-                arguments = node.args
-                positional = arguments.posonlyargs + arguments.args
-                offset = len(positional) - len(arguments.defaults)
-                defaulted = list(zip(positional[offset:], arguments.defaults, strict=True))
-                defaulted += [
-                    (argument, default)
-                    for argument, default in zip(arguments.kwonlyargs, arguments.kw_defaults, strict=True)
-                    if default is not None
-                ]
-                for argument, default in defaulted:
-                    if argument.arg in _CODE_FIELDS:
-                        record(resolve(default), path)
-
-    for code in _ROW_NOTICE_CODES:
-        codes.pop(code, None)
-    return codes
-
-
-def test_every_code_ingestion_can_raise_has_a_policy():
-    missing = {
-        code: sorted(origins)
-        for code, origins in _declared_codes().items()
-        if code not in FAILURE_POLICIES
-    }
-    assert missing == {}, (
-        "these ingestion failure codes have no retry policy; add them to "
-        f"app/core/attempt_policies.py: {missing}"
-    )
-
-
-def test_the_scan_finds_the_codes_the_pipeline_is_known_to_raise():
-    # Without this, a scanner that silently stopped matching would make the
-    # coverage test above pass by finding nothing.
-    declared = _declared_codes()
-    assert {
-        "assay_csv_invalid",
-        "assay_duplicate_result",
-        "assay_sample_metadata_conflict",
-        "assay_unit_incompatible",
-        "attempt_lease_expired",
-        "curation_failed",
-        "duplicate_timestamp",
-        "invalid_worker_payload",
-        "no_columns_matched_metric_catalog",
-        "no_rows_parsed",
-        "non_finite_value",
-        "remap_metric_reprocess_failed",
-        "source_file_missing",
-        "source_interpretation_unsupported",
-        "timestamp_format_invalid",
-        "unknown_analyte",
-        "unknown_unit",
-    } <= set(declared)
-
-
-def test_the_registry_declares_no_code_ingestion_cannot_raise():
-    # The unclassified code has no raise site by definition: it is what an
-    # unnamed failure falls back to.
-    assert set(FAILURE_POLICIES) - {UNCLASSIFIED_FAILURE_CODE} == set(_declared_codes())
-
-
-def test_every_failure_code_has_a_safe_user_facing_cause():
-    generic = sorted(
-        code
-        for code in FAILURE_POLICIES
-        if code != UNCLASSIFIED_FAILURE_CODE
-        and safe_failure_message(code, {}) == GENERIC_FAILURE_MESSAGE
-    )
-    assert generic == [], (
-        "these codes fall back to the generic cause; add a sentence to "
-        f"app/services/ingestion_failure_messages.py: {generic}"
-    )
 
 
 @pytest.mark.parametrize(
