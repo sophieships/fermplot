@@ -73,24 +73,40 @@ def test_one_unit_per_tag_reads_every_tag(tmp_path):
     ]
 
 
+WIDE_HEADER = "x" * 256
+TIME_VALUE = profile(VESSEL[::2], [HOURS, value()], units="none")
+
+
 @pytest.mark.parametrize(
-    ("find", "data", "bound", "limit", "column"),
+    ("layout", "data", "bound", "limit", "row", "column"),
     [
-        (["Time (h)", "x" * 256], b"Time (h)," + b"x" * 256 + b"\n0,1\n", "channel_chars", 255, 1),
-        (VESSEL[::2], b"Time (h),T\n" + b"0" * 101 + b",1\n", "time_chars", 100, 0),
-        (VESSEL[::2], b"Time (h),T\n0," + b"0" * 500 + b"1\n", "value_chars", 500, 1),
+        (
+            profile(["t", WIDE_HEADER], [HOURS, value()], units="none"),
+            f"preamble\npreamble\nt,{WIDE_HEADER}\n0,1\n".encode(),
+            "channel_chars",
+            255,
+            3,
+            1,
+        ),
+        (LONG_UNITS, f"t,tag,v,unit\n0,{WIDE_HEADER},1,%\n".encode(), "channel_chars", 255, 2, 1),
+        (TIME_VALUE, b"Time (h),T\n" + b"0" * 101 + b",1\n", "time_chars", 100, 2, 0),
+        (TIME_VALUE, b"Time (h),T\n0," + b"0" * 500 + b"1\n", "value_chars", 500, 2, 1),
     ],
+    ids=["wide_header", "long_tag", "time", "value"],
 )
-def test_a_cell_wider_than_its_stored_column_refuses(tmp_path, find, data, bound, limit, column):
-    code, context = _refused(tmp_path, data, profile(find, [HOURS, value()], units="none"))
+def test_a_cell_wider_than_its_stored_column_refuses_at_that_cell(
+    tmp_path, layout, data, bound, limit, row, column
+):
+    code, context = _refused(tmp_path, data, layout)
 
     assert code == "layout_bound_exceeded"
     assert (context["bound"], context["limit"], context["row"], context["column_position"]) == (
         bound,
         limit,
-        2,
+        row,
         column,
     )
+    assert safe_failure_message(code, context).startswith(f"Row {row}, column ")
     assert safe_failure_message(code, context).endswith(f"is longer than {limit} characters.")
 
 

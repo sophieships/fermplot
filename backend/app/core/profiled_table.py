@@ -52,34 +52,53 @@ def _failure(refusal: LayoutRefusal) -> ParseResult:
     }
 
 
-def _unstorable(profile: LayoutProfile, records: list[RawRecord]) -> LayoutRefusal | None:
+def _too_wide(
+    record: RawRecord, find: tuple[str, ...], tag: int | None, header_row: int
+) -> LayoutRefusal | None:
+    """Return the refusal of the record's first text that is wider than its stored column.
+
+    A wide table's channel is named by its header, so a long name is the header row's cell.
+    """
+    row = record["row_index"] + 1
+    cells = (
+        (
+            "channel_chars",
+            CHANNEL_CHARS,
+            record["column_name"],
+            (header_row, record["column_position"]) if tag is None else (row, tag),
+        ),
+        ("time_chars", TIME_CHARS, record["time_raw"], (row, record["time_column_position"])),
+        ("value_chars", VALUE_CHARS, record["value_raw"], (row, record["column_position"])),
+    )
+    for bound, limit, text, (cell_row, position) in cells:
+        if len(text) > limit:
+            return bound_refusal(
+                bound,
+                limit,
+                len(text),
+                row=cell_row,
+                column=echo(find[position]),
+                column_position=position,
+                value=echo(text),
+            )
+    return None
+
+
+def _unstorable(profile: LayoutProfile, result: ParseResult) -> LayoutRefusal | None:
     """Return the refusal of the first record its channel cannot store, if any."""
     find = profile.header.find
     tag = next(iter(profile.positions("tag")), None)
     unit_column = next(iter(profile.positions("unit")), None)
+    header_row = result["metadata"]["accounting"]["header_row"]
     first_units: dict[str, tuple[int, str | None]] = {}
-    for record in records:
-        row_index = record["row_index"]
-        name = record["column_name"]
-        name_position = record["column_position"] if tag is None else tag
-        widths = (
-            ("channel_chars", CHANNEL_CHARS, name, name_position),
-            ("time_chars", TIME_CHARS, record["time_raw"], record["time_column_position"]),
-            ("value_chars", VALUE_CHARS, record["value_raw"], record["column_position"]),
-        )
-        for bound, limit, text, position in widths:
-            if len(text) > limit:
-                return bound_refusal(
-                    bound,
-                    limit,
-                    len(text),
-                    row=row_index + 1,
-                    column=echo(find[position]),
-                    column_position=position,
-                    value=echo(text),
-                )
+    for record in result["raw_records"]:
+        refusal = _too_wide(record, find, tag, header_row)
+        if refusal is not None:
+            return refusal
         if unit_column is None:
             continue
+        row_index = record["row_index"]
+        name = record["column_name"]
         unit = record.get("channel_descriptor", {}).get("unit")
         first_row_index, first_unit = first_units.setdefault(name, (row_index, unit))
         if unit != first_unit:
@@ -150,7 +169,9 @@ class ProfiledTableProducer:
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
         )
-        refusal = _unstorable(profile, result["raw_records"])
+        if not result["success"]:
+            return result
+        refusal = _unstorable(profile, result)
         return result if refusal is None else _failure(refusal)
 
     def resolve_variable(self, column_name: str) -> tuple[str, str, list[str] | None]:
