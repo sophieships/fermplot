@@ -58,6 +58,18 @@ def test_dst_transition_wall_times_are_coded_rejections(raw, code):
     assert caught.value.context["row"] == 2
 
 
+@pytest.mark.parametrize(
+    ("raw", "timezone"),
+    [("0001-01-01T00:00:00+01:00", None), ("9999-12-31T23:00:00", "America/Los_Angeles")],
+)
+def test_an_instant_outside_the_representable_dates_is_a_coded_rejection(raw, timezone):
+    with pytest.raises(TimestampParseError) as caught:
+        _parse(raw, timezone)
+
+    assert caught.value.code == "timestamp_format_invalid"
+    assert caught.value.context["value"] == raw
+
+
 def test_naive_timestamp_without_declared_zone_is_coded_rejection():
     with pytest.raises(TimestampParseError) as caught:
         _parse("2025-01-15T08:00:00", timezone=None)

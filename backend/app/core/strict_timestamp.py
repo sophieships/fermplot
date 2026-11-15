@@ -75,7 +75,13 @@ def _reject(
     )
 
 
-def _parse_iso(raw: str, *, row_number: int, column_name: str) -> datetime:
+def parse_iso(raw: str, *, row_number: int, column_name: str) -> datetime:
+    """Return the naive or offset-aware datetime a strict ISO-8601 timestamp writes.
+
+    Raises:
+        TimestampParseError: If ``raw`` is a locale-ambiguous numeric date or is not
+            strict ISO-8601.
+    """
     match = _ISO_TIMESTAMP.fullmatch(raw)
     if match is None:
         if _NUMERIC_DATE.match(raw):
@@ -206,42 +212,75 @@ def parse_timestamp(
             ),
         )
 
-    parsed = _parse_iso(raw, row_number=row_number, column_name=column_name)
-    if parsed.tzinfo is not None:
-        offset = parsed.utcoffset()
-        if offset is None:
+    parsed = parse_iso(raw, row_number=row_number, column_name=column_name)
+    return place_timestamp(
+        parsed,
+        interpretation.timezone,
+        raw=raw,
+        row_number=row_number,
+        column_name=column_name,
+    )
+
+
+def place_timestamp(
+    parsed: datetime,
+    timezone_name: str | None,
+    *,
+    raw: str,
+    row_number: int,
+    column_name: str,
+) -> ParsedTimestamp:
+    """Return a parsed timestamp's instant: by its own offset, else as a wall time in a zone.
+
+    Raises:
+        TimestampParseError: If the offset is invalid, the instant falls outside the dates
+            a datetime holds, or a naive wall time has no zone or falls in a DST gap or
+            fold of the zone.
+    """
+    try:
+        if parsed.tzinfo is not None:
+            offset = parsed.utcoffset()
+            if offset is None:
+                raise _reject(
+                    TIMESTAMP_FORMAT_INVALID,
+                    raw,
+                    row_number,
+                    column_name,
+                    "contains an invalid UTC offset",
+                )
+            total_minutes = int(offset.total_seconds() // 60)
+            sign = "+" if total_minutes >= 0 else "-"
+            hours, minutes = divmod(abs(total_minutes), 60)
+            return ParsedTimestamp(
+                utc=parsed.astimezone(UTC),
+                timezone=None,
+                source_offset=f"{sign}{hours:02d}:{minutes:02d}",
+            )
+
+        if timezone_name is None:
             raise _reject(
-                TIMESTAMP_FORMAT_INVALID,
+                TIMESTAMP_TIMEZONE_REQUIRED,
                 raw,
                 row_number,
                 column_name,
-                "contains an invalid UTC offset",
+                "is naive but the upload declared no IANA timezone",
             )
-        total_minutes = int(offset.total_seconds() // 60)
-        sign = "+" if total_minutes >= 0 else "-"
-        hours, minutes = divmod(abs(total_minutes), 60)
         return ParsedTimestamp(
-            utc=parsed.astimezone(UTC),
-            timezone=None,
-            source_offset=f"{sign}{hours:02d}:{minutes:02d}",
+            utc=localize_strict(
+                parsed,
+                timezone_name,
+                raw=raw,
+                row_number=row_number,
+                column_name=column_name,
+            ),
+            timezone=timezone_name,
+            source_offset=None,
         )
-
-    if interpretation.timezone is None:
+    except OverflowError as exc:
         raise _reject(
-            TIMESTAMP_TIMEZONE_REQUIRED,
+            TIMESTAMP_FORMAT_INVALID,
             raw,
             row_number,
             column_name,
-            "is naive but the upload declared no IANA timezone",
-        )
-    return ParsedTimestamp(
-        utc=localize_strict(
-            parsed,
-            interpretation.timezone,
-            raw=raw,
-            row_number=row_number,
-            column_name=column_name,
-        ),
-        timezone=interpretation.timezone,
-        source_offset=None,
-    )
+            "names an instant outside the range of representable dates",
+        ) from exc
