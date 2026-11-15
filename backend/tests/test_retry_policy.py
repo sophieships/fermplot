@@ -38,6 +38,7 @@ _CODE_SOURCES = (
     "core/ambr/refusal.py",
     "core/csv_processor.py",
     "core/duplicate_timestamps.py",
+    "core/parse_refusal_codes.py",
     "core/attempt_policies.py",
     "core/strict_timestamp.py",
     "services/acquisitions.py",
