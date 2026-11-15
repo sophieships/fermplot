@@ -59,6 +59,7 @@ _END = struct.Struct("<4s4H2LH")
 _END_SIGNATURE = b"PK\x05\x06"
 _ZIP64_LOCATOR = b"PK\x06\x07"
 _MAX_COMMENT = 0xFFFF
+_UNKNOWN_ENCODING = expat.errors.codes[expat.errors.XML_ERROR_UNKNOWN_ENCODING]
 _ZIP_ERRORS = (
     zipfile.BadZipFile,
     zlib.error,
@@ -199,7 +200,8 @@ class _Archive:
 
         Raises:
             LayoutRefusal: When the part is missing, ambiguous, encrypted, corrupt, past a
-                bound, not well-formed XML, declares a DTD, or would be copied twice.
+                bound, not well-formed XML, in an encoding that cannot be read, declares a
+                DTD, or would be copied twice.
         """
         infos = self.infos.get(name.casefold(), [])
         copy_name = copy_as or name
@@ -239,6 +241,15 @@ class _Archive:
                 f"The workbook part {name!r} is not well-formed XML: {echo(str(exc))}",
                 member=name,
                 line=exc.lineno,
+            ) from exc
+        except (LookupError, ValueError) as exc:
+            if parser.ErrorCode != _UNKNOWN_ENCODING:
+                raise
+            raise invalid(
+                "xml",
+                f"The workbook part {name!r} declares an encoding that cannot be read: "
+                f"{echo(str(exc))}",
+                member=name,
             ) from exc
         self.read_bytes += size
 

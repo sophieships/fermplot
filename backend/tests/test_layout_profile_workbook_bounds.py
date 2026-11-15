@@ -151,6 +151,20 @@ def test_a_part_calamine_could_read_otherwise_refuses_before_it_does(
     assert (code, context["failure"]) == ("layout_workbook_invalid", failure)
 
 
+@pytest.mark.parametrize("encoding", ["X-UNKNOWN-ENCODING", "UTF-7", "UTF-32", "shift_jis"])
+@pytest.mark.parametrize("member", ["xl/workbook.xml", "xl/styles.xml", SHEET])
+def test_a_part_in_an_encoding_expat_cannot_read_refuses_naming_the_part(unread, member, encoding):
+    declared = f'encoding="{encoding}"'.encode()
+
+    code, context = refusal(_edited(member, b'encoding="UTF-8"', declared), ELAPSED)
+
+    assert (code, context["failure"], context["member"]) == (
+        "layout_workbook_invalid",
+        "xml",
+        member,
+    )
+
+
 def test_a_part_nested_past_the_depth_bound_refuses_before_calamine_reads_it(unread):
     nested = b"<Types>" + b"<x>" * 300 + b"</x>" * 300 + b"</Types>"
 

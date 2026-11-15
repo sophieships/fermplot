@@ -141,10 +141,10 @@ read first.
   the sheet, which are checked before the header search. `cells` is checked again on the
   range calamine reports, before its rows are taken.
 - A file that is not a ZIP archive or is a ZIP64 one, a needed part that is missing,
-  repeated (names compare ignoring case) or encrypted, XML that is not well formed, a DTD,
-  an element calamine would place differently from the scan, a cell reference or number
-  attribute that is not one, a sheet that names no part, or a sheet calamine cannot read
-  refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
+  repeated (names compare ignoring case) or encrypted, XML that is not well formed or is
+  in an encoding expat cannot read, a DTD, an element calamine would place differently
+  from the scan, a cell reference or number attribute that is not one, a sheet that
+  names no part, or a sheet calamine cannot read refuses with `layout_workbook_invalid`; its `failure` is `zip`, `zip64`,
   `member_missing`, `member_duplicate`, `encrypted`, `xml`, `dtd`, `structure`,
   `reference`, `attribute`, `sheet_part` or `calamine`.
 - The sheet is the one whose name equals `sheet`. A hidden or very hidden sheet is read.
