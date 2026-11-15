@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from itertools import combinations
 
@@ -81,29 +81,31 @@ def series_question(
     tag: int | None,
     candidates: Sequence[int],
     header: Sequence[str],
+    labels: Collection[int],
 ) -> Question | None:
     """Return the series question a file's clock breaks raise, or None when they raise none.
 
-    A restart always raises it. Repeated times raise it only when a candidate column
-    splits the clocks into series without a break; otherwise they are read as written.
-    Each option names a key column and the series it selects; keys grammar 1 cannot
-    express, a column that splits only some breaks or a pair of columns, are offered
-    without fields, with the number of breaks each explains.
+    A restart always raises it, and so does a ``labels`` column whose few values change.
+    Repeated times raise it only when a candidate column splits the clocks into series
+    without a break; otherwise they are read as written. Each option names a key column
+    and the series it selects; keys grammar 1 cannot express, a column that splits only
+    some breaks or a pair of columns, are offered without fields, with the number of
+    breaks each explains.
     """
     sequences = _sequences(rows, clocks, decimal, tag)
     breaks = _breaks(sequences, rows, lambda _: None)
-    if not breaks:
-        return None
+    restart = any(b.restart for b in breaks)
     distinct = {c: list(dict.fromkeys(rows[i][c].strip() for i in rows)) for c in candidates}
-    pool = [c for c in candidates if 1 < len(distinct[c]) <= len(breaks) + 1]
+    grouping = [c for c in labels if 1 < len(distinct[c]) <= len(rows) // 2]
+    pool = [c for c in candidates if c in grouping or 1 < len(distinct[c]) <= len(breaks) + 1]
     pool.sort(key=lambda c: -_explains(breaks, rows, [c]))
     pool = pool[:MAX_CANDIDATES]
 
     def clean(columns: Sequence[int]) -> bool:
         return not _breaks(sequences, rows, lambda cells: tuple(cells[c].strip() for c in columns))
 
-    viable = [c for c in pool if _explains(breaks, rows, [c]) and clean([c])]
-    if not viable and not any(b.restart for b in breaks):
+    viable = [c for c in pool if clean([c]) or (c in grouping and not restart)]
+    if not viable and not restart:
         return None
     options: list[Option] = []
     for c in viable:
@@ -118,7 +120,9 @@ def series_question(
             options.append(Option(f"{a}+{b}", f"{header[a]} + {header[b]}", {}, explained))
         for c in pool:
             options.append(Option(f"{c}", header[c], {}, _explains(breaks, rows, [c])))
-    options.append(Option("none", "No column names the series", {}, 0))
+    options.append(
+        Option("none", "No column names the series", {} if restart else {"series": None}, 0)
+    )
     columns = tuple(sorted(viable or pool))
     evidence = tuple(Cell(b.row + 1, b.column, b.text) for b in breaks[:EVIDENCE_BREAKS])
     return Question("", "series", columns, tuple(options), evidence)

@@ -190,6 +190,20 @@ def test_a_column_mixing_time_encodings_is_asked_with_the_cells_each_reads() -> 
     assert (offered["elapsed_hms"], offered["number"]) == (2, 2)
 
 
+def test_a_text_column_that_changes_asks_the_series_without_a_restart() -> None:
+    """Vessels written one after another, on a clock that never restarts, are asked."""
+    data = _rows("Time (h),Vessel,pH", "0,V1,7.0", "1,V1,7.1", "2,V2,8.0", "3,V2,8.1")
+    proposal = propose(data)
+    (question,) = proposal.questions
+
+    first = execute(data, answer(proposal, {question.id: "1:V1"}), timezone="UTC")
+    merged = execute(data, answer(proposal, {question.id: "none"}), timezone="UTC")
+
+    assert question.kind == "series"
+    assert [r[5] for r in readings(first)] == [7.0, 7.1]
+    assert [r[5] for r in readings(merged)] == [7.0, 7.1, 8.0, 8.1]
+
+
 def test_a_clock_from_midnight_asks_whether_it_is_the_time_of_day() -> None:
     """h:mm:ss under 24 hours fits a time of day as well as elapsed time, so it is asked."""
     data = _rows("Time of day,pH", "00:00:00,7.0", "01:00:00,7.1", "02:00:00,7.2")
