@@ -189,6 +189,8 @@ class TestMetricsEndpointsWithMocks:
         metric.valid_range_min = kwargs.get("valid_range_min")
         metric.valid_range_max = kwargs.get("valid_range_max")
         metric.analysis_role = kwargs.get("analysis_role")
+        metric.quantity_kind = kwargs.get("quantity_kind")
+        metric.species = kwargs.get("species")
         metric.current_version = kwargs.get("current_version", 1)
         metric.is_active = kwargs.get("is_active", True)
         metric.is_reviewed = kwargs.get("is_reviewed", True)

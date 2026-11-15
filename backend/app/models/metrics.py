@@ -51,6 +51,8 @@ class MeasurementType(Base):
         is_active: Whether metric is active for resolution (default True).
         is_reviewed: Whether metric has been reviewed/validated (default True).
         analysis_role: Role in analysis calculations ('biomass', 'product', 'substrate', 'peak').
+        quantity_kind: Kind of quantity the metric reports; NULL when unclassified.
+        species: Lower-case code of the species an amount kind is a quantity of.
         current_version: Mutable definition version counter for revision history.
     """
 
@@ -59,6 +61,19 @@ class MeasurementType(Base):
         CheckConstraint(
             "data_type IN ('numeric','text','binary','json')",
             name="chk_measurement_types_data_type",
+        ),
+        CheckConstraint(
+            "quantity_kind IN ('concentration','amount_in_vessel',"
+            "'cumulative_amount_delivered','volume','cumulative_volume_withdrawn')",
+            name="chk_measurement_types_quantity_kind",
+        ),
+        CheckConstraint(
+            "species ~ '^[a-z][a-z0-9_]*$'", name="chk_measurement_types_species_format"
+        ),
+        CheckConstraint(
+            "(species IS NOT NULL) = (quantity_kind IS NOT NULL AND quantity_kind IN "
+            "('concentration','amount_in_vessel','cumulative_amount_delivered'))",
+            name="chk_measurement_types_species_pairing",
         ),
         Index("idx_measurement_types_code", "code"),
         Index(
@@ -100,6 +115,8 @@ class MeasurementType(Base):
     analysis_role: Mapped[str | None] = mapped_column(
         String(20), nullable=True
     )
+    quantity_kind: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    species: Mapped[str | None] = mapped_column(String(50), nullable=True)
     current_version: Mapped[int] = mapped_column(
         Integer, nullable=False, default=1, server_default="1"
     )
