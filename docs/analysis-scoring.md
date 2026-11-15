@@ -105,7 +105,10 @@ generates the `company_history_preview` campaign with every seed raised by 9,120
 it shares no seed with a corpus, scores it and fails on any breach. Its twelve runs are
 enough to judge the median of each `ALL` row and the bound, not a model's row.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
-results.
+results. The pull-request gate runs both, over the selection cap or not, when a diff
+changes `scripts/analysis_scoring/` or an `app` module that package imports directly
+(`analysis_scoring_tests` in `scripts/test_sets.py`); other `synth` tests run there only
+when the generator or a `synth` test changes.
 
 ## Adding a quantity
 
