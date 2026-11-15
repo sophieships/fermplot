@@ -22,7 +22,7 @@ if str(PROJECT_ROOT) not in sys.path:
 from app.db.test_database import (  # noqa: E402
     TestDatabaseConfig as DatabaseConfig,
     apply_test_database_environment,
-    clone_test_database,
+    copy_test_database,
     derive_worker_database_configs,
     rebuild_template_database,
     own_test_database,
@@ -427,7 +427,7 @@ def _reset_database_and_uploads() -> None:
     engine.dispose()
     assert _INTEGRATION_CONFIG is not None
     assert _INTEGRATION_TEMPLATE_CONFIG is not None
-    clone_test_database(_INTEGRATION_CONFIG, _INTEGRATION_TEMPLATE_CONFIG)
+    copy_test_database(target=_INTEGRATION_CONFIG, source=_INTEGRATION_TEMPLATE_CONFIG)
     _clear_uploads()
 
 

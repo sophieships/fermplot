@@ -9,7 +9,6 @@ from app.models.domain import Artifact
 from hypothesis import given
 
 from app.services import scientific_admission
-from tests.artifact_fixtures import artifact_study  # noqa: F401
 from tests.contract_conformance._harness import (
     assert_nul_refused,
     authorized_headers,

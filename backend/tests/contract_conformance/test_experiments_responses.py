@@ -9,7 +9,6 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import ResponseJob
-from tests.artifact_fixtures import artifact_study as artifact_study
 from tests.response_fixtures import _spec
 from tests.contract_conformance._harness import (
     assert_nul_refused,
