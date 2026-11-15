@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import codecs
 import csv
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
 from app.core.layout_profile.grammar import MAX_COLUMNS, LayoutProfile
@@ -21,6 +21,7 @@ MAX_BYTES = 50 * 1024 * 1024
 # Equal to csv.field_size_limit()'s default, so no field of a bounded line overflows it.
 MAX_LINE_CHARS = 131_072
 REPORTED_HEADER_LIMIT = 20
+NUL = "\x00"
 
 _CODECS = {"utf-8": "utf-8-sig", "utf-16": "utf-16", "cp1252": "cp1252", "latin-1": "latin-1"}
 _DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"}
@@ -87,15 +88,49 @@ def _check_width(cells: Sequence[str], index: int) -> None:
         raise bound_refusal("columns", MAX_COLUMNS, len(cells), row=index + 1)
 
 
+def _is_header(cells: Sequence[str], find: tuple[str, ...]) -> bool:
+    return tuple(cell.strip() for cell in cells) == find
+
+
+def nul_refusal(
+    rows: Iterable[tuple[int, Sequence[str]]], find: tuple[str, ...]
+) -> LayoutRefusal | None:
+    """Return the refusal of the first cell holding a NUL character, which no stored text can.
+
+    A cell below the header is named by its column's header text, any other by its position.
+    """
+    header_index: int | None = None
+    for index, cells in rows:
+        position = next((p for p, cell in enumerate(cells) if NUL in cell), None)
+        if position is None:
+            if header_index is None and _is_header(cells, find):
+                header_index = index
+            continue
+        context: dict[str, object] = {
+            "failure": "nul_character",
+            "row": index + 1,
+            "row_index": index,
+            "column_position": position,
+        }
+        if header_index is not None and position < len(find):
+            context["column"] = find[position]
+        return LayoutRefusal(
+            CSV_PARSE_INVALID,
+            f"Row {index + 1} holds a NUL character in cell {position + 1}",
+            context,
+        )
+    return None
+
+
 def _find_header(lines: list[str], find: tuple[str, ...], delimiter: str) -> int:
     width = len(find)
     near: tuple[int, list[str]] | None = None
     for index, line in enumerate(lines):
         cells = _loose_cells(line, delimiter)
         _check_width(cells, index)
-        trimmed = [cell.strip() for cell in cells]
-        if tuple(trimmed) == find:
+        if _is_header(cells, find):
             return index
+        trimmed = [cell.strip() for cell in cells]
         if near is None and len(trimmed) > width and tuple(trimmed[:width]) == find:
             near = (index, cells)
     if near is not None:
@@ -136,12 +171,18 @@ def read_table(data: bytes, profile: LayoutProfile) -> Table:
     """Decode the file, bound it and find the header and units rows the profile declares.
 
     Raises:
-        LayoutRefusal: When the file exceeds a bound, does not decode, or has no header
-            that tokenizes strictly.
+        LayoutRefusal: When the file exceeds a bound, does not decode, holds a NUL character,
+            or has no header that tokenizes strictly.
     """
     delimiter = _DELIMITERS[profile.container.delimiter]
     width = len(profile.header.find)
-    lines = _lines(_decode(data, profile.container.encoding))
+    text = _decode(data, profile.container.encoding)
+    lines = _lines(text)
+    if NUL in text:
+        cells = ((index, _loose_cells(line, delimiter)) for index, line in enumerate(lines))
+        refusal = nul_refusal(cells, profile.header.find)
+        if refusal is not None:
+            raise refusal
     header_index = _find_header(lines, profile.header.find, delimiter)
     _tokenize_header_strictly(lines, header_index, delimiter, width)
     start = header_index + 1

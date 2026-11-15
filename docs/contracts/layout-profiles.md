@@ -76,6 +76,10 @@ records. The same bytes, profile and arguments give the same result.
 - The bytes decode in the declared encoding with no fallback. A byte that does not
   decode, or `utf-16` without a BOM, refuses with `csv_parse_invalid`
   (`failure` `decode`, `offset`).
+- A NUL character anywhere in the decoded text, preamble included, refuses with
+  `csv_parse_invalid` (`failure` `nul_character`): no stored text can hold one. The
+  context names its `row` and `column_position`, and below the header the `column`'s
+  header text. A UTF-16 file's NUL bytes are not NUL characters.
 - Lines split at `\r\n`, `\r` and `\n`. A line over 131,072 characters refuses, and so
   does any row of more than 4,096 fields, preamble rows included.
 - The header is the first row whose trimmed cells equal `header.find`, so a preamble
@@ -163,7 +167,7 @@ broke, worded to follow it) and the rule's own fields. A bound refusal's context
 
 | Code | Rule |
 | --- | --- |
-| `csv_parse_invalid` | Decode, tokenize, a line break in a field, a field count |
+| `csv_parse_invalid` | Decode, a NUL character, tokenize, a line break in a field, a field count |
 | `value_not_numeric`, `non_finite_value` | A value cell |
 | `time_not_numeric`, `time_missing`, `clock_restart` | A time cell |
 | `duplicate_timestamp` | One channel, one instant, two values |

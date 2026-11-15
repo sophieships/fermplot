@@ -219,6 +219,11 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
         return (
             f"The file does not decode as {detail.get('encoding')} at byte {detail.get('offset')}."
         )
+    position = detail.get("column_position")
+    if code == "csv_parse_invalid" and failure == "nul_character" and isinstance(position, int):
+        column = detail.get("column")
+        cell = f"cell {position + 1}" if column is None else f"column {_quoted(column)}"
+        return f"Row {row}, {cell} holds a NUL character."
     if code == "csv_parse_invalid" and row is not None and "column" not in detail:
         if failure == "line_break_in_field":
             return f"Row {row} has a quoted cell that continues onto the next line."
@@ -234,7 +239,6 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
             f"No row of the file matches the layout profile's header of "
             f"{detail.get('header_count')} cells, starting {_quoted(header[0])}."
         )
-    position = detail.get("column_position")
     if code == "layout_header_cell_unnamed" and row is not None and isinstance(position, int):
         return (
             f"Row {row} has the layout profile's header, then cell {position + 1} "

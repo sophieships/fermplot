@@ -94,6 +94,60 @@ def test_a_cell_wider_than_its_stored_column_refuses(tmp_path, find, data, bound
     assert safe_failure_message(code, context).endswith(f"is longer than {limit} characters.")
 
 
+@pytest.mark.parametrize(
+    ("layout", "text", "row", "column", "message"),
+    [
+        (
+            profile(["t", "Temperature"], [HOURS, value()], units="row_below_header"),
+            "preamble\n" * 300 + "t,Temperature\nh,C\x00\n0,37\n",
+            302,
+            "Temperature",
+            "Row 302, column 'Temperature' holds a NUL character.",
+        ),
+        (
+            LONG_UNITS,
+            "t,tag,v,unit\n0,DO,50,%\n1,DO,49,%\x00\n",
+            3,
+            "unit",
+            "Row 3, column 'unit' holds a NUL character.",
+        ),
+        (
+            LONG_UNITS,
+            "t,tag,v,unit\n0,D\x00O,50,%\n",
+            2,
+            "tag",
+            "Row 2, column 'tag' holds a NUL character.",
+        ),
+        (TIDY, "Exported\x00\nTime (h),T\n0,1\n", 1, None, "Row 1, cell 1 holds a NUL character."),
+    ],
+    ids=["units_row_after_preamble", "long_unit", "long_tag", "preamble"],
+)
+def test_a_nul_character_anywhere_in_the_text_refuses_at_its_cell(
+    tmp_path, layout, text, row, column, message
+):
+    code, context = _refused(tmp_path, text.encode(), layout)
+
+    assert (code, context["failure"], context["row"], context.get("column")) == (
+        "csv_parse_invalid",
+        "nul_character",
+        row,
+        column,
+    )
+    assert safe_failure_message(code, context) == message
+
+
+def test_a_utf16_file_is_refused_for_a_nul_character_and_not_for_its_nul_bytes(tmp_path):
+    layout = profile(["Time (h)", "T"], [HOURS, value()], encoding="utf-16")
+
+    read = _read(
+        tmp_path, "Time (h),T\n0,1\n".encode("utf-16"), profiled_interpretation(layout, None)
+    )
+    code, context = _refused(tmp_path, "Time (h),T\n0,1\x00\n".encode("utf-16"), layout)
+
+    assert [record["value_numeric"] for record in read["raw_records"]] == [1.0]
+    assert (code, context["row"], context["column"]) == ("csv_parse_invalid", 2, "T")
+
+
 def test_stored_options_that_are_not_a_profile_cannot_be_reproduced(tmp_path):
     stored = SourceInterpretation(
         kind="timeseries",
