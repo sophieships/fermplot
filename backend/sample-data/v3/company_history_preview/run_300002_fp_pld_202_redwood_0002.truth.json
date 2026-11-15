@@ -33,6 +33,56 @@
     "maximum_working_volume_l": 1.2646911246345889,
     "sampled_volume_l": 0.144,
     "sampled_volume_provenance": "cumulative physical withdrawal ledger; no sensor noise",
+    "species_ledger": {
+      "acetate": {
+        "consumed_g": 1.376370663,
+        "delivered_g": 0.0,
+        "final_g": 0.0001211813315,
+        "formed_g": 1.39325059,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.01675874592
+      },
+      "biomass": {
+        "consumed_g": 3.38787678,
+        "delivered_g": 0.0,
+        "final_g": 28.87745902,
+        "formed_g": 33.64203186,
+        "initial_g": 0.1824969138,
+        "withdrawn_g": 1.559192978
+      },
+      "glucose": {
+        "consumed_g": 97.35920111,
+        "delivered_g": 91.74953824,
+        "final_g": 0.008946210968,
+        "formed_g": 0.0,
+        "initial_g": 5.747626474,
+        "withdrawn_g": 0.1290173961
+      },
+      "inclusion_bodies": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 0.7201972866,
+        "formed_g": 0.745835824,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.02563853743
+      },
+      "lysate": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 3.279624947,
+        "formed_g": 3.38787678,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.1082518329
+      },
+      "product": {
+        "consumed_g": 0.0,
+        "delivered_g": 0.0,
+        "final_g": 2.153641313,
+        "formed_g": 2.227003648,
+        "initial_g": 0.0,
+        "withdrawn_g": 0.07336233561
+      }
+    },
     "vessel_capacity_l": 2.0,
     "volume_closure_l": 0.0
   },
@@ -240,6 +290,8 @@
     "redwood_city_pd"
   ],
   "truth_metrics": {
+    "Yxs_formed_g_per_g": 0.3455,
+    "Yxs_net_g_per_g": 0.3107,
     "Yxs_observed_g_per_g": 0.2943,
     "final_product_g_per_L": 1.714,
     "max_acetate_g_per_L": 0.452,

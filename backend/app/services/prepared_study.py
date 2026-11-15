@@ -4,6 +4,7 @@ import json
 import operator
 from decimal import Decimal
 from dataclasses import dataclass
+from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue, ValidationError
@@ -49,6 +50,7 @@ from app.schemas.prepared_study import (
     PreparedTotals,
     PreparedUnit,
 )
+from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedScalarResult
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.core.digests import ARTIFACT_V1, canonical_digest
@@ -403,7 +405,7 @@ def prepared_cell(
         return PreparedCell(response_id=response.id, freshness="uncomputed", latest_job=job,
                             resolver_implementation_digest=None, refresh=None)
     pointer = retained.pointer
-    identities = dict(
+    identities: dict[str, Any] = dict(
         response_id=response.id,
         spec_version_id=pointer.spec_version_id,
         analysis_run_id=pointer.analysis_run_id,
@@ -483,6 +485,7 @@ def prepared_cell(
         freshness="stale" if reasons else "current",
         freshness_reasons=reasons,
         scalar=scalar,
+        rate_interval=rate_interval(scalar),
         evidence=evidence,
     )
 

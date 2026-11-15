@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import Field
 
 from app.schemas.common import Closed, ClosedStrict, Digest
+from app.schemas.rate_interval import RateInterval
 from app.schemas.response_input_discovery import ResponseInputStudy
 from app.schemas.retained_inputs import ScalarSnapshotContext, ScalarSourceEvidence
 from app.schemas.scientific_specs import ScientificSpecV1
@@ -47,6 +48,7 @@ class ResponsePreview(ClosedStrict):
         input_digest: Digest of the verified source evidence and the selected row count.
         context_digest: Digest of the whole detached snapshot context.
         snapshot: Every identity, interpretation and scalar outcome of the snapshot.
+        rate_interval: 95% interval of a rate slope, derived when the preview is released.
         sources: Verified source artifacts, with their real checksums and byte lengths.
     """
 
@@ -59,6 +61,7 @@ class ResponsePreview(ClosedStrict):
     input_digest: Digest
     context_digest: Digest
     snapshot: ScalarSnapshotContext
+    rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     sources: tuple[ScalarSourceEvidence, ...] = Field(max_length=1024)
 
 

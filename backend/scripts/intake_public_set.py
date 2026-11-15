@@ -1,4 +1,4 @@
-"""Download the public intake file set, verify it, and report what the plain CSV parser does.
+"""Download the public intake file set, verify it, and report what the parsers make of it.
 
 ``intake_public_set.jsonl`` names each file's source, deposit, licence, size and SHA-256.
 Files land in an ignored directory and are read only as bytes. A file whose size or digest
@@ -22,6 +22,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import Sha256Stream
+from app.core.layout_profile.executor import execute
+from app.core.layout_profile.proposal import answer
+from app.core.layout_profile.proposer import propose
+from app.core.layout_profile.refusal import LayoutRefusal
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LEDGER = Path(__file__).with_name("intake_public_set.jsonl")
@@ -122,25 +126,41 @@ def plain_parser(path: Path) -> str:
     return f"refused `{result.get('error_code')}`"
 
 
+def proposer(path: Path) -> str:
+    """Return what the layout proposer makes of a file: a refusal, its questions or records."""
+    data = path.read_bytes()
+    try:
+        proposal = propose(data)
+        if not proposal.questions:
+            result = execute(data, answer(proposal, {}), timezone="UTC")
+            if not result["success"]:
+                return f"no question; refused `{result.get('error_code')}`"
+            return f"no question; {len(result['raw_records'])} records"
+    except LayoutRefusal as refusal:
+        reason = refusal.context.get("reason")
+        return f"refused `{refusal.code}`" + (f" ({reason})" if reason else "")
+    return "asks " + ", ".join(f"{q.kind} ({len(q.columns)})" for q in proposal.questions)
+
+
 def main() -> int:
     """Fetch every ledger file, print one report row per file, and return the exit status."""
     _require_ignored(DOWNLOAD_DIR)
-    print("| File | Licence | Bytes | Download | Plain CSV parser |")
-    print("| --- | --- | ---: | --- | --- |")
+    print("| File | Licence | Bytes | Download | Plain CSV parser | Proposer |")
+    print("| --- | --- | ---: | --- | --- | --- |")
     failed = 0
     for sample in read_ledger():
         try:
             path = fetch(sample)
         except Refused as exc:
             failed += 1
-            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | refused: {exc} | |")
+            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | refused: {exc} | | |")
             continue
         except (OSError, http.client.HTTPException) as exc:
             failed += 1
-            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | failed: {exc} | |")
+            print(f"| {sample.file} | {sample.licence} | {sample.bytes} | failed: {exc} | | |")
             continue
         row = f"| {sample.file} | {sample.licence} | {sample.bytes} | verified |"
-        print(f"{row} {plain_parser(path)} |", flush=True)
+        print(f"{row} {plain_parser(path)} | {proposer(path)} |", flush=True)
     return 1 if failed else 0
 
 

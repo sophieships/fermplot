@@ -131,11 +131,6 @@ class Ambr250Producer:
             db=self.db, require_db=True, allow_metric_creation=False
         ).resolve_variable(variable_key)
 
-    def extract_unit(self, column_name: str) -> str | None:
-        """Return the catalog UNITS of a channel token, clamped to the stored width."""
-        units = self._channel_descriptors()[column_name]["units"]
-        return units[:UNIT_RAW_LIMIT] if units else None
-
     def column_label(self, column_name: str) -> str:
         """Return the catalog VariableKey a channel token stands for."""
         return str(self._channel_descriptors()[column_name]["variable_key"])

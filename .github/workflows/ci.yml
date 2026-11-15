@@ -111,7 +111,8 @@ jobs:
     needs: detect-changes
     if: needs.detect-changes.outputs.mode == 'fast'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
-    timeout-minutes: 10
+    # Core plus every conformance module beside the frontend lanes runs past ten minutes.
+    timeout-minutes: 20
     services:
       postgres: &ci-postgres
         image: postgres:16-alpine
