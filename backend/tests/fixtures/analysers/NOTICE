@@ -11,6 +11,18 @@ e634381a9c94b6ed759a10b2e6fa5e6e8153bba6:
   roche_cedex_hires_example_3.csv
     tests/parsers/roche_cedex_hires/testdata/roche_cedex_hires_example_3.csv
     sha256 0fc88aad65b97fae68c3ad023407aa89de3cf5fd01f4589603fab36e8530d1e2
+  roche_cedex_bioht_example04.txt
+    tests/parsers/roche_cedex_bioht/testdata/roche_cedex_bioht_example04.txt
+    sha256 d0ceb7a054e65f70eb3bbfd8705c5abf8d6bdc23c44601d08fc0039e9e03afa3
+  roche_cedex_bioht_v5_example01.txt
+    tests/parsers/roche_cedex_bioht/testdata/roche_cedex_bioht_v5_example01.txt
+    sha256 dcf2cadd055d91e7772f96ebc7229a08d257c2534e5c2d7649c5388b43700ba4
+  roche_cedex_bioht_v7_dilution_and_replicates.txt
+    tests/parsers/roche_cedex_bioht/testdata/roche_cedex_bioht_v7_dilution_and_replicates.txt
+    sha256 f5e55f3053da17429f14c98ebdc4e17959c697ebbc266da994de1dd2cb52a660
+  roche_cedex_bioht_v7_example_01.txt
+    tests/parsers/roche_cedex_bioht/testdata/roche_cedex_bioht_v7_example_01.txt
+    sha256 148f064be5f9ee53679cd5b4e6f09fe4dadc26f7b8fed0422fe0d4efdd89305b
 
 They are distributed under allotropy's licence:
 
