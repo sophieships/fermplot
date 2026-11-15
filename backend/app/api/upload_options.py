@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
+from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.source_interpretation import SourceInterpretation
@@ -14,6 +15,7 @@ from app.kernel.refusals import CodedError
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
+ASSAY_READER_MAX_BYTES = 64 * 1024
 
 
 class AmbrInterval(BaseModel):
@@ -88,6 +90,44 @@ def parse_layout_profile(raw: str) -> LayoutProfile:
         return parse_profile(raw)
     except LayoutRefusal as exc:
         raise coded_refusal(exc) from exc
+
+
+def _assay_reader_invalid(message: str, **context: object) -> HTTPException:
+    return HTTPException(
+        status.HTTP_422_UNPROCESSABLE_CONTENT,
+        detail={**context, "code": "assay_reader_invalid", "message": message},
+    )
+
+
+def parse_assay_reader(
+    raw: str | None, file_kind: str, profile: LayoutProfile | None
+) -> CedexBioHtOptions | None:
+    """Return the analyser reader the ``assay_reader`` field names, or None when it is absent.
+
+    Raises:
+        HTTPException: ``422 assay_reader_invalid`` when the field comes with another file
+            kind or a layout profile, is too long, or does not validate.
+    """
+    if raw is None:
+        return None
+    if file_kind != "assay" or profile is not None:
+        raise _assay_reader_invalid(
+            "assay_reader applies only to file_kind 'assay' without a layout_profile",
+            file_kind=file_kind,
+        )
+    if len(raw.encode("utf-8")) > ASSAY_READER_MAX_BYTES:
+        raise _assay_reader_invalid(
+            f"assay_reader is longer than {ASSAY_READER_MAX_BYTES} bytes",
+            limit=ASSAY_READER_MAX_BYTES,
+        )
+    try:
+        return CedexBioHtOptions.model_validate_json(raw)
+    except ValidationError as exc:
+        raise _assay_reader_invalid(
+            'assay_reader must be {"reader": "cedex_bio_ht", "analytes": {test code: '
+            "metric code or null}}",
+            errors=[error["msg"] for error in exc.errors()[:20]],
+        ) from exc
 
 
 def ambr_interpretation(

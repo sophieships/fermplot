@@ -142,7 +142,7 @@ not reachable; ask the container (`docker/README.md`).
 ### Upload and file data
 
 `POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`,
-`file_kind`, `ambr_options`, `layout_profile`) checks the file type, stores the source file under
+`file_kind`, `ambr_options`, `layout_profile`, `assay_reader`) checks the file type, stores the source file under
 `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
 an ingestion job, as one scoped command with a receipt (`uploads.create`). It requires
@@ -201,6 +201,18 @@ plain CSV code naming the cell. The same bytes under another profile on the same
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
 "Profiled table adapter"). `GET /api/upload/limits` reports the profiled extensions,
 media types and field bound beside the plain ones.
+
+An `assay` upload with an `assay_reader` form field,
+`{"reader": "cedex_bio_ht", "analytes": {"GLN2B": "glutamine_conc", "LDH2B": null}}`, reads
+a `.txt` Roche Cedex Bio HT export (software 5.0.0.1206, 6.0.0.1905 or 7.0.0.2410) into
+samples and assay results. Each test code in the file must be a key of `analytes`; a
+metric code reads that test's results as that metric and `null` sets them aside. The
+field sent with another `file_kind`, with a `layout_profile`, or not validating is
+`422 assay_reader_invalid` and creates no data source. A file the reader refuses fails
+the ingestion job permanently with a `bio_ht_*`, `layout_*` or plain CSV code naming the
+row and field; the same bytes under another map on the same run are
+`409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
+"Cedex Bio HT reader").
 
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or

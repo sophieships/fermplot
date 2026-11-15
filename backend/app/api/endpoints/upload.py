@@ -29,6 +29,7 @@ from app.api.upload_options import (
     ambr_interpretation,
     coded_refusal,
     parse_ambr_options,
+    parse_assay_reader,
     parse_layout_profile,
 )
 from app.api.upload_files import (
@@ -50,6 +51,7 @@ from app.core.authorization import (
     require_workspace_technician,
     workspace_not_found,
 )
+from app.core.cedex_bio_ht import bio_ht_interpretation
 from app.core.commands import require_idempotency_key
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.profiled_samples import samples_interpretation
@@ -102,6 +104,7 @@ AMBR_FILE_KIND = "ambr250_station"
 LAYOUT_PROFILE_EXTENSIONS = (".csv", ".tsv", ".txt")
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
+ASSAY_READER_EXTENSIONS = (".txt",)
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
 
 
@@ -223,6 +226,7 @@ def upload_file(
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: str | None = Form(None),
     layout_profile: str | None = Form(None),
+    assay_reader: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
     if_match: str | None = Header(None, alias="If-Match"),
@@ -237,7 +241,9 @@ def upload_file(
     ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``
     or ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose
     ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
-    ``.tsv`` or ``.txt`` file.
+    ``.tsv`` or ``.txt`` file. An ``assay`` upload may instead carry an ``assay_reader``
+    JSON object that names an analyser reader and its analyte map, which then reads a
+    ``.txt`` export.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
     is_ambr = file_kind == AMBR_FILE_KIND
@@ -257,6 +263,7 @@ def upload_file(
                 {"target": profile.target, "file_kind": file_kind},
             )
         )
+    reader = parse_assay_reader(assay_reader, file_kind, profile)
 
     ambr_request = None
     if is_ambr:
@@ -280,6 +287,9 @@ def upload_file(
     elif profile is not None:
         if not file.filename.lower().endswith(LAYOUT_PROFILE_EXTENSIONS):
             raise HTTPException(400, "Only .csv, .tsv and .txt files are read with a profile")
+    elif reader is not None:
+        if not file.filename.lower().endswith(ASSAY_READER_EXTENSIONS):
+            raise HTTPException(400, "Only .txt files are read with an assay_reader")
     elif not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
@@ -342,6 +352,8 @@ def upload_file(
                 interpretation = samples_interpretation(profile, effective_timezone)
             elif profile is not None:
                 interpretation = profiled_interpretation(profile, effective_timezone)
+            elif reader is not None:
+                interpretation = bio_ht_interpretation(reader, effective_timezone)
             else:
                 interpretation = current_interpretation(file_kind, effective_timezone)
             staged = StagedUpload(
