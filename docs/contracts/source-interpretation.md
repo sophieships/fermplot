@@ -34,9 +34,12 @@ Decided 2026-08-30, adopting the 2026-08-29 external audit recommendation.
   outside the years 1 to 9999 is rejected (`timestamp_format_invalid`), so
   `0001-01-01T00:00:00+01:00` refuses rather than failing the job unexplained.
 - The accepted timestamp formats are an explicit, enumerated contract rather
-  than whatever the underlying date library happens to parse. A string that is
-  locale-ambiguous under that enumeration — a bare numeric date that could be
-  read day-first or month-first — is rejected rather than resolved by a guess.
+  than whatever the underlying date library happens to parse. A bare numeric
+  date that could be read day-first or month-first is read only under a format
+  the source's stored interpretation declares, as a layout profile's timestamp
+  format does ("Profiled table adapter"). Plain CSV reading declares none and
+  rejects it with `timestamp_locale_ambiguous` rather than resolving it by a
+  guess.
 - A rejection under any rule above is a deterministic input failure with a
   specific, user-facing cause naming the offending value and rule. It is not a
   quality flag on an accepted row.
@@ -454,3 +457,73 @@ at most 4,096 bytes, refused with `ambr_catalog_invalid` or
 interval is applied, refused with `ambr_too_many_records`. Member paths that are
 absolute, contain `..` or a backslash, repeat, are symbolic links or are
 encrypted are refused with their own `ambr_zip_member_*` code.
+
+## Profiled table adapter
+
+A time-series source whose stored interpretation holds a grammar 1 profile
+(`docs/contracts/layout-profiles.md`) is read under `source_kind = timeseries`,
+`parser_version = fermplot_table_v1` and `timestamp_policy = declared_format_v1`.
+
+**Admission.** A `timeseries` upload carries the profile in its `layout_profile` form
+field, at most 512 KiB of UTF-8, validated before anything is stored. A field that is
+too long or is not a profile, or a profile whose `target` the `file_kind` does not take
+(`timeseries` takes a `timeseries` profile, `assay` a `samples` one, "Profiled samples
+adapter"), is refused with `422 layout_profile_invalid`; a grammar failure's detail
+carries its `problems`, and a mismatch's its `target` and `file_kind`. With a profile the route takes `.csv`, `.tsv` and `.txt` names and the
+plain CSV media types plus `text/tab-separated-values`; without one it takes `.csv`
+only. `GET /api/upload/limits` reports the profiled set as `layout_profile_extensions`,
+`layout_profile_media_types` and `layout_profile_max_bytes`.
+
+**Interpretation identity.** `interpretation_options` holds the profile's
+`canonical_json`, defaults included, and the fingerprint covers it, so a profile that
+differs in any field is a different interpretation. The same bytes under the same
+profile take the duplicate response; under another profile, on the same run, they are
+refused with `409 source_interpretation_conflict` under "Reinterpreted upload
+amendment". The interpretation timezone, the upload's `timezone`, places naive
+timestamps, and the rules of "Timestamp interpretation" apply to every timestamp the
+declared format reads.
+
+**Reading.** The ingestion worker parses the stored options and executes them over
+the stored bytes, and reprocess reads the same stored interpretation. Stored options
+that no longer parse as a profile are `source_interpretation_unsupported`. A
+channel's `column_name` is its header text, or in a long table its tag, and its
+`channel_descriptor` (`header`, `tag`, `unit`) is stored on its acquisition segment.
+Metric resolution reads the `column_name` as a plain CSV header resolves, and
+`variable_display_name` is the `column_name`. A channel's unit is its records'
+`unit_raw`, read from the place the profile declares.
+
+**Refusals.** The executor's refusals are listed in `layout-profiles.md`. Before
+storing, the adapter also refuses a record its storage cannot hold: a channel name over
+255 characters, a time cell over 100 or a value cell over 500 is
+`layout_bound_exceeded` with `bound` `channel_chars`, `time_chars` or `value_chars`
+at that cell. A wide table's channel name is its header cell, so that refusal names the
+header row; a long table's is its tag cell. A long-table channel whose unit changes
+between two of its readings, a blank unit among them, is `layout_unit_changed`, naming
+the channel and the row of its first reading. A row with no reading has no unit to
+compare.
+Each refusal fails the job on its first attempt, and its safe message names the row,
+the column and the value.
+
+## Profiled samples adapter
+
+An assay source whose stored interpretation holds a grammar 1 profile with `target`
+`samples` is read under `source_kind = assay`, `parser_version =
+fermplot_samples_table_v1` and `timestamp_policy = declared_format_v1`. Admission, the
+accepted names and media types, and interpretation identity are those of the profiled
+table adapter: `interpretation_options` holds the profile's `canonical_json`, and the
+interpretation timezone places naive sample times under "Timestamp interpretation".
+
+**Reading.** The assay step verifies the stored checksum, then reads the stored bytes
+under the stored profile (`layout-profiles.md`, "Samples"); reprocess reads the same
+stored interpretation. Stored options that no longer parse, or whose `target` is not
+`samples`, are `source_interpretation_unsupported`. The rows then take the plain assay
+path: a repeated sample and analyte is `assay_duplicate_result`, a sample whose fields
+disagree across its rows is refused, and each analyte must name a catalogue metric
+(`unknown_analyte`) and each unit a catalogue unit (`unknown_unit`) of the metric's
+dimension (`assay_unit_incompatible`). A result's `metadata` holds its `source_row_number` and its
+`source_field`, the header text of its column. The summary's source columns are
+`header.find`.
+
+**Refusals.** The executor's refusals are listed in `layout-profiles.md`. Each fails
+the job on its first attempt, and its safe message names the row, the column and the
+value.

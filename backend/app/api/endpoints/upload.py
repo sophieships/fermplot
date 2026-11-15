@@ -45,6 +45,10 @@ from app.core.authorization import (
     workspace_not_found,
 )
 from app.core.commands import require_idempotency_key
+from app.core.layout_profile.grammar import LayoutProfile, parse_profile
+from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.profiled_samples import samples_interpretation
+from app.core.profiled_table import profiled_interpretation
 from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
 from app.core.source_interpretation import (
     SourceInterpretation,
@@ -53,7 +57,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.kernel.refusals import Refusal
+from app.kernel.refusals import CodedError, Refusal
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
@@ -92,6 +96,10 @@ MAX_FILE_SIZE = 50 * 1024 * 1024
 ALLOWED_MIME_TYPES = {"text/csv", "text/plain", "application/csv"}
 AMBR_FILE_KIND = "ambr250_station"
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
+LAYOUT_PROFILE_EXTENSIONS = (".csv", ".tsv", ".txt")
+LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
+LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
+_PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
 
 
@@ -122,10 +130,10 @@ class AmbrUploadOptions(BaseModel):
     interval: AmbrInterval | None = None
 
 
-def _ambr_refusal(exc: AmbrRefusal) -> HTTPException:
+def _coded_refusal(exc: CodedError) -> HTTPException:
     return HTTPException(
         status.HTTP_422_UNPROCESSABLE_CONTENT,
-        detail={**exc.context, "code": exc.code, "message": exc.message},
+        detail={**exc.context, "code": exc.code, "message": str(exc)},
     )
 
 
@@ -133,7 +141,7 @@ def _parse_ambr_options(raw: str | None) -> AmbrUploadOptions:
     if raw is None:
         return AmbrUploadOptions()
     if len(raw.encode("utf-8")) > AMBR_OPTIONS_MAX_BYTES:
-        raise _ambr_refusal(
+        raise _coded_refusal(
             AmbrRefusal(
                 "ambr_options_invalid",
                 f"ambr_options is longer than {AMBR_OPTIONS_MAX_BYTES} bytes",
@@ -142,7 +150,7 @@ def _parse_ambr_options(raw: str | None) -> AmbrUploadOptions:
     try:
         return AmbrUploadOptions.model_validate_json(raw)
     except ValidationError as exc:
-        raise _ambr_refusal(
+        raise _coded_refusal(
             AmbrRefusal(
                 "ambr_options_invalid",
                 "ambr_options must be a JSON object with optional channels (a list of "
@@ -150,6 +158,21 @@ def _parse_ambr_options(raw: str | None) -> AmbrUploadOptions:
                 {"errors": [error["msg"] for error in exc.errors()]},
             )
         ) from exc
+
+
+def _parse_layout_profile(raw: str) -> LayoutProfile:
+    if len(raw.encode("utf-8")) > LAYOUT_PROFILE_MAX_BYTES:
+        raise _coded_refusal(
+            LayoutRefusal(
+                LAYOUT_PROFILE_INVALID,
+                f"layout_profile is longer than {LAYOUT_PROFILE_MAX_BYTES} bytes",
+                {"limit": LAYOUT_PROFILE_MAX_BYTES},
+            )
+        )
+    try:
+        return parse_profile(raw)
+    except LayoutRefusal as exc:
+        raise _coded_refusal(exc) from exc
 
 
 def _ambr_interpretation(
@@ -163,7 +186,7 @@ def _ambr_interpretation(
             None if options.interval is None else (options.interval.start, options.interval.end),
         )
     except AmbrRefusal as exc:
-        raise _ambr_refusal(exc) from exc
+        raise _coded_refusal(exc) from exc
 
 
 def _resolve_effective_timezone(
@@ -191,6 +214,9 @@ class UploadLimits(BaseModel):
     max_file_size_bytes: int = Field(..., ge=1)
     accepted_extensions: list[str]
     accepted_media_types: list[str]
+    layout_profile_extensions: list[str]
+    layout_profile_media_types: list[str]
+    layout_profile_max_bytes: int = Field(..., ge=1)
 
 
 @router.get("/upload/limits", response_model=UploadLimits)
@@ -204,6 +230,9 @@ def get_upload_limits(
         max_file_size_bytes=MAX_FILE_SIZE,
         accepted_extensions=[".csv"],
         accepted_media_types=sorted(ALLOWED_MIME_TYPES),
+        layout_profile_extensions=list(LAYOUT_PROFILE_EXTENSIONS),
+        layout_profile_media_types=sorted(LAYOUT_PROFILE_MIME_TYPES),
+        layout_profile_max_bytes=LAYOUT_PROFILE_MAX_BYTES,
     )
 
 
@@ -268,6 +297,7 @@ def upload_file(
     timezone: str | None = Form(None),
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: str | None = Form(None),
+    layout_profile: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
     if_match: str | None = Header(None, alias="If-Match"),
@@ -279,7 +309,10 @@ def upload_file(
     ``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is
     omitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or
     ``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name
-    ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``).
+    ``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``
+    or ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose
+    ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
+    ``.tsv`` or ``.txt`` file.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
     is_ambr = file_kind == AMBR_FILE_KIND
@@ -289,12 +322,22 @@ def upload_file(
     key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
+    profile = None if layout_profile is None else _parse_layout_profile(layout_profile)
+    if profile is not None and _PROFILE_FILE_KINDS[profile.target] != file_kind:
+        raise _coded_refusal(
+            LayoutRefusal(
+                LAYOUT_PROFILE_INVALID,
+                f"a {profile.target} layout_profile applies only to file_kind "
+                f"{_PROFILE_FILE_KINDS[profile.target]!r}",
+                {"target": profile.target, "file_kind": file_kind},
+            )
+        )
 
     ambr_request = None
     if is_ambr:
         ambr_request = _parse_ambr_options(ambr_options)
         if not timezone:
-            raise _ambr_refusal(
+            raise _coded_refusal(
                 AmbrRefusal(
                     "ambr_timezone_required",
                     "An ambr250 station import needs a declared timezone",
@@ -303,12 +346,15 @@ def upload_file(
         if not file.filename.lower().endswith(".zip"):
             raise HTTPException(400, "Only ZIP files are supported for an ambr250 station")
     elif ambr_options is not None:
-        raise _ambr_refusal(
+        raise _coded_refusal(
             AmbrRefusal(
                 "ambr_options_invalid",
                 f"ambr_options applies only to file_kind {AMBR_FILE_KIND!r}",
             )
         )
+    elif profile is not None:
+        if not file.filename.lower().endswith(LAYOUT_PROFILE_EXTENSIONS):
+            raise HTTPException(400, "Only .csv, .tsv and .txt files are read with a profile")
     elif not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
@@ -318,7 +364,9 @@ def upload_file(
     if is_ambr:
         validate_zip_upload(file)
     else:
-        validate_mime_type(file, ALLOWED_MIME_TYPES)
+        validate_mime_type(
+            file, ALLOWED_MIME_TYPES if profile is None else LAYOUT_PROFILE_MIME_TYPES
+        )
 
     try:
         actor_name = resolve_audit_actor_name(actor, context="upload")
@@ -365,6 +413,10 @@ def upload_file(
                 interpretation = _ambr_interpretation(
                     temp_file_path, effective_timezone, ambr_request
                 )
+            elif profile is not None and profile.target == "samples":
+                interpretation = samples_interpretation(profile, effective_timezone)
+            elif profile is not None:
+                interpretation = profiled_interpretation(profile, effective_timezone)
             else:
                 interpretation = current_interpretation(file_kind, effective_timezone)
             staged = StagedUpload(

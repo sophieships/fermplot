@@ -142,7 +142,7 @@ not reachable; ask the container (`docker/README.md`).
 ### Upload and file data
 
 `POST /api/upload` (multipart `file`, optional `run_id`, `force_reprocess`, `timezone`,
-`file_kind`, `ambr_options`) checks the file type, stores the source file under
+`file_kind`, `ambr_options`, `layout_profile`) checks the file type, stores the source file under
 `UPLOAD_STORAGE_DIR` (default `backend/storage/uploads`, one directory per data source, the
 sanitised original filename inside), attaches to `run_id` or creates a run, and enqueues
 an ingestion job, as one scoped command with a receipt (`uploads.create`). It requires
@@ -188,6 +188,19 @@ refusal found while reading rows, such as `ambr_value_invalid`, fails the ingest
 permanently with that code as its `error_code`. The same ZIP with the same options on the
 same run is a duplicate (`is_duplicate: true`); the same ZIP with different options is
 `409 source_interpretation_conflict`.
+
+A `timeseries` upload with a `layout_profile` form field, a grammar 1 profile of at most
+512 KiB (`docs/contracts/layout-profiles.md`) whose `target` is `timeseries`, is read under
+that profile instead of the plain CSV parser; an `assay` upload with a `samples` profile
+is read into samples and assay results instead of the plain assay CSV parser. It takes
+`.csv`, `.tsv` and `.txt` files whose MIME type is CSV, plain text or
+`text/tab-separated-values`. A profile that does not validate, or one whose `target` does
+not match the `file_kind`, is `422 layout_profile_invalid` and creates no data source. A file
+that does not match its profile fails the ingestion job permanently with a `layout_*` or
+plain CSV code naming the cell. The same bytes under another profile on the same run are
+`409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
+"Profiled table adapter"). `GET /api/upload/limits` reports the profiled extensions,
+media types and field bound beside the plain ones.
 
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or

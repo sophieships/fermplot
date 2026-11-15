@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth analysis-scoring intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -44,7 +44,9 @@ help:
 	@echo "  make analysis-scoring CORPUS=DIR  Score the analysis against generator truth on a corpus"
 	@echo "                             directory; non-zero on a tolerance breach (docs/analysis-scoring.md)"
 	@echo "  make intake-public-set     Download and verify the public intake files into"
-	@echo "                             backend/generated-data/ and report the plain CSV parser per file; not in CI"
+	@echo "                             backend/generated-data/ and report the plain CSV parser and the proposer per file; not in CI"
+	@echo "  make proposer-score        Score the layout proposer against the synthetic layouts'"
+	@echo "                             and stress fixtures' answer profiles; not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -77,6 +79,8 @@ help:
 	@echo "  make mcp-serve             Serve the local stdio MCP adapter for one delegated session"
 	@echo "                             (FERMPLOT_API_ORIGIN, FERMPLOT_API_TOKEN, FERMPLOT_WORKSPACE_ID)"
 	@echo "  make mcp-guide             Regenerate docs/contracts/mcp/ from the tool definitions"
+	@echo "  make layout-skeleton       Build layout_skeleton.pyz, the one file a site runs to share"
+	@echo "                             its export's layout (LAYOUT_SKELETON_OUT=PATH)"
 	@echo "  make metrics-ratchet       Fail if an architecture metric regressed against scripts/metrics-baseline.json"
 	@echo "  make metrics-baseline      Tighten the baseline to every metric that improved"
 	@echo "  make lint-session-commits  Fail on a session commit outside the runners not in"
@@ -146,6 +150,12 @@ mcp-guide:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -m app.mcp.guide ../docs/contracts/mcp
 
+LAYOUT_SKELETON_OUT ?= layout_skeleton.pyz
+
+# Source only, no __pycache__: a site reads the archive before running it on its data.
+layout-skeleton:
+	python3 -c 'import sys, zipapp; zipapp.create_archive("scripts/layout_skeleton", sys.argv[1], interpreter="/usr/bin/env python3", filter=lambda path: path.suffix == ".py")' "$(LAYOUT_SKELETON_OUT)"
+
 frontend-env:
 	cd frontend && bun install --frozen-lockfile
 
@@ -171,6 +181,10 @@ analysis-scoring:
 intake-public-set:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -I scripts/intake_public_set.py
+
+proposer-score:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py
 
 ci-performance:
 	$(BACKEND_SYNC)
@@ -288,7 +302,7 @@ SCIENTIFIC_PYTEST_ARGS ?=
 
 ci-scientific-unit:
 	$(BACKEND_SYNC)
-	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
+	cd backend && env -u TEST_DATABASE_URL -u TEST_MIGRATION_DATABASE_URL UV_NO_SYNC=1 uv run pytest -n $(CI_UNIT_WORKERS) --dist=worksteal tests/test_scientific_methods.py tests/test_rate_uncertainty.py tests/test_scientific_specs.py tests/test_unit_conversion.py tests/test_scientific_regression_contract.py -m "not integration and not performance"
 
 ci-scientific-candidate-verify:
 	$(BACKEND_SYNC)

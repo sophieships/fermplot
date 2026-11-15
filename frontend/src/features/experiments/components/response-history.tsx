@@ -269,6 +269,7 @@ export function ResponseHistory({
                                 scalar={entry.science.scalar}
                                 rate={entry.science.rate}
                                 units={entry.science.units}
+                                interval={entry.rate_interval}
                               />
                               {entry.science.scalar.method === 'rate:v1' && (
                                 <p className="mt-2 text-sm">

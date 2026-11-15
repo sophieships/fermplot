@@ -359,7 +359,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1,
+        "evaluator_version": 2,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -374,7 +374,17 @@
           "actual_end_hours": {
             "kind": "finite",
             "hexadecimal": "0x1.8000000000000p+1"
-          }
+          },
+          "standard_error": {
+            "kind": "finite",
+            "hexadecimal": "0x1.fabfa2e1bc555p-3"
+          },
+          "degrees_of_freedom": 1,
+          "residual_autocorrelation": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.4924924924925p-1"
+          },
+          "standard_error_reason": null
         }
       },
       "plan": {
@@ -582,7 +592,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1,
+        "evaluator_version": 2,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -597,7 +607,17 @@
           "actual_end_hours": {
             "kind": "finite",
             "hexadecimal": "0x1.8000000000000p+1"
-          }
+          },
+          "standard_error": {
+            "kind": "finite",
+            "hexadecimal": "0x1.fabfa2e1bc555p-57"
+          },
+          "degrees_of_freedom": 1,
+          "residual_autocorrelation": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.4924924924925p-1"
+          },
+          "standard_error_reason": null
         }
       },
       "plan": {
@@ -688,7 +708,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1,
+          "evaluator_version": 2,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -703,7 +723,17 @@
             "actual_end_hours": {
               "kind": "finite",
               "hexadecimal": "0x1.8000000000000p+1"
-            }
+            },
+            "standard_error": {
+              "kind": "finite",
+              "hexadecimal": "0x1.fabfa2e1bc555p-3"
+            },
+            "degrees_of_freedom": 1,
+            "residual_autocorrelation": {
+              "kind": "finite",
+              "hexadecimal": "-0x1.4924924924925p-1"
+            },
+            "standard_error_reason": null
           }
         },
         "evidence": {
@@ -783,7 +813,7 @@
           "time_hours": null,
           "event_time_hours": null,
           "distance_hours": null,
-          "evaluator_version": 1,
+          "evaluator_version": 2,
           "fit": {
             "n": 3,
             "r_squared": {
@@ -798,7 +828,17 @@
             "actual_end_hours": {
               "kind": "finite",
               "hexadecimal": "0x1.8000000000000p+1"
-            }
+            },
+            "standard_error": {
+              "kind": "finite",
+              "hexadecimal": "0x1.fabfa2e1bc555p-57"
+            },
+            "degrees_of_freedom": 1,
+            "residual_autocorrelation": {
+              "kind": "finite",
+              "hexadecimal": "-0x1.4924924924925p-1"
+            },
+            "standard_error_reason": null
           }
         },
         "evidence": {
@@ -876,7 +916,7 @@
         "time_hours": null,
         "event_time_hours": null,
         "distance_hours": null,
-        "evaluator_version": 1,
+        "evaluator_version": 2,
         "fit": {
           "n": 3,
           "r_squared": {
@@ -891,7 +931,17 @@
           "actual_end_hours": {
             "kind": "finite",
             "hexadecimal": "0x1.8000000000000p+1"
-          }
+          },
+          "standard_error": {
+            "kind": "finite",
+            "hexadecimal": "0x1.fabfa2e1bc555p-3"
+          },
+          "degrees_of_freedom": 1,
+          "residual_autocorrelation": {
+            "kind": "finite",
+            "hexadecimal": "-0x1.4924924924925p-1"
+          },
+          "standard_error_reason": null
         }
       }
     }
