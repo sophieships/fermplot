@@ -682,7 +682,9 @@ sample a time, with the consequences "Cedex Bio HT reader" lists.
 
 **Vi-CELL XR.** A UTF-8 text report. Line 1 is `Vi-CELL XR 2.06.3`, the only version read.
 Other lines are `key : value`, or `key :` with an empty value; `Results:` and
-`Settings:` are headings.
+`Settings:` are headings. Each heading appears at most once, `Results:` before
+`Settings:`; a repeated or out-of-order heading, such as a second result block,
+refuses with `report_line_invalid` at that line.
 
 - Sample: `Sample ID`. Dilution: `Dilution`, a number above 0. `Time` must be blank.
 - Measurement time: `RunDate`, a wall time written `29 Sep 2023  5:21:32 AM` (an English
