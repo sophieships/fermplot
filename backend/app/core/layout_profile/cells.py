@@ -37,7 +37,7 @@ _YEAR = r"(?P<year>\d{4})"
 _CLOCK = r" (?P<hour>\d{1,2}):(?P<minute>\d{2})"
 _SECONDS = r":(?P<second>\d{2})(?P<fraction>\.\d{1,6})?"
 _MERIDIEM = r" (?P<meridiem>[AaPp][Mm])"
-_TIMESTAMPS: dict[TimestampFormat, re.Pattern[str]] = {
+TIMESTAMP_PATTERNS: dict[TimestampFormat, re.Pattern[str]] = {
     "dd.mm.yyyy hh:mm:ss": re.compile(rf"{_DAY}\.{_MONTH}\.{_YEAR}{_CLOCK}{_SECONDS}", re.ASCII),
     "mm/dd/yyyy hh:mm:ss am/pm": re.compile(
         rf"{_MONTH}/{_DAY}/{_YEAR}{_CLOCK}{_SECONDS}{_MERIDIEM}", re.ASCII
@@ -128,7 +128,7 @@ def _hms_hours(text: str) -> float:
 
 
 def _wall_time(text: str, form: TimestampFormat) -> datetime:
-    match = _TIMESTAMPS[form].fullmatch(text)
+    match = TIMESTAMP_PATTERNS[form].fullmatch(text)
     if match is None:
         raise CellRejected(TIMESTAMP_FORMAT_INVALID, f"does not match the declared format {form!r}")
     parts = match.groupdict()

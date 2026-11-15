@@ -7,7 +7,7 @@ import csv
 from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass
 
-from app.core.layout_profile.grammar import MAX_COLUMNS, LayoutProfile
+from app.core.layout_profile.grammar import MAX_COLUMNS, Delimiter, LayoutProfile
 from app.core.layout_profile.refusal import (
     LAYOUT_HEADER_CELL_UNNAMED,
     LAYOUT_HEADER_NOT_FOUND,
@@ -24,7 +24,7 @@ REPORTED_HEADER_LIMIT = 20
 NUL = "\x00"
 
 _CODECS = {"utf-8": "utf-8-sig", "utf-16": "utf-16", "cp1252": "cp1252", "latin-1": "latin-1"}
-_DELIMITERS = {"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"}
+DELIMITERS: dict[Delimiter, str] = {"comma": ",", "semicolon": ";", "tab": "\t", "pipe": "|"}
 
 
 @dataclass(frozen=True)
@@ -50,7 +50,12 @@ class Table:
         return data_rows(self.lines, self.data_start, self.delimiter, width)
 
 
-def _decode(data: bytes, encoding: str) -> str:
+def decode(data: bytes, encoding: str) -> str:
+    """Return the file's text in one grammar encoding, a UTF-8 BOM dropped.
+
+    Raises:
+        LayoutRefusal: When the file exceeds the byte bound or does not decode.
+    """
     if len(data) > MAX_BYTES:
         raise bound_refusal("bytes", MAX_BYTES, len(data))
     if encoding == "utf-16" and not data.startswith((codecs.BOM_UTF16_LE, codecs.BOM_UTF16_BE)):
@@ -69,7 +74,12 @@ def _decode(data: bytes, encoding: str) -> str:
         ) from exc
 
 
-def _lines(text: str) -> list[str]:
+def split_lines(text: str) -> list[str]:
+    """Return the text's lines, split at CRLF, CR and LF.
+
+    Raises:
+        LayoutRefusal: When a line exceeds the line bound.
+    """
     lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
     if lines[-1] == "":
         lines.pop()
@@ -79,7 +89,8 @@ def _lines(text: str) -> list[str]:
     return lines
 
 
-def _loose_cells(line: str, delimiter: str) -> list[str]:
+def loose_cells(line: str, delimiter: str) -> list[str]:
+    """Return one line's cells, tokenized without the data rows' strict quoting."""
     return next(csv.reader([line], delimiter=delimiter), [])
 
 
@@ -126,7 +137,7 @@ def _find_header(lines: list[str], find: tuple[str, ...], delimiter: str) -> int
     width = len(find)
     near: tuple[int, list[str]] | None = None
     for index, line in enumerate(lines):
-        cells = _loose_cells(line, delimiter)
+        cells = loose_cells(line, delimiter)
         _check_width(cells, index)
         if _is_header(cells, find):
             return index
@@ -174,12 +185,12 @@ def read_table(data: bytes, profile: LayoutProfile) -> Table:
         LayoutRefusal: When the file exceeds a bound, does not decode, holds a NUL character,
             or has no header that tokenizes strictly.
     """
-    delimiter = _DELIMITERS[profile.container.delimiter]
+    delimiter = DELIMITERS[profile.container.delimiter]
     width = len(profile.header.find)
-    text = _decode(data, profile.container.encoding)
-    lines = _lines(text)
+    text = decode(data, profile.container.encoding)
+    lines = split_lines(text)
     if NUL in text:
-        cells = ((index, _loose_cells(line, delimiter)) for index, line in enumerate(lines))
+        cells = ((index, loose_cells(line, delimiter)) for index, line in enumerate(lines))
         refusal = nul_refusal(cells, profile.header.find)
         if refusal is not None:
             raise refusal

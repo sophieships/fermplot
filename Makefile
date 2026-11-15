@@ -1,4 +1,4 @@
-.PHONY: test-contract-conformance ci-performance test-synth intake-public-set test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
+.PHONY: test-contract-conformance ci-performance test-synth intake-public-set proposer-score test-integration test-unit test-frontend ci-pr help acceptance mcp-serve mcp-guide layout-skeleton ci ci-serial ci-changed test-changed ci-fast ci-scale ci-scientific ci-scientific-case ci-scientific-unit ci-scientific-candidate-verify ci-fault-injection backend-env frontend-env ci-backend ci-backend-unit ci-backend-docstyle ci-backend-types types-baseline ci-backend-docs-validate ci-compose ci-conflict-markers ci-frontend ci-frontend-static ci-frontend-test ci-frontend-build ci-docs ci-integration ci-security coverage test-db-check test-db-create test-db-reset test-db-migrate test-db-prune audit-contention-benchmark publish-images ci-retained-restore
 
 help:
 	@echo "Local CI targets:"
@@ -43,6 +43,8 @@ help:
 	@echo "                             not part of ci, run nightly and by a pull request that changes them"
 	@echo "  make intake-public-set     Download and verify the public intake files into"
 	@echo "                             backend/generated-data/ and report the plain CSV parser per file; not in CI"
+	@echo "  make proposer-score        Score the layout proposer against the synthetic layouts'"
+	@echo "                             and stress fixtures' answer profiles; not in CI"
 	@echo "  make ci-scale              Run production-sized Postgres scale scenarios (marker: scale);"
 	@echo "                             not part of ci, run before releases and after data-path changes"
 	@echo "  make ci-fault-injection    Run the process-level ingestion fault suite serially;"
@@ -172,6 +174,10 @@ test-synth:
 intake-public-set:
 	$(BACKEND_SYNC)
 	cd backend && UV_NO_SYNC=1 uv run python -I scripts/intake_public_set.py
+
+proposer-score:
+	$(BACKEND_SYNC)
+	cd backend && UV_NO_SYNC=1 uv run python -I scripts/proposer_score.py
 
 ci-performance:
 	$(BACKEND_SYNC)

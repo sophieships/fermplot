@@ -4,14 +4,14 @@
 `docs/contracts/run-data.md`
 
 A layout profile declares the facts a delimited export cannot settle about itself.
-`app.core.layout_profile` validates a profile and executes it over a file's bytes.
-An upload carries one in its `layout_profile` field, and `app.core.profiled_table`
-reads a stored file under the profile its source's interpretation holds
-(`source-interpretation.md`, "Profiled table adapter").
-The executor reads every cell of every declared column, or refuses the whole file with
-a code that names the rule and a context that names the cell. Nothing is inferred, and
-no model is called. The package imports nothing from `app.api`, `app.models`, `app.db`
-or `app.services` (`backend/.importlinter`).
+`app.core.layout_profile` validates a profile, executes it over a file's bytes, and
+drafts one from them for a person to review. An upload carries one in its
+`layout_profile` field, and `app.core.profiled_table` reads a stored file under the
+profile its source's interpretation holds (`source-interpretation.md`, "Profiled table
+adapter"). The executor reads every cell of every declared column, or refuses the whole
+file with a code that names the rule and a context that names the cell; it infers
+nothing. No model is called. The package imports nothing from `app.api`, `app.models`,
+`app.db` or `app.services` (`backend/.importlinter`).
 
 ## Grammar version 1
 
@@ -186,3 +186,70 @@ preamble or blank lines both count the header's line as row 1. The plain parser 
 a data row as a spreadsheet does, its data-row index plus 2, and skips the blank lines
 pandas skips; the executor counts every physical line, preamble and blank lines
 included.
+
+## Proposer
+
+`propose(data)` drafts a grammar 1 profile from a delimited export's bytes. Its
+`Proposal` holds the settled fields by path (`container.encoding`, `columns.3`,
+`series`, the paths `profile_fields` gives a profile), the cells behind each, and the
+questions the bytes leave open. A field the cells cannot support is left to a question,
+never filled: a draft may be wrong only where it asks.
+
+The bytes settle:
+
+- The encoding: a UTF-8 or UTF-16 BOM, then strict UTF-8, then `cp1252`, then `latin-1`.
+- The delimiter: the one whose most common field count above 1 covers the most of the
+  first 2,000 lines.
+- The header: the row of that width above the first data row that starts a run of four
+  with at least three data rows. A data row has that width and at least a third of its
+  cells numbers or times. A units
+  row is a header-width row whose cells are short non-values naming a time unit, under
+  a row that is not one.
+- The decimal separator, each time column's encoding, wide or long, and `units`. A
+  table is long only when its cells confirm it: one text column named as a tag
+  (`Parameter`, `Channel`, …) whose values change sits beside the only number column,
+  named as a value (`Value`, `Wert`, …) with no unit in its header, and any unit is in a
+  `Unit` column, which keeps that role when it never changes. A header name alone never
+  settles a role or keeps a column out of a question.
+- A column that is not numbers is `unread`: `comment` by its header name, else `text`.
+
+Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
+its `options` and the `evidence` cells. Columns that raise the same kind share one
+question.
+
+| Kind | Asked when |
+| --- | --- |
+| `decimal` | A file writes both `,` and `.` numbers, or every fraction has three digits |
+| `time_encoding` | A time column's cells fit no one encoding or hold no number of hours, `h:mm:ss` under 24 hours could be a time of day, or numbers sit under a date header |
+| `date_order` | Day-first and month-first both read every cell |
+| `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
+| `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
+| `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
+| `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
+| `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
+
+An option's `sets` are the fields its answer writes. An option with no `sets` names a
+reading grammar 1 has no profile for: a date order no format writes, a time of day, a
+series key of two columns, a long table whose unit is in the value header. Series and
+time encoding options carry `explains`, the clock breaks or cells the reading accounts
+for. A series question offers each value of every column that removes all breaks; when
+none does, it offers the pairs that do and each column alone, with the breaks each
+explains. Its `none` reads the file as one series when no clock restarts, and has no
+`sets` when one does. A replicate kind is never inferred.
+
+`answer(proposal, answers)` returns the profile once every question is answered. An
+answer is an option id; a `per_column` question also takes a mapping from each of its
+columns to an option id.
+
+| Code | Rule |
+| --- | --- |
+| `layout_not_tabular` | `reason` `nul` (not text), `no_delimiter` or `no_header` |
+| `layout_answer_invalid` | A question unanswered, an unknown question or option, a mapping that is not the question's columns, or a column left without a role |
+| `layout_answer_unreadable` | The chosen option has no grammar 1 profile |
+
+A proposal also refuses with the container's codes, and an answer whose fields are not
+grammar 1 with `layout_profile_invalid`. `make proposer-score` scores the drafts and the
+answers against the synthetic layouts' and the stress fixtures' answer profiles. A file
+with an answer profile is `right`, drafted with no question, or `answered`, its answers
+give the profile; anything else is `missed` and fails the command. `flagged` is a
+refusal or question on a file grammar 1 cannot read.
