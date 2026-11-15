@@ -439,7 +439,7 @@ class _Rate:
         value = math.log(value) if self.logarithmic else float(value)
         x = Fraction(time)
         y = Fraction(value)
-        if self.times and time < self.times[-1]:
+        if self.times and (time, value) < (self.times[-1], self.values[-1]):
             self.time_ordered = False
         self.times.append(time)
         self.values.append(value)
@@ -464,7 +464,7 @@ class _Rate:
         b = int((n * self.sxy - self.sx * self.sy) * p * q)
         order = (
             range(n) if self.time_ordered
-            else np.argsort(np.frombuffer(self.times), kind="stable")
+            else np.lexsort((np.frombuffer(self.values), np.frombuffer(self.times)))
         )
         lagged = squares = previous = 0
         for index in order:

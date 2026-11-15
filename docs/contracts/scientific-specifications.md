@@ -173,7 +173,8 @@ represent yields incompatible/non_finite_value, as an unrepresentable slope does
 The residual autocorrelation is r=sum(e_i*e_(i+1))/sum(e_i²) over the residuals in
 native-time order, computed exactly and rounded once; it is null when RSS is zero.
 Observations arrive in origin order, so the reducer orders the retained pairs by time
-itself; observations at one time keep their arrival order. Least squares assumes
+itself, and observations at one time by ascending value (log value for a log fit): the
+evidence is a function of the observation set, not of arrival order. Least squares assumes
 independent residuals, so the standard error is withheld when r > 2/sqrt(n), decided on
 the exact rationals. The gate is one-sided: negative autocorrelation does not withhold.
 The slope, r and the degrees of freedom are still reported.

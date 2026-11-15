@@ -17,7 +17,7 @@ def _rate(points, fit="linear"):
 
 
 def _autocorrelation(points):
-    """Lag-1 residual autocorrelation by rational normal equations, in time order."""
+    """Lag-1 residual autocorrelation by rational normal equations, in (time, value) order."""
     n = len(points)
     mean_x = Fraction(sum(Fraction(x) for x, _ in points), n)
     mean_y = Fraction(sum(Fraction(y) for _, y in points), n)
@@ -26,7 +26,7 @@ def _autocorrelation(points):
     )
     residuals = [
         Fraction(y) - mean_y - slope * (Fraction(x) - mean_x)
-        for x, y in sorted(points, key=lambda point: point[0])
+        for x, y in sorted(points)
     ]
     return float(
         sum(a * b for a, b in zip(residuals, residuals[1:], strict=False))
@@ -109,14 +109,11 @@ def test_the_fit_does_not_depend_on_arrival_order():
     assert _rate(points).fit.residual_autocorrelation == _autocorrelation(points)
 
 
-def test_observations_at_one_time_keep_their_arrival_order():
+def test_observations_at_one_time_are_ordered_by_value():
     tied = [(0, 0), (1, 3), (1, 0), (2, 2), (3, 4)]
     swapped = [(0, 0), (1, 0), (1, 3), (2, 2), (3, 4)]
-    first, second = _rate(tied).fit, _rate(swapped).fit
-    assert first.standard_error == second.standard_error
-    assert first.residual_autocorrelation == _autocorrelation(tied)
-    assert second.residual_autocorrelation == _autocorrelation(swapped)
-    assert first.residual_autocorrelation != second.residual_autocorrelation
+    assert _rate(tied).fit == _rate(swapped).fit == _rate(tied[::-1]).fit
+    assert _rate(tied).fit.residual_autocorrelation == _autocorrelation(swapped)
 
 
 def test_the_interval_covers_the_true_slope_at_its_nominal_rate():
