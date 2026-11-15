@@ -39,6 +39,11 @@ from app.core.quality import (
     validate_quality_value as validate_quality_value,
     validate_validation_flags as validate_validation_flags,
 )
+from app.models.metrics import (
+    MeasurementType as MeasurementType,
+    MetricHierarchy as MetricHierarchy,
+    MetricRevision as MetricRevision,
+)
 from app.models.core import (
     no_infinity_check as no_infinity_check,
     vocabulary_check as vocabulary_check,
@@ -54,8 +59,6 @@ from app.models.core import (
     ScientificRateUnit as ScientificRateUnit,
     Unit as Unit,
     UnitAlias as UnitAlias,
-    MeasurementType as MeasurementType,
-    MetricRevision as MetricRevision,
     Workspace as Workspace,
     User as User,
     Role as Role,
@@ -67,7 +70,6 @@ from app.models.core import (
     AccessRequest as AccessRequest,
     SessionRevocationReason as SessionRevocationReason,
     UserSession as UserSession,
-    MetricHierarchy as MetricHierarchy,
     UploadedFile as UploadedFile,
     Measurement as Measurement,
     CurationAction as CurationAction,

@@ -13,6 +13,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["Amino Acids", "Amino Acids (g/L)"],
         "analysis_role": "substrate",
         "valid_range_min": 0,
+        "quantity_kind": "concentration",
+        "species": "amino_acids",
     },
     {
         "code": "amino_acids_delivered",
@@ -22,6 +24,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Amino Acids Delivered", "Amino Acids Delivered (kg)"],
         "valid_range_min": 0,
+        "quantity_kind": "cumulative_amount_delivered",
+        "species": "amino_acids",
     },
     {
         # Sole owner of the resolver terms "ph" and "acidity"; a second entry
@@ -118,15 +122,24 @@ BIOPROCESS_METRICS: list[dict] = [
         "quality_rules": [
             {"rule": "impossible", "params": {"hard_min": -0.05}, "severity": "warn"},
         ],
+        "quantity_kind": "concentration",
+        "species": "glucose",
     },
     {
         "code": "product",
-        "name": "Cumulative product mass",
-        "description": "Cumulative product mass",
+        "name": "Product mass in vessel",
+        "description": (
+            "Product mass in the vessel: product concentration times broth volume. "
+            "It falls when broth is sampled."
+        ),
         "measurement_category": "calculated",
         "is_timeseries": True,
-        "alternative_names": ["Product", "Product (kg)", "Cumulative Product"],
+        "alternative_names": [
+            "Product", "Product (kg)", "Cumulative Product", "Cumulative product mass",
+        ],
         "analysis_role": "product",
+        "quantity_kind": "amount_in_vessel",
+        "species": "product",
     },
     {
         "code": "glucose_delivered",
@@ -136,6 +149,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Glucose Delivered", "Glucose Delivered (kg)"],
         "valid_range_min": 0,
+        "quantity_kind": "cumulative_amount_delivered",
+        "species": "glucose",
     },
     {
         "code": "base_weight",
@@ -163,6 +178,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Sampled Volume", "Sampled Volume (L)"],
         "valid_range_min": 0,
+        "quantity_kind": "cumulative_volume_withdrawn",
+        "species": None,
     },
     {
         "code": "vessel_volume",
@@ -172,6 +189,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Vessel Volume", "Vessel Volume (L)"],
         "valid_range_min": 0,
+        "quantity_kind": "volume",
+        "species": None,
     },
     {
         "code": "airflow_lpm",
@@ -212,6 +231,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["VCD", "Viable Cells", "Live Cell Count", "VCD (cells/mL)"],
         "valid_range_min": 0,
         "analysis_role": "biomass",
+        "quantity_kind": "concentration",
+        "species": "viable_cells",
     },
     {
         "code": "viability_percent",
@@ -230,6 +251,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Lactate", "Lactate (g/L)", "Lactic Acid"],
+        "quantity_kind": "concentration",
+        "species": "lactate",
     },
     {
         "code": "ammonia_conc",
@@ -238,6 +261,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Ammonia", "NH4+", "Ammonia (mM)", "NH3"],
+        "quantity_kind": "concentration",
+        "species": "ammonia",
     },
     {
         "code": "glutamine_conc",
@@ -246,6 +271,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Glutamine", "Gln", "Glutamine (mM)"],
+        "quantity_kind": "concentration",
+        "species": "glutamine",
     },
     {
         "code": "glutamate_conc",
@@ -254,6 +281,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Glutamate", "Glu", "Glutamate (mM)"],
+        "quantity_kind": "concentration",
+        "species": "glutamate",
     },
     {
         "code": "acetate_conc",
@@ -262,6 +291,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Acetate", "Acetate (g/L)", "Acetic Acid"],
+        "quantity_kind": "concentration",
+        "species": "acetate",
     },
     {
         "code": "methanol_conc",
@@ -270,6 +301,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Methanol", "Methanol (g/L)", "MeOH"],
+        "quantity_kind": "concentration",
+        "species": "methanol",
     },
     {
         "code": "glycerol_conc",
@@ -278,6 +311,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "offline_assay",
         "is_timeseries": True,
         "alternative_names": ["Glycerol", "Glycerol (g/L)"],
+        "quantity_kind": "concentration",
+        "species": "glycerol",
     },
     {
         "code": "ethanol_conc",
@@ -287,6 +322,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Ethanol", "Ethanol (g/L)", "EtOH"],
         "analysis_role": "product",
+        "quantity_kind": "concentration",
+        "species": "ethanol",
     },
     {
         "code": "penicillin_conc",
@@ -296,6 +333,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Penicillin", "Penicillin (g/L)"],
         "analysis_role": "product",
+        "quantity_kind": "concentration",
+        "species": "penicillin",
     },
     {
         # Sole owner of the resolver term "product concentration".
@@ -306,6 +345,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "is_timeseries": True,
         "alternative_names": ["Product Concentration", "Product Concentration (g/L)"],
         "analysis_role": "product",
+        "quantity_kind": "concentration",
+        "species": "product",
     },
     {
         "code": "osmolality",
@@ -358,6 +399,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["Glycerol Delivered", "Glycerol Delivered (kg)"],
+        "quantity_kind": "cumulative_amount_delivered",
+        "species": "glycerol",
     },
     {
         "code": "methanol_delivered",
@@ -366,6 +409,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "measurement_category": "process_variable",
         "is_timeseries": True,
         "alternative_names": ["Methanol Delivered", "Methanol Delivered (kg)"],
+        "quantity_kind": "cumulative_amount_delivered",
+        "species": "methanol",
     },
     {
         "code": "our",
@@ -410,6 +455,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["DCW", "Dry Cell Weight", "Dry Cell Weight (g/L)", "Biomass"],
         "valid_range_min": 0,
         "analysis_role": "biomass",
+        "quantity_kind": "concentration",
+        "species": "biomass",
     },
     {
         # Sole owner of the resolver term "yield".
@@ -440,6 +487,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["Total Nitrogen", "Total Nitrogen (g/L)", "TN"],
         "valid_range_min": 0,
         "analysis_role": "substrate",
+        "quantity_kind": "concentration",
+        "species": "nitrogen",
     },
     {
         "code": "protease_activity",
@@ -459,6 +508,8 @@ BIOPROCESS_METRICS: list[dict] = [
         "alternative_names": ["Lactose", "Lactose (g/L)"],
         "valid_range_min": 0,
         "analysis_role": "substrate",
+        "quantity_kind": "concentration",
+        "species": "lactose",
     },
 ]
 

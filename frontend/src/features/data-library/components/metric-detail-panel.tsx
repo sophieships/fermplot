@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
 import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
+import { QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 import { useMetricDetail } from '../hooks/use-metric-detail';
 
 interface MetricDetailPanelProps {
@@ -136,6 +137,18 @@ export function MetricDetailPanel({
               {metric.is_timeseries ? 'Time series' : 'Point measurement'}
             </dd>
           </div>
+          {metric.quantity_kind && (
+            <div>
+              <dt className="text-muted-foreground">Quantity kind</dt>
+              <dd className="font-medium">{QUANTITY_KIND_LABELS[metric.quantity_kind]}</dd>
+            </div>
+          )}
+          {metric.species && (
+            <div>
+              <dt className="text-muted-foreground">Species</dt>
+              <dd className="font-mono font-medium">{metric.species}</dd>
+            </div>
+          )}
           {metric.molar_mass != null && (
             <div>
               <dt className="text-muted-foreground">Molar mass</dt>

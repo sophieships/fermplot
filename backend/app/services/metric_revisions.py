@@ -27,6 +27,8 @@ SNAPSHOT_FIELDS = (
     "is_active",
     "is_reviewed",
     "analysis_role",
+    "quantity_kind",
+    "species",
 )
 
 

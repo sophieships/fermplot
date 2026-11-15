@@ -13,8 +13,14 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
-import type { MeasurementCategory, Metric, SubMetric } from '@/lib/validation/metrics.schema';
+import type {
+  MeasurementCategory,
+  Metric,
+  QuantityKind,
+  SubMetric,
+} from '@/lib/validation/metrics.schema';
 import { useMetricMutations } from '../hooks/use-metric-mutations';
+import { QUANTITY_KIND_LABELS, takesSpecies } from '../lib/quantity-kinds';
 import { AlternativeNamesEditor } from './alternative-names-editor';
 import { SubMetricsEditor } from './sub-metrics-editor';
 
@@ -32,6 +38,10 @@ const CATEGORY_OPTIONS = [
   { value: 'derived', label: 'Derived' },
 ];
 
+const UNCLASSIFIED = 'unclassified';
+const QUANTITY_KIND_OPTIONS = Object.entries(QUANTITY_KIND_LABELS) as [QuantityKind, string][];
+const SPECIES_CODE = /^[a-z][a-z0-9_]{0,49}$/;
+
 function parseFiniteNumber(value: string): number | null {
   const trimmed = value.trim();
   if (!trimmed) return null;
@@ -46,6 +56,8 @@ function getInitialFormState(metric?: Metric) {
       description: metric.description ?? '',
       category: metric.measurement_category ?? ('' as MeasurementCategory | ''),
       molarMass: metric.molar_mass?.toString() ?? '',
+      quantityKind: metric.quantity_kind ?? ('' as QuantityKind | ''),
+      species: metric.species ?? '',
       isTimeseries: metric.is_timeseries,
       alternativeNames: metric.alternative_names,
       subMetrics: metric.sub_metrics,
@@ -58,6 +70,8 @@ function getInitialFormState(metric?: Metric) {
     description: '',
     category: '' as MeasurementCategory | '',
     molarMass: '',
+    quantityKind: '' as QuantityKind | '',
+    species: '',
     isTimeseries: true,
     alternativeNames: [] as string[],
     subMetrics: [] as SubMetric[],
@@ -74,6 +88,8 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
   const [description, setDescription] = useState('');
   const [category, setCategory] = useState<MeasurementCategory | ''>('');
   const [molarMass, setMolarMass] = useState('');
+  const [quantityKind, setQuantityKind] = useState<QuantityKind | ''>('');
+  const [species, setSpecies] = useState('');
   const [isTimeseries, setIsTimeseries] = useState(true);
   const [alternativeNames, setAlternativeNames] = useState<string[]>([]);
   const [subMetrics, setSubMetrics] = useState<SubMetric[]>([]);
@@ -88,6 +104,8 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     setDescription(initial.description);
     setCategory(initial.category);
     setMolarMass(initial.molarMass);
+    setQuantityKind(initial.quantityKind);
+    setSpecies(initial.species);
     setIsTimeseries(initial.isTimeseries);
     setAlternativeNames(initial.alternativeNames);
     setSubMetrics(initial.subMetrics);
@@ -110,6 +128,12 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
     if (molarMass.trim() && (molarValue === null || molarValue <= 0)) {
       newErrors.molarMass =
         molarValue === null ? 'Molar mass must be a number' : 'Molar mass must be greater than 0';
+    }
+
+    if (takesSpecies(quantityKind) && !SPECIES_CODE.test(species.trim())) {
+      newErrors.species = species.trim()
+        ? 'Species must be a lower-case code of letters, digits and underscores, such as glucose'
+        : 'Species is required for this quantity kind';
     }
 
     const minVal = parseFiniteNumber(validationMin);
@@ -137,6 +161,8 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
       description: description.trim() || null,
       measurement_category: category || null,
       molar_mass: parseFiniteNumber(molarMass),
+      quantity_kind: quantityKind || null,
+      species: takesSpecies(quantityKind) ? species.trim() : null,
       is_timeseries: isTimeseries,
       alternative_names: alternativeNames,
       sub_metrics: subMetrics,
@@ -229,6 +255,44 @@ export function MetricForm({ open, onOpenChange, editingMetric, onSuccess }: Met
                 className={errors.molarMass ? 'border-destructive' : ''}
               />
               {errors.molarMass && <p className="text-sm text-destructive">{errors.molarMass}</p>}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-4">
+            <div className="space-y-2">
+              <Label htmlFor="quantityKind">Quantity kind</Label>
+              <Select
+                value={quantityKind || UNCLASSIFIED}
+                onValueChange={(value) =>
+                  setQuantityKind(value === UNCLASSIFIED ? '' : (value as QuantityKind))
+                }
+              >
+                <SelectTrigger id="quantityKind">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={UNCLASSIFIED}>Unclassified</SelectItem>
+                  {QUANTITY_KIND_OPTIONS.map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </div>
+
+            <div className="space-y-2">
+              <Label htmlFor="species">Species</Label>
+              <Input
+                id="species"
+                type="text"
+                value={takesSpecies(quantityKind) ? species : ''}
+                onChange={(e) => setSpecies(e.target.value)}
+                disabled={!takesSpecies(quantityKind)}
+                placeholder="e.g., glucose"
+                className={errors.species ? 'border-destructive' : ''}
+              />
+              {errors.species && <p className="text-sm text-destructive">{errors.species}</p>}
             </div>
           </div>
 

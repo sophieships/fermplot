@@ -29,21 +29,35 @@ def refusal_handler(request: Request, exc: Refusal) -> JSONResponse:
     return refusal_response(exc)
 
 
-def coded_validation_responses(code: str, **fields: dict[str, object]) -> dict[int, dict]:
-    """Declare a 422 that is either FastAPI's validation error or a refusal with this code.
-
-    Each keyword names a field the refusal detail carries beside the code, with its JSON schema.
-    """
-    detail = {
+def coded_refusal(code: str, **fields: dict[str, object]) -> dict[str, object]:
+    """Describe a refusal detail: its code and each field it carries, with its JSON schema."""
+    return {
         "type": "object",
         "required": ["code", *fields],
         "properties": {"code": {"type": "string", "const": code}, **fields},
     }
-    refusal = {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
-    schema = {"anyOf": [{"$ref": "#/components/schemas/HTTPValidationError"}, refusal]}
+
+
+def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
+    """Declare a 422 that is FastAPI's validation error or a refusal with one of these details."""
+    refusals = [
+        {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
+        for detail in details
+    ]
+    schema = {"anyOf": [{"$ref": "#/components/schemas/HTTPValidationError"}, *refusals]}
     return {
         422: {
             "description": "Validation Error",
             "content": {"application/json": {"schema": schema}},
         }
     }
+
+
+def coded_validation_responses(
+    code: str, **fields: dict[str, object]
+) -> dict[int | str, dict[str, Any]]:
+    """Declare a 422 that is either FastAPI's validation error or a refusal with this code.
+
+    Each keyword names a field the refusal detail carries beside the code, with its JSON schema.
+    """
+    return validation_responses(coded_refusal(code, **fields))
