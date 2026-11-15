@@ -5,6 +5,8 @@
 
 A layout profile declares the facts a delimited export cannot settle about itself.
 `app.core.layout_profile` validates a profile and executes it over a file's bytes.
+`app.core.profiled_table` reads a stored file under the profile its source's
+interpretation holds (`source-interpretation.md`, "Profiled table adapter").
 The executor reads every cell of every declared column, or refuses the whole file with
 a code that names the rule and a context that names the cell. Nothing is inferred, and
 no model is called. The package imports nothing from `app.api`, `app.models`, `app.db`

@@ -513,6 +513,7 @@ five-attempt ceiling.
 | `csv_parse_invalid`, `no_rows_parsed`, `non_finite_value`, `duplicate_timestamp` | no | no | The time-series file is wrong; only a new upload changes it. |
 | `assay_unit_incompatible` | no | no | A row reports a unit outside its analyte's dimension. |
 | `timestamp_format_invalid`, `timestamp_locale_ambiguous`, `timestamp_timezone_required`, `timestamp_nonexistent_local_time`, `timestamp_ambiguous_local_time` | no | no | The file's timestamps do not satisfy the strict policy the job was queued under. |
+| `layout_bound_exceeded`, `layout_elapsed_hms_invalid`, `layout_header_cell_unnamed`, `layout_header_not_found`, `layout_identifier_changed`, `layout_series_key_missing`, `layout_several_series`, `layout_tag_missing`, `layout_unit_changed` | no | no | The file does not match the layout profile it was queued under; only a new upload changes it. |
 | `invalid_worker_payload`, `curation_failed` | no | no | The queued work is one this worker refuses on every attempt. |
 | `attempt_lease_expired` | yes | yes | The worker running the attempt stopped; another can run it. |
 | `remap_metric_reprocess_failed` | yes | yes | A remap's own reprocess failed, and the cause underneath may be transient. |
