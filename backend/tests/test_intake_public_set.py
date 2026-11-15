@@ -18,7 +18,8 @@ from scripts.intake_public_set import (
     read_sheets,
     workbook_reader,
 )
-from tests.workbook_fixtures import ELAPSED, Cell, one_sheet
+from tests.layout_profile_fixtures import HOURS, value
+from tests.workbook_fixtures import ELAPSED, Cell, one_sheet, sheet_profile
 
 
 def _sample(source: Path, *, sha256: str, size: int) -> Sample:
@@ -92,15 +93,17 @@ def test_a_sheet_whose_profile_reads_another_sheet_is_rejected(tmp_path: Path) -
 
 
 def test_the_workbook_reader_reports_its_records_or_the_cell_it_refused() -> None:
-    """A read sheet reports its record count; a refused one its code, rule and cell."""
+    """A read sheet reports its records and stated units; a refused one its code, rule and cell."""
     plan = SheetPlan("deposit/book.xlsx", "Vessel 1", ELAPSED)
+    in_header = sheet_profile(["Time (h)", "pH", "DO (%)"], [HOURS, value(), value()])
+    rows = [["Time (h)", "pH", "DO (%)"], [0.0, 7.0, 40.0], [1.0, 7.1, 38.5]]
     uncached = Cell(formula="A3*0")
 
-    read = workbook_reader(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, 7.1]]), plan)
+    read = workbook_reader(one_sheet(rows), SheetPlan("deposit/book.xlsx", "Vessel 1", in_header))
     refused = workbook_reader(one_sheet([["Time (h)", "pH"], [0.0, 7.0], [1.0, uncached]]), plan)
     unprofiled = workbook_reader(b"", SheetPlan("deposit/book.xlsx", "Readme", None, "no time"))
 
-    assert read == "read: 2 records"
+    assert read == "read: 4 records; 1 of 2 columns state a unit"
     assert refused == (
         "refused `layout_formula_uncached`: is a formula with no cached value at 'Vessel 1'!B3"
     )

@@ -200,13 +200,17 @@ def _table_text(text: str) -> str:
 def workbook_reader(data: bytes, plan: SheetPlan) -> str:
     """Return what the workbook reader makes of one sheet: its records or its refusal.
 
-    A refusal is its code, the rule the cell broke or the reason, and the cell it names.
+    A read is its records and how many of the columns they came from state a unit. A
+    refusal is its code, the rule the cell broke or the reason, and the cell it names.
     """
     if plan.profile is None:
         return f"no profile: {plan.unprofiled}"
     result = execute(data, plan.profile, timezone="UTC")
     if result["success"]:
-        return f"read: {len(result['raw_records'])} records"
+        records = result["raw_records"]
+        columns = {record["column_position"] for record in records}
+        stated = {record["column_position"] for record in records if record["unit_raw"]}
+        return f"read: {len(records)} records; {len(stated)} of {len(columns)} columns state a unit"
     context = result.get("error_context") or {}
     rule = context.get("rule") or result.get("error") or ""
     cell = context.get("cell")
