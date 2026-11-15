@@ -102,19 +102,28 @@ def read_value(text: str, decimal: str) -> float:
     return value
 
 
+def elapsed_in_hours(value: float, unit: ElapsedUnit) -> float:
+    """Return a finite number of elapsed ``unit`` in hours.
+
+    Raises:
+        CellRejected: ``non_finite_value`` when the number or its hours are not finite.
+    """
+    if not math.isfinite(value):
+        raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
+    multiplier, divisor = _HOURS_PER_UNIT[unit]
+    hours = value * multiplier / divisor
+    if not math.isfinite(hours):
+        raise CellRejected(NON_FINITE_VALUE, f"is too many {unit} to hold as a number of hours")
+    return hours
+
+
 def _elapsed_hours(text: str, encoding: Elapsed, decimal: str) -> float:
     reading, value = _read_number(text, decimal)
     if reading is CellReading.NON_FINITE:
         raise CellRejected(NON_FINITE_VALUE, "must be a finite number")
     if value is None:
         raise CellRejected(TIME_NOT_NUMERIC, f"is not a number of {encoding.unit}")
-    multiplier, divisor = _HOURS_PER_UNIT[encoding.unit]
-    hours = value * multiplier / divisor
-    if not math.isfinite(hours):
-        raise CellRejected(
-            NON_FINITE_VALUE, f"is too many {encoding.unit} to hold as a number of hours"
-        )
-    return hours
+    return elapsed_in_hours(value, encoding.unit)
 
 
 def _hms_hours(text: str) -> float:

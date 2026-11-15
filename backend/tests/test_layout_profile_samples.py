@@ -18,6 +18,7 @@ from tests.layout_profile_fixtures import (
     timestamp,
     value,
 )
+from tests.workbook_fixtures import PERCENT, Cell, one_sheet, sheet_profile
 
 TEXT = {"role": "unread", "reason": "text"}
 STAMP = timestamp("mm/dd/yyyy hh:mm")
@@ -208,4 +209,83 @@ def test_a_sample_code_longer_than_a_sample_holds_refuses():
         "sample_code_chars",
         2,
         101,
+    )
+
+
+def test_a_samples_sheet_reads_its_typed_cells_and_refuses_at_a_sheet_cell():
+    layout = sheet_profile(*PLATE, target="samples")
+    rows = [list(PLATE[0]), ["S1", 0, 5.1, 0.2, "ok"], ["S2", 24.5, 4, None, "late"], [None, 30, 3]]
+
+    with pytest.raises(LayoutRefusal) as caught:
+        read_samples(one_sheet(rows), layout, timezone=None)
+    read = read_samples(one_sheet(rows[:3]), layout, timezone=None)
+
+    assert [
+        (r.row_number, r.sample_code, r.sample_time_hours, r.analyte, r.value) for r in read
+    ] == [
+        (2, "S1", 0.0, "glucose", 5.1),
+        (2, "S1", 0.0, "lactate_conc", 0.2),
+        (3, "S2", 24.5, "glucose", 4.0),
+    ]
+    assert (caught.value.code, caught.value.context["cell"]) == (
+        "layout_sample_code_missing",
+        "'Vessel 1'!A4",
+    )
+
+
+def test_a_missing_unit_under_a_two_row_sheet_header_names_the_units_row_cell():
+    layout = sheet_profile(
+        ["Sample", "Time", "Group / Flow Time"],
+        [SAMPLE_CODE, HOURS, analyte("chemistry_flow_time")],
+        header_rows=2,
+        units="row_below_header",
+        target="samples",
+    )
+    rows = [
+        [None, None, "Group"],
+        ["Sample", "Time", "Flow Time"],
+        [None, "h", None],
+        ["S1", 1, 7.5],
+    ]
+
+    code, context = _refusal(one_sheet(rows), layout)
+
+    assert (code, context["cell"], context["field"]) == (
+        "layout_unit_missing",
+        "'Vessel 1'!C3",
+        "unit",
+    )
+
+
+def _sheet_samples(rows, **fields):
+    layout = sheet_profile(*PLATE, target="samples", **fields)
+    sheet = one_sheet([list(PLATE[0]), *rows])
+    return [
+        (r.row_number, r.sample_code, r.analyte, r.value)
+        for r in read_samples(sheet, layout, timezone=None)
+    ]
+
+
+def test_a_typed_analyte_number_is_read_as_stored_under_a_decimal_comma():
+    read = _sheet_samples([["S1", 0, 7.1, "0,2", None]], decimal=",")
+
+    assert read == [(2, "S1", "glucose", 7.1), (2, "S1", "lactate_conc", 0.2)]
+
+
+def test_a_typed_analyte_zero_is_read_where_a_text_zero_is_a_missing_marker():
+    read = _sheet_samples([["S1", 0, 0, None, None], ["S2", 1, "0", 1, None]], missing=("0",))
+
+    assert read == [(2, "S1", "glucose", 0.0), (3, "S2", "lactate_conc", 1.0)]
+
+
+def test_a_typed_analyte_number_whose_format_scales_its_display_refuses():
+    layout = sheet_profile(*PLATE, target="samples")
+    sheet = one_sheet([list(PLATE[0]), ["S1", 0, Cell(0.95, PERCENT), None, None]])
+
+    code, context = _refusal(sheet, layout)
+
+    assert (code, context["cell"], context["format"]) == (
+        "layout_display_scaled",
+        "'Vessel 1'!C2",
+        "0%",
     )

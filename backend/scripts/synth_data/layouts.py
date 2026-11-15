@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.layout_profile.grammar import (
     Column,
-    Container,
+    DelimitedContainer,
     Delimiter,
     Elapsed,
     ElapsedUnit,
@@ -107,7 +107,7 @@ def _wall(instant: datetime, zone: str, pattern: str) -> str:
 
 
 def _profile(
-    container: Container,
+    container: DelimitedContainer,
     find: Sequence[str],
     columns: Sequence[Column],
     *,
@@ -129,7 +129,7 @@ def _profile(
     )
 
 
-def _encode(container: Container, rows: list[list[str]]) -> bytes:
+def _encode(container: DelimitedContainer, rows: list[list[str]]) -> bytes:
     buffer = io.StringIO()
     writer = csv.writer(buffer, delimiter=_DELIMITERS[container.delimiter], lineterminator="\r\n")
     writer.writerows(rows)
@@ -157,9 +157,11 @@ class _SideBySide:
     key: str | None = None
 
     @property
-    def container(self) -> Container:
+    def container(self) -> DelimitedContainer:
         """Return the file's encoding and delimiter."""
-        return Container(kind="delimited", encoding=self.encoding, delimiter=self.delimiter)
+        return DelimitedContainer(
+            kind="delimited", encoding=self.encoding, delimiter=self.delimiter
+        )
 
     def _channel(self, metric: str) -> _Channel:
         name, unit = split_unit(metric)
@@ -229,7 +231,7 @@ class _SideBySide:
 class _Long:
     """A long table: one row per reading, naming its channel and unit, at a UTC instant."""
 
-    container = Container(kind="delimited", encoding="utf-8", delimiter="comma")
+    container = DelimitedContainer(kind="delimited", encoding="utf-8", delimiter="comma")
     header = ("Batch", "Timestamp", "Parameter", "Value", "Unit")
 
     def rows(self, runs: Sequence[RunTable]) -> list[list[str]]:
@@ -269,7 +271,7 @@ class _Vendor:
     output read as the measurement gives readings the run does not have.
     """
 
-    container = Container(kind="delimited", encoding="utf-8", delimiter="comma")
+    container = DelimitedContainer(kind="delimited", encoding="utf-8", delimiter="comma")
     zone = "America/Chicago"
 
     def _channels(self, run: RunTable) -> list[_Channel]:

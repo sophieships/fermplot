@@ -1,7 +1,8 @@
-"""Executing a layout profile over a delimited export: every cell read, or the file refused."""
+"""Executing a layout profile over an export: every cell read, or the file refused."""
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from datetime import datetime
 from typing import Any
 
@@ -12,8 +13,6 @@ from app.core.layout_profile.cells import (
     bare_unit,
     is_missing,
     moment,
-    read_time,
-    read_value,
     trailing_unit,
 )
 from app.core.layout_profile.container import Table, read_table
@@ -23,6 +22,7 @@ from app.core.layout_profile.grammar import (
     LayoutProfile,
     TimeColumn,
     ValueColumn,
+    WorkbookContainer,
 )
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
@@ -34,6 +34,8 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.workbook import SheetTable, read_sheet
+from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
 from app.core.parse_refusal_codes import (
     CLOCK_RESTART,
     DUPLICATE_TIMESTAMP_CODE,
@@ -51,7 +53,9 @@ FINITE_CONDITION = "finite"
 class _Execution:
     """One pass over one file: its clocks, first values, row counts and records."""
 
-    def __init__(self, profile: LayoutProfile, table: Table, timezone: str | None) -> None:
+    def __init__(
+        self, profile: LayoutProfile, table: Table | SheetTable, timezone: str | None
+    ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
@@ -84,7 +88,7 @@ class _Execution:
 
     def _wide_unit(self, position: int) -> str | None:
         if self.profile.units == "in_header":
-            return trailing_unit(self.find[position])
+            return trailing_unit(self.find[position]) or self.table.group_unit(position)
         if self.profile.units == "row_below_header" and self.table.units is not None:
             return self._unit(self.table.units[position])
         return None
@@ -107,6 +111,7 @@ class _Execution:
             column_position=position,
             field=field,
             text=text,
+            **self.table.where(index, position),
             **extra,
         )
 
@@ -121,9 +126,9 @@ class _Execution:
             else:
                 self.counts["rows_excluded"] += 1
 
-    def _selected(self, index: int, cells: list[str]) -> bool:
+    def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
         for position in self.identifier_positions:
-            text = cells[position]
+            text = cell_text(cells[position])
             if is_missing(text, self.missing):
                 continue
             first = self.identifiers.setdefault(position, (index, text.strip()))
@@ -140,7 +145,7 @@ class _Execution:
                 )
         if self.key_position is None:
             return True
-        text = cells[self.key_position]
+        text = cell_text(cells[self.key_position])
         if is_missing(text, self.missing):
             raise self._refuse(
                 LAYOUT_SERIES_KEY_MISSING,
@@ -169,18 +174,19 @@ class _Execution:
             )
         return True
 
-    def _read_row(self, index: int, cells: list[str]) -> None:
+    def _read_row(self, index: int, cells: Sequence[Cell]) -> None:
         tag = self._tag(index, cells) if self.long else None
         times: dict[int, When | None] = {}
         for position in self.times:
-            text = cells[position]
-            if is_missing(text, self.missing):
+            cell = cells[position]
+            text = cell_text(cell)
+            if isinstance(cell, str) and is_missing(cell, self.missing):
                 times[position] = None
                 continue
             try:
-                when = read_time(
+                when = cell_time(
                     self._time_column(position).time,
-                    text,
+                    cell,
                     decimal=self.profile.number.decimal,
                     zone=self.timezone,
                     row_number=index + 1,
@@ -198,9 +204,9 @@ class _Execution:
         for position in self.values:
             self._read_value(index, cells, position, times, tag)
 
-    def _tag(self, index: int, cells: list[str]) -> str:
+    def _tag(self, index: int, cells: Sequence[Cell]) -> str:
         assert self.tag_position is not None
-        text = cells[self.tag_position]
+        text = cell_text(cells[self.tag_position])
         if is_missing(text, self.missing):
             raise self._refuse(
                 LAYOUT_TAG_MISSING,
@@ -235,16 +241,17 @@ class _Execution:
     def _read_value(
         self,
         index: int,
-        cells: list[str],
+        cells: Sequence[Cell],
         position: int,
         times: dict[int, When | None],
         tag: str | None,
     ) -> None:
-        text = cells[position]
-        if is_missing(text, self.missing):
+        cell = cells[position]
+        text = cell_text(cell)
+        if isinstance(cell, str) and is_missing(cell, self.missing):
             return
         try:
-            value = read_value(text, self.profile.number.decimal)
+            value = cell_value(cell, self.profile.number.decimal)
         except CellRejected as exc:
             raise self._refuse(exc.code, exc.rule, index, position, text, "value") from exc
         time_position = self._value_column(position).time_column
@@ -255,7 +262,7 @@ class _Execution:
                 f"is missing for the reading in column {echo(self.find[position])!r}",
                 index,
                 time_position,
-                cells[time_position],
+                cell_text(cells[time_position]),
                 self._time_field(time_position),
                 value_column=echo(self.find[position]),
             )
@@ -279,7 +286,7 @@ class _Execution:
             raise bound_refusal("records", MAX_RECORDS, len(self.records) + 1, row=index + 1)
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
-            unit = self._unit(cells[self.unit_position])
+            unit = self._unit(cell_text(cells[self.unit_position]))
         self.records.append(
             self._record(index, cells, position, time_position, when, name, unit, value)
         )
@@ -287,7 +294,7 @@ class _Execution:
     def _record(
         self,
         index: int,
-        cells: list[str],
+        cells: Sequence[Cell],
         position: int,
         time_position: int,
         when: When,
@@ -301,10 +308,10 @@ class _Execution:
             "column_position": position,
             "time_column_position": time_position,
             "coordinate_frame": "source_relative",
-            "time_raw": cells[time_position],
+            "time_raw": cell_text(cells[time_position]),
             "time_hours": 0.0,
             "ts_utc": None,
-            "value_raw": cells[position],
+            "value_raw": cell_text(cells[position]),
             "value_numeric": value,
             "value_condition": FINITE_CONDITION,
             "unit_raw": unit[:UNIT_RAW_LIMIT] if unit else None,
@@ -313,6 +320,7 @@ class _Execution:
                 "header": self.find[position],
                 "tag": name if self.long else None,
                 "unit": unit,
+                **self.table.descriptor(position),
             },
         }
         if isinstance(when, ParsedTimestamp):
@@ -366,7 +374,7 @@ class _Execution:
             "success": True,
             "raw_records": self.records,
             "metadata": {
-                "total_rows": len(self.table.lines),
+                "total_rows": self.table.total_rows,
                 "original_columns": list(self.find),
                 "origin_provenance": "relative_frame" if relative else None,
                 "origin_candidate_ts_utc": min(instants, default=None),
@@ -374,12 +382,29 @@ class _Execution:
                 "accounting": {
                     "preamble_rows": header_index,
                     "header_row": header_index + 1,
-                    "units_row": None if self.table.units is None else header_index + 2,
+                    "units_row": (
+                        None
+                        if self.table.units is None
+                        else header_index + self.table.header_rows + 1
+                    ),
                     **self.counts,
                     "records_per_channel": per_channel,
+                    **self.table.accounting(),
                 },
             },
         }
+
+
+def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
+    """Return the table the profile's container finds in the file.
+
+    Raises:
+        LayoutRefusal: When the container's rules refuse the file.
+    """
+    container = profile.container
+    if isinstance(container, WorkbookContainer):
+        return read_sheet(data, profile, container)
+    return read_table(data, profile, container)
 
 
 def execute(
@@ -390,7 +415,7 @@ def execute(
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
 ) -> ParseResult:
-    """Read a delimited export under a layout profile into raw records, or refuse it whole.
+    """Read an export under a layout profile into raw records, or refuse it whole.
 
     Args:
         data: The file's bytes.
@@ -404,7 +429,7 @@ def execute(
         ``error_code`` names the rule and whose ``error_context`` names the cell.
     """
     try:
-        execution = _Execution(profile, read_table(data, profile), timezone)
+        execution = _Execution(profile, read_file(data, profile), timezone)
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

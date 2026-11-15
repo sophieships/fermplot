@@ -58,6 +58,11 @@ def _with(**fields):
         _with(columns=[HOURS, {"role": "value", "time_column": "0"}]),
         _with(columns=[HOURS, {"role": "pattern", "regex": ".*"}]),
         {key: item for key, item in TIDY.items() if key != "number"},
+        _with(container={"kind": "workbook", "sheet": "Vessel 1"}),
+        _with(container={"kind": "workbook", "sheet": "", "header_rows": 1}),
+        _with(container={"kind": "workbook", "sheet": "x" * 32, "header_rows": 1}),
+        _with(container={"kind": "workbook", "sheet": "Vessel 1", "header_rows": 3}),
+        _with(container={"kind": "workbook", "sheet": "S", "header_rows": 1, "encoding": "utf-8"}),
     ],
 )
 def test_a_document_outside_the_closed_schema_is_refused(changed):
