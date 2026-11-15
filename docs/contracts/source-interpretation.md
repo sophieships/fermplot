@@ -584,12 +584,15 @@ become, which then takes the plain assay path (`unknown_analyte`, `unknown_unit`
   verbatim as `preparation`. Neither is applied to the value;
 - quality `suspect` and a `deviation_note` naming the flag when the row has a flag
   (`< TEST RNG`, `> TEST RNG`, `v`, `c` or `p`), else `good`;
-- `metadata.source_row_number`, the physical line, and `metadata.source_field`
-  `result`.
+- `metadata.source_row_number`, the physical line, `metadata.source_field` `result`,
+  and `metadata.measured_at`, the row's measurement time placed in the interpretation
+  timezone under "Timestamp interpretation" and written as ISO 8601 UTC.
 
-The file states no draw time, so a sample's time is the earliest measurement time
-among its read results, placed in the interpretation timezone under "Timestamp
-interpretation". A result's own measurement time stays in its source row.
+The file states no draw time, so the reader gives no sample a time: `sample_time_hours`
+and `sample_ts_utc` are null on every row. A sample the run already holds keeps its
+time and gains the results. A new sample is created untimed, and a later upload that
+states its time fills it in. A measurement time is still read, so a naive one with no
+interpretation timezone is refused.
 
 **Refusals.** The file is refused whole at the first rule it breaks, each failing the
 job on its first attempt with a safe message that names the row, the field and the

@@ -207,10 +207,13 @@ An `assay` upload with an `assay_reader` form field,
 a `.txt` Roche Cedex Bio HT export (software 5.0.0.1206, 6.0.0.1905 or 7.0.0.2410) into
 samples and assay results. Each test code in the file must be a key of `analytes`; a
 metric code reads that test's results as that metric and `null` sets them aside. The
-field sent with another `file_kind`, with a `layout_profile`, or not validating is
-`422 assay_reader_invalid` and creates no data source. A file the reader refuses fails
-the ingestion job permanently with a `bio_ht_*`, `layout_*` or plain CSV code naming the
-row and field; the same bytes under another map on the same run are
+export states no draw time, so the reader sets no sample time: an existing sample keeps
+its own, a new one is created untimed, and each result's `metadata.measured_at` holds
+its measurement time in UTC. The field sent with another `file_kind`, with a
+`layout_profile`, or not validating is `422 assay_reader_invalid` and creates no data
+source. A file the reader refuses fails the ingestion job permanently with a `bio_ht_*`,
+`layout_*` or plain CSV code naming the row and field; the same bytes under another map
+on the same run are
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
 "Cedex Bio HT reader").
 
