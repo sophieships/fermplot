@@ -6,7 +6,7 @@ import math
 from collections.abc import Callable, Iterator
 from uuid import UUID
 
-from pydantic import TypeAdapter, ValidationError
+from pydantic import JsonValue, TypeAdapter, ValidationError
 from sqlalchemy import String, and_, case, cast, func, literal, null, select
 from sqlalchemy.dialects.postgresql import JSONB, array
 from sqlalchemy.orm import Session, attributes
@@ -36,6 +36,7 @@ from app.schemas.series import AcquisitionRead, ObservationOrigin
 from app.services.scientific_rate_units import (
     load_rate_units, matching_rate_approval, rate_approval_error,
 )
+from app.services.clock_alignment import alignment_evidence, source_alignment
 from app.services.catalogue_readiness import (
     CatalogueTooLarge,
     _chain_identity,
@@ -327,29 +328,44 @@ def resolve_window(
     )
     if reason:
         return RetainedWindow(kind="unresolved", reason=reason)
-    evidence = {
+    evidence: dict[str, JsonValue] = {
         "instance_id": str(row.id),
         "run_origin_ts_utc": run.origin_ts_utc.isoformat() if run.origin_ts_utc else None,
         "run_origin_kind": run.origin_kind,
     }
-    if (
-        acquisition is None
-        or acquisition.native_origin.kind not in {"absolute_utc", "sample_collection"}
-        or run.origin_ts_utc is None
-    ):
+
+    def incompatible() -> RetainedWindow:
         return RetainedWindow(
             kind="unresolved", reason=ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE, evidence=evidence
         )
+
+    frame = acquisition.native_origin if acquisition is not None else None
+    if frame is not None and frame.kind in {"absolute_utc", "sample_collection"}:
+        instant_origin = run.origin_ts_utc
+        if instant_origin is None:
+            return incompatible()
+    elif frame is not None and frame.kind == "source_relative":
+        alignment = source_alignment(db, run.id, frame.data_source_id)
+        if alignment is None:
+            return incompatible()
+        evidence["clock_alignment"] = alignment_evidence(alignment)
+        # A derived origin moves when an earlier timestamped file arrives, so it cannot
+        # place an instant on the aligned source's clock.
+        instant_origin = run.origin_ts_utc if run.origin_kind == "declared" else None
+    else:
+        return incompatible()
     if label == "event":
         evidence["event_ts_utc"] = row.event_ts_utc.isoformat() if row.event_ts_utc else None
         if row.event_ts_utc is None:
             return RetainedWindow(
                 kind="unresolved", reason=ReasonCode.EVENT_UNTIMED, evidence=evidence
             )
+        if instant_origin is None:
+            return incompatible()
         return RetainedWindow(
             kind="event",
             instance_id=row.id,
-            event_hours=elapsed_hours(row.event_ts_utc, run.origin_ts_utc),
+            event_hours=elapsed_hours(row.event_ts_utc, instant_origin),
             evidence=evidence,
         )
     coordinates = []
@@ -376,13 +392,14 @@ def resolve_window(
                     kind="unresolved", reason=ReasonCode.PHASE_OPEN, evidence=evidence
                 )
             if timestamp is not None and timestamp != event.event_ts_utc:
-                return RetainedWindow(
-                    kind="unresolved",
-                    reason=ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE,
-                    evidence=evidence,
-                )
+                return incompatible()
             timestamp = event.event_ts_utc
-        actual = elapsed_hours(timestamp, run.origin_ts_utc) if timestamp else hours
+        if timestamp is None:
+            actual = hours
+        elif instant_origin is None:
+            return incompatible()
+        else:
+            actual = elapsed_hours(timestamp, instant_origin)
         if actual is None:
             return RetainedWindow(
                 kind="unresolved", reason=ReasonCode.PHASE_OPEN, evidence=evidence
@@ -390,16 +407,10 @@ def resolve_window(
         if not math.isfinite(actual) or (
             hours is not None and timestamp is not None and actual != hours
         ):
-            return RetainedWindow(
-                kind="unresolved",
-                reason=ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE,
-                evidence=evidence,
-            )
+            return incompatible()
         coordinates.append(actual)
     if coordinates[0] > coordinates[1]:
-        return RetainedWindow(
-            kind="unresolved", reason=ReasonCode.NATIVE_TIME_FRAME_INCOMPATIBLE, evidence=evidence
-        )
+        return incompatible()
     return RetainedWindow(
         kind="phase",
         instance_id=row.id,
