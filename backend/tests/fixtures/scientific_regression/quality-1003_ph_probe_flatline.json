@@ -285,7 +285,6 @@
             "rows_parsed": 2021,
             "origin_ts_utc": "2026-01-01T00:00:00+00:00",
             "origin_rebased": false,
-            "skipped_values": [],
             "original_columns": [
               "Time (h)",
               "OD 600",
@@ -310,8 +309,6 @@
             ],
             "origin_provenance": "relative_frame",
             "origin_rows_rebased": 0,
-            "skipped_non_numeric": 0,
-            "skipped_time_parsing": 0,
             "origin_candidate_ts_utc": null,
             "relative_rows_projected": 0
           },
