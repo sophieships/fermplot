@@ -28,6 +28,7 @@ class ParsedAssayRow:
     deviation_note: str | None = None
     quality: str = "good"
     source_field: str = "value"
+    measured_at: datetime | None = None
 
 
 @dataclass(frozen=True)

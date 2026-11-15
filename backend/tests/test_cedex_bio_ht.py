@@ -75,16 +75,24 @@ def test_a_v6_export_reads_every_result_with_its_test_code_and_field_6():
     assert {row.source_field for row in read.rows} == {"result"}
 
 
-def test_a_sample_takes_the_earliest_time_of_its_read_results_in_the_declared_zone():
+def test_no_row_states_a_sample_time_and_each_keeps_its_measurement_in_the_declared_zone():
     read = _read(_bytes(V6), V6_MAP, "Europe/Berlin")
 
-    times = {row.sample_code: (row.sample_ts_utc, row.sample_ts_raw) for row in read.rows}
-    assert times == {
-        "Plate1_1": (datetime(2022, 10, 20, 7, 44, 5, tzinfo=UTC), "2022-10-20 09:44:05"),
-        "Plate1_2": (datetime(2022, 10, 20, 7, 45, 33, tzinfo=UTC), "2022-10-20 09:45:33"),
-        "Plate1_3": (datetime(2022, 10, 20, 7, 46, 5, tzinfo=UTC), "2022-10-20 09:46:05"),
-    }
-    assert {row.timestamp_timezone for row in read.rows} == {"Europe/Berlin"}
+    assert {
+        (row.sample_time_hours, row.sample_ts_utc, row.sample_ts_raw, row.timestamp_timezone)
+        for row in read.rows
+    } == {(None, None, None, None)}
+    assert [(row.row_number, row.measured_at) for row in read.rows] == [
+        (2, datetime(2022, 10, 20, 7, 44, 5, tzinfo=UTC)),
+        (3, datetime(2022, 10, 20, 7, 44, 8, tzinfo=UTC)),
+        (4, datetime(2022, 10, 20, 7, 45, 25, tzinfo=UTC)),
+        (5, datetime(2022, 10, 20, 7, 45, 33, tzinfo=UTC)),
+        (6, datetime(2022, 10, 20, 7, 45, 44, tzinfo=UTC)),
+        (7, datetime(2022, 10, 20, 7, 45, 55, tzinfo=UTC)),
+        (8, datetime(2022, 10, 20, 7, 46, 5, tzinfo=UTC)),
+        (9, datetime(2022, 10, 20, 7, 46, 16, tzinfo=UTC)),
+        (10, datetime(2022, 10, 20, 7, 46, 27, tzinfo=UTC)),
+    ]
 
 
 def test_a_v5_export_reads_its_own_field_order():
@@ -110,7 +118,7 @@ def test_a_v5_export_reads_its_own_field_order():
     ]
     assert len(read.rows) == 168 - 8
     assert {row.sample_code for row in read.rows} == {f"SAMPLE_0{n}" for n in range(1, 9)}
-    assert read.rows[0].sample_ts_utc == datetime(2025, 4, 11, 8, 48, 23, tzinfo=UTC)
+    assert read.rows[0].measured_at == datetime(2025, 4, 11, 8, 48, 23, tzinfo=UTC)
     assert (read.rows[9].quality, read.rows[9].deviation_note) == (
         "suspect",
         "Cedex Bio HT flag 'c'",
@@ -161,7 +169,7 @@ def test_a_v7_dilution_reads_as_its_factor():
         (10, "11AMB26001NBR04", 9.051, 2.0, "suspect"),
         (15, "7MCC25039NTK151", 4.569, None, "good"),
     ]
-    assert read.rows[2].sample_ts_utc == datetime(2026, 2, 16, 9, 59, 54, tzinfo=UTC)
+    assert read.rows[2].measured_at == datetime(2026, 2, 16, 9, 59, 54, tzinfo=UTC)
 
 
 NOT_UTF8 = _bytes(V6).replace(b"Plate1_2", b"Plate1_\xe9", 1)

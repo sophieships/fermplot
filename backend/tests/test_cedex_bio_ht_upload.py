@@ -48,9 +48,9 @@ def _reader(analytes: dict[str, str | None]) -> str:
     return json.dumps({"reader": "cedex_bio_ht", "analytes": analytes})
 
 
-def _upload(client, api_key, run_id, name, *, upload_name=None, **form):
+def _upload(client, api_key, run_id, name, *, upload_name=None, payload=None, **form):
     fields = {"run_id": run_id, "timezone": "Europe/Berlin", "file_kind": "assay", **form}
-    payload = (ANALYSERS / name).read_bytes()
+    payload = (ANALYSERS / name).read_bytes() if payload is None else payload
     return client.post(
         "/api/upload",
         data=fields,
@@ -82,12 +82,21 @@ def _ingest(client, api_key, run_id, name, analytes, *, refusal=None) -> dict:
     return _job(client, api_key, response.json()["job_id"])
 
 
+def _samples(client, api_key, run_id) -> list[dict]:
+    response = client.get(f"/api/runs/{run_id}/samples", headers={"X-Api-Key": api_key})
+    assert response.status_code == 200, response.text
+    return response.json()["samples"]
+
+
 def _read_back(client, api_key, run_id) -> tuple[dict, list]:
     headers = {"X-Api-Key": api_key}
-    samples = client.get(f"/api/runs/{run_id}/samples", headers=headers).json()["samples"]
+    samples = _samples(client, api_key, run_id)
     results = client.get(f"/api/runs/{run_id}/assay-results", headers=headers).json()
     codes = {sample["id"]: sample["sample_code"] for sample in samples}
-    times = {sample["sample_code"]: sample["sample_ts_utc"] for sample in samples}
+    times = {
+        sample["sample_code"]: (sample["sample_time_hours"], sample["sample_ts_utc"])
+        for sample in samples
+    }
     rows = sorted(
         (
             result["metadata"]["source_row_number"],
@@ -105,12 +114,20 @@ def _read_back(client, api_key, run_id) -> tuple[dict, list]:
     return times, rows
 
 
+def _measured_at(client, api_key, run_id) -> dict[int, str | None]:
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": api_key})
+    return {
+        result["metadata"]["source_row_number"]: result["metadata"].get("measured_at")
+        for result in response.json()["assay_results"]
+    }
+
+
 def _sources(run_id: str) -> list[DataSource]:
     with SessionLocal() as db:
         return db.query(DataSource).filter(DataSource.run_id == UUID(run_id)).all()
 
 
-def test_a_v6_export_becomes_samples_at_their_first_measurement_with_their_results(
+def test_a_v6_export_creates_untimed_samples_whose_results_keep_their_measurement_time(
     ingest_env, client
 ):
     run_id = create_run("cedex-bio-ht")
@@ -119,11 +136,7 @@ def test_a_v6_export_becomes_samples_at_their_first_measurement_with_their_resul
 
     assert detail["status"] == "completed", detail
     times, rows = _read_back(client, ingest_env, run_id)
-    assert {code: time[:19] for code, time in times.items()} == {
-        "Plate1_1": "2022-10-20T07:44:05",
-        "Plate1_2": "2022-10-20T07:45:33",
-        "Plate1_3": "2022-10-20T07:46:05",
-    }
+    assert times == dict.fromkeys(["Plate1_1", "Plate1_2", "Plate1_3"], (None, None))
     assert rows == [
         (2, "Plate1_1", "od_600", 3.6227, "AU", "ODB", "1/4", "good", "result"),
         (4, "Plate1_1", "acetate_conc", 4.72, "mmol/L", "AC2B", "1/4", "good", "result"),
@@ -132,6 +145,14 @@ def test_a_v6_export_becomes_samples_at_their_first_measurement_with_their_resul
         (8, "Plate1_3", "od_600", 3.6555, "AU", "ODB", "1/4", "good", "result"),
         (10, "Plate1_3", "acetate_conc", 4.90, "mmol/L", "AC2B", "1/4", "good", "result"),
     ]
+    assert _measured_at(client, ingest_env, run_id) == {
+        2: "2022-10-20T07:44:05+00:00",
+        4: "2022-10-20T07:45:25+00:00",
+        5: "2022-10-20T07:45:33+00:00",
+        7: "2022-10-20T07:45:55+00:00",
+        8: "2022-10-20T07:46:05+00:00",
+        10: "2022-10-20T07:46:27+00:00",
+    }
     (source,) = _sources(run_id)
     assert (source.source_kind, source.parser_version, source.interpretation_timezone) == (
         "assay",
@@ -142,6 +163,53 @@ def test_a_v6_export_becomes_samples_at_their_first_measurement_with_their_resul
         "reader": "cedex_bio_ht",
         "analytes": V6_MAP,
     }
+
+
+def test_a_sample_already_drawn_on_the_run_gains_the_results_and_keeps_its_time(ingest_env, client):
+    run_id = create_run("cedex-bio-ht-drawn")
+    drawn = client.post(
+        f"/api/runs/{run_id}/samples",
+        json={
+            "sample_code": "Plate1_1",
+            "sample_ts_utc": "2022-10-19T22:15:00Z",
+            "timezone": "Europe/Berlin",
+        },
+        headers=keyed({"X-Api-Key": ingest_env}),
+    )
+    assert drawn.status_code == 201, drawn.text
+    (before,) = _samples(client, ingest_env, run_id)
+
+    detail = _ingest(client, ingest_env, run_id, V6, V6_MAP)
+
+    assert detail["status"] == "completed", detail
+    after = {sample["sample_code"]: sample for sample in _samples(client, ingest_env, run_id)}
+    assert after["Plate1_1"] == {**before, "updated_at": after["Plate1_1"]["updated_at"]}
+    assert after["Plate1_1"]["sample_ts_utc"].startswith("2022-10-19T22:15:00")
+    _, rows = _read_back(client, ingest_env, run_id)
+    assert [(row[0], row[1], row[2]) for row in rows[:2]] == [
+        (2, "Plate1_1", "od_600"),
+        (4, "Plate1_1", "acetate_conc"),
+    ]
+
+
+def test_an_untimed_sample_takes_its_time_from_a_later_draw_log(ingest_env, client):
+    run_id = create_run("cedex-bio-ht-later-draw")
+    _ingest(client, ingest_env, run_id, V6, V6_MAP)
+    draw_log = (
+        b"sample_code,sample_timestamp,analyte,value,unit\n"
+        b"Plate1_1,2022-10-20T00:15:00,glucose,4.2,g/L\n"
+    )
+
+    response = _upload(
+        client, ingest_env, run_id, "draw-log.csv", payload=draw_log, upload_name="draw-log.csv"
+    )
+    assert response.status_code == 202, response.text
+    _run_worker()
+
+    assert _job(client, ingest_env, response.json()["job_id"])["status"] == "completed"
+    times, _ = _read_back(client, ingest_env, run_id)
+    assert times["Plate1_1"][1].startswith("2022-10-19T22:15:00")
+    assert times["Plate1_2"] == (None, None)
 
 
 def test_reprocess_reads_the_stored_reader_into_the_same_results(ingest_env, client):

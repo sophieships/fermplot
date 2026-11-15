@@ -27,7 +27,6 @@ from app.core.record_producers import implements
 from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInterpretation
 from app.core.strict_timestamp import (
     SOURCE_INTERPRETATION_UNSUPPORTED,
-    ParsedTimestamp,
     parse_iso,
     place_timestamp,
 )
@@ -248,7 +247,6 @@ class _Read:
         self.zone = zone
         self.batch: tuple[str, int] | None = None
         self.rows: list[ParsedAssayRow] = []
-        self.first: dict[str, tuple[ParsedTimestamp, str]] = {}
 
     def refuse(
         self, code: str, rule: str, index: int, position: int, text: str, **extra: object
@@ -306,9 +304,6 @@ class _Read:
             row_number=index + 1,
             column_name=name,
         )
-        first = self.first.get(code)
-        if first is None or when.utc < first[0].utc:
-            self.first[code] = (when, raw)
         try:
             value = read_value(cells[layout.result], ".")
         except CellRejected as exc:
@@ -342,6 +337,7 @@ class _Read:
             quality="suspect" if flag else "good",
             deviation_note=f"Cedex Bio HT flag {flag!r}" if flag else None,
             source_field=layout.fields[layout.result],
+            measured_at=when.utc,
         )
 
     def sample_code(self, index: int, cells: list[str]) -> str:
@@ -396,15 +392,6 @@ class _Read:
             )
         return text or None
 
-    def finish(self) -> list[ParsedAssayRow]:
-        for row in self.rows:
-            when, raw = self.first[row.sample_code]
-            row.sample_ts_utc = when.utc
-            row.sample_ts_raw = raw
-            row.timestamp_timezone = when.timezone
-            row.source_offset = when.source_offset
-        return self.rows
-
 
 class CedexBioHtReader:
     """Read a Cedex Bio HT result export under the analyte map its interpretation holds."""
@@ -416,7 +403,8 @@ class CedexBioHtReader:
     def read(cls, data: bytes, interpretation: SourceInterpretation) -> AssayRead:
         """Read every result row, one assay row per result whose test code maps to a metric.
 
-        A sample's time is the earliest measurement time among its results that are read.
+        The file states no draw time, so no row carries a sample time; each keeps the
+        instant its result was measured.
 
         Raises:
             LayoutRefusal: ``source_interpretation_unsupported`` when the stored
@@ -439,4 +427,4 @@ class CedexBioHtReader:
         for index, line in enumerate(lines[1:], start=1):
             if line.strip():
                 read.row(index, line.split("\t"))
-        return AssayRead(columns=layout.fields, rows=read.finish())
+        return AssayRead(columns=layout.fields, rows=read.rows)
