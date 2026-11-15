@@ -174,7 +174,7 @@ def test_one_sample_can_have_independent_imports_and_manual_assay_origins(observ
     }
 
 
-@pytest.mark.parametrize("attack", ["raw_channel", "normalized_stream", "curated_stream", "assay_projection_missing", "assay_projection_segment", "assay_cell_origin", "assay_run"])
+@pytest.mark.parametrize("attack", ["raw_channel", "normalized_stream", "curated_stream", "assay_projection_missing", "assay_projection_segment", "assay_cell_origin", "assay_time_series_cell", "assay_run"])
 def test_direct_children_cannot_cross_recorded_lineage(observations, attack):
     db, rows = observations
     source, segment = rows["sources"][0], rows["segments"][1]
@@ -222,6 +222,14 @@ def test_direct_children_cannot_cross_recorded_lineage(observations, attack):
             result_metadata={"synthetic": True, "column_name": "Probe", "source_row_index": 0},
             observation_origin=rows["curated"][1].observation_origin, **common,
         )
+    elif attack == "assay_time_series_cell":
+        candidate = AssayResult(
+            sample_id=rows["sample"].id, run_id=rows["run"].id, data_source_id=source.id,
+            acquisition_id=rows["segments"][0].acquisition_id,
+            acquisition_source_segment_id=rows["segments"][0].id,
+            method="synthetic_csv", observation_origin=rows["curated"][0].observation_origin,
+            **common,
+        )
     elif attack == "assay_projection_missing":
         candidate = AssayResult(
             sample_id=rows["sample"].id, run_id=rows["run"].id,
@@ -244,6 +252,16 @@ def test_direct_children_cannot_cross_recorded_lineage(observations, attack):
     with pytest.raises(IntegrityError):
         db.flush()
     db.rollback()
+
+
+def test_a_projection_keeps_its_identity_when_its_measurement_is_deleted(observations):
+    db, rows = observations
+    db.delete(rows["curated"][0])
+    db.commit()
+    db.refresh(rows["assay"])
+    assert rows["assay"].measurement_id is None
+    assert rows["assay"].acquisition_id == rows["segments"][0].acquisition_id
+    assert rows["assay"].observation_origin == source_cell_origin(rows["sources"][0].id, 0, "Probe")
 
 
 @pytest.mark.parametrize("attack", [

@@ -358,7 +358,10 @@ Source-cell origins retain source ID, parser row index, and parser column token.
 Long-assay origins use the parser's unique source/sample/metric tuple. A physical
 sample and its source-specific `SampleImport` occurrences remain separate from
 an assay acquisition. An explicit curated-measurement projection identifies the
-same observation and must preserve its acquisition and origin.
+same observation and must preserve its acquisition and origin. Any other assay
+result with an acquisition sits on an assay acquisition, through an
+`assay_results` segment of its own assay source when a source wrote it; the
+database refuses a result on a time-series acquisition or segment.
 
 Historical channels are backfilled only when retained source coordinates prove
 a consistent native frame. Unproven rows keep NULL acquisition identity and must
