@@ -1,0 +1,101 @@
+# Analysis scoring
+
+One command scores the product's analysis code against generator truth and physical
+bounds on a directory of synthetic runs. It calls the analysis modules in process: no
+database, no API. The rules it applies are decision 3 of #2066.
+
+## Running it
+
+From the repository root:
+
+    make analysis-scoring CORPUS=backend/generated-data/alpha_studies_main
+
+or from `backend/`: `uv run python -m scripts.analysis_scoring.score DIR`.
+
+The corpus is a directory of `*.csv` files, each with the `*.truth.json` that
+`scripts/synth_data/generate.py` writes beside it; a file without its pair is an error.
+The command prints one row per quantity and organism model, then an `ALL` row per
+quantity, then every refused run with its reason. The script exits 0 when every row
+passes, 1 on a breach and 2 when it cannot read the corpus or the tolerance file, naming
+the file and what it could not read.
+
+## What each row computes
+
+A run's columns are read from the CSV by the groups in its truth's `series_groups`: each
+metric on its group's time column, empty cells skipped. Biomass is `Dry Cell Weight
+(g/L)`, or `Viable Cell Density (10^6 cells/mL)` in a run without it (the CHO model, whose
+truth growth rate is fitted on viable cell density). The balance reads `Vessel Volume
+(L)`, `Sampled Volume (L)`, `Glucose (g/L)`, `Ethanol (g/L)` and `Glucose Delivered (kg)`
+as grams, with online readings at most 0.5 h apart around each observation.
+
+| Quantity | Computed by | Compared with | Runs in the row |
+| --- | --- | --- | --- |
+| `growth_rate_chosen_window` | `GrowthMethod.run`, the Analysis tab's growth rate (`contracts/run-data.md`, "Growth rate window") | `signatures.mu_max_fit_1_per_h` | every run with that field |
+| `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
+| `growth_rate_on_amounts` | `reactor_balance.growth_rate_on_amounts` over the truth window | `mu_max_fit_1_per_h + D` | runs with both fields |
+| `ethanol_yield_on_glucose` | `reactor_balance.species_yield`, ethanol formed over glucose consumed, over the whole run | `signatures.ethanol_yield_g_per_g` | runs with that field |
+| `ethanol_yield_ceiling` | the same yield | at most 2 × 46.069 / 180.156 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with an ethanol column |
+
+The truth growth rate is fitted on concentrations, while growth on amounts fits
+`ln n + ∫ dVs/V = ln c + ln V + ∫ dVs/V` (`contracts/reactor-balance.md`). Its truth is
+therefore the truth rate plus the mean slope of `ln V + ∫ dVs/V` over the window:
+
+    D = [ ln(V(τ_m) / V(τ_0)) + Σ_{k<m} (Vs(τ_k+1) − Vs(τ_k)) / V(τ_k) ] / (τ_m − τ_0)
+
+where `τ_0 … τ_m` are the `Vessel Volume (L)` readings inside the truth window and `Vs`
+is `Sampled Volume (L)` interpolated linearly onto them. Sampling cancels, since `V`
+falls by what `Vs` gains, so `D` is the dilution by feed, base and evaporation over the
+window.
+
+## Pass, fail and refusals
+
+A relative-error row scores `|value − truth| / |truth|` per run. `n` counts the row's
+runs and `refused` those that got no value: the product's refusal code,
+`non_finite_value` for a value that is not a finite number, or
+`no_volume_readings_in_window` when `D` has fewer than two volume readings.
+
+The median and p95 are nearest-rank over all `n` runs: the smallest error with at least
+half, or 95%, of the runs at or below it. A refused run ranks above every measured error,
+so **a refused run never passes**: p95 within its limit means at least 95% of the row's
+runs gave a value within it, and a row with more than 5% of its runs refused fails, its
+p95 cell reading `refused`. Below 20 runs the p95 is the largest error. `max` is the
+largest measured error and is not judged. A row passes when its median and p95 are both
+within their limits.
+
+A bound row shows the measured values, not errors. It passes when it measured at least
+one run and no value is above the bound. A refused run is not above the bound; it is
+counted here and judged by the relative-error row of the same value.
+
+## Tolerance file
+
+`backend/scripts/analysis_scoring/tolerances.json` gives each relative-error quantity a
+`median` and a `p95` limit. They apply to every model's row and to the `ALL` row. An
+override replaces both limits for one model's row, never the `ALL` row, and needs a
+reason:
+
+    "growth_rate_on_amounts": {
+      "median": 0.04,
+      "p95": 0.12,
+      "overrides": {"cho_fed_batch": {"median": 0.05, "p95": 0.15, "reason": "..."}}
+    }
+
+The harness refuses a file that misses a quantity, names an unknown quantity or key, or
+has a limit that is not a positive number.
+
+Whoever judges a lane owns this file, the truth fields and the holdout seeds; a lane the
+harness scores edits none of them. Limits only tighten, and a pull request that loosens
+one says which and why in its body.
+
+## Tests
+
+`backend/tests/test_synth_analysis_scoring.py` (marker `synth`, `make test-synth`)
+generates the `company_history_preview` campaign with every seed raised by 9,120,000, so
+it shares no seed with a corpus, scores it and fails on any breach.
+`backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
+results.
+
+## Adding a quantity
+
+Add one function to `scripts/analysis_scoring/quantities.py` that returns `Measured`,
+`Refused`, or `None` for a run with nothing to score, list it in `QUANTITIES`, and give it
+limits in `tolerances.json`; a bound sets `ceiling` instead and has no limits.
