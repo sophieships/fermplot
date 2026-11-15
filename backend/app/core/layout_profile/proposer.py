@@ -224,9 +224,10 @@ class _Draft:
         loose = [p for p in numbers if _TAG_NAME.search(find[p]) and not trailing_unit(find[p])]
         unit = next((p for p in texts if _UNIT_NAME.fullmatch(find[p])), None)
         if not tags and not loose and len(named) == 1:
-            loose = [p for p in texts if p != unit and not _COMMENT_NAME.search(find[p])]
-        unit_in_header = unit is None and any(trailing_unit(find[p]) for p in named)
-        if len(tags) == 1 and not loose and len(named) == 1 and not unit_in_header:
+            loose = [p for p in texts if p != unit]
+        unit_in_header = any(trailing_unit(find[p]) for p in named)
+        settled = len(tags) == 1 and not self._constant(tags[0]) and len(named) == 1
+        if settled and named == numbers and not loose and not unit_in_header:
             self.fields["shape"] = "long"
             self.evidence["shape"] = self._first(tags[0])
             return tags[0], named
@@ -250,7 +251,7 @@ class _Draft:
                         sets = {}
                     options.append(Option(f"{t}:{v}", f"{find[t]} names {find[v]}", sets))
             evidence = tuple(cell for t in tags for cell in self._first(t))
-            self._ask("shape", tuple(tags), options, evidence)
+            self._ask("shape", (*tags, *([] if unit is None else [unit])), options, evidence)
         return None, values
 
     def _units(self, long: bool) -> None:
@@ -314,6 +315,10 @@ class _Draft:
             for p in [*numbers, *empty]:
                 if p not in keyed:
                     self._set(p, UNREAD_OTHER)
+        asked = keyed | {p for question in self.questions for p in question.columns}
+        unasked = [p for p in texts if self._constant(p) and p not in asked]
+        constants = sorted([*constants, *unasked])
+        texts = [p for p in texts if p not in unasked]
         for p in [*texts, *(p for p in empty if _COMMENT_NAME.search(self.find[p]))]:
             if p not in keyed:
                 comment = _COMMENT_NAME.search(self.find[p])

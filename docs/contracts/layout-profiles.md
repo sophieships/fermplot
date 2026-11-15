@@ -206,10 +206,11 @@ The bytes settle:
   row is a header-width row whose cells are short non-values naming a time unit, under
   a row that is not one.
 - The decimal separator, each time column's encoding, wide or long, and `units`. A
-  table is long only when one text column named as a tag (`Parameter`, `Channel`, …)
-  sits beside one column named as a value (`Value`, `Wert`, …) and any unit is in a
-  `Unit` column, not the value header; a constant text tag or unit column keeps that
-  role.
+  table is long only when its cells confirm it: one text column named as a tag
+  (`Parameter`, `Channel`, …) whose values change sits beside the only number column,
+  named as a value (`Value`, `Wert`, …) with no unit in its header, and any unit is in a
+  `Unit` column, which keeps that role when it never changes. A header name alone never
+  settles a role or keeps a column out of a question.
 - A column that is not numbers is `unread`: `comment` by its header name, else `text`.
 
 Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
@@ -223,9 +224,9 @@ question.
 | `date_order` | Day-first and month-first both read every cell |
 | `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
 | `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
-| `identifier` | A column holds one value in every row and is not text named as a tag or unit |
+| `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change |
-| `shape` | A column named like a tag, or text beside one value column, does not settle a long table |
+| `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a

@@ -204,9 +204,10 @@ def test_a_numeric_column_named_like_a_tag_is_read_as_its_channel() -> None:
     }
 
 
-def test_a_long_table_whose_tag_header_is_unknown_asks_its_shape() -> None:
-    """Text beside one value column may name each row's channel, so the shape is asked."""
-    data = _rows("Time (h),Measurement,Value,Unit", "0,Glucose,1.0,g/L", "1,Lactate,2.0,mmol/L")
+@pytest.mark.parametrize("tag", ["Measurement", "Comment"])
+def test_a_long_table_whose_tag_header_is_unknown_asks_its_shape(tag: str) -> None:
+    """Text beside one value column may name each row's channel, whatever its header."""
+    data = _rows(f"Time (h),{tag},Value,Unit", "0,Glucose,1.0,g/L", "1,Lactate,2.0,mmol/L")
     proposal = propose(data)
     shape = next(question for question in proposal.questions if question.kind == "shape")
     answers = {q.id: "1:2" if q is shape else "none" for q in proposal.questions}
@@ -233,38 +234,96 @@ def test_a_text_column_that_changes_asks_the_series_without_a_restart() -> None:
     assert [r[5] for r in readings(merged)] == [7.0, 7.1, 8.0, 8.1]
 
 
-@pytest.mark.parametrize(
-    ("header", "cells", "unit"),
-    [
-        ("Time (h),Parameter,Value,Unit", ["Glucose,1.0,mg/L", "Lactate,2.0,mg/L"], "mg/L"),
-        ("Time (h),Parameter,Value", ["pH,7.0", "pH,7.1"], None),
-    ],
-    ids=["constant unit", "constant tag"],
-)
-def test_a_long_table_column_that_never_changes_keeps_its_role(
-    header: str, cells: list[str], unit: str | None
-) -> None:
-    """A constant tag or unit column of a long table is still read as one."""
-    data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
+def test_a_long_table_unit_column_that_never_changes_keeps_its_role() -> None:
+    """A constant unit column beside a changing tag and one value column is the unit column."""
+    data = _rows("Time (h),Parameter,Value,Unit", "0,Glucose,1.0,mg/L", "1,Lactate,2.0,mg/L")
     proposal = propose(data)
 
     result = execute(data, answer(proposal, {}), timezone="UTC")
 
-    channels = [row.split(",")[0] for row in cells]
     assert proposal.questions == ()
-    assert [(r[1], r[2]) for r in readings(result)] == [(name, unit) for name in channels]
+    assert [(r[1], r[2]) for r in readings(result)] == [("Glucose", "mg/L"), ("Lactate", "mg/L")]
 
 
-def test_a_constant_number_named_like_a_tag_is_asked_as_an_identifier() -> None:
-    """A channel number that never changes names no channel, so it is asked like any constant."""
-    data = _rows("Time (h),Channel,pH", "0,2,7.0", "1,2,7.1", "2,2,7.2")
+@pytest.mark.parametrize(
+    ("header", "cells", "wide", "long"),
+    [
+        ("Time (h),Parameter,Value", ["pH,7.0", "pH,7.1"], ("Value", None), ("pH", None)),
+        (
+            "Time (h),Signal quality,Value (mV),Unit",
+            ["Good,120.0,mV", "Good,121.0,mV"],
+            ("Value (mV)", "mV"),
+            ("Good", "mV"),
+        ),
+    ],
+    ids=["tag", "status beside a unit column"],
+)
+def test_a_tag_column_that_never_changes_asks_the_shape(
+    header: str, cells: list[str], wide: tuple[str, str | None], long: tuple[str, str | None]
+) -> None:
+    """A column named like a tag that holds one value could as well be a status or identifier."""
+    data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
+    proposal = propose(data)
+    (question,) = proposal.questions
+
+    def read(option: str) -> set[tuple[str, str | None]]:
+        result = execute(data, answer(proposal, {question.id: option}), timezone="UTC")
+        return {(r[1], r[2]) for r in readings(result)}
+
+    assert question.kind == "shape"
+    assert (read("wide"), read("1:2")) == ({wide}, {long})
+
+
+@pytest.mark.parametrize(
+    ("header", "cells", "wide"),
+    [
+        (
+            "Time (h),Parameter,Value (mg/L),Unit",
+            ["Glucose,1.0,mg/L", "Lactate,2.0,"],
+            {("Value (mg/L)", "mg/L")},
+        ),
+        (
+            "Time (h),Parameter,Value,Temperature (C),Unit",
+            ["pH,7.0,30.0,1", "DO,8.0,30.1,%"],
+            {("Value", None), ("Temperature (C)", "C")},
+        ),
+    ],
+    ids=["unit in the value header", "second number column"],
+)
+def test_a_long_table_its_numbers_do_not_confirm_asks_the_shape(
+    header: str, cells: list[str], wide: set[tuple[str, str | None]]
+) -> None:
+    """A unit in the value header, or a second number column, leaves the long table open."""
+    data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
+    proposal = propose(data)
+    (question,) = proposal.questions
+
+    result = execute(data, answer(proposal, {question.id: "wide"}), timezone="UTC")
+
+    assert question.kind == "shape"
+    assert {(r[1], r[2]) for r in readings(result)} == wide
+
+
+@pytest.mark.parametrize(
+    ("header", "cells", "column", "channel"),
+    [
+        ("Time (h),Channel,pH", ["2,7.0", "2,7.1", "2,7.2"], 1, "pH"),
+        ("Time (h),Temperature,Unit", ["30.0,degC", "30.1,degC", "30.2,degC"], 2, "Temperature"),
+    ],
+    ids=["number named like a tag", "unit column beside no tag"],
+)
+def test_a_constant_column_no_long_table_places_is_asked_as_an_identifier(
+    header: str, cells: list[str], column: int, channel: str
+) -> None:
+    """A column that never changes, whatever its name, is asked unless a long table places it."""
+    data = _rows(header, *(f"{hour},{row}" for hour, row in enumerate(cells)))
     proposal = propose(data)
     (question,) = proposal.questions
 
     result = execute(data, answer(proposal, {question.id: "identifier"}), timezone="UTC")
 
-    assert (question.kind, question.columns) == ("identifier", (1,))
-    assert [r[1] for r in readings(result)] == ["pH", "pH", "pH"]
+    assert (question.kind, question.columns) == ("identifier", (column,))
+    assert [r[1] for r in readings(result)] == [channel] * 3
 
 
 def test_a_long_table_with_its_unit_in_the_value_header_is_refused_long() -> None:
