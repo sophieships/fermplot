@@ -77,21 +77,20 @@ class Parts:
     facts: SheetFacts
 
 
-def _directory_bytes(data: bytes) -> int | None:
-    """Return the central directory size in the end record ``zipfile`` takes, or None.
+def _directory_bytes(data: bytes) -> int:
+    """Return the central directory size in the end record ``zipfile`` takes.
 
     The search is ``zipfile``'s own: the last 22 bytes when they hold a record with no
-    comment, else the last record signature within a comment's reach of the end.
+    comment, else the last record signature within a comment's reach of the end. A file
+    with no record found here refuses, so no ZIP reader opens one the bound did not see.
     """
     tail = len(data) - _END.size
-    if tail < 0:
-        return None
-    if data.startswith(_END_SIGNATURE, tail) and data.endswith(b"\0\0"):
+    if tail >= 0 and data.startswith(_END_SIGNATURE, tail) and data.endswith(b"\0\0"):
         end = tail
     else:
         end = data.rfind(_END_SIGNATURE, max(tail - _MAX_COMMENT, 0))
-        if end < 0 or end > tail:
-            return None
+    if end < 0 or end > tail:
+        raise invalid("zip", "The file is not a ZIP archive: it has no end record")
     if end >= 20 and data.startswith(_ZIP64_LOCATOR, end - 20):
         raise invalid("zip64", "The workbook is a ZIP64 archive, which no bounded workbook needs")
     return _END.unpack_from(data, end)[5]
@@ -116,9 +115,7 @@ def _elements(member: str, found: Found | None = None, ended: Ended | None = Non
 
 class _Archive:
     def __init__(self, data: bytes) -> None:
-        directory = _directory_bytes(data)
-        if directory is not None:
-            check("directory_bytes", directory)
+        check("directory_bytes", _directory_bytes(data))
         try:
             self.zip = zipfile.ZipFile(io.BytesIO(data))
             infos = self.zip.infolist()

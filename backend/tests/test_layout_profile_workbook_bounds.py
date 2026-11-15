@@ -220,6 +220,15 @@ def test_a_central_directory_past_its_bound_refuses_before_its_entries_are_liste
     )
 
 
+def test_an_end_record_a_zip_reader_finds_past_the_bound_search_refuses_the_file(monkeypatch):
+    data = one_sheet(ROWS) + bytes(1 << 16)
+    monkeypatch.setattr(zipfile, "ZIP_MAX_COMMENT", 1 << 16)
+
+    code, context = refusal(data, ELAPSED)
+
+    assert (code, context["failure"]) == ("layout_workbook_invalid", "zip")
+
+
 def test_a_hidden_span_past_the_last_column_counts_only_the_profile_columns():
     result = read_ok(one_sheet(ROWS, hidden_columns=[(2, 999_999_999)]), ELAPSED)
 
