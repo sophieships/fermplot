@@ -441,6 +441,47 @@ def test_a_workbook_without_its_workbook_part_refuses():
     assert (code, context["failure"]) == ("layout_workbook_invalid", "member_missing")
 
 
+def test_a_workbook_with_two_parts_by_one_name_refuses():
+    data = one_sheet([["Time (h)", "pH"]])
+    twice = with_part(data, "XL/Workbook.xml", part(data, "xl/workbook.xml"))
+
+    code, context = refusal(twice, ELAPSED)
+
+    assert (code, context["failure"]) == ("layout_workbook_invalid", "member_duplicate")
+
+
+def test_an_encrypted_sheet_part_refuses():
+    data = one_sheet([["Time (h)", "pH"]])
+    entry = data.rindex(SHEET.encode()) - 46
+    assert data.startswith(b"PK\x01\x02", entry)
+    flags = entry + 8
+    encrypted = data[:flags] + bytes([data[flags] | 1]) + data[flags + 1 :]
+
+    code, context = refusal(encrypted, ELAPSED)
+
+    assert (code, context["failure"], context["member"]) == (
+        "layout_workbook_invalid",
+        "encrypted",
+        SHEET,
+    )
+
+
+def test_a_sheet_whose_part_is_outside_the_workbook_refuses():
+    data = one_sheet([["Time (h)", "pH"]])
+    rels = part(data, "xl/_rels/workbook.xml.rels").replace(
+        b'Target="worksheets/sheet1.xml"',
+        b'Target="https://example.org/sheet1.xml" TargetMode="External"',
+    )
+
+    code, context = refusal(with_part(data, "xl/_rels/workbook.xml.rels", rels), ELAPSED)
+
+    assert (code, context["failure"], context["sheet"]) == (
+        "layout_workbook_invalid",
+        "sheet_part",
+        "Vessel 1",
+    )
+
+
 def test_a_header_is_found_past_a_partial_match_of_its_leading_cells():
     blank = {"role": "unread", "reason": "other"}
     layout = sheet_profile(["", "", "Time (h)", "pH"], [blank, blank, HOURS, value(2)])
@@ -451,7 +492,6 @@ def test_a_header_is_found_past_a_partial_match_of_its_leading_cells():
 
     assert readings(result) == [(1, "pH", None, 0.0, None, 7.0)]
     assert result["raw_records"][0]["channel_descriptor"]["column"] == "E"
-
 
 
 def test_a_differential_format_for_conditional_formatting_does_not_restyle_a_cell():
