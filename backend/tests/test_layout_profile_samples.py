@@ -1,0 +1,211 @@
+"""A samples profile reads each row's sample, time and analyte values, or refuses the file."""
+
+import json
+from datetime import UTC, datetime
+
+import pytest
+
+from app.core.layout_profile.grammar import parse_profile
+from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.samples import read_samples
+from tests.layout_profile_fixtures import (
+    HOURS,
+    SAMPLE_CODE,
+    SERIES_KEY,
+    analyte,
+    document,
+    profile,
+    timestamp,
+    value,
+)
+
+TEXT = {"role": "unread", "reason": "text"}
+STAMP = timestamp("mm/dd/yyyy hh:mm")
+PLATE = (
+    ["Sample", "Time (h)", "Glucose (g/L)", "Lactate", "Note"],
+    [SAMPLE_CODE, HOURS, analyte("glucose"), analyte("lactate_conc", "g/L"), TEXT],
+)
+
+
+def _samples(find, columns, **fields):
+    return profile(find, columns, target="samples", **fields)
+
+
+def _refusal(data, layout, timezone=None):
+    with pytest.raises(LayoutRefusal) as caught:
+        read_samples(data, layout, timezone=timezone)
+    return caught.value.code, caught.value.context
+
+
+@pytest.mark.parametrize(
+    ("find", "columns", "fields"),
+    [
+        (["t", "v"], [HOURS, analyte("glucose")], {}),
+        (["s", "r", "t", "v"], [SAMPLE_CODE, SAMPLE_CODE, HOURS, analyte("glucose")], {}),
+        (["s", "t", "u", "v"], [SAMPLE_CODE, HOURS, HOURS, analyte("glucose")], {}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, value(1)], {}),
+        (["s", "t", "v", "w"], [SAMPLE_CODE, HOURS, value(1), analyte("glucose")], {}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, TEXT], {}),
+        (["s", "t", "v", "w"], [SAMPLE_CODE, HOURS, analyte("ph"), analyte("ph")], {}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, analyte("ph")], {"shape": "long"}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, analyte(" ph")], {}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, analyte("ph", "")], {}),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, analyte("ph", "pH ")], {}),
+    ],
+)
+def test_a_samples_profile_without_one_sample_time_and_distinct_analytes_is_refused(
+    find, columns, fields
+):
+    with pytest.raises(LayoutRefusal) as caught:
+        parse_profile(json.dumps(document(find, columns, target="samples", **fields)))
+
+    assert caught.value.code == "layout_profile_invalid"
+
+
+@pytest.mark.parametrize(
+    ("find", "columns"),
+    [
+        (["t", "v", "w"], [HOURS, value(), analyte("glucose", "g/L")]),
+        (["s", "t", "v"], [SAMPLE_CODE, HOURS, value(1)]),
+    ],
+)
+def test_a_timeseries_profile_has_no_sample_code_or_analyte_column(find, columns):
+    with pytest.raises(LayoutRefusal) as caught:
+        parse_profile(json.dumps(document(find, columns)))
+
+    assert caught.value.code == "layout_profile_invalid"
+
+
+def test_each_analyte_cell_is_a_row_with_its_sample_time_and_unit():
+    data = b"Sample,Time (h),Glucose (g/L),Lactate,Note\nS1,0,5.1,0.2,ok\nS2,24.5,4.0,,late\n"
+
+    rows = read_samples(data, _samples(*PLATE), timezone=None)
+
+    assert [
+        (r.row_number, r.sample_code, r.sample_time_hours, r.analyte, r.value, r.unit) for r in rows
+    ] == [
+        (2, "S1", 0.0, "glucose", 5.1, "g/L"),
+        (2, "S1", 0.0, "lactate_conc", 0.2, "g/L"),
+        (3, "S2", 24.5, "glucose", 4.0, "g/L"),
+    ]
+    assert [row.source_field for row in rows] == ["Glucose (g/L)", "Lactate", "Glucose (g/L)"]
+    assert {row.sample_ts_utc for row in rows} == {None}
+
+
+def test_a_naive_sample_time_is_placed_in_the_declared_timezone():
+    layout = _samples(
+        ["Sample", "Taken", "VCD"],
+        [SAMPLE_CODE, STAMP, analyte("viable_cell_density", "10^6 cells/mL")],
+        units="none",
+    )
+
+    (row,) = read_samples(
+        b"Sample,Taken,VCD\nA,3/21/2022 16:56,0.75\n", layout, timezone="Europe/Berlin"
+    )
+
+    assert (row.sample_ts_utc, row.sample_ts_raw, row.timestamp_timezone, row.unit) == (
+        datetime(2022, 3, 21, 15, 56, tzinfo=UTC),
+        "3/21/2022 16:56",
+        "Europe/Berlin",
+        "10^6 cells/mL",
+    )
+    assert row.sample_time_hours is None
+
+
+def test_a_units_row_states_an_analyte_unit():
+    layout = _samples(
+        ["Sample", "Time", "Gln"],
+        [SAMPLE_CODE, HOURS, analyte("glutamine_conc")],
+        units="row_below_header",
+    )
+
+    (row,) = read_samples(b"Sample,Time,Gln\n,h,[mM]\nS1,1,0.56\n", layout, timezone=None)
+
+    assert (row.row_number, row.unit) == (3, "mM")
+
+
+def test_a_series_select_reads_only_the_selected_vessel():
+    layout = _samples(
+        ["Reactor", "Sample", "Time (h)", "VCD"],
+        [SERIES_KEY, SAMPLE_CODE, HOURS, analyte("viable_cell_density", "10^6 cells/mL")],
+        series="R1",
+    )
+
+    rows = read_samples(
+        b"Reactor,Sample,Time (h),VCD\nR1,S1,0,1\nR2,S2,0,2\n", layout, timezone=None
+    )
+
+    assert [(row.sample_code, row.value) for row in rows] == [("S1", 1.0)]
+
+
+@pytest.mark.parametrize(
+    ("data", "code", "cell"),
+    [
+        (b"S1,0,10.00%,1,\n", "value_not_numeric", (2, "Glucose (g/L)", "value", "10.00%")),
+        (b",0,5.1,1,\n", "layout_sample_code_missing", (2, "Sample", "sample_code", "")),
+        (b"S1,,5.1,,\n", "time_missing", (2, "Time (h)", "time_hours", "")),
+        (b"S1,1 h,5.1,,\n", "time_not_numeric", (2, "Time (h)", "time_hours", "1 h")),
+    ],
+)
+def test_a_cell_that_breaks_a_rule_refuses_the_file_and_names_the_cell(data, code, cell):
+    header = b"Sample,Time (h),Glucose (g/L),Lactate,Note\n"
+
+    refused, context = _refusal(header + data, _samples(*PLATE))
+
+    assert refused == code
+    assert (context["row"], context["column"], context["field"], context["value"]) == cell
+
+
+def test_a_naive_sample_time_without_a_declared_timezone_refuses():
+    layout = _samples(["Sample", "Taken", "pH"], [SAMPLE_CODE, STAMP, analyte("ph", "pH")])
+
+    code, context = _refusal(b"Sample,Taken,pH\nA,3/21/2022 16:56,7.1\n", layout)
+
+    assert (code, context["row"], context["column"]) == ("timestamp_timezone_required", 2, "Taken")
+
+
+@pytest.mark.parametrize(
+    ("units", "data", "cell"),
+    [
+        ("in_header", b"Sample,Time,Flow Time\nS1,1,7.5\n", (1, "header", "Flow Time")),
+        ("none", b"Sample,Time,Flow Time\nS1,1,7.5\n", (1, "header", "Flow Time")),
+        ("row_below_header", b"Sample,Time,Flow Time\n,h,\nS1,1,7.5\n", (2, "unit", "")),
+    ],
+)
+def test_an_analyte_whose_unit_neither_file_nor_profile_states_refuses(units, data, cell):
+    layout = _samples(
+        ["Sample", "Time", "Flow Time"],
+        [SAMPLE_CODE, HOURS, analyte("chemistry_flow_time")],
+        units=units,
+    )
+
+    code, context = _refusal(data, layout)
+
+    assert code == "layout_unit_missing"
+    assert (context["row"], context["field"], context["value"]) == cell
+    assert (context["column"], context["metric"]) == ("Flow Time", "chemistry_flow_time")
+
+
+def test_a_file_unit_that_differs_from_the_profile_unit_refuses():
+    layout = _samples(
+        ["Sample", "Time (h)", "Glucose (mM)"], [SAMPLE_CODE, HOURS, analyte("glucose", "g/L")]
+    )
+
+    code, context = _refusal(b"Sample,Time (h),Glucose (mM)\nS1,1,5\n", layout)
+
+    assert code == "layout_unit_conflict"
+    assert (context["row"], context["value"], context["declared_unit"]) == (1, "mM", "g/L")
+
+
+def test_a_sample_code_longer_than_a_sample_holds_refuses():
+    code, context = _refusal(
+        b"Sample,Time (h),Glucose (g/L),Lactate,Note\n" + b"S" * 101 + b",0,5.1,,\n",
+        _samples(*PLATE),
+    )
+
+    assert (code, context["bound"], context["row"], context["found"]) == (
+        "layout_bound_exceeded",
+        "sample_code_chars",
+        2,
+        101,
+    )

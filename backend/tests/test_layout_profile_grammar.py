@@ -47,7 +47,7 @@ def _with(**fields):
         _with(grammar_version=2),
         _with(grammar_version=True),
         _with(grammar_version="1"),
-        _with(target="samples"),
+        _with(target="trends"),
         _with(container={"kind": "delimited", "encoding": "utf-32", "delimiter": "comma"}),
         _with(container={"kind": "delimited", "encoding": "utf-8", "delimiter": ":"}),
         _with(

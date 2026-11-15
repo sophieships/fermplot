@@ -27,3 +27,5 @@ class ParsedAssayRow:
     dilution_factor: float | None = None
     deviation_note: str | None = None
     quality: str = "good"
+    source_field: str = "value"
+

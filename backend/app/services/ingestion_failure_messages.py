@@ -104,12 +104,19 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         ),
         "layout_header_not_found": "No row of the file matches the layout profile's header.",
         "layout_identifier_changed": "An identifier column holds more than one value.",
+        "layout_sample_code_missing": "The file has a row with no sample code.",
         "layout_series_key_missing": "The file has a row with no series key.",
         "layout_several_series": (
             "The file holds more than one series, and the layout profile selects none."
         ),
         "layout_tag_missing": "The file has a row with no channel tag.",
         "layout_unit_changed": "A channel's unit changes partway through the file.",
+        "layout_unit_conflict": (
+            "An analyte column's unit in the file differs from the layout profile's."
+        ),
+        "layout_unit_missing": (
+            "An analyte column has no unit in the file or in the layout profile."
+        ),
         "no_columns_matched_metric_catalog": (
             "No uploaded columns matched the metric catalog."
         ),
@@ -278,6 +285,18 @@ def _layout_cell_message(code: str, where: str, detail: Mapping[str, object]) ->
         return f"{where} has no series key."
     if code == "layout_tag_missing":
         return f"{where} has no channel tag."
+    if code == "layout_sample_code_missing":
+        return f"{where} has no sample code."
+    if code == "layout_unit_missing":
+        return (
+            f"{where} names no unit for {detail.get('metric')}, "
+            "and the layout profile declares none."
+        )
+    if code == "layout_unit_conflict":
+        return (
+            f"{where}: unit {value} differs from {_quoted(detail.get('declared_unit'))}, "
+            f"the unit the layout profile declares for {detail.get('metric')}."
+        )
     if code == "layout_unit_changed" and first_row is not None:
         return (
             f"{where}: unit {value} differs from {first_value}, the unit of "
