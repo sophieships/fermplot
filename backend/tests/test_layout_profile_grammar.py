@@ -22,6 +22,7 @@ TIMESTAMP_EXAMPLES = {
     "iso8601": ("2026-11-01T13:05:09.5+01:00", f"{NOV_1}12:05:09.500000+00:00"),
     "dd.mm.yyyy hh:mm:ss": ("1.11.2026 13:05:09.25", f"{NOV_1}13:05:09.250000+00:00"),
     "mm/dd/yyyy hh:mm:ss am/pm": ("11/1/2026 12:05:09 AM", f"{NOV_1}00:05:09+00:00"),
+    "mm/dd/yyyy hh:mm": ("11/1/2026 13:05", f"{NOV_1}13:05:00+00:00"),
 }
 
 
@@ -178,6 +179,9 @@ def test_every_enumerated_timestamp_format_reads_its_example(form):
     [
         ("mm/dd/yyyy hh:mm:ss am/pm", "11/1/2026 13:05:09 PM"),
         ("dd.mm.yyyy hh:mm:ss", "01.11.2026 13:05"),
+        ("mm/dd/yyyy hh:mm", "11/1/2026 13:05:09"),
+        ("mm/dd/yyyy hh:mm", "11/1/2026 1:05 PM"),
+        ("mm/dd/yyyy hh:mm", "11/1/2026 24:05"),
         ("iso8601", "2026-11-01T13:05+24:00"),
     ],
 )
@@ -192,3 +196,15 @@ def test_a_timestamp_outside_its_format_is_refused(form, text):
         "timestamp_format_invalid",
         text,
     )
+
+
+def test_a_date_and_its_clock_may_be_separated_by_several_spaces():
+    layout = parse_profile(
+        json.dumps(
+            document(["t", "v"], [timestamp("mm/dd/yyyy hh:mm:ss am/pm"), value()], units="none")
+        )
+    )
+
+    result = execute(b"t,v\n2/18/2021  10:28:04 AM,1\n", layout, timezone="UTC")
+
+    assert result["raw_records"][0]["ts_utc"].isoformat() == "2021-02-18T10:28:04+00:00"

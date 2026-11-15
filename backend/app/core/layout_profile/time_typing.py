@@ -33,6 +33,7 @@ _FORMATS = get_args(TimestampFormat)
 _ORDER_LABELS = {
     "dd.mm.yyyy hh:mm:ss": ("dd.mm.yyyy", "mm.dd.yyyy"),
     "mm/dd/yyyy hh:mm:ss am/pm": ("dd/mm/yyyy", "mm/dd/yyyy"),
+    "mm/dd/yyyy hh:mm": ("dd/mm/yyyy", "mm/dd/yyyy"),
 }
 _UNIT_LABELS: dict[ElapsedUnit, str] = {"s": "Seconds", "min": "Minutes", "h": "Hours", "d": "Days"}
 _Shown = tuple[Cell, ...]
