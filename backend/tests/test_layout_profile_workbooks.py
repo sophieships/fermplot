@@ -361,6 +361,28 @@ def test_a_sheet_outside_one_table_refuses_and_names_the_cell(rows, fields, code
     assert cell in safe_failure_message(refused, context)
 
 
+@pytest.mark.parametrize(
+    ("rows", "cell"),
+    [
+        ([["Time (h)", "pH"], [0, "_x0000_"]], "'Vessel 1'!B2"),
+        ([["Run _x0000_7"], ["Time (h)", "pH"], [0, 7.0]], "'Vessel 1'!A1"),
+        ([["Time (h)", "pH"], [0, 7.0], [1, 7.1, "note_x0000_"]], "'Vessel 1'!C3"),
+    ],
+)
+def test_an_escaped_nul_in_any_text_cell_refuses_without_repeating_it(rows, cell):
+    refused, context = refusal(one_sheet(rows), ELAPSED)
+
+    assert (refused, context["failure"], context["cell"]) == (
+        "layout_workbook_invalid",
+        "nul_character",
+        cell,
+    )
+    assert "\x00" not in repr(context)
+    assert safe_failure_message(refused, context) == (
+        f"Cell {cell} holds a NUL character, which no stored text can."
+    )
+
+
 def test_a_merged_cell_above_the_header_belongs_to_its_top_left_cell():
     rows = [["Run 7", None], ["Time (h)", "pH"], [0, 7.0]]
 

@@ -330,6 +330,31 @@ def test_a_nul_character_past_the_sniffed_prefix_fails_the_job_once(ingest_env, 
     assert detail["safe_error_message"] == "Row 302, column 'Temperature' holds a NUL character."
 
 
+def test_an_escaped_nul_in_a_workbook_cell_fails_the_job_once(ingest_env, client):
+    data = one_sheet([["Time (h)", "pH"], [0, "_x0000_"]])
+
+    response = _upload(
+        client,
+        ingest_env,
+        create_run("workbook-nul"),
+        data,
+        canonical_json(ELAPSED),
+        filename="export.xlsx",
+    )
+    assert response.status_code == 202, response.text
+    _run_worker(refusal="NUL character")
+
+    detail = _job(client, ingest_env, response.json()["job_id"])
+    assert (detail["status"], detail["error_code"], detail["job_attempt"]) == (
+        "dead_letter",
+        "layout_workbook_invalid",
+        1,
+    )
+    assert detail["safe_error_message"] == (
+        "Cell 'Vessel 1'!B2 holds a NUL character, which no stored text can."
+    )
+
+
 TIDY_TAB = document(["Time (h)", "T"], [HOURS, value()], delimiter="tab", units="none")
 
 
