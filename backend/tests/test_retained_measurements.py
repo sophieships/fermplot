@@ -12,7 +12,6 @@ from tests.scientific_read_fixtures import establish_scientific_read_fixture
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, event, insert, select
-from sqlalchemy.dialects import postgresql
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
@@ -22,7 +21,6 @@ from app.models.domain import Measurement, MeasurementType, ProcessPhase, Run, U
 from app.schemas.auth import Principal, WorkspaceAccess
 from app.services.channel_decimation import decimate_series
 from app.services.channel_series import read_channel_series
-from app.services.retained_measurements import retained_cte
 
 
 CONTRACT_FIXTURE = (
@@ -81,23 +79,6 @@ def _retained(db: Session, *, run_ids, max_points: int, **selection):
             )
         )
     return retained
-
-
-def _compiled_retained_sql(*, with_cadence: bool) -> str:
-    from app.services.retained_measurements import measurement_series_statement
-
-    filtered = measurement_series_statement([], unit_fingerprints={}).cte(
-        "filtered_measurements"
-    )
-    statement = select(retained_cte(filtered, 40, with_cadence=with_cadence))
-    return str(statement.compile(dialect=postgresql.dialect()))
-
-
-def test_sparkline_selection_does_not_pay_for_cadence():
-    """The summary page runs one statement across a page of runs and publishes no gaps."""
-    assert "percentile_cont" not in _compiled_retained_sql(with_cadence=False)
-    assert "gap_after" not in _compiled_retained_sql(with_cadence=False)
-    assert "percentile_cont" in _compiled_retained_sql(with_cadence=True)
 
 
 def _measurement(
