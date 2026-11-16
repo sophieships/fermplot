@@ -78,6 +78,7 @@ const SeriesSchema = z.object({
       unit: z.object({ id: UuidSchema, symbol: z.string() }).nullable(),
     })
     .nullable(),
+  withheld: z.string().min(1).nullable(),
 });
 
 export const SourceFilePreviewSchema = z.object({

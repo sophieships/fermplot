@@ -68,6 +68,7 @@ const readings = {
       first: { row: 4, time_hours: 0, ts_utc: '2026-11-01T13:00:00Z', value_raw: '7,01' },
       last: { row: 5, time_hours: 24.17, ts_utc: '2026-11-02T13:10:00Z', value_raw: '7,05' },
       binding: null,
+      withheld: null,
     },
   ],
   accounting: { rows_read: 2, rows_excluded: 0, blank_rows: 0 },
@@ -131,6 +132,24 @@ it('approves the profile behind the readings shown for the answered date order',
   expect(id).toBe(STAGED);
   expect(body.layout_profile.columns).toEqual([DAY_FIRST, { role: 'value', time_column: 0 }]);
   expect(onApprove).toHaveBeenCalledWith(STAGED, body.layout_profile);
+});
+
+it('marks only the series run data would withhold, and still approves', async () => {
+  const [admitted] = readings.series;
+  api.preview.mockResolvedValue({
+    ...readings,
+    series: [
+      { ...admitted, channel: 'Temp', column_position: 2 },
+      { ...admitted, withheld: 'reported_unit_missing' },
+    ],
+  });
+  openReview();
+  await chooseDayFirst();
+
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+  const rows = within(screen.getByRole('region', { name: 'Readings' })).getAllByRole('row');
+  expect(within(rows[1]).queryByText(/^Withheld/)).not.toBeInTheDocument();
+  expect(within(rows[2]).getByText('Withheld: Reported unit missing')).toBeVisible();
 });
 
 it('names the answer no profile reads and previews nothing', async () => {

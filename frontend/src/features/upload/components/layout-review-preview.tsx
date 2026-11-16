@@ -10,6 +10,7 @@ import {
 import { formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
 import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
 import type {
   PreviewSeries,
   SourceFilePreview,
@@ -118,11 +119,16 @@ export function LayoutReviewPreview({
         <TableBody>
           {preview.series.map((series) => (
             <TableRow key={series.channel}>
-              <TableCell>
+              <TableCell className="whitespace-normal">
                 {series.channel}
                 <span className="text-muted-foreground block text-xs">
                   {series.binding?.metric?.name ?? 'No metric'}
                 </span>
+                {series.withheld && (
+                  <span className="text-warning block text-xs">
+                    Withheld: {humanizeCode(series.withheld)}
+                  </span>
+                )}
               </TableCell>
               <TableCell>{formatCount(series.record_count)}</TableCell>
               <TableCell>
