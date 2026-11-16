@@ -243,7 +243,9 @@ the credential is minted.
 
 `experiments:read` opens the four design reads beside the detail, matrix and summary it
 already opened: `GET …/factors`, `GET …/design-units`, `GET …/conditions` and
-`GET …/responses`. They return the authored design the matrix is prepared from. A
+`GET …/responses`. They return the authored design the matrix is prepared from. Beyond
+the matrix they return retired items, and the conditions read returns each assignment's
+author name (`actor`) and `actor_principal_id`. A
 credential holding only `experiments:draft` writes a draft without reading it back: each
 receipt carries the study's new `ETag` for the next `If-Match`.
 
