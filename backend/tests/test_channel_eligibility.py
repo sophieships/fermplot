@@ -6,12 +6,24 @@ import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementChannel, MeasurementNormalized, MeasurementType
+from app.models.domain import (
+    Measurement,
+    MeasurementChannel,
+    MeasurementNormalized,
+    MeasurementType,
+    Unit,
+)
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, UnitFingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 from tests.channel_eligibility_fixtures import point_reasons, rewrite_run_channels
-from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+from tests.unit_resolution_support import (
+    activate_ph_plan,
+    create_run,
+    ingest,
+    normalized_rows,
+    prepare_ingest_env,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -136,6 +148,38 @@ def test_an_adopted_metric_default_is_admitted_from_the_channel_as_from_its_rows
     assert list(rows.values()) == [None] * 3
     assert refused == refused_rows
     assert list(refused_rows.values()) == ["reported_unit_missing"] * 3
+
+
+def test_an_ingested_metric_default_reads_the_same_from_the_channel_and_its_rows(
+    requires_postgres, monkeypatch, tmp_path, client
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path / "uploads")
+    with SessionLocal() as db:
+        ph = db.scalars(select(MeasurementType).where(MeasurementType.code == "ph")).one()
+        ph.default_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "pH"))
+        ph.is_reviewed = True
+        db.commit()
+    run = create_run("assumed-unit")
+    detail = ingest(client, api_key, "ph.csv", "Time (h),pH\n0,6.8\n1,6.9\n", run)
+    assert detail["status"] == "completed", detail
+    run_id = UUID(run)
+    with SessionLocal() as db:
+        assert [
+            (row.norm_metadata["unit_assumption"], row.original_unit_id)
+            for row in normalized_rows(run, "pH")
+        ] == [("metric_default", None)] * 2
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
+        ).one()
+        assert channel.unit_evidence["unit_origin"] == "metric_default"
+        withheld, withheld_rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+    activate_ph_plan("adopt_canonical")
+    with SessionLocal() as db:
+        adopted, adopted_rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+    assert withheld == withheld_rows
+    assert list(withheld_rows.values()) == ["reported_unit_missing"] * 2
+    assert adopted == adopted_rows
+    assert list(adopted_rows.values()) == [None] * 2
 
 
 def test_a_channel_names_only_the_points_whose_review_changes_their_reason(run_id):
