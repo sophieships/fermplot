@@ -137,6 +137,7 @@ export function LayoutReview({
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
+          zone={timezone}
           stale={current === null || preview.isFetching}
         />
       )}

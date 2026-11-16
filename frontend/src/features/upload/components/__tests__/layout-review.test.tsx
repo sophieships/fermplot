@@ -121,7 +121,9 @@ it('approves the profile behind the readings shown for the answered date order',
 
   await chooseDayFirst();
   await waitFor(() => expect(approve).toBeEnabled());
-  expect(within(screen.getByRole('region', { name: 'Readings' })).getByText('7,05')).toBeVisible();
+  const shown = within(screen.getByRole('region', { name: 'Readings' }));
+  expect(shown.getByText('7,05')).toBeVisible();
+  expect(shown.getByText('1 Nov 2026, 13:00 UTC')).toBeVisible();
   fireEvent.click(approve);
 
   const [id, body] = api.preview.mock.calls[0];

@@ -8,7 +8,7 @@ const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
   year: 'numeric',
 });
 
-const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
+const TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
   day: 'numeric',
   month: 'short',
   year: 'numeric',
@@ -16,7 +16,9 @@ const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
   minute: '2-digit',
   hour12: false,
   timeZoneName: 'short',
-});
+};
+
+const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', TIMESTAMP_OPTIONS);
 
 const ZONELESS_TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
   day: 'numeric',
@@ -49,6 +51,17 @@ export function formatTimestamp(
 ): string {
   const date = toDate(value);
   return date ? TIMESTAMP_FORMAT.format(date) : fallback;
+}
+
+/** In a named zone: an instant read from a file, shown on the wall clock the file was read in. */
+export function formatTimestampIn(
+  value: string | Date | null | undefined,
+  timeZone: string
+): string {
+  const date = toDate(value);
+  return date
+    ? new Intl.DateTimeFormat('en-GB', { ...TIMESTAMP_OPTIONS, timeZone }).format(date)
+    : NO_TIMESTAMP;
 }
 
 export function timestampTitle(value: string | Date | null | undefined): string | undefined {

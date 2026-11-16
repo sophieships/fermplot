@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/table';
 import { formatElapsedHours } from '@/lib/format-measurement';
 import { formatCount } from '@/lib/format-number';
-import { formatTimestamp } from '@/lib/format-timestamp';
+import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import type {
   PreviewSeries,
   SourceFilePreview,
@@ -64,7 +64,16 @@ export function LayoutRefusalAlert({
   );
 }
 
-function Reading({ reading, unit }: { reading: PreviewSeries['first']; unit: string | null }) {
+function Reading({
+  reading,
+  unit,
+  zone,
+}: {
+  reading: PreviewSeries['first'];
+  unit: string | null;
+  zone: string;
+}) {
+  const { ts_utc: instant } = reading;
   return (
     <>
       <span className="font-mono">
@@ -72,7 +81,11 @@ function Reading({ reading, unit }: { reading: PreviewSeries['first']; unit: str
         {unit && ` ${unit}`}
       </span>
       <span className="text-muted-foreground block text-xs">
-        {reading.ts_utc ? formatTimestamp(reading.ts_utc) : formatElapsedHours(reading.time_hours)}
+        {instant === null
+          ? formatElapsedHours(reading.time_hours)
+          : zone
+            ? formatTimestampIn(instant, zone)
+            : formatTimestamp(instant)}
       </span>
     </>
   );
@@ -80,9 +93,11 @@ function Reading({ reading, unit }: { reading: PreviewSeries['first']; unit: str
 
 export function LayoutReviewPreview({
   preview,
+  zone,
   stale,
 }: {
   preview: SourceFilePreview;
+  zone: string;
   stale: boolean;
 }) {
   if (preview.refusal) {
@@ -95,7 +110,6 @@ export function LayoutReviewPreview({
         <TableHeader>
           <TableRow>
             <TableHead>Channel</TableHead>
-            <TableHead>Metric</TableHead>
             <TableHead>Readings</TableHead>
             <TableHead>First</TableHead>
             <TableHead>Last</TableHead>
@@ -104,14 +118,18 @@ export function LayoutReviewPreview({
         <TableBody>
           {preview.series.map((series) => (
             <TableRow key={series.channel}>
-              <TableCell>{series.channel}</TableCell>
-              <TableCell>{series.binding?.metric?.name ?? '--'}</TableCell>
+              <TableCell>
+                {series.channel}
+                <span className="text-muted-foreground block text-xs">
+                  {series.binding?.metric?.name ?? 'No metric'}
+                </span>
+              </TableCell>
               <TableCell>{formatCount(series.record_count)}</TableCell>
               <TableCell>
-                <Reading reading={series.first} unit={series.unit_symbol} />
+                <Reading reading={series.first} unit={series.unit_symbol} zone={zone} />
               </TableCell>
               <TableCell>
-                <Reading reading={series.last} unit={series.unit_symbol} />
+                <Reading reading={series.last} unit={series.unit_symbol} zone={zone} />
               </TableCell>
             </TableRow>
           ))}
