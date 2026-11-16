@@ -10,6 +10,7 @@ import pytest
 
 DEPLOY_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "ops" / "deploy.sh"
 UPGRADE = "run alembic upgrade head"
+GENERATION = "run app.core.data_generation"
 STACK = ["backend", "db", "frontend", "nginx", "worker"]
 
 STUB_DOCKER = r"""#!/usr/bin/env bash
@@ -31,6 +32,11 @@ case "$command" in
         while [ "$1" != "-m" ]; do shift; done
         shift
         echo "run $*" >> "$state/calls"
+        if [ "$1" = "app.core.data_generation" ]; then
+            if [ -e "$state/generation" ]; then cat "$state/generation"; exit 0; fi
+            echo "/app/.venv/bin/python: No module named app.core.data_generation" >&2
+            exit 1
+        fi
         case "$2" in
             heads) echo "$(cat "$state/head") (head)" ;;
             current)
@@ -80,6 +86,8 @@ def host(tmp_path: Path) -> Path:
     (state / "running").write_text("\n".join(STACK) + "\n")
     (state / "calls").write_text("")
     (tmp_path / "deploy").mkdir()
+    (tmp_path / "data").mkdir()
+    (tmp_path / "deploy" / ".env.prod").write_text(f"FERMPLOT_DATA_ROOT={tmp_path / 'data'}\n")
     return tmp_path
 
 
@@ -122,7 +130,13 @@ def test_matching_head_deploys_with_a_single_up(host: Path):
     completed = _deploy(host)
 
     assert completed.returncode == 0, completed.stderr
-    assert _calls(host) == ["pull", "run alembic heads", "run alembic current", "up -d --remove-orphans"]
+    assert _calls(host) == [
+        "pull",
+        GENERATION,
+        "run alembic heads",
+        "run alembic current",
+        "up -d --remove-orphans",
+    ]
 
 
 def test_pending_revision_drains_writers_then_migrates_once_before_restart(host: Path):
@@ -133,6 +147,7 @@ def test_pending_revision_drains_writers_then_migrates_once_before_restart(host:
     assert completed.returncode == 0, completed.stderr
     assert _calls(host) == [
         "pull",
+        GENERATION,
         "run alembic heads",
         "run alembic current",
         "stop backend worker",
@@ -216,3 +231,41 @@ def test_rerun_after_a_crash_reaches_the_uninterrupted_end_state(
     assert _calls(host)[calls_before_rerun:].count(UPGRADE) == rerun_upgrades
     assert _current(host) == "rev_02"
     assert _running(host) == STACK
+
+
+@pytest.mark.parametrize(
+    ("image", "data_root"),
+    [(None, "2"), ("2", None), ("3", "2")],
+    ids=["image-predates-the-module", "data-root-unmarked", "generations-differ"],
+)
+def test_a_data_generation_change_is_refused_before_anything_stops(
+    host: Path, image: str | None, data_root: str | None
+):
+    _set_revisions(host, head="rev_02", current="rev_01")
+    if image is not None:
+        (host / "state" / "generation").write_text(f"{image}\n")
+    if data_root is not None:
+        (host / "data" / "data-generation").write_text(f"{data_root}\n")
+
+    completed = _deploy(host)
+
+    assert completed.returncode == 1
+    assert f"image reads data generation {image or 1}" in completed.stderr
+    assert f"data root holds generation {data_root or 1}" in completed.stderr
+    assert _calls(host) == ["pull", GENERATION]
+    assert _running(host) == STACK
+
+
+def test_matching_generation_deploys_from_the_named_env_file(host: Path):
+    _set_revisions(host, head="rev_01", current="rev_01")
+    slot = host / "slot"
+    slot.mkdir()
+    (slot / "data-generation").write_text("2\n")
+    (host / "deploy" / ".env.next").write_text(f"FERMPLOT_DATA_ROOT={slot}\n")
+    (host / "state" / "generation").write_text("2\n")
+
+    completed = _deploy(host, FERMPLOT_ENV_FILE=".env.next")
+
+    assert completed.returncode == 0, completed.stderr
+    assert "Image data generation: 2; data root: 2" in completed.stdout
+    assert _calls(host)[-1] == "up -d --remove-orphans"
