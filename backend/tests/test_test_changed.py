@@ -452,6 +452,7 @@ SCORING_TESTS = ["backend/tests/test_analysis_scoring.py", "backend/tests/test_s
 
 @pytest.mark.parametrize("path", [
     "backend/app/services/scientific_balance.py",
+    "backend/app/services/reactor_balance.py",
     "backend/app/core/calculations.py",
     "backend/app/services/scientific_methods.py",
     "backend/scripts/analysis_scoring/quantities.py",
@@ -468,7 +469,7 @@ def test_a_change_the_analysis_harness_scores_runs_it_and_no_other_synthetic_tes
     "backend/app/models/boards.py",
     "backend/app/core/exact_ratio.py",
 ])
-def test_a_change_outside_the_harness_and_its_direct_imports_does_not_run_it(real_graphs, path):
+def test_a_change_the_harness_cannot_reach_through_a_service_does_not_run_it(real_graphs, path):
     _, selected, _, _ = test_changed.gate_plan([path], real_graphs[0], {})
 
     assert "backend/tests/test_synth_analysis_scoring.py" not in selected
