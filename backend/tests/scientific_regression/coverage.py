@@ -9,6 +9,7 @@ from tests.scientific_regression.profile import BACKEND
 
 LINEAR_ERROR = "0x1.fabfa2e1bc555p-3"
 LOG_ERROR = "0x1.fabfa2e1bc555p-57"
+LN2 = "0x1.62e42fefa39efp-1"
 SENTINELS = {
     "preview-0001": (12, "0x1.9b020c49ba5e3p+1", "0x1.af72015d867c4p+0", "0x1.999999999999ap+1"),
     "preview-0003": (15, "0x1.1645a1cac0831p+2", "0x1.b6f46508dfea3p+0", "0x1.1645a1cac0831p+2"),
@@ -86,7 +87,7 @@ def check_case(case, actual):
         # Independent three-point normal equations; binary64 ln2/ln8 are pinned below.
         expected = {
             "linear-rate": ((2 / 7).hex(), (4 / 7).hex(), LINEAR_ERROR, "unit:g/L/h"),
-            "log-rate": ("0x1.62e42fefa39efp-1", "0x1.0000000000000p+0", LOG_ERROR,
+            "log-rate": (LN2, "0x1.0000000000000p+0", LOG_ERROR,
                          "unit:fixture-1/h"),
         }
         for key, (slope, r_squared, standard_error, output) in expected.items():
@@ -104,6 +105,8 @@ def check_case(case, actual):
             assert response["spec"]["output"]["unit_id"] == output
             assert response["rate"]["approval"]["input_basis"]["unit_id"] == "unit:g/L"
             assert response["resolver_exclusions"] == {} and response["selected_count"] == 3
+    if case.kind == "aligned":
+        check_aligned(case, actual)
     if case.kind == "edge":
         responses = actual["responses"]
         assert responses["phase-mean"]["result"]["value"]["hexadecimal"] == float(22.5).hex()
@@ -118,6 +121,45 @@ def check_case(case, actual):
         assert responses["manual-zero"]["result"]["value"]["hexadecimal"] == float(0).hex()
         assert responses["manual-censored"]["result"]["accounting"]["missing_value"] == 1
         assert responses["manual-projection"]["resolver_exclusions"] == {"projection_alias": 1}
+
+
+def check_aligned(case, actual):
+    responses, reads = actual["responses"], actual["reads"]["responses"]
+    interval = responses["interval-rate"]
+    result, fit = interval["result"], interval["result"]["fit"]
+    # Values 1, 2 and 4 at hours 1 to 3 lie on ln y = (t - 1) ln 2: slope ln 2, R² 1.
+    assert result["value"]["hexadecimal"] == LN2, f"{case.key}: independent aligned rate"
+    assert fit["n"] == result["accounting"]["included"] == 3
+    assert fit["r_squared"]["hexadecimal"] == float(1).hex()
+    assert fit["actual_start_hours"]["hexadecimal"] == float(1).hex()
+    assert fit["actual_end_hours"]["hexadecimal"] == float(3).hex()
+    declared = case.run_origin == "declared"
+    resolved = ("hours-phase-rate", "instant-phase-rate") if declared else ("hours-phase-rate",)
+    for key in resolved:
+        phase = responses[key]
+        assert phase["window"]["kind"] == "phase", f"{case.key}/{key}"
+        for field in ("start_hours", "end_hours"):
+            assert phase["window"][field] == interval["window"][field], f"{case.key}/{key}"
+        for field in ("result", "rate", "selected_count", "resolver_exclusions",
+                      "prepared_input_digest", "prepared_input_count"):
+            assert phase[field] == interval[field], (
+                f"{case.key}/{key}: {field} differs from the equivalent interval window"
+            )
+        assert reads[key]["scalar"] == reads["interval-rate"]["scalar"], f"{case.key}/{key}"
+    origin = None if case.run_origin == "none" else case.run_origin
+    for key in ("hours-phase-rate", "instant-phase-rate", "instant-event"):
+        window = responses[key]["window"]
+        assert responses[key]["run_origin_kind"] == origin, f"{case.key}/{key}"
+        assert window["evidence"]["clock_alignment"]["kind"] == "run_zero", f"{case.key}/{key}"
+    event = responses["instant-event"]
+    if declared:
+        assert event["window"]["event_hours"]["hexadecimal"] == float(2).hex()
+        assert event["result"]["value"]["hexadecimal"] == float(2).hex()
+    else:
+        for key in ("instant-phase-rate", "instant-event"):
+            assert responses[key]["result"]["reason"] == "native_time_frame_incompatible", (
+                f"{case.key}/{key}: an instant placed on an aligned clock without a declared origin"
+            )
 
 
 def check_profile(profile, actual_cases):
@@ -137,3 +179,6 @@ def check_profile(profile, actual_cases):
     previews = [case for case in profile.cases if case.kind == "preview"]
     assert len(previews) == 12 and len({case.model for case in previews}) == 6
     assert len([case for case in profile.cases if case.kind == "quality"]) == 6
+    assert {case.run_origin for case in profile.cases if case.kind == "aligned"} == {
+        "declared", "derived", "none"
+    }

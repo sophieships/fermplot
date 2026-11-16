@@ -1714,6 +1714,379 @@
           ]
         }
       ]
+    },
+    {
+      "key": "aligned-declared-origin",
+      "kind": "aligned",
+      "run_origin": "declared",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/aligned.csv",
+          "sha256": "46e2c77ba13e4fad64a4418b68afa71dd6edefec718817918d33c9ed605a2d25"
+        }
+      ],
+      "responses": [
+        {
+          "key": "interval-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "interval",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "interval",
+                "start_hours": 1.0,
+                "end_hours": 3.0
+              }
+            }
+          }
+        },
+        {
+          "key": "hours-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "phase",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "phase",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential-instants"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-event",
+          "metric": "product_concentration",
+          "method": "event_value:v1",
+          "unit": "g/L",
+          "coverage": [
+            "event_value:v1",
+            "event",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "doubling"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 0.5
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "aligned-derived-origin",
+      "kind": "aligned",
+      "run_origin": "derived",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/aligned.csv",
+          "sha256": "46e2c77ba13e4fad64a4418b68afa71dd6edefec718817918d33c9ed605a2d25"
+        },
+        {
+          "path": "tests/fixtures/scientific_regression/aligned-clock.csv",
+          "sha256": "670cff5b0ab69eba2fabcf10a1f0351b42cc77a478c2847ce7e584e2cba3a9f8"
+        }
+      ],
+      "responses": [
+        {
+          "key": "interval-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "interval",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "interval",
+                "start_hours": 1.0,
+                "end_hours": 3.0
+              }
+            }
+          }
+        },
+        {
+          "key": "hours-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "phase",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential-instants"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-event",
+          "metric": "product_concentration",
+          "method": "event_value:v1",
+          "unit": "g/L",
+          "coverage": [
+            "event_value:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "doubling"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 0.5
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "key": "aligned-none-origin",
+      "kind": "aligned",
+      "run_origin": "none",
+      "model": "explicit",
+      "artifacts": [
+        {
+          "path": "tests/fixtures/scientific_regression/aligned.csv",
+          "sha256": "46e2c77ba13e4fad64a4418b68afa71dd6edefec718817918d33c9ed605a2d25"
+        }
+      ],
+      "responses": [
+        {
+          "key": "interval-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "interval",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "interval",
+                "start_hours": 1.0,
+                "end_hours": 3.0
+              }
+            }
+          }
+        },
+        {
+          "key": "hours-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "phase",
+            "good",
+            "value"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-phase-rate",
+          "metric": "product_concentration",
+          "method": "rate:v1",
+          "unit": "fixture-1/h",
+          "rate": {
+            "fit": "log_linear",
+            "input_basis_unit": "g/L"
+          },
+          "coverage": [
+            "rate:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "phase",
+                "phase": {
+                  "policy": "unique_phase_type:v1",
+                  "phase_type": "exponential-instants"
+                }
+              }
+            }
+          }
+        },
+        {
+          "key": "instant-event",
+          "metric": "product_concentration",
+          "method": "event_value:v1",
+          "unit": "g/L",
+          "coverage": [
+            "event_value:v1",
+            "unresolved",
+            "good",
+            "incompatible"
+          ],
+          "overrides": {
+            "selection": {
+              "window": {
+                "kind": "event",
+                "event": {
+                  "policy": "unique_event_type:v1",
+                  "event_type": "doubling"
+                }
+              }
+            },
+            "calculation": {
+              "method": "event_value:v1",
+              "parameters": {
+                "selection": "nearest",
+                "tolerance_hours": 0.5
+              }
+            }
+          }
+        }
+      ]
     }
   ]
 }

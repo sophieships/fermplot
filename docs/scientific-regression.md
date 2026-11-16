@@ -51,7 +51,7 @@ diff files; an omitted or skipped case cannot pass.
 
 The authoritative inventory is
 [`profile.json`](../backend/tests/fixtures/scientific_regression/profile.json):
-20 fixture groups and 85 retained response scenarios. Each group imports its full
+23 fixture groups and 97 retained response scenarios. Each group imports its full
 source once before evaluating its related responses. Source CSV, truth and manifest
 hashes are checked before loading; generator regeneration tests remain separate.
 
@@ -66,6 +66,7 @@ hashes are checked before loading; generator regeneration tests remain separate.
 | `quality-1006_range_excursion` | 1 | 5 | Range excursion |
 | `edge-contracts` | 1 | 11 | Timestamped CSV and manual assay fixtures: resolved phase/event windows, ties, missing candidates, offset conversion, zero/censored values, projection aliases, absent binding, incompatible units and ambiguous acquisition selection |
 | `rate-contracts` | 1 | 2 | Three timestamped CSV observations with independent linear and natural-log rate sentinels, retained relation/basis/fit and public readback |
+| `aligned-declared-origin`, `aligned-derived-origin`, `aligned-none-origin` | 3 | 12 | One elapsed-time CSV declared aligned through the public command, once per run origin: every row of the aligned `source_relative` window table and the phase-equals-interval rate |
 
 The separate `rate-contracts` group contains two responses from three timestamped
 CSV observations at native hours 0, 1 and 3. Product values 1, 2 and 2 give
@@ -83,14 +84,29 @@ and reviews only its own test rate relationships before ingestion and freezes ba
 result relation and fit evidence. Existing 19 source artifacts and result baselines
 remain unchanged.
 
+The three `aligned-*` groups ingest `aligned.csv` (product 0.7, 1, 2, 4 and 5 g/L at
+hours 0 to 4, elapsed time only) and declare its clock alignment with
+`PUT /api/data-sources/{id}/clock-alignment`. `aligned-declared-origin` declares the
+run origin, `aligned-none-origin` declares none, and `aligned-derived-origin` derives it
+by also ingesting the timestamped `aligned-clock.csv`. Each authors an exponential phase
+over hours 1 to 3 stated in hours, the same phase stated as instants and an instant
+event at hour 2. Values 1, 2 and 4 lie on ln y = (t - 1) ln 2, so the log-linear
+`rate:v1` over the interval [1, 3] is ln2=`0x1.62e42fefa39efp-1` with n=3, R²=1 and
+actual bounds [1, 3]. The hours phase must reproduce that interval's result, rate
+evidence and prepared input exactly under every origin; with a declared origin so must
+the instant phase, and the event resolves at hour 2. With a derived origin or none, the
+instant phase and event are `native_time_frame_incompatible`. Every phase and event
+window carries the alignment's evidence, its timestamp mapped to the source's lineage.
+
 The six scalar methods are `min:v1`, `max:v1`, `sample_mean:v1`, `last:v1`,
 `event_value:v1` and `rate:v1`. Executed coverage includes value, missing, incompatible and ambiguous
 outcomes, all/interval/phase/event windows, good-only and good-plus-suspect selection, scaling and offset
 conversion. Coverage assertions inspect actual results rather than trusting the
 profile's labels. The existing v2 dropout fixture is outside this selected profile.
 
-Company-preview sources use `SOURCE_RELATIVE` time. Their phase/event requests
-correctly produce `native_time_frame_incompatible`; they are refusal sentinels.
+Company-preview sources use `SOURCE_RELATIVE` time and carry no clock alignment. Their
+phase/event requests correctly produce `native_time_frame_incompatible`; they are the
+unaligned refusal sentinels.
 The timestamped edge fixture supplies successful resolved phase/event coverage.
 The preview is a bounded first-site/2 L sample, not the full multi-site corpus.
 
