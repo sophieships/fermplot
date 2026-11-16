@@ -11,7 +11,7 @@ Production has five services: `db`, `backend`, `worker`, `frontend` and `nginx`.
 
 `worker` runs `python -m app.workers`: ingestion, plus threads that claim response jobs,
 artifact materializations and previews one at a time and a reaper that recovers lost
-attempts; see [response runtime](response-runtime.md).
+attempts; see [Response, preview and artifact jobs in the worker](response-runtime.md).
 `make ci-compose` verifies the shared backend image, restart policy, storage mounts
 and database connection budget across the development and production overlays.
 

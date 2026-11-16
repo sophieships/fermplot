@@ -1,11 +1,10 @@
 # Scientific response jobs
 
 Decision: 2026-09-05. This contract covers trusted pilot-plan registration, response
-definition authoring, explicit all-or-nothing recompute admission, contained execution
-attempts and the conditional current-result pointer. Prepared matrix/summary reads and
-completion scalar pins are the next increment. Nothing here activates a response UI or
-claims measured production capacity; the responses capability stays unregistered in the
-build until the retained-execution integration is proven.
+definition authoring, explicit all-or-nothing recompute admission, execution attempts on
+worker threads, the conditional current-result pointer, and the prepared matrix, summary,
+completion, export and preview reads built on them. The `responses` capability is off
+unless `FEATURE_RESPONSES_ENABLED=true`.
 
 ## Trusted pilot plan
 
@@ -28,7 +27,8 @@ registered and activated.
 
 `GET`/`PUT /api/experiments/{experiment_id}/responses` follow the design-batch protocol:
 scientist, editable parent, `Idempotency-Key`, exact experiment `If-Match`, whole-batch
-validation with `response_validation_failed` pointers, at most 12 active responses. A
+validation with pointers (`422 response_validation_failed` for a malformed body,
+`design_validation_failed` for a broken batch rule), at most 12 active responses. A
 response keeps a stable identity; its numerical content is an immutable
 `experiment_response_spec_versions` row holding the effective `ScientificSpecV1`, its
 digest, method, metric and output identity. A changed spec creates the next version;
@@ -77,13 +77,13 @@ Attempts are distinct rows: token, service instance, kernel boot id, PID namespa
 the worker's PID and start ticks, absolute SQL (300 s) and wall
 (600 s) deadlines from the claim, a renewable lease (120 s, heartbeat 20 s) and the
 registered scientific backend PID, start time and application name. At most three attempts;
-only `supervisor_lost`, `lease_expired`, `busy_contention` and `catalogue_changed` retry.
+only `lease_expired`, `worker_stopped`, `busy_contention` and `catalogue_changed` retry.
 Execution occupancy is the number of unreleased attempts (at most two per workspace, one
 per job thread); an attempt is released only once its job body has returned, or once its
 lease or deadline has lapsed and no job thread of the releasing worker is running it.
 Clearing the backend registration is not exit evidence.
 
-## Contained execution
+## Attempt execution
 
 A job thread in the worker (`workers/job_threads.py`) claims under the workspace control
 row, recording the worker's own identity, and calls the job body in the worker process. A
@@ -98,10 +98,9 @@ returns, the thread terminates the registered backend by PID, start time and app
 name, proves it absent and finalises the attempt with its exit confirmed. The worker's
 reaper thread finalises an attempt from any host or namespace once its lease or deadline
 has lapsed, except those its own job threads are running. Until then a cancelled or
-finished attempt is left to the worker that claimed it, and a child PID recorded by
-another runtime is never probed. A lapsed lease means the owner stopped renewing, and the
-publication fence refuses any owner whose lease or deadline has lapsed, so a body that
-outlives its lapsed lease in another worker publishes nothing.
+finished attempt is left to the worker that claimed it. A lapsed lease means the owner
+stopped renewing, and the publication fence refuses any owner whose lease or deadline has
+lapsed, so a body that outlives its lapsed lease in another worker publishes nothing.
 
 Publication runs in the job body: retained file exclusion → live authority, capacity, budget
 and reservation (retained-execution service) → Experiment (share) → sources, uploads and
@@ -113,9 +112,9 @@ the current plan, a matching run/catalogue generation and current membership, an
 database refuses moving it to an older version, run revision or epoch. A valid older
 computation stays history with a succeeded job.
 
-## Containment and publication amendment (2026-09-05)
+## Release and publication amendment (2026-09-05)
 
-Publication finishes an attempt without claiming process exit. Release requires both
+Publication finishes an attempt without releasing it. Release requires both
 the job body's return (or its worker's loss) and confirmed absence of the matching
 registered backend. Until both
 are proven, its backend identity and physical occupancy remain available to recovery.
@@ -283,7 +282,7 @@ original labels, units, objectives, memberships and evidence identities. They ne
 resolve current pointers or current catalogue labels. Original version-1 unavailable
 milestones retain design export and explicitly refuse numerical matrix export.
 
-## Contained unsaved-definition preview (2026-09-05)
+## Unsaved-definition preview (2026-09-05)
 
 `POST /api/experiments/{experiment_id}/responses/preview` evaluates one explicitly
 selected run against an unsaved `ScientificSpecV1` and publishes nothing. It is a
@@ -312,8 +311,8 @@ from the same spec and input snapshot agree by construction.
 A dedicated preview thread in the worker runs beside the durable job threads and runs one
 preview at a time before claiming its next; it never claims a durable job. Its watch polls
 for a refusal and sets the body's stop event, and the body's guard refuses at its wall
-deadline. Before anything is stored the thread has seen the body return, rereads the
-recorded backend triple and proves that backend absent.
+deadline. Before anything is stored the thread has seen the body return, has reread the
+recorded backend triple and has terminated any backend it names.
 
 The admission slot is held until that physical proof exists, even after the logical
 deadline has passed. Occupancy requires a claimed preview that recorded a scientific
@@ -322,8 +321,8 @@ deleted with its admission, so undispatched previews cannot exhaust a principal'
 preparation limit. The reaper recovers a preview whose worker died once its deadline has
 passed.
 
-Occupancy is freed as soon as exit and backend absence are proven, which is before the
-caller has been handed anything, so delivery necessarily updates an already released
+Occupancy is freed as soon as the body has returned and backend absence is proven, which
+is before the caller has been handed anything, so delivery necessarily updates an already released
 preview. That row admits exactly one further mutation: taking its payload. Nothing else
 about it may change and a payload never returns, so a preview is delivered at most once.
 
@@ -524,7 +523,7 @@ capability.
 
 ## Preview admission lock wait (2026-10-27)
 
-This changes one figure of the interactive budget of the contained unsaved-definition
+This changes one figure of the interactive budget of the unsaved-definition
 preview. Its admission transaction waits at most 2,000 ms for a lock, under a 5,000 ms
 transaction total, instead of 250 ms: it serializes on the workspace control row, which a
 recompute enqueue holds inside its own command, and a 250 ms wait would refuse previews
@@ -564,8 +563,8 @@ unit declared on the column mapping.
 An attempt is owned by the worker process whose job thread claimed it; nothing it runs
 outlives that process. When the worker exits, by a stop, exit code 70 or a kill, its
 attempts stop renewing their lease. The reaper of the next worker finalises each one once
-its lease or deadline has lapsed, after the registered scientific backend is confirmed
-absent by PID, start time and application name. A lapsed lease is recorded as
+its lease or deadline has lapsed, and releases it once the registered scientific backend
+is confirmed absent by PID, start time and application name. A lapsed lease is recorded as
 `lease_expired` and retries; the recorded host and PID namespace are not consulted.
 
 Two owners never publish the same attempt. Publication runs in one transaction that locks
@@ -577,7 +576,7 @@ or lapsed publishes nothing, and a published attempt keeps `published`.
 
 ## Missed heartbeat (2026-11-07)
 
-This amends contained execution. The heartbeat locks the attempt row under the 2,000 ms
+This amends attempt execution. The heartbeat locks the attempt row under the 2,000 ms
 control lock timeout, and a job's publication holds that row from its fence to commit,
 for up to its 60 s budget. A heartbeat that cannot take the row within its lock timeout
 is a missed beat: the job's watch logs it and beats again one interval later, as it does
@@ -600,12 +599,12 @@ reaper still cancels and terminates a backend past its SQL deadline.
 A body stopped by its worker reports `worker_stopped`, not `cancelled`. A
 cancellation is recorded on the job and attempt, and a job with a cancellation request
 becomes `cancelled` whatever code its attempt reports, so the signal alone never means a
-user cancelled. `worker_stopped` retries like `supervisor_lost` and `lease_expired`, within
-the same three attempts.
+user cancelled. `worker_stopped` retries like `lease_expired`, within the same three
+attempts.
 
 ## Lapse order and slot occupancy (2026-11-07)
 
-This amends contained execution. When an attempt's lease and its wall deadline have both
+This amends attempt execution. When an attempt's lease and its wall deadline have both
 run out, the one that ran out first names the failure: `lease_expired`, which retries, or
 `deadline_exceeded`, which is terminal. A lease and deadline that run out at the same
 instant are `deadline_exceeded`. The heartbeat, the publication fence, the job threads and
@@ -647,39 +646,6 @@ revokes their own session in the same change. Deferred work publishes in a later
 transaction, so it rechecks the session family, under the same share lock, before it
 publishes.
 
-## Host proof of a dead PID namespace or earlier boot (2026-11-07)
-
-This amends contained execution. Attempts claimed in a PID
-namespace that no longer exists, or in an earlier boot of the same host, are released on
-evidence read from the host, the only place that sees every process and keeps the boot
-history. A PID namespace exists while a process lives in it or a reference such as an
-`nsfs` bind mount holds it, and no process can enter it once its init has exited. No
-process survives a reboot.
-
-`make release-stranded-attempts` runs as root in the host's initial PID namespace and
-refuses anywhere else. It takes exactly one of two targets.
-
-- `--pid-namespace-inode N` is exit evidence for namespace `N` on the current boot when no
-  host process's `/proc/<pid>/ns/pid` names `N`, no `/proc/<pid>/mountinfo` has an `nsfs`
-  mount of `pid:[N]`, and every process could be read. Any reference, or any process it
-  cannot read, refuses with the inode and the reason. An inode names a namespace only
-  within one boot, so this target never touches an attempt from another boot.
-- `--host-boot-id B` is exit evidence for boot `B` when `B` is not the current boot and
-  the host's journal (`journalctl --list-boots`) lists it as an earlier boot of this host.
-  It refuses with the boot id and the reason when `B` is the current boot, the journal
-  cannot be read, the journal keeps no earlier boots, or the journal does not list `B`.
-  A boot id the journal does not know may be another host's, so a different boot id on
-  its own is still not evidence.
-
-With that evidence the recorded children and supervisors have exited, so each unreleased
-response, preview and artifact attempt recorded under the target is finalised as
-`supervisor_lost` through the finalisers the watchdog uses, with exit confirmed. Release
-still requires the registered backend confirmed absent: the database outlives a reboot of
-the runtime host unless it ran there too, and an unconfirmed backend keeps the attempt
-occupied until a rerun confirms it. An attempt that had already finished keeps its own
-terminal reason. A rerun with nothing left releases nothing. `stuck_states` prints the
-command for each other PID namespace on the live boot and for each other boot.
-
 ## A session family has an absolute lifetime (2026-11-07)
 
 Decided for #1816. This amends "Deferred work lives with its session". A session family is
@@ -698,7 +664,7 @@ that age; each bound applies on its own, and the shorter one decides.
 
 ## An unproven retry stays running and is reported (2026-11-07)
 
-This amends contained execution. A retryable failure whose backend absence cannot be
+This amends attempt execution. A retryable failure whose backend absence cannot be
 proven leaves the attempt finished and unreleased, and its job `running` with its slot
 occupied: requeueing it would let a replacement run beside a science backend that may
 still be working. It gets no deadline that fails the job. The reaper retries the proof on
@@ -754,8 +720,8 @@ The failure code is closed: `ResponseFailureCode` lists every code, and a CHECK 
 `response_jobs.failure_code` refuses any other. An attempt's `terminal_reason` is
 `published` or one of those codes, and a CHECK on `response_job_attempts` refuses any
 other. The API returns `failure_code` as that closed set. `docs/ops/response-runtime.md`
-gives each code's meaning and whether it retries. A job body that reports a code
-outside the set is recorded as `internal_error`, and finalising an attempt with one is
+gives the meaning of each code the worker records and whether it retries. A job body
+that reports a code outside the set is recorded as `internal_error`, and finalising an attempt with one is
 refused before anything is written.
 
 ## Recompute skips a pair with a live job (2026-11-07)
@@ -856,7 +822,7 @@ a `monotonic()` stop time. Its wait for the consumer gives up with
 `preview_runtime_unavailable` at that stop time, and the release's transaction budget is
 the time left until it. A host whose clock runs ahead of the database no longer cancels a
 live preview or refuses a prepared one, and one running behind no longer waits past the
-database's deadline when no runtime claims the preview.
+database's deadline when no worker claims the preview.
 
 ## A queued row carries no cancel marker (2026-11-08)
 

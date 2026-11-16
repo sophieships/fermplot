@@ -114,7 +114,7 @@ tests run on pull requests that change them and nightly
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
-passing night closes it. The containment jobs run on pushes to main and manual dispatch.
+passing night closes it.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
