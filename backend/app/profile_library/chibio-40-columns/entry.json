@@ -1,0 +1,14 @@
+{
+  "software": "Chi.Bio",
+  "version": "app.py 0ca17f9b8f to 4ada15479b",
+  "name": "Chi.Bio, 40 columns",
+  "skeleton": "skeleton.csv",
+  "origin": {
+    "file": "2021-08-14 03_18_40_M0_data.csv",
+    "url": "https://raw.githubusercontent.com/nahanoo/ChiBioFlow/64378f2e62ba7e0bc4aa3f2db5d0d2fefaf742f3/data/diauxic_at/M0/2021-08-14%2003_18_40_M0_data.csv",
+    "sha256": "9266fccc4924a3637c7777d461fcb57feb4a6a250f90c2bcf64548e1e57187e2",
+    "licence": "MIT",
+    "attribution": "Copyright (c) 2021 nahanoo",
+    "documentation": "https://github.com/HarrisonSteel/ChiBio/blob/4ada15479b6db10d3e15abc5d1f6c83733c07418/app.py"
+  }
+}

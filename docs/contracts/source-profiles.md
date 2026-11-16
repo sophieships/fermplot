@@ -206,20 +206,57 @@ so a matched file that fails one of the executor's checks fails its job with the
 any upload does. A revision with a stale rule is still listed; the upload refuses it with
 `409 source_profile_rules_stale`.
 
+## Library
+
+`backend/app/profile_library/` is the public library: one directory per instrument software
+and version, named by its entry id. An entry holds `entry.json` (software, version, the
+profile's default name, the skeleton's file name, and its origin: the public export it was
+approved on, with URL, SHA-256, licence and attribution, and the documentation that settled
+the layout), `profile.json` (the layout part, and channel rules that name a metric `code`
+and a unit `symbol` or alias, never an id, because identities differ between deployments),
+a skeleton made by `scripts/layout_skeleton/` that holds no real value, and `records.json`,
+the records the layout reads from the skeleton. `tests/test_profile_library.py` reads every
+skeleton under its entry and compares the result with `records.json`.
+`app/services/profile_library.py` reads and resolves entries, and
+`app/api/endpoints/profile_library.py` holds both routes.
+
+`GET /api/source-profiles/library` lists the entries by id in the offset form, with
+software, version, container kind and how many channels the entry has a rule for. It is a
+global read open to any authenticated caller.
+
+`POST /api/source-profiles/library/{entry}/import` with `source_file_id`, an optional
+`timezone` and an optional `name` creates a profile in the caller's workspace whose first
+revision proposes the entry, on the path of `POST /api/source-profiles`: the server resolves
+the rules, previews the caller's staged file under the entry's layout and rules, and records
+the file's SHA-256, the zone and the digest. The name defaults to the entry's, and a name
+the workspace has used is `409 source_profile_name_taken`. Each metric rule resolves its
+code to an active metric and its symbol to a catalogue unit or alias, pinned as they stand.
+A code or symbol the catalogue lacks, or a unit that does not share the dimension of the
+metric's canonical unit, refuses the whole import with `422 library_rules_unresolved` and
+`rules`, one entry per problem sorted by channel, naming its `channel`, `field` (`metric`
+or `unit`), the `value` the entry names and the `reason` (`unknown` or `incompatible`).
+An import is all or nothing. An unknown entry is a generic `404`.
+
+A library profile is never applied unreviewed: the imported revision is `proposed`, and
+only the approval above, by a person on their own session with a staged file holding the
+example's bytes, lets an upload name it.
+
 ## Routes and permissions
 
 Every write needs workspace `technician` and an `Idempotency-Key`, and runs through
-`run_scoped_command`; every read needs `viewer`. No route is open to a delegated
-credential (`DENIED_OPERATIONS`). A profile or revision in another workspace is a generic
-`404` on every route. The list is paginated newest first per `conventions.md`; a profile
-read names its latest approved revision.
+`run_scoped_command`; every read but the library list needs `viewer`. No route is open to a
+delegated credential (`DENIED_OPERATIONS`). A profile or revision in another workspace is a
+generic `404` on every route. The list is paginated newest first per `conventions.md`; a
+profile read names its latest approved revision.
 
 | Route | Operation |
 | --- | --- |
 | `POST /api/source-profiles` | `source_profiles.create` |
+| `POST /api/source-profiles/library/{entry}/import` | `source_profiles.import_library_entry` |
 | `POST /api/source-profiles/{profile_id}/revisions` | `source_profiles.propose_revision` |
 | `POST .../revisions/{revision_id}/approve` | `source_profiles.approve_revision` |
 | `POST .../revisions/{revision_id}/reject` | `source_profiles.reject_revision` |
 | `POST /api/source-profiles/{profile_id}/retire` | `source_profiles.retire` |
 | `POST /api/data-sources/{data_source_id}/channel-rules` | `data_source.channel_rules.apply` |
 | `GET /api/source-profiles`, `GET .../{profile_id}`, `GET .../revisions/{revision_id}` | reads |
+| `GET /api/source-profiles/library` | global read |

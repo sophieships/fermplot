@@ -57,6 +57,7 @@ UNGATED_OPERATIONS = frozenset(
         "source_files.stage",
         "source_files.delete",
         "source_profiles.create",
+        "source_profiles.import_library_entry",
         "source_profiles.propose_revision",
         "source_profiles.approve_revision",
         "source_profiles.reject_revision",
