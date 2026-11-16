@@ -171,6 +171,9 @@ export const workbookInspection = {
   },
   channels: [],
   refusal: null,
+  layout_fingerprint: null,
+  matches: [],
+  matches_limited: false,
 };
 
 export const offlineTableInspection = {
@@ -222,6 +225,9 @@ export const offlineTableInspection = {
   },
   channels: [],
   refusal: null,
+  layout_fingerprint: null,
+  matches: [],
+  matches_limited: false,
 };
 
 export const readmeInspection = {

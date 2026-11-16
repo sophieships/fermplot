@@ -81,20 +81,21 @@ it('sends a new key for a changed request or after a refusal', async () => {
   expect(new Set(sentKeys()).size).toBe(3);
 });
 
-it('promotes a staged file under the approved profile without resending its bytes', async () => {
+it('promotes a staged file under a profile revision without resending its bytes', async () => {
   const file = new File(['Timestamp;pH'], 'export.csv');
-  const profile = { target: 'timeseries', columns: [] };
+  const revisionId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
   plain.mockResolvedValueOnce(accepted);
   const { result } = renderPlainUpload();
 
   await act(async () => {
-    await result.current.promote(file, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', profile, '');
+    await result.current.promote(file, 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee', revisionId, 'assay', '');
   });
 
   const formData = plain.mock.calls[0][0] as FormData;
   expect(formData.get('file')).toBeNull();
   expect(formData.get('staged_file_id')).toBe('eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee');
-  expect(JSON.parse(formData.get('layout_profile') as string)).toEqual(profile);
-  expect(formData.get('file_kind')).toBe('timeseries');
+  expect(formData.get('source_profile_revision_id')).toBe(revisionId);
+  expect(formData.has('layout_profile')).toBe(false);
+  expect(formData.get('file_kind')).toBe('assay');
   expect(formData.has('timezone')).toBe(false);
 });

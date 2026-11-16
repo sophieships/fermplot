@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { IgnoreReasonSchema, SourceProfileMatchSchema } from './source-profiles.schema';
 
 const RowSchema = z.number().int().positive();
 const FieldsSchema = z.record(z.string(), JsonValueSchema);
@@ -85,6 +86,17 @@ const SheetSchema = z.object({
   refusal: RefusalSchema.nullable(),
 });
 
+const MetricRefSchema = z.object({ id: UuidSchema, code: z.string(), name: z.string() });
+const UnitRefSchema = z.object({ id: UuidSchema, symbol: z.string() });
+
+const ChannelCandidatesSchema = z.object({
+  channel: z.string(),
+  column_position: CountSchema,
+  candidates: z.array(
+    z.object({ metric: MetricRefSchema, score: z.number(), canonical_unit: UnitRefSchema.nullable() })
+  ),
+});
+
 export const SourceFileInspectionSchema = z.object({
   schema_version: z.literal(1),
   container: ContainerSchema.nullable(),
@@ -93,7 +105,10 @@ export const SourceFileInspectionSchema = z.object({
   groups: z.array(z.array(z.string())),
   sample: z.array(z.object({ row: RowSchema, cells: z.array(z.string()) })),
   proposal: ProposalSchema.nullable(),
+  channels: z.array(ChannelCandidatesSchema),
   refusal: RefusalSchema.nullable(),
+  matches: z.array(SourceProfileMatchSchema),
+  matches_limited: z.boolean(),
 });
 
 const ReadingSchema = z.object({
@@ -110,25 +125,22 @@ const SeriesSchema = z.object({
   record_count: CountSchema,
   first: ReadingSchema,
   last: ReadingSchema,
-  binding: z
-    .object({
-      metric: z.object({ id: UuidSchema, code: z.string(), name: z.string() }).nullable(),
-      unit: z.object({ id: UuidSchema, symbol: z.string() }).nullable(),
-    })
-    .nullable(),
+  binding: z.object({ metric: MetricRefSchema.nullable(), unit: UnitRefSchema.nullable() }).nullable(),
   withheld: z.string().min(1).nullable(),
+  ignore_reason: IgnoreReasonSchema.nullable(),
 });
+
+const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const SourceFilePreviewSchema = z.object({
   schema_version: z.literal(1),
+  preview_digest: DigestSchema,
   series: z.array(SeriesSchema),
   accounting: z
     .object({ rows_read: CountSchema, rows_excluded: CountSchema, blank_rows: CountSchema })
     .nullable(),
   refusal: RefusalSchema.nullable(),
 });
-
-const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 
 export const SourceFileSeriesSchema = z.object({
   id: UuidSchema,
@@ -167,4 +179,5 @@ export type WorkbookSheet = z.infer<typeof SheetSchema>;
 export type WorkbookTable = z.infer<typeof TableSchema>;
 export type SourceFilePreview = z.infer<typeof SourceFilePreviewSchema>;
 export type PreviewSeries = z.infer<typeof SeriesSchema>;
+export type ChannelCandidates = z.infer<typeof ChannelCandidatesSchema>;
 export type SourceFileSeries = z.infer<typeof SourceFileSeriesSchema>;

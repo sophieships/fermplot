@@ -1,7 +1,6 @@
 'use client';
 
 import {
-  keepPreviousData,
   queryOptions,
   skipToken,
   useMutation,
@@ -18,13 +17,18 @@ import type {
 } from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type LayoutAnswers, draftLayout } from '../lib/layout-answers';
+import { type MatchRoute, opening } from '../lib/profile-matches';
 import { fileIdentity } from '../lib/upload-destination';
 import { plainUploadRefusal } from './use-plain-upload';
+import { useRulePreview } from './use-rule-preview';
 
 const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
 
-/** Stages a file, drafts its layout from the chosen table and answers, and previews each draft. */
+/**
+ * Stages a file and opens it on the profiles it matches, or drafts a new profile's layout
+ * from the chosen table and answers and previews each draft.
+ */
 export function useLayoutReview(file: File, timezone: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
@@ -36,6 +40,7 @@ export function useLayoutReview(file: File, timezone: string) {
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
   const [splitting, setSplitting] = useState<LayoutFields | null>(null);
+  const [route, setRoute] = useState<MatchRoute>('matches');
 
   const inspectionOf = (target: TableChoice) =>
     queryOptions({
@@ -60,22 +65,8 @@ export function useLayoutReview(file: File, timezone: string) {
   const profile = draft?.profile ?? null;
   const zone = timezone || null;
 
-  const preview = useQuery({
-    queryKey: ['source-file-preview', scopeKey, stagedId, profile, zone],
-    queryFn:
-      stagedId === null || profile === null
-        ? skipToken
-        : async ({ signal }) => ({
-            profile,
-            preview: await sourceFilesAPI.preview(
-              stagedId,
-              { layout_profile: profile, timezone: zone },
-              { signal }
-            ),
-          }),
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
+  const opened = inspection.data ? opening(route, inspection.data.matches) : null;
+  const rules = useRulePreview(stagedId, opened === null ? profile : null, zone);
 
   const answer = (key: string, optionId: string) =>
     setAnswered((current) => ({
@@ -116,8 +107,11 @@ export function useLayoutReview(file: File, timezone: string) {
     draft,
     answers,
     answer,
-    preview,
+    rules,
+    preview: rules.preview,
     splitting,
     split: setSplitting,
+    opened,
+    route: setRoute,
   };
 }

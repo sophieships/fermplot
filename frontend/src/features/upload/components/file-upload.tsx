@@ -405,9 +405,9 @@ export default function FileUpload({
           timezone={selectedTimezone}
           busy={isUploading}
           blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
-          onApprove={(stagedId, profile) =>
+          onUpload={(stagedId, revisionId, fileKind) =>
             void sendPlain(firstFile.name, () =>
-              plainUpload.promote(firstFile, stagedId, profile, selectedTimezone)
+              plainUpload.promote(firstFile, stagedId, revisionId, fileKind, selectedTimezone)
             )
           }
         />

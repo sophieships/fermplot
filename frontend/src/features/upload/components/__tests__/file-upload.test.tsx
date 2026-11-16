@@ -4,6 +4,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import type { ReactElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { APIError } from '@/lib/api/errors';
+import { profileMatch } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { plainUploadAccepted } from '../../__tests__/upload-fixtures';
 import FileUpload from '../file-upload';
 
@@ -14,6 +15,7 @@ const ingestionMocks = vi.hoisted(() => ({
 const inferFileKind = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
 const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
+const revision = vi.hoisted(() => vi.fn());
 
 vi.mock('@/lib/api', () => ({
   apiClient: {
@@ -34,6 +36,10 @@ vi.mock('@/lib/api/endpoints/upload', () => ({
 vi.mock('@/lib/api/endpoints/source-files', () => ({
   sourceFilesAPI: sourceFiles,
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>);
+
+vi.mock('@/lib/api/endpoints/source-profiles', () => ({
+  sourceProfilesAPI: { revision },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-profiles')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
@@ -221,9 +227,9 @@ describe('FileUpload durable ingestion progress', () => {
     expect(sourceFiles.inspect).not.toHaveBeenCalled();
   });
 
-  it('queues the staged file under the approved layout', async () => {
+  it('queues a staged file under the profile it matches exactly and names it', async () => {
     const stagedId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
-    const profile = { 'header.find': ['Time (min)'], 'columns.0': { role: 'time' } };
+    const match = profileMatch('exact');
     sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: stagedId } });
     sourceFiles.inspect.mockResolvedValue({
       schema_version: 1,
@@ -232,12 +238,13 @@ describe('FileUpload durable ingestion progress', () => {
       sheets: [],
       groups: [],
       sample: [{ row: 1, cells: ['Time (min)'] }],
-      proposal: { fields: profile, questions: [] },
+      proposal: { fields: {}, questions: [] },
+      channels: [],
       refusal: null,
+      matches: [match],
     });
-    sourceFiles.preview.mockResolvedValue({
-      schema_version: 1, series: [], accounting: null, refusal: null,
-    });
+    revision.mockResolvedValue({ layout: { target: 'samples' } });
+    plainUpload.mockResolvedValue({ ...accepted, source_profile: match.profile });
     renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile('export.txt');
     await act(async () => {});
@@ -246,12 +253,14 @@ describe('FileUpload durable ingestion progress', () => {
     });
     await act(async () => vi.advanceTimersByTimeAsync(10));
     await act(async () => {
-      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
     });
 
     const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('staged_file_id')).toBe(stagedId);
-    expect(JSON.parse(formData.get('layout_profile') as string).columns).toEqual([{ role: 'time' }]);
+    expect(formData.get('source_profile_revision_id')).toBe(match.profile.revision.id);
+    expect(formData.get('file_kind')).toBe('assay');
+    expect(sourceFiles.preview).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
   });
 

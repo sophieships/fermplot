@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import {
   Table,
@@ -106,14 +107,20 @@ function Reading({
   );
 }
 
+const EVERY_SERIES = () => true;
+
 export function LayoutReviewPreview({
   preview,
   zone,
   stale,
+  rule,
+  shows = EVERY_SERIES,
 }: {
   preview: SourceFilePreview;
   zone: string;
   stale: boolean;
+  rule?: (series: PreviewSeries) => ReactNode;
+  shows?: (series: PreviewSeries) => boolean;
 }) {
   if (preview.refusal) {
     return <LayoutRefusalAlert title="Refused under these answers" refusal={preview.refusal} />;
@@ -125,18 +132,21 @@ export function LayoutReviewPreview({
         <TableHeader>
           <TableRow>
             <TableHead>Channel</TableHead>
+            {rule && <TableHead>Rule</TableHead>}
             <TableHead>Readings</TableHead>
             <TableHead>First</TableHead>
             <TableHead>Last</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
-          {preview.series.map((series) => (
+          {preview.series.filter(shows).map((series) => (
             <TableRow key={series.channel}>
               <TableCell className="whitespace-normal">
                 {series.channel}
                 <span className="text-muted-foreground block text-xs">
-                  {series.binding?.metric?.name ?? 'No metric'}
+                  {series.ignore_reason
+                    ? `Ignored: ${humanizeCode(series.ignore_reason)}`
+                    : (series.binding?.metric?.name ?? 'No metric')}
                 </span>
                 {series.withheld && (
                   <span className="text-warning block text-xs">
@@ -144,6 +154,7 @@ export function LayoutReviewPreview({
                   </span>
                 )}
               </TableCell>
+              {rule && <TableCell className="align-top">{rule(series)}</TableCell>}
               <TableCell>{formatCount(series.record_count)}</TableCell>
               <TableCell>
                 <Reading reading={series.first} unit={series.unit_symbol} zone={zone} />
