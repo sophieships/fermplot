@@ -192,7 +192,8 @@ def test_response_read_retains_the_actual_typed_spec_objective_and_job_state():
     stored = spec.model_dump(mode="json")
     response = _response_read(
         ExperimentResponseDefinition(
-            id=uuid4(), label="Titer", position=1, objective="maximize", is_primary=True
+            id=uuid4(), label="Titer", position=1, objective="maximize", is_primary=True,
+            analysis_scale="raw",
         ),
         ExperimentResponseSpecVersion(
             id=uuid4(), version=1, spec=stored, spec_digest="a" * 64, method="max:v1",

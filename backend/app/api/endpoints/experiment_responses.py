@@ -142,6 +142,7 @@ def _response_read(
         range_low=decimal(row.range_low),
         range_high=decimal(row.range_high),
         is_primary=row.is_primary,
+        analysis_scale=row.analysis_scale,
         retired_at=row.retired_at,
         active_spec=SpecVersionRead(
             id=version.id,

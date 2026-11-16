@@ -27,6 +27,7 @@ from app.services.experiment_design import (
     _visible_rows,
 )
 from app.services.experiments import publish_experiment_change, visible_experiment
+from app.services.study_effects import Scale
 
 DEFINITION_FIELDS = (
     "label",
@@ -36,6 +37,7 @@ DEFINITION_FIELDS = (
     "range_low",
     "range_high",
     "is_primary",
+    "analysis_scale",
 )
 CONTEXT_FIELDS = frozenset({"objective", "target_value", "range_low", "range_high", "is_primary"})
 _NEW_DEFAULTS = {
@@ -44,6 +46,7 @@ _NEW_DEFAULTS = {
     "range_low": None,
     "range_high": None,
     "is_primary": False,
+    "analysis_scale": Scale.RAW.value,
 }
 
 
@@ -148,6 +151,8 @@ def edit_responses(db: Session, context: CommandContext, experiment_id: UUID) ->
         previous = latest_spec_version(db, row.id) if row is not None else None
         content = _definition_content(row) if row is not None else dict(_NEW_DEFAULTS)
         content.update({field: item[field] for field in DEFINITION_FIELDS if field in item})
+        if row is not None and content["analysis_scale"] != row.analysis_scale:
+            _batch_error(f"/responses/{index}/analysis_scale", "response_scale_immutable")
         _validate_objective(index, content)
         # The command body is the unset-excluded request; the stored spec is the effective
         # specification with every default applied.

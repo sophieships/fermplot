@@ -58,6 +58,7 @@ class ResponseUpsert(BaseModel):
     range_low: str | None = Field(None, min_length=1, max_length=80)
     range_high: str | None = Field(None, min_length=1, max_length=80)
     is_primary: StrictBool | MISSING = MISSING
+    analysis_scale: Literal["raw", "log"] | MISSING = MISSING
     spec: ScientificSpecV1 | MISSING = MISSING
 
     _finite = field_validator("target_value", "range_low", "range_high")(_finite_decimal)
@@ -106,6 +107,7 @@ class ResponseDefinitionRead(BaseModel):
     range_low: str | None
     range_high: str | None
     is_primary: bool
+    analysis_scale: Literal["raw", "log"]
     retired_at: datetime | None
     active_spec: SpecVersionRead
 
