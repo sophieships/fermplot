@@ -1,231 +1,274 @@
-# Bootstrapping an empty database
+# Rebuilding alpha in a slot
 
-The order below rebuilds a deployment from an empty database. Each step gives its wall
-time from the rehearsal on 2026-11-16 (UTC): the runner host at `99b8f42f1` (PR #2128), with the
-stack pinned to two cores. That box is amd64, and alpha is a t4g.medium (arm64, 2 vCPU,
-3.8 GB), so expect alpha to be the same or slower. From an empty database to verified
-studies, the commands took 52 minutes, 41 of them the corpus load; generating the corpus
-(step 5) can happen beforehand. Every command runs from the deploy directory on the box:
+A release whose `DATA_GENERATION` (`backend/app/core/data_generation.py`) differs from the
+generation in `/srv/fermplot/data-generation` cannot deploy in place: `deploy.sh` refuses
+before it stops anything. Alpha is rebuilt instead in a slot, a second stack named
+`fermplot-next` with its data in `/srv/fermplot/next/`, its nginx on `127.0.0.1:8081`, a
+quarter of the live stack's CPU weight, a 1 GB worker and the kernel's first pick when
+memory runs out. The live site serves throughout; the swap stops it for about 40 s.
+
+Measured on alpha (t4g.medium, arm64, 2 vCPU, 3.8 GB): the empty schema in 67 s, the
+180-run corpus load in 66 min, studies and clock alignment in 13.5 min. Generating the
+corpus (step 6) can happen beforehand. The slot rehearsal on 2026-11-16 measured the
+swap and the rollback at 40 to 43 s each.
+
+On the box, from `/srv/fermplot/deploy`:
 
 ```bash
-fp() { docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml "$@"; }
+fn() { docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml "$@"; }
 ```
 
-## 0. Schema, administrator and demo account
+`fn` reaches the slot. The live stack keeps `.env.prod` and `fp` ([deploy-production.md](deploy-production.md)).
+Every tool on the Mac goes through the tunnel in step 3 with
+`--base-url http://127.0.0.1:8081` and the placeholder
+`DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused'`. The tools speak
+only HTTP, but they import a module that refuses to load without `DATABASE_URL`.
 
-On an empty database, `./scripts/ops/deploy.sh` finds no Alembic revision, stops the
-writers and migrates once from empty in a one-off container. The backend entrypoint then
-seeds the metric catalogue, so [metric-catalog.md](metric-catalog.md) does not apply.
-Rehearsal: 84 revisions and the stack up in 41 s, database 15 MB.
+## 1. Backups
 
-Then the administrator and the demo account ([deploy-production.md](deploy-production.md) (e)):
-`bootstrap_admin --workspace-slug alpha-studies --workspace-name "Example experiments"`,
-then `ensure_demo_user`. About 2 s each.
+Run the backup by hand and check that its heartbeat published
+([deploy-production.md](deploy-production.md) (i)):
 
-## 1. Canonical units
+```bash
+ssh fermplot-alpha 'sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh && sudo tail -5 /var/log/fermplot-backup.log'
+```
 
-The metric seed does not set canonical units; without them the pilot plan in step 3
-does not validate. `scp` `docs/ops/canonical-unit-plan-20260905.json` and
-`docs/ops/canonical-unit-plan-20261027.json` to the box, then preview and apply each, in
-that order:
+The swap keeps the old data in `/srv/fermplot/prev/<timestamp>/` until step 11. Anything
+written to live while the slot is built, such as an access request or a sign-up, stays
+there and is not in the new release.
+
+## 2. Prepare and start the slot
+
+Sync the deploy directory first ([deploy-production.md](deploy-production.md) (d)(2)), then:
+
+```bash
+./scripts/ops/alpha-slot.sh prepare <IMAGE_TAG>
+./scripts/ops/alpha-slot.sh up
+```
+
+`prepare` refuses while a `fermplot-next` container exists, while `next/` holds files,
+and when free disk is under 1.5 times the live data. It writes `.env.next` from
+`.env.prod` with the slot's project, container prefix, data root, port, image tag, CPU
+weight, OOM score and worker memory limit, adds the loopback origins of port 8081, raises `RATE_LIMIT_WRITE` to
+`600/minute` for the bulk tools and sets `EMAIL_BACKEND=disabled`. It creates the data
+directories with their owners and records the image's data generation in
+`next/data-generation`. `up` runs `deploy.sh` against `.env.next`, which migrates the
+empty database and seeds the metric catalogue
+([metric-catalog.md](metric-catalog.md) does not apply), then waits for `/` and
+`/api/auth/me`.
+
+## 3. Tunnel
+
+On the Mac, in its own terminal, for steps 4 to 9:
+
+```bash
+ssh -N -L 8081:127.0.0.1:8081 fermplot-alpha
+```
+
+## 4. Administrator and demo account
+
+The password comes from `~/.config/fermplot/alpha-login.json` over ssh's stdin, so it is
+never on a command line or in the shell history on either side:
+
+```bash
+jq -r .password ~/.config/fermplot/alpha-login.json | ssh fermplot-alpha \
+  'cd /srv/fermplot/deploy && docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml \
+   exec -T -e BOOTSTRAP_ADMIN_EMAIL=sophie@fermplot.com backend sh -c \
+   "IFS= read -r BOOTSTRAP_ADMIN_PASSWORD; export BOOTSTRAP_ADMIN_PASSWORD; exec python -m app.db.bootstrap_admin --workspace-slug alpha-studies --workspace-name \"Demo Lab\""'
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml exec -T backend python -m app.db.ensure_demo_user'
+```
+
+The first prints the `alpha-studies` workspace id that step 5 needs.
+
+## 5. Settings
+
+**Canonical units.** The metric seed sets none, and without them the pilot plan does
+not validate. Copy `docs/ops/canonical-unit-plan-20260905.json` and
+`docs/ops/canonical-unit-plan-20261027.json` to the deploy directory, then preview and
+apply each, in that order:
 
 ```bash
 for plan in canonical-unit-plan-20260905.json canonical-unit-plan-20261027.json; do
-  docker cp "$plan" "$(fp ps -q backend)":/tmp/
-  fp exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie"
-  fp exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie" --apply
+  docker cp "$plan" "$(fn ps -q backend)":/tmp/
+  fn exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie"
+  fn exec backend python -m app.db.adopt_canonical_units --plan "/tmp/$plan" --actor "Sophie" --apply
 done
 ```
 
-The command connects with the container's `MIGRATION_DATABASE_URL`. Rehearsal: about 2 s
-per command; 45 of the 46 metrics then have a canonical unit (`foam_proxy` has none).
+45 of the 46 metrics then have a canonical unit (`foam_proxy` has none).
 
-## 2. Retained storage
-
-With responses enabled, every upload and every corpus load refuses with
-`retained_capacity_unconfigured` until the deployment's capacity row exists, and response
-work in a workspace refuses the same way until that workspace has a budget. The first
-plan, for `alpha-studies`, creates the capacity row and the workspace's budget. A
-workspace approved through an access request after that gets
-`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB) automatically, with an
-audit row, and `DEMO_WORKSPACE_SLUG=alpha-studies` admits each new account to the example
-studies as a viewer ([deploy-production.md](deploy-production.md) (m)). A workspace made
-any other way, such as Demo Lab in step 4, has no budget; apply a plan for it the same way.
+**Retained storage.** Uploads, corpus loads and response work refuse with
+`retained_capacity_unconfigured` until the capacity row exists. The plan for
+`alpha-studies` creates it and the workspace's budget; a workspace approved later gets
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES` automatically
+([deploy-production.md](deploy-production.md) (m)).
 
 ```bash
-fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> --output /tmp/retained-measure
+fn exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> --output /tmp/retained-measure
 ```
 
 Fill `minimum_free_bytes`, `retained_limit_bytes` and `rationale` in
-`/tmp/retained-measure/plan-template.json` (`docs/ops/retained-storage.md`) and save it as
-`/tmp/retained-plan.json`. The expected digest is the digest of the parsed plan, not the
-file's sha256 (`docs/ops/retained-storage.md`, "Apply"):
+`/tmp/retained-measure/plan-template.json` ([retained-storage.md](retained-storage.md))
+and save it as `/tmp/retained-plan.json`. The expected digest is the digest of the
+parsed plan, not the file's sha256:
 
 ```bash
-fp exec -T backend python -c 'from pathlib import Path; from app.services.retained_storage_operations import RetainedStoragePlan, document_digest; print(document_digest(RetainedStoragePlan.model_validate_json(Path("/tmp/retained-plan.json").read_text())))'
-fp exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> \
+fn exec -T backend python -c 'from pathlib import Path; from app.services.retained_storage_operations import RetainedStoragePlan, document_digest; print(document_digest(RetainedStoragePlan.model_validate_json(Path("/tmp/retained-plan.json").read_text())))'
+fn exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> \
   --apply /tmp/retained-plan.json --expected-digest <PLAN_DIGEST> \
   --actor "Sophie" --reason "Alpha prototype"
 ```
 
 The floor can never be lowered once applied. Each response attempt reserves 2 GiB and
-two run concurrently, so an allowance under about 5 GiB refuses the first recompute with
-`storage_refused`. The rehearsal used a 3 GiB floor and an 8 GiB allowance; each command
-took under 2 s.
+two run at once, so an allowance under about 5 GiB refuses the first recompute with
+`storage_refused`. Alpha uses an 8 GiB floor and an 8 GiB allowance.
 
-## 3. Pilot catalogue plan and rate results
-
-Response previews and recomputes refuse with `pilot_plan_inactive` until a reviewed plan
-is registered and activated (`docs/ops/pilot-catalogue.md`). A plan is bound to the
-catalogue digest, so generate it against the deployed catalogue rather than reusing a
-file written for another image.
+**Pilot plan and rate results.** Previews and recomputes refuse with
+`pilot_plan_inactive` until a reviewed plan is active ([pilot-catalogue.md](pilot-catalogue.md)).
+A plan is bound to the catalogue digest, so write it against this slot's snapshot:
 
 ```bash
-fp exec backend python -m app.db.pilot_catalogue                       # snapshot and digest
-docker cp pilot-plan.json "$(fp ps -q backend)":/tmp/
-fp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json             # validate
-fp exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "Sophie"
-fp exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "Sophie"    # preview
-fp exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "Sophie" --apply
+fn exec backend python -m app.db.pilot_catalogue                       # snapshot and digest
+docker cp pilot-plan.json "$(fn ps -q backend)":/tmp/
+fn exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json             # validate
+fn exec backend python -m app.db.pilot_catalogue --plan /tmp/pilot-plan.json --register --activate --actor "Sophie"
+fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "Sophie"    # preview
+fn exec backend python -m app.db.rate_activation --actor "Sophie" --reviewer "Sophie" --apply
 ```
 
-The rehearsal's plan approved the 45 metrics that have a canonical unit, by the rules in
-`docs/ops/pilot-catalogue.md`, with pH and OD600 at `absent_unit: adopt_canonical`. Each
-command took about 2 s.
+Alpha's plan approves the 45 metrics with a canonical unit, with pH and OD600 at
+`absent_unit: adopt_canonical`.
 
-Any later image whose metric catalogue differs stales the registration and withholds
-every series ingested under the old catalogue (#858). After such a deploy: regenerate,
-register and activate the plan, run `rate_activation` again, then run the repair in
-`docs/ops/scientific-readiness.md`.
+## 6. Corpus
 
-## 4. Demo Lab
-
-The QA corpus goes in its own workspace. Create it in the container, give it a retained
-plan (step 2), then seed it from the Mac against the public URL:
-
-```bash
-fp exec backend python -m app.db.ensure_demo_workspace --email sophie@fermplot.com --workspace-slug demo-lab
-```
-
-```bash
-cd backend
-DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' DEMO_SEED_EMAIL=sophie@fermplot.com \
-  uv run python -m app.db.seed_demo_corpus --skip-workspace --workspace-slug demo-lab
-```
-
-Pass `--workspace-slug demo-lab` to both: both commands otherwise take
-`DEMO_WORKSPACE_SLUG`, which is `alpha-studies`. The seeder prompts for the
-administrator password and, like the study adapter in step 6, never connects to the
-placeholder database. Rehearsal: ten runs in 124 s.
-
-## 5. Corpus
-
-Generate on the Mac from the same commit as the deployed image:
+Generate on the Mac from the commit of the slot's image, and copy it into the slot's
+corpus directory, which the slot mounts at `/corpus`:
 
 ```bash
 cd backend
 uv run python -m scripts.synth_data.generate --campaign alpha_studies --out generated-data/alpha_studies
-rsync -av generated-data/alpha_studies/ fermplot-alpha:/srv/fermplot/corpus/alpha_studies/
+rsync -av generated-data/alpha_studies/ fermplot-alpha:/srv/fermplot/next/corpus/alpha_studies/
 ```
 
-Rehearsal: 450 s on four cores for 180 runs and 13 MB, generator revision
-`v4-mechanistic-6`.
-
-Load inside the backend container, dry run first, detached:
+Load inside the slot's backend, dry run first, detached:
 
 ```bash
-fp exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
+fn exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
   --workspace alpha-studies --actor "Sophie" --dry-run
-nohup docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+nohup docker compose --env-file .env.next -f docker-compose.base.yml -f docker-compose.prod.yml \
   exec -T backend python -m app.db.load_demo_corpus --manifest /corpus/alpha_studies/manifest.jsonl \
   --workspace alpha-studies --actor "Sophie" > ~/load-alpha-studies.log 2>&1 &
 ```
 
-Rehearsal: the dry run took 9 s and counted 1,582,755 measurements. The load created
-180 runs with none failed in 41 min (2,440 s), and the database grew by about 115 MB a
-minute to 4.8 GB. Watch `df -h /srv/fermplot` during the load.
+180 runs and about 1.58 million measurements; the database grows to about 4.8 GB.
+Watch `df -h /srv/fermplot` during the load: the live data and the slot share the disk.
 
-To reload a regenerated corpus into a workspace that already holds an older one, add
-`--replace` to both commands (dry run first). It archives the old workspace as
-`alpha-studies-retired-<YYYYMMDD>` and loads into a fresh `alpha-studies` that takes over the
-name and members (`docs/company-scale-synthetic-data.md`, "Replacing a loaded corpus"). Then
-run step 6 with a new journal file.
+## 7. Studies
 
-## 6. Studies
-
-From the Mac, against the public URL, with a credentials file holding the administrator
-login (mode 600, outside the repository):
+From the Mac, with the administrator login in `~/.config/fermplot/alpha-login.json`. The
+plans and journals go beside it:
 
 ```bash
+mkdir -p ~/.config/fermplot
 cd backend
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
-  uv run python -m app.db.adapt_demo_studies --base-url https://alpha.fermplot.com \
-  --credentials /private/operator/alpha-login.json --workspace alpha-studies \
-  --studies generated-data/alpha_studies/studies.json --output /private/operator/alpha-study-plan.json
+  uv run python -m app.db.adapt_demo_studies --base-url http://127.0.0.1:8081 \
+  --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies \
+  --studies generated-data/alpha_studies/studies.json --output ~/.config/fermplot/alpha-study-plan.json
 ```
 
-The adapter talks only HTTP, but it imports a module that refuses to load without
-`DATABASE_URL`, so the placeholder above is enough and is never connected to.
+Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-study-journal.json`.
+Before the first study, `--apply` declares run-zero clock alignment on every
+elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
+that has none. After the last study it checks that every declared study exists with all
+its runs bound. `--verify` in place of `--output` runs that check alone. Alpha: nine
+studies, 124 runs bound to 125 design units (`bacillus-medium-ph` declares one unit
+without a run), 370 response jobs.
 
-Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
-Before the first study, `--apply` declares run-zero clock alignment on every elapsed-time
-source of every corpus run in `manifest.jsonl` beside `studies.json`, in a study or not,
-that has none, and `--verify` fails while one is unaligned.
-After the last study, `--apply` checks that every declared study exists with all its runs
-bound and fails otherwise. Repeat with `--verify` in place of `--output` to run that check
-alone.
-The adapter's user agent is `fermplot-alpha-study-adapter/1`. If Cloudflare challenges
-it, add a WAF skip rule for the operator address or run the adapter on the box against
-`http://127.0.0.1:8080` with a matching `ALLOWED_ORIGINS` entry.
-
-Rehearsal: the plan took 8 s and `--apply` 413 s. It made nine studies, bound 124 runs to
-125 design units (`bacillus-medium-ph` declares one unit without a run) and ran 370
-response jobs, all of which succeeded. `--verify` took 2 s.
-
-## 7. Demo artifacts and boards
-
-From the Mac, with the same credentials file and placeholder `DATABASE_URL` as step 6:
+## 8. Boards
 
 ```bash
-cd backend
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
-  uv run python -m app.db.author_demo_boards --base-url https://alpha.fermplot.com \
-  --credentials /private/operator/alpha-login.json --workspace alpha-studies
+  uv run python -m app.db.author_demo_boards --base-url http://127.0.0.1:8081 \
+  --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies
 ```
 
-It plans from the workspace's live studies and prints the plan. Review it, then repeat
-with `--apply --journal /private/operator/alpha-board-journal.json`. `--apply` creates the
+It prints the plan from the workspace's studies. Review it, then repeat with
+`--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
-artifact, and refuses while an older one exists. It ends with the check `--verify` runs
-alone: every planned artifact has rendered evidence, every board has its items and the
-oldest `timeseries:v1` artifact is the lead overlay.
+artifact, and ends with the check `--verify` runs alone.
 
-## 8. Checks and acceptance
+## 9. Checks
 
-Run the invariant probes read-only, from the repo root on the Mac:
+The invariant probes, read-only, from the repo root on the Mac:
 
 ```bash
-ssh fermplot-alpha "docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' fermplot-db \
+ssh fermplot-alpha "docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' fermplot-next-db \
   psql -U fermplot -d fermplot -v ON_ERROR_STOP=1" < scripts/ops/invariant-probes.sql
 ```
 
 Every count must be 0 except AU7, which counts gaps in the audit id sequence: a
-rolled-back insert leaves one, so a gap is not by itself a removed row. Rehearsal: 25 s,
-AU7 = 5, every other probe 0. The active pilot registration's `catalogue_epoch` must
-equal `scientific_catalog_epoch.revision`; otherwise every screen withholds observations as
-`metric catalogue changed`.
+rolled-back insert leaves one. The active pilot registration's `catalogue_epoch` must
+equal `scientific_catalog_epoch.revision`; otherwise every screen withholds observations
+as `metric catalogue changed`.
 
-- Sign in; the workspace picker shows Example experiments and Demo Lab.
-- A run from each organism family draws its chart panels; the Data tab shows no
-  `unit evidence unreviewed` notice.
-- Compare three runs; event bands draw (#856).
-- A designed study opens; the Results table, summary plot and design matrix fill.
-- Run header → Export bundle downloads.
-- Upload one small CSV and open the resulting run.
-- `/demo` signs in as the demo account and lands in Example experiments.
+Then the smoke check, which signs in as the demo visitor and times the first screens:
 
-Rehearsal shape afterwards: three workspaces (`alpha-studies`, `demo-lab` and the
-migrations' `legacy-quarantine`), two users, 190 runs, 1,602,956 measurements, 22,745
-assay results, 4,240 samples, 28,809 audit rows. The database was 4.9 GB:
-`measurements` 1.95 GB, `measurements_normalized` 1.87 GB, `measurements_raw` 0.94 GB,
-`assay_results` 28 MB, `audit_logs` 23 MB. Retained files took 40 MB.
+```bash
+cd backend
+DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
+  uv run python -m app.db.alpha_smoke --base-url http://127.0.0.1:8081
+```
+
+It exits 1 when a check fails or takes over 5 s (`--max-seconds`). Open
+`http://127.0.0.1:8081` in a browser for anything else worth a look.
+
+## 10. Swap
+
+On the box:
+
+```bash
+./scripts/ops/alpha-slot.sh swap
+```
+
+It refuses, before stopping anything, unless the slot's images and the live stack's
+images are already on the box: neither the swap nor a rollback pulls while live is
+down. It then records the live image tag in `/srv/fermplot/prev/<timestamp>/`, removes
+the slot's containers, stops the live stack, moves the live data into that directory,
+moves `next/` into place, sets `IMAGE_TAG` in `.env.prod` and deploys. It prints the
+downtime.
+
+The swap runs detached and logs to `~/alpha-slot-swap-<time>.log`; the terminal follows
+the log. If the ssh session drops, the swap carries on: reconnect and
+`tail -f ~/alpha-slot-swap-*.log`. The same holds for `rollback`.
+
+Then from the Mac:
+
+```bash
+DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
+  uv run python -m app.db.alpha_smoke --base-url https://alpha.fermplot.com
+```
+
+If Cloudflare challenges the smoke check's user agent, `fermplot-alpha-smoke/1`, add a
+WAF skip rule for the operator address.
+
+If anything is wrong, or the swap stopped halfway, run
+`./scripts/ops/alpha-slot.sh rollback`. It puts back what the newest `prev/` directory
+holds, with its image tag. It moves each live entry it replaces into
+`/srv/fermplot/failed/<timestamp>/` and leaves every other entry where it is. To try
+the same slot again after a rollback, run `./scripts/ops/alpha-slot.sh retry`, which
+moves the newest `failed/` directory back into `next/`, then `up` and `swap`.
+
+## 11. Finish
+
+Once the new release has served long enough to trust:
+
+```bash
+./scripts/ops/alpha-slot.sh finish --yes
+```
+
+It refuses unless the live root holds a database and its `data-generation` matches the
+running backend's. It then checks the live stack's health and deletes the newest
+`prev/` directory and `.env.next`. Delete an old `failed/` directory by its literal path.
+`./scripts/ops/alpha-slot.sh status` shows both stacks, the generations, what `prev/`
+and `failed/` hold, and free disk.
