@@ -16,7 +16,7 @@ from pathlib import Path
 # added by its absolute path instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from scripts.synth_data.layouts import Layout, answers, files, render
+from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.run_table import read_corpus
 from tests.layout_profile_fixtures import (
     OUTCOMES,
@@ -33,10 +33,10 @@ _COUNTED = ("right", "wrong", "open", "asked", "answerable")
 
 
 def layout_scores() -> dict[str, list[Score]]:
-    """Return the score of every answer profile of every preview-corpus file, by layout."""
+    """Return the score of every answer profile of every preview-corpus delimited file."""
     runs = read_corpus(PREVIEW_DIR)
     scores: dict[str, list[Score]] = {}
-    for layout in Layout:
+    for layout in (layout for layout in Layout if layout not in WORKBOOK_LAYOUTS):
         for held in files(runs, layout):
             proposal = attempt(render(held, layout))
             for key in answers(held, layout):

@@ -22,11 +22,7 @@ from app.core.layout_profile.grammar import (
     Elapsed,
     ElapsedUnit,
     Encoding,
-    Header,
     IdentifierColumn,
-    LayoutProfile,
-    NumberFormat,
-    Series,
     SeriesKeyColumn,
     TagColumn,
     TimeColumn,
@@ -36,7 +32,10 @@ from app.core.layout_profile.grammar import (
     Units,
     ValueColumn,
 )
+from scripts.synth_data import workbook_layouts
+from scripts.synth_data.answer_key import Answer, answer_profile
 from scripts.synth_data.run_table import CONTROLLED, TEMPERATURE, Clock, RunTable, split_unit
+from scripts.synth_data.workbook_layouts import WorkbookLayout
 
 _HOURS_PER_UNIT = {"h": (1, 1), "d": (24, 1), "s": (1, 3600)}
 _CODECS = {"utf-8": "utf-8", "utf-16": "utf-16", "cp1252": "cp1252"}
@@ -57,6 +56,12 @@ class Layout(StrEnum):
     ELAPSED_SECONDS = "elapsed_seconds"
     VENDOR = "vendor"
     STACKED = "stacked"
+    WORKBOOK_TITLE_BLOCK = "workbook_title_block"
+    WORKBOOK_MERGED_HEADER = "workbook_merged_header"
+    WORKBOOK_TYPED_DATES = "workbook_typed_dates"
+    WORKBOOK_TYPED_DURATIONS = "workbook_typed_durations"
+    WORKBOOK_SHEETS = "workbook_sheets"
+    WORKBOOK_FORMULAS = "workbook_formulas"
 
 
 @dataclass(frozen=True)
@@ -76,21 +81,6 @@ class _Channel:
     setpoint: bool = False
 
 
-@dataclass(frozen=True)
-class Answer:
-    """The answer profile for one run of a rendered file.
-
-    Attributes:
-        run: The run the profile reads.
-        profile: The grammar 1 profile that reads it.
-        timezone: The upload zone that places the file's naive timestamps.
-    """
-
-    run: RunTable
-    profile: LayoutProfile
-    timezone: str | None
-
-
 def _in_unit(hours: float, unit: str) -> float:
     multiplier, divisor = _HOURS_PER_UNIT[unit]
     return float(Decimal(repr(hours)) * divisor / multiplier)
@@ -104,29 +94,6 @@ def _wall(instant: datetime, zone: str, pattern: str) -> str:
     local = instant.astimezone(ZoneInfo(zone))
     fraction = f".{local.microsecond:06d}" if local.microsecond else ""
     return local.strftime(pattern) + fraction
-
-
-def _profile(
-    container: DelimitedContainer,
-    find: Sequence[str],
-    columns: Sequence[Column],
-    *,
-    units: Units = "in_header",
-    decimal: str = ".",
-    long: bool = False,
-    select: str | None = None,
-) -> LayoutProfile:
-    return LayoutProfile(
-        grammar_version=1,
-        container=container,
-        header=Header(find=tuple(find)),
-        units=units,
-        number=NumberFormat(decimal=decimal),
-        columns=tuple(columns),
-        shape="long" if long else "wide",
-        series=None if select is None else Series(select=select),
-        target="timeseries",
-    )
 
 
 def _encode(container: DelimitedContainer, rows: list[list[str]]) -> bytes:
@@ -217,7 +184,7 @@ class _SideBySide:
             position = len(columns)
             columns.append(TimeColumn(role="time", time=self.time))
             columns.extend(ValueColumn(role="value", time_column=position) for _ in clock.metrics)
-        profile = _profile(
+        profile = answer_profile(
             self.container,
             self._header(run),
             columns,
@@ -259,7 +226,7 @@ class _Long:
             ValueColumn(role="value", time_column=1),
             UnitColumn(role="unit"),
         )
-        profile = _profile(self.container, self.header, columns, units="none", long=True)
+        profile = answer_profile(self.container, self.header, columns, units="none", long=True)
         return Answer(run, profile, None)
 
 
@@ -315,14 +282,14 @@ class _Vendor:
         ]
         columns.extend(ValueColumn(role="value", time_column=0) for _ in channels)
         find = ["Timestamp", *(channel.label for channel in channels)]
-        return Answer(run, _profile(self.container, find, columns), self.zone)
+        return Answer(run, answer_profile(self.container, find, columns), self.zone)
 
 
 def _elapsed(unit: ElapsedUnit) -> Elapsed:
     return Elapsed(kind="elapsed", unit=unit)
 
 
-_WRITERS: dict[Layout, _SideBySide | _Long | _Vendor] = {
+_WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | WorkbookLayout] = {
     Layout.TIDY: _SideBySide("utf-8", "comma", _elapsed("h"), lambda c: c.time_column),
     Layout.EUROPEAN: _SideBySide(
         "cp1252",
@@ -346,19 +313,35 @@ _WRITERS: dict[Layout, _SideBySide | _Long | _Vendor] = {
     Layout.STACKED: _SideBySide(
         "utf-8", "comma", _elapsed("h"), lambda c: c.time_column, key="Vessel"
     ),
+    Layout.WORKBOOK_TITLE_BLOCK: workbook_layouts.TITLE_BLOCK,
+    Layout.WORKBOOK_MERGED_HEADER: workbook_layouts.MERGED_HEADER,
+    Layout.WORKBOOK_TYPED_DATES: workbook_layouts.TYPED_DATES,
+    Layout.WORKBOOK_TYPED_DURATIONS: workbook_layouts.TYPED_DURATIONS,
+    Layout.WORKBOOK_SHEETS: workbook_layouts.SHEETS,
+    Layout.WORKBOOK_FORMULAS: workbook_layouts.FORMULAS,
 }
+WORKBOOK_LAYOUTS = frozenset(
+    layout for layout, writer in _WRITERS.items() if isinstance(writer, WorkbookLayout)
+)
+_SEVERAL = (Layout.STACKED, Layout.WORKBOOK_SHEETS)
 
 
 def _held(runs: Sequence[RunTable], layout: Layout) -> Sequence[RunTable]:
-    if not runs or (len(runs) > 1 and layout is not Layout.STACKED):
-        raise ValueError(f"layout {layout} holds one run; only stacked holds several")
+    if not runs or (len(runs) > 1 and layout not in _SEVERAL):
+        raise ValueError(f"layout {layout} holds one run; only stacked and sheets hold several")
     return runs
 
 
 def render(runs: Sequence[RunTable], layout: Layout) -> bytes:
-    """Return the file a layout writes for the runs it holds; only ``stacked`` holds several."""
+    """Return the file a layout writes for the runs it holds.
+
+    Only ``stacked`` and ``workbook_sheets`` hold several runs.
+    """
     writer = _WRITERS[layout]
-    return _encode(writer.container, writer.rows(_held(runs, layout)))
+    held = _held(runs, layout)
+    if isinstance(writer, WorkbookLayout):
+        return writer.write(held)
+    return _encode(writer.container, writer.rows(held))
 
 
 def answers(runs: Sequence[RunTable], layout: Layout) -> list[Answer]:
@@ -369,11 +352,11 @@ def answers(runs: Sequence[RunTable], layout: Layout) -> list[Answer]:
 def files(runs: Sequence[RunTable], layout: Layout) -> list[list[RunTable]]:
     """Return the runs each file holds when a corpus is written in a layout.
 
-    ``stacked`` writes the runs that share their series groups into one file, so a file of
-    stacked vessels holds every run of one process model; every other layout writes one
-    run a file.
+    ``stacked`` and ``workbook_sheets`` write the runs that share their series groups into
+    one file, so a file of stacked vessels, or a workbook of one sheet per vessel, holds
+    every run of one process model; every other layout writes one run a file.
     """
-    if layout is not Layout.STACKED:
+    if layout not in _SEVERAL:
         return [[run] for run in runs]
     stacks: dict[tuple[tuple[str, tuple[str, ...]], ...], list[RunTable]] = {}
     for run in runs:

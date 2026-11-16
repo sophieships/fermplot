@@ -1,0 +1,1 @@
+{"columns":[{"role":"time","time":{"kind":"elapsed","unit":"h"}},{"role":"value","time_column":0}],"container":{"header_rows":1,"kind":"workbook","sheet":"Sheet1"},"grammar_version":1,"header":{"find":["Time [h] ->","Backscatter \n[a.u.]"]},"number":{"decimal":".","missing":[]},"series":null,"shape":"wide","target":"timeseries","units":"in_header"}

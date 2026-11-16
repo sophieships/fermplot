@@ -1,0 +1,46 @@
+{"file": "02-vicell-xr-xlsx/Beckman_Vi-Cell-XR_example01_instrumentOutput.xlsx", "sheet": "Run data summary", "profile": "02-vicell-xr-xlsx-1.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Readme", "unprofiled": "Strain names and set points; no time column."}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "Description", "unprofiled": "A description and a strain list; no time column."}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (plasmid)", "profile": "10-xylitol-fedbatch-2.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (0 and 1 copy)", "profile": "10-xylitol-fedbatch-3.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (2 copy)", "profile": "10-xylitol-fedbatch-4.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (3 copy)", "profile": "10-xylitol-fedbatch-5.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (batch xylose)", "profile": "10-xylitol-fedbatch-6.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "P. kudriavzevii 3 copy", "profile": "10-xylitol-fedbatch-7.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "P. kudriavzevii 1 copy (Ps)", "profile": "10-xylitol-fedbatch-8.json"}
+{"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "P. kudriavzevii 1 copy (Ct)", "profile": "10-xylitol-fedbatch-9.json"}
+{"file": "11-biolector-moesm5/13104_2017_2945_MOESM5_ESM.xlsx", "sheet": "Sheet1", "profile": "11-biolector-moesm5-1.json"}
+{"file": "13-growth-profiler/GP_20231129_112233_OD.xlsx", "sheet": "Sheet 1 - GP_20231129_112233_OD", "profile": "13-growth-profiler-1.json"}
+{"file": "15-infors-labfors/cultivation_MIMO.xlsx", "sheet": "Online1", "profile": "15-infors-labfors-1.json"}
+{"file": "15-infors-labfors/cultivation_MIMO.xlsx", "sheet": "Offline1", "profile": "15-infors-labfors-2.json"}
+{"file": "15-infors-labfors/cultivation_MIMO.xlsx", "sheet": "Meta1", "profile": "15-infors-labfors-3.json"}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "1", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "2", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "3", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "4", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "5", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "6", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "7", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "8", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "9", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "10", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "11", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "12", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "13", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "14", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "15", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "16", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "17", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "18", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "19", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "20", "unprofiled": "Input and target data; no time column."}
+{"file": "18-pichia-online/Dataset_online.xlsx", "sheet": "21", "unprofiled": "Input and target data; no time column."}
+{"file": "19-anmbr-logbook/AnMBR_Logbook.xlsx", "sheet": "Sheet1", "profile": "19-anmbr-logbook-1.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "Chart_FB240722", "profile": "20-cora-online-1.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "Chart_FB240904", "profile": "20-cora-online-2.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-PEJY_R2 (FB240722)", "profile": "20-cora-online-3.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-PEJY_R3 (FB240722)", "profile": "20-cora-online-4.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "External gas calibration", "unprofiled": "Gas readings per calibration bottle and reactor; no time column."}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-P_R2 (FB240904)", "profile": "20-cora-online-6.json"}
+{"file": "20-cora-online/Additional file 3_v2.0.xlsx", "sheet": "PpCB21-PEJY_R3 (FB240904)", "profile": "20-cora-online-7.json"}

@@ -1,17 +1,22 @@
 """Every layout a generated run is rendered in reads back, under its answer profile, to the run."""
 
-from collections.abc import Mapping
+import ast
+import operator
+import re
+import xml.etree.ElementTree as ElementTree
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import Elapsed, LayoutProfile, TimeColumn
-from scripts.synth_data.layouts import Layout, answers, files, render
+from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.models import SyntheticRunManifest
-from scripts.synth_data.run_table import RunTable, read_corpus, split_unit
+from scripts.synth_data.run_table import Clock, RunTable, read_corpus, split_unit
+from tests.workbook_fixtures import MAIN, part
 
 pytestmark = pytest.mark.synth
 
@@ -65,6 +70,12 @@ KEYS = {
         outputs={"Base Weight (kg)": "pH", "Agitation (RPM)": "DO (%)"},
     ),
     Layout.STACKED: Key(hours_per_unit=1),
+    Layout.WORKBOOK_TITLE_BLOCK: Key(hours_per_unit=1),
+    Layout.WORKBOOK_MERGED_HEADER: Key(hours_per_unit=1, label="Readings ({unit}) / {name}"),
+    Layout.WORKBOOK_TYPED_DATES: Key(hours_per_unit=None),
+    Layout.WORKBOOK_TYPED_DURATIONS: Key(hours_per_unit=1),
+    Layout.WORKBOOK_SHEETS: Key(hours_per_unit=1),
+    Layout.WORKBOOK_FORMULAS: Key(hours_per_unit=1),
 }
 
 
@@ -142,6 +153,68 @@ def test_layout_reads_back_to_the_runs_known_values(
             _assert_reads_back(observed, _expected(answer.run, KEYS[layout]))
 
 
+LATE_START = RunTable(
+    "late-start",
+    datetime(2025, 1, 6, 7, 30, tzinfo=UTC),
+    (
+        Clock(
+            "Time (h)",
+            ("pH", "DO (%)"),
+            (2.0, 4.0, 6.5),
+            ((7.0, 40.0), (7.1, 38.5), (6.9, None)),
+        ),
+        Clock("Sample time (h)", ("Glucose (g/L)",), (3.25, 27.0), ((20.0,), (5.5,))),
+    ),
+    {},
+)
+_OPERATORS: dict[type[ast.operator], Callable[[float, float], float]] = {
+    ast.Add: operator.add,
+    ast.Sub: operator.sub,
+    ast.Mult: operator.mul,
+    ast.Div: operator.truediv,
+}
+_REFERENCE = re.compile(r"\$?([A-Z]+)\$?([0-9]+)")
+
+
+@pytest.mark.parametrize("layout", sorted(WORKBOOK_LAYOUTS))
+def test_workbook_layout_reads_back_clocks_that_start_after_hour_zero(layout: Layout) -> None:
+    """A run whose clocks first sample after its hour zero reads back to its own hours."""
+    data = render([LATE_START], layout)
+    (answer,) = answers([LATE_START], layout)
+    observed = _observed(data, answer.profile, answer.timezone)
+    _assert_reads_back(observed, _expected(LATE_START, KEYS[layout]))
+
+
+def _arithmetic(node: ast.expr) -> float:
+    if isinstance(node, ast.Constant) and isinstance(node.value, int | float):
+        return float(node.value)
+    if isinstance(node, ast.BinOp) and type(node.op) in _OPERATORS:
+        return _OPERATORS[type(node.op)](_arithmetic(node.left), _arithmetic(node.right))
+    raise AssertionError(f"the formula holds {ast.dump(node)}, which is not arithmetic")
+
+
+def test_formula_column_computes_the_hours_it_caches() -> None:
+    """Each formula, evaluated over the cells it names, gives the value cached for it."""
+    sheet = ElementTree.fromstring(
+        part(render([LATE_START], Layout.WORKBOOK_FORMULAS), "xl/worksheets/sheet1.xml")
+    )
+    numbers: dict[str, str] = {}
+    formulas: dict[str, tuple[str, float]] = {}
+    for cell in sheet.iter(f"{{{MAIN}}}c"):
+        reference, stored = cell.get("r", ""), cell.findtext(f"{{{MAIN}}}v", "")
+        if cell.get("t") is None:
+            numbers[reference] = stored
+        formula = cell.findtext(f"{{{MAIN}}}f")
+        if formula is not None:
+            formulas[reference] = (formula, float(stored))
+
+    assert formulas
+    for reference, (text, cached) in formulas.items():
+        expression = _REFERENCE.sub(lambda name: numbers[name[1] + name[2]], text)
+        computed = _arithmetic(ast.parse(expression, mode="eval").body)
+        assert computed == pytest.approx(cached, abs=1e-6), (reference, text)
+
+
 @pytest.mark.parametrize(
     "layout", [layout for layout, key in KEYS.items() if key.hours_per_unit is not None]
 )
@@ -156,11 +229,12 @@ def test_elapsed_layout_counts_time_in_its_own_unit(
             _assert_reads_back(observed, _expected(answer.run, KEYS[layout], written=True))
 
 
-def test_stacked_files_hold_every_run_and_share_files_between_vessels(
-    preview: list[RunTable],
+@pytest.mark.parametrize("layout", [Layout.STACKED, Layout.WORKBOOK_SHEETS])
+def test_several_run_files_hold_every_run_and_share_files_between_vessels(
+    preview: list[RunTable], layout: Layout
 ) -> None:
-    """Every preview run is written once, and some stacked file holds several vessels."""
-    stacks = files(preview, Layout.STACKED)
+    """Every preview run is written once, and some file holds several vessels."""
+    stacks = files(preview, layout)
     assert sorted(run.name for held in stacks for run in held) == sorted(r.name for r in preview)
     assert any(len(held) > 1 for held in stacks)
 
@@ -174,6 +248,6 @@ def test_tidy_layout_writes_the_generators_csv(preview: list[RunTable]) -> None:
 
 
 def test_a_file_holds_one_run_unless_it_stacks_vessels(preview: list[RunTable]) -> None:
-    """Only the stacked layout writes several runs into one file."""
-    with pytest.raises(ValueError, match="only stacked holds several"):
+    """Only the stacked layout and the workbook of sheets write several runs into one file."""
+    with pytest.raises(ValueError, match="only stacked and sheets hold several"):
         render(preview[:2], Layout.TIDY)
