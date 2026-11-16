@@ -189,6 +189,7 @@ NOT_FOUND_PINS = [
                  id='GET /api/experiments/{experiment_id}', marks=pytest.mark.xfail(strict=True, reason='#1589')),
     pytest.param('GET /api/experiments/{experiment_id}/activity',
                  id='GET /api/experiments/{experiment_id}/activity', marks=pytest.mark.xfail(strict=True, reason='#1573')),
+    'GET /api/experiments/{experiment_id}/effects',
     pytest.param('GET /api/experiments/{experiment_id}/export',
                  id='GET /api/experiments/{experiment_id}/export', marks=pytest.mark.xfail(strict=True, reason='#1592')),
     pytest.param('GET /api/experiments/{experiment_id}/summary',
@@ -274,4 +275,6 @@ FINAL_BRANCH_REQUESTS = {
     'patch-predecessor-missing': ('PATCH /api/experiments/{experiment_id}', {'predecessor_id': MISSING_REFERENCE_ID}, {}),
     'unassign-reason-long': ('POST /api/experiments/{experiment_id}/runs/{run_id}/unassign', {'reason': 'a' * 2001}, {}),
     'summary-run-missing': ('GET /api/experiments/{experiment_id}/summary', None, {'run_ids': [MISSING_REFERENCE_ID]}),
+    'effects-response-missing': ('GET /api/experiments/{experiment_id}/effects', None, {'response_ids': [MISSING_REFERENCE_ID]}),
+    'effects-response-repeated': ('GET /api/experiments/{experiment_id}/effects', None, {'response_ids': [MISSING_REFERENCE_ID] * 2}),
 }
