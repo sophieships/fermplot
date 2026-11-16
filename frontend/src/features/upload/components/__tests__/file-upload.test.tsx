@@ -263,6 +263,11 @@ describe('FileUpload durable ingestion progress', () => {
     expect(sourceFiles.preview).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
     expect(screen.getByText('Profile Bioreactor export, revision 1')).toBeInTheDocument();
+    const { id, revision: read } = match.profile;
+    expect(screen.getByRole('link', { name: 'Batch ingest' })).toHaveAttribute(
+      'href',
+      `/data-library/source-profiles/${id}/batch?revision=${read.id}`
+    );
   });
 
   it('keeps a kind chosen while the header is still being read', async () => {

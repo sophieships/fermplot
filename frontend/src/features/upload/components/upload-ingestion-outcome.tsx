@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { batchHref } from '@/features/upload-batch/lib/batch-rows';
 import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
 import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
@@ -12,7 +13,12 @@ export function SourceProfileLine({ profile }: { profile?: SourceProfileReferenc
   return (
     profile && (
       <p className="mt-2 text-xs">
-        Profile {profile.name}, revision {profile.revision.revision_number}
+        <span>
+          Profile {profile.name}, revision {profile.revision.revision_number}
+        </span>{' '}
+        <Link className="underline" href={batchHref(profile.id, profile.revision.id)}>
+          Batch ingest
+        </Link>
       </p>
     )
   );
