@@ -89,10 +89,11 @@ stamp="$(sql "SELECT version_num FROM alembic_version" "$database" 2> /dev/null 
 live_tag="$(env_value IMAGE_TAG)"
 failed="${database}_failed_$(date -u +%Y%m%d_%H%M%S)"
 
-echo "$copy holds $database at $from, as $tag ran it."
-echo "The undo stops the writers, keeps $database (at ${stamp:-no revision}, with every write since the copy) as $failed, puts $copy in its place and starts $tag."
+if [ -z "${FERMPLOT_DETACHED:-}" ]; then
+    echo "$copy holds $database at $from, as $tag ran it."
+    echo "The undo stops the writers, keeps $database (at ${stamp:-no revision}, with every write since the copy) as ${database}_failed_<time>, puts $copy in its place and starts $tag."
+fi
 [ "${1:-}" = "--yes" ] || die "pass --yes to do it; nothing was changed"
-
 if [ -z "${FERMPLOT_DETACHED:-}" ]; then
     exec "$(dirname "$SCRIPT")/detached.sh" "undo-migration-$(date -u +%Y%m%dT%H%M%SZ)" "$SCRIPT" --yes
 fi
@@ -124,5 +125,5 @@ for old in $(databases_named "${database}_failed_"); do
     fi
 done
 echo "Put $database back as it was before the migration, on $tag. The migrated database is $failed and $live_tag ran it."
-echo "Drop it when it is no longer needed: docker exec <db container> psql -U <user> -d postgres -c 'DROP DATABASE $failed'"
+echo "Drop it when it is no longer needed: docker compose --env-file $FERMPLOT_ENV_FILE -f docker-compose.base.yml -f docker-compose.prod.yml exec db psql -U $(env_value POSTGRES_USER) -d postgres -c 'DROP DATABASE $failed'"
 echo "Downtime: $((SECONDS - started)) s"

@@ -207,7 +207,7 @@ fi
 back="$(classify "$previous" FERMPLOT_SKIP_PULL=1)" || back=unknown
 if [ "$back" != code-only ]; then
     record "$result" no
-    echo "alpha-deploy: $problem. $tag stays: $previous is a '$back' release against the database as it is now, so the code alone cannot go back." >&2
+    echo "alpha-deploy: $problem. $tag stays: $previous does not classify as code-only against the database as it is now ('$back'), so the code alone cannot go back." >&2
     echo "If deploy.sh stopped partway through the migration, a rerun resumes it:" >&2
     echo "  scripts/ops/alpha-deploy.sh --allow-migration $tag" >&2
     echo "To undo the migration, put back the database copy and $previous, then check them:" >&2
