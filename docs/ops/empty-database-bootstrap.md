@@ -121,7 +121,7 @@ fn exec backend python -m app.db.retained_storage --workspace <WORKSPACE_UUID> \
 
 The floor can never be lowered once applied. Each response attempt reserves 2 GiB and
 two run at once, so an allowance under about 5 GiB refuses the first recompute with
-`storage_refused`. Alpha uses a 3 GiB floor and an 8 GiB allowance.
+`storage_refused`. Alpha uses an 8 GiB floor and an 8 GiB allowance.
 
 **Pilot plan and rate results.** Previews and recomputes refuse with
 `pilot_plan_inactive` until a reviewed plan is active ([pilot-catalogue.md](pilot-catalogue.md)).
