@@ -13,7 +13,7 @@ from pydantic import BaseModel
 
 from app.core.ambr.options import channel_token, manifest_digest
 from app.core.source_interpretation import SourceInterpretation
-from app.db.adapt_demo_studies import Journal
+from app.db.study_api import Journal
 from app.db.corpus.fingerprint import entry_fingerprint
 from app.db.corpus.loader import _source_identity, _validate_manifest_identity
 from app.db.corpus.manifest import SyntheticRunManifest
