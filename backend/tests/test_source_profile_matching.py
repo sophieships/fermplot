@@ -3,20 +3,25 @@
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
+from app.core.digests import sha256_hex
 from app.db.database import engine
-from app.models.domain import DataSource, IngestionJob, SourceProfileRevision
+from app.models.domain import DataSource, IngestionJob, MeasurementType, SourceProfileRevision
 from app.services import profile_matching
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed
 from tests.upload_fixtures import (
+    OTHER_KEY,
     _approved_revision,
     _decide,
     _ingest,
     _profile,
+    _propose,
     _staged,
+    metric_rule,
+    other_workspace,
     previewing as previewing,
     profiling as profiling,
 )
@@ -196,3 +201,52 @@ def test_a_matched_file_is_still_refused_at_a_cell_its_revision_cannot_read(prof
     assert _matched(inspection) == [("exact", "Plate reader", 1)]
     assert (job["status"], job["error_code"]) == ("dead_letter", "value_not_numeric")
     assert job["safe_error_message"] == "Row 4, column 'OD 600': '0.5l' is not a number."
+
+
+def test_only_live_approved_revisions_of_the_callers_workspace_are_compared_or_applied(
+    profiling, client, monkeypatch
+):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", EXAMPLE)
+    _, live = _approved_revision(client, headers, example, LAYOUT, name="Live")
+    proposed = _propose(client, headers, example, LAYOUT, name="Proposed")
+    assert proposed.status_code == 201, proposed.text
+    retired_id, _ = _approved_revision(client, headers, example, LAYOUT, name="Retired")
+    retire = client.post(f"/api/source-profiles/{retired_id}/retire", headers=keyed(headers))
+    assert retire.status_code == 200, retire.text
+
+    assert _matched(_inspect(client, headers, example)) == [("exact", "Live", 1)]
+
+    other_workspace()
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    stranger = {"X-Api-Key": OTHER_KEY}
+    own = _staged(client, stranger, "own.csv", EXAMPLE)
+
+    assert _inspect(client, stranger, own)["matches"] == []
+    foreign = _upload(client, stranger, own, live)
+    assert (foreign.status_code, foreign.json()) == (404, {"detail": {"code": "not_found"}})
+
+
+def test_a_revision_whose_channel_rules_went_stale_is_listed_and_its_upload_refused(
+    profiling, client
+):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", EXAMPLE)
+    _, revision = _approved_revision(
+        client, headers, example, LAYOUT, channels={"OD 600": metric_rule("od_600", "AU")}
+    )
+    with Session(engine) as db:
+        db.execute(
+            update(MeasurementType)
+            .where(MeasurementType.code == "od_600")
+            .values(description="Changed after approval")
+        )
+        db.commit()
+
+    assert [row["kind"] for row in _inspect(client, headers, example)["matches"]] == ["exact"]
+    refused = _upload(client, headers, example, revision)
+    assert (refused.status_code, refused.json()["detail"]["code"]) == (
+        409,
+        "source_profile_rules_stale",
+    )
