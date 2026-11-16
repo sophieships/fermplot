@@ -1,0 +1,122 @@
+'use client';
+
+import { skipToken, useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
+import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
+import { problemDetail } from '@/lib/api/problem';
+import { humanizeCode } from '@/lib/status';
+import {
+  type SourceFileSplitReceipt,
+  SplitRowsRefusalSchema,
+} from '@/lib/validation/source-file-splits.schema';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { boundedStatusRetry } from '../ingestion-polling';
+import {
+  SPLIT_ROW_MESSAGES,
+  type SplitPlace,
+  type SplitRow,
+  placeProblems,
+  splitRequest,
+} from '../lib/layout-split';
+import { plainUploadRefusal } from './use-plain-upload';
+
+const POLL_MS = 2000;
+const NOWHERE: SplitPlace = { kind: 'none' };
+
+type Refused = Readonly<Record<string, string>>;
+
+function splitRefusal(failure: unknown, onRows: (refused: Refused) => void): CommandRefusal | null {
+  const detail = isAPIError(failure) ? problemDetail(failure.body, SplitRowsRefusalSchema) : null;
+  if (detail) {
+    onRows(
+      Object.fromEntries(
+        detail.errors.map((row) => [
+          row.series,
+          SPLIT_ROW_MESSAGES[row.code] ?? humanizeCode(row.code),
+        ])
+      )
+    );
+    return { error: 'The marked rows were refused. No run was created.' };
+  }
+  if (isAPIError(failure) && failure.status === 412) {
+    return { error: 'A study changed since its units were chosen. Choose them again.' };
+  }
+  return plainUploadRefusal(failure);
+}
+
+/** Lists a staged file's series under a profile, pairs each with a place, splits and follows it. */
+export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone: string | null) {
+  const { scopeKey } = useCurrentUser();
+  const listing = useQuery({
+    queryKey: ['source-file-series', scopeKey, stagedId, profile],
+    queryFn: ({ signal }) =>
+      sourceFilesAPI.series(stagedId, { layout_profile: profile }, { signal }),
+    staleTime: Number.POSITIVE_INFINITY,
+    retry: false,
+  });
+  const [places, setPlaces] = useState<Readonly<Record<string, SplitPlace>>>({});
+  const [refused, setRefused] = useState<Refused>({});
+  const command = useReceiptCommand<SourceFileSplitReceipt>({
+    invalidate: [],
+    refusal: (failure) => splitRefusal(failure, setRefused),
+  });
+  const splitId = command.receipt?.result.id ?? null;
+  const outcome = useQuery({
+    queryKey: ['source-file-split', scopeKey, splitId],
+    queryFn:
+      splitId === null ? skipToken : ({ signal }) => sourceFilesAPI.readSplit(splitId, { signal }),
+    ...boundedStatusRetry((error) => !isAccessRefusal(error)),
+    refetchInterval: ({ state }) =>
+      state.status === 'error' || state.data?.active === 0 ? false : POLL_MS,
+  });
+
+  const rows: SplitRow[] = (listing.data?.series ?? []).map(({ label, row_count }) => ({
+    label,
+    rowCount: row_count,
+    place: places[label] ?? NOWHERE,
+  }));
+
+  const place = (label: string, next: SplitPlace) => {
+    setPlaces((current) => ({ ...current, [label]: next }));
+    setRefused((current) =>
+      Object.fromEntries(Object.entries(current).filter(([series]) => series !== label))
+    );
+  };
+  const placeEmpty = (name: (label: string) => string) =>
+    setPlaces((current) => {
+      const filled = { ...current };
+      for (const { label } of rows) {
+        if ((filled[label] ?? NOWHERE).kind === 'none') {
+          filled[label] = { kind: 'new', name: name(label) };
+        }
+      }
+      return filled;
+    });
+  const submit = () => {
+    const body = splitRequest(rows, profile, timezone);
+    setRefused({});
+    return command.run(commandSignature('source_files.split', [stagedId, body]), (key) =>
+      sourceFilesAPI.split(stagedId, body, key)
+    );
+  };
+
+  return {
+    listing,
+    rows,
+    problems: placeProblems(rows),
+    refused,
+    place,
+    placeEmpty,
+    submit,
+    submitting: command.busy,
+    error: command.error,
+    splitId,
+    outcome,
+  };
+}
+
+export type LayoutSplit = ReturnType<typeof useLayoutSplit>;
