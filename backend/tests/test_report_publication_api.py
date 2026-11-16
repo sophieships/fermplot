@@ -14,6 +14,7 @@ from app.models.domain import (
     Board,
     ExperimentResponseResult,
     Measurement,
+    MeasurementChannel,
     ReportPublication,
     ReportPublicationCitation,
     ReportPublicationItem,
@@ -291,10 +292,12 @@ def test_only_a_human_scientist_may_publish(study, api_client):
     assert edition["publisher"]["principal_id"] == str(human.id)
 
 
+@pytest.mark.core
 def test_an_empty_series_item_or_a_kpi_without_a_result_blocks_publication(study):
     with Session(study.engine) as db:
         db.execute(delete(ExperimentResponseResult))
         db.execute(delete(Measurement).where(Measurement.run_id == study.run_ids[1]))
+        db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id == study.run_ids[1]))
         db.commit()
     kpi, kpi_head = _artifact(study, _kpi_spec(study, statistic="eligible_count"))
     assert kpi_head["payload"]["eligible_count"] == 0
