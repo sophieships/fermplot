@@ -13,6 +13,7 @@ const ingestionMocks = vi.hoisted(() => ({
 }));
 const inferFileKind = vi.hoisted(() => vi.fn());
 const plainUpload = vi.hoisted(() => vi.fn());
+const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
 
 vi.mock('@/lib/api', () => ({
   apiClient: {
@@ -29,6 +30,10 @@ vi.mock('@/lib/api/endpoints/ingestions', () => ({
 vi.mock('@/lib/api/endpoints/upload', () => ({
   uploadAPI: { inferFileKind, plain: plainUpload },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/upload')>);
+
+vi.mock('@/lib/api/endpoints/source-files', () => ({
+  sourceFilesAPI: sourceFiles,
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/source-files')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
@@ -169,20 +174,63 @@ describe('FileUpload durable ingestion progress', () => {
     expect(formData.get('file_kind')).toBe('assay');
   });
 
-  it('holds the upload until the person chooses a kind the header did not identify', async () => {
+  it('routes a header neither parser identifies to the layout review', async () => {
     inferFileKind.mockResolvedValue({ file_kind: null });
     renderUpload(<FileUpload scopeKey="user:workspace" />);
     selectFile();
     await act(async () => {});
 
     const kind = screen.getByRole('combobox', { name: 'Read file as' });
-    expect(kind).toHaveDisplayValue('Choose how to read this file');
-    expect(screen.getByRole('button', { name: 'Upload' })).toBeDisabled();
+    expect(kind).toHaveDisplayValue('Another layout, reviewed');
+    expect(screen.getByRole('button', { name: 'Review layout' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Upload' })).not.toBeInTheDocument();
 
     fireEvent.change(kind, { target: { value: 'assay' } });
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Upload' })); });
     const formData = plainUpload.mock.calls[0][0] as FormData;
     expect(formData.get('file_kind')).toBe('assay');
+  });
+
+  it('reads a workbook only under a reviewed layout', async () => {
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile('export.xlsx');
+    await act(async () => {});
+
+    expect(screen.getByRole('combobox', { name: 'Read file as' })).toHaveDisplayValue(
+      'Another layout, reviewed'
+    );
+    expect(screen.getByRole('option', { name: 'Time-series measurements' })).toBeDisabled();
+    expect(inferFileKind).not.toHaveBeenCalled();
+  });
+
+  it('queues the staged file under the approved layout', async () => {
+    const stagedId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+    const profile = { 'header.find': ['Time (min)'], 'columns.0': { role: 'time' } };
+    sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: stagedId } });
+    sourceFiles.inspect.mockResolvedValue({
+      schema_version: 1,
+      sample: [{ row: 1, cells: ['Time (min)'] }],
+      proposal: { fields: profile, questions: [] },
+      refusal: null,
+    });
+    sourceFiles.preview.mockResolvedValue({
+      schema_version: 1, series: [], accounting: null, refusal: null,
+    });
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile('export.txt');
+    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
+    });
+    await act(async () => vi.advanceTimersByTimeAsync(10));
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Approve' }));
+    });
+
+    const formData = plainUpload.mock.calls[0][0] as FormData;
+    expect(formData.get('staged_file_id')).toBe(stagedId);
+    expect(JSON.parse(formData.get('layout_profile') as string).columns).toEqual([{ role: 'time' }]);
+    expect(screen.getByText('Upload queued')).toBeInTheDocument();
   });
 
   it('keeps a kind chosen while the header is still being read', async () => {
