@@ -23,7 +23,7 @@ Downgrade deletes the ``source_profile`` audit rows, which the narrowed target c
 refuse, drops the column, restores the interpretation trigger and drops both tables.
 
 Revision ID: source_profiles_20261115_01
-Revises: analyser_units_20261115_01
+Revises: assay_acquisition_20261115_01
 Create Date: 2026-11-15
 """
 
@@ -32,7 +32,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "source_profiles_20261115_01"
-down_revision = "analyser_units_20261115_01"
+down_revision = "assay_acquisition_20261115_01"
 branch_labels = None
 depends_on = None
 
