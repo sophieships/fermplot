@@ -1,13 +1,13 @@
 {
- "commit": "892791e38b623f0ac35c98d21ed37e30c4f4737c",
+ "commit": "3498b69c2493dfb99236bf8a3665e19ad1686eca",
  "measured": "2026-10-24",
  "metrics": {
   "backend.import_cycles": 5,
   "backend.modules_in_cycles": 14,
   "frontend.import_cycles": 3,
-  "backend.vulture_findings": 383,
+  "backend.vulture_findings": 381,
   "frontend.knip_findings": 141,
-  "repo.over_cap_files": 135,
+  "repo.over_cap_files": 134,
   "backend.type_errors": 455.0
  },
  "detail": {},
