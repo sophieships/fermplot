@@ -324,5 +324,10 @@ producer's parser version and timestamp policy, the timezone, each channel's bin
 names its row as stored, every column of it, and its unit-evidence fingerprint, and for
 each unit a binding names its conversion-tree fingerprint
 (`services/scientific_catalog.py`). A change to any other metric or unit, or to a plan
-approval that changes no channel's `withheld`, leaves it as it was. The digest is only
-returned; no approval binds to it yet.
+approval that changes no channel's `withheld`, leaves it as it was. Once the file is
+read, every catalogue read behind the response and the digest (bindings, `withheld`,
+units, the empty-file refusal's catalogue size and the fingerprints) runs in one
+read-only `REPEATABLE READ` snapshot (`scientific_read_session`), so the digest hashes
+the catalogue the response shows; a snapshot past its budget answers
+`503 scientific_read_unavailable` with `Retry-After: 1`. The digest is only returned; no
+approval binds to it yet.

@@ -26,7 +26,8 @@ from app.core.profiled_table import (
     ProfiledTableProducer,
     profiled_interpretation,
 )
-from app.core.record_producers import RawRecord
+from app.core.record_producers import ParseResult, RawRecord
+from app.db.database import scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, StagedSourceFile, Unit
 from app.schemas.source_files import (
@@ -336,28 +337,16 @@ def _empty_refusal(
     return _refusal(code, safe_failure_message(code, context), context)
 
 
-def preview_staged_file(
-    db: Session, row: StagedSourceFile, path: Path, profile: LayoutProfile, timezone: str | None
+def _read_preview(
+    db: Session,
+    row: StagedSourceFile,
+    profile: LayoutProfile,
+    timezone: str | None,
+    producer: ProfiledTableProducer,
+    result: ParseResult,
 ) -> SourceFilePreview:
-    """Read a staged file in full under a profile, and bind its channels as normalisation would.
-
-    The producer that ingestion runs reads every row, so a refusal anywhere in the file
-    comes back with the code, message and cell the ingestion job would record. Readings
-    are shown as the file states them, before any unit conversion; nothing is written.
-
-    Raises:
-        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
-            for its container, or yields more than ``PREVIEW_RECORDS`` records.
-    """
-    _admit(row, PREVIEW_BYTES[profile.container.kind])
-    producer = ProfiledTableProducer(
-        db, profiled_interpretation(profile, timezone), max_records=PREVIEW_RECORDS
-    )
-    result = producer.parse_to_raw(str(path))
     if not result["success"]:
         code, context = result["error_code"], result.get("error_context") or {}
-        if code == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
-            raise _past_bound("records", context["limit"], context["found"])
         return SourceFilePreview(
             id=row.id,
             sha256=row.sha256,
@@ -411,3 +400,32 @@ def preview_staged_file(
         ),
         refusal=refusal,
     )
+
+
+def preview_staged_file(
+    db: Session, row: StagedSourceFile, path: Path, profile: LayoutProfile, timezone: str | None
+) -> SourceFilePreview:
+    """Read a staged file in full under a profile, and bind its channels as normalisation would.
+
+    The producer that ingestion runs reads every row, so a refusal anywhere in the file
+    comes back with the code, message and cell the ingestion job would record. Readings
+    are shown as the file states them, before any unit conversion; nothing is written.
+    Every catalogue read behind the response and its digest runs in one read-only snapshot,
+    opened once the file is read, so the digest hashes the catalogue the response shows.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
+            for its container, or yields more than ``PREVIEW_RECORDS`` records.
+        ScientificReadUnavailable: When the catalogue snapshot exhausts its budget.
+    """
+    _admit(row, PREVIEW_BYTES[profile.container.kind])
+    interpretation = profiled_interpretation(profile, timezone)
+    result = ProfiledTableProducer(
+        None, interpretation, max_records=PREVIEW_RECORDS
+    ).parse_to_raw(str(path))
+    context = result.get("error_context") or {}
+    if result.get("error_code") == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
+        raise _past_bound("records", context["limit"], context["found"])
+    with scientific_read_session(db.get_bind()) as snapshot:
+        producer = ProfiledTableProducer(snapshot, interpretation)
+        return _read_preview(snapshot, row, profile, timezone, producer, result)
