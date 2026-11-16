@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 import pytest
 
 from app.api.endpoints import upload
+from app.db.database import SessionLocal
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
@@ -29,6 +30,7 @@ from app.models.domain import (
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.scientific_eligibility import EVIDENCE_KEY
+from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import keyed
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
@@ -278,6 +280,25 @@ def _stage(client, headers, *, content=PLAIN_CSV, filename="staged.csv", media="
     return client.post(
         "/api/source-files", headers=keyed(headers), files={"file": (filename, content, media)}
     )
+
+
+def _promote(client, headers, staged_id, run_id, *, key=None, **form):
+    fields = {"run_id": run_id, "timezone": "UTC", "staged_file_id": staged_id, **form}
+    return client.post(
+        "/api/upload",
+        files={name: (None, value) for name, value in fields.items()},
+        headers=keyed(headers, key),
+    )
+
+
+def _ingest(*, refusal: str | None = None) -> None:
+    with SessionLocal() as db:
+        worker = IngestionWorker(db, heartbeat_session_factory=None)
+        if refusal is None:
+            assert worker.run_once() is not None
+            return
+        with pytest.raises(Exception, match=refusal):
+            worker.run_once()
 
 
 def _staged_reservation(engine, staged_id):
