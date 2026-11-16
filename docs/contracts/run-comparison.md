@@ -52,8 +52,7 @@ This contract covers `POST /api/runs/compare`, the backend
 - Warning order is not contractual.
 - Warning codes are closed contract values: `unit_mismatch`, `basis_mismatch`,
   `method_mismatch`, `missing_anchor`, `missing_phase`, `unsafe_conversion`,
-  `legacy_metric_identity`, `series_downsampled`, `missing_absolute_timestamps`,
-  `metadata_incomplete`, `missing_relative_time`, and `non_numeric_skipped`.
+  `series_downsampled`, `missing_absolute_timestamps`, and `non_numeric_skipped`.
 - `unit_mismatch` means the observed runs disagree with each other for a metric.
   `unsafe_conversion` means `requested_unit` cannot be honored automatically,
   including when no observed unit was recorded.

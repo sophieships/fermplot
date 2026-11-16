@@ -130,14 +130,14 @@ rules below replace an earlier description of equal-count bucketing.
 
 Reduction is independent for each run and public variable. It preserves only
 real stored sparse measurements: it never interpolates, averages, resamples, or
-creates a synthetic point. NULL and PostgreSQL NaN numeric values are excluded
+creates a synthetic point. Points without a number are excluded
 before the plottable-point count, endpoint selection, bucketing, and extrema
 selection. A selected run-detail variable with no plottable rows after all
 filters is omitted.
 
-For one filtered plottable series, sort source rows by
-`time_hours ASC, measurement_id ASC`; duplicate timestamps are distinct stored
-points and are not collapsed. Let `N` be the resulting row count and `M` the
+For one filtered plottable series, sort the stored points by `time_hours`, then
+data source, source row index and source column; duplicate timestamps are distinct
+stored points and are not collapsed. Let `N` be the resulting row count and `M` the
 per-series point budget:
 
 1. If `N <= M`, emit all `N` rows in source order.
@@ -149,15 +149,14 @@ per-series point budget:
    `floor((b + 1) * L / B)`, exclusive. Select the minimum and maximum numeric
    value in that bucket. Equal minima or equal maxima select the earliest row in
    source order.
-4. Union the pinned and selected measurement IDs, then emit every selected row
+4. Union the pinned and selected points, then emit every selected point
    exactly once in source order. If a bucket's minimum and maximum are the same
-   measurement, it is emitted once.
+   point, it is emitted once.
 
 The first and last plottable points therefore always survive reduction. An odd
 `M` intentionally has no one-point bucket: the result may contain at most
-`M - 1` points. PostgreSQL `ntile()` is not an equivalent boundary rule and must
-not replace this floor arithmetic unless identical selected IDs are proven for
-every series shape.
+`M - 1` points. Equal-count bucketing such as `ntile()` is not an equivalent
+boundary rule and must not replace this floor arithmetic.
 
 `original_point_count` is the filtered plottable `N`, before reduction.
 Per-variable `downsampled`, response-level `downsampled`, and
@@ -166,33 +165,29 @@ when `N > M`, the response is downsampled when any returned variable is, and the
 method is `"minmax"` exactly for a downsampled response and `null` otherwise.
 
 [`fixtures/run-data-bounded-selection.json`](fixtures/run-data-bounded-selection.json)
-is the canonical input/expected-ID oracle for these rules. PostgreSQL retained-
-ID tests and any non-SQL algorithm conformance tests must consume its insertion-
+is the canonical input/expected-ID oracle for these rules. Its IDs name the
+fixture's rows; a test stores the rows in ID order, so an ID tie-break and the
+source-row tie-break agree. Conformance tests must consume its insertion-
 ordered rows and expected IDs directly; a separate test-only expected-ID table
-is not permitted. The fixture covers floor boundaries, odd-budget underfill,
+is not permitted. Storage refuses an infinite value, so the infinity case is
+checked against the algorithm alone. The fixture covers floor boundaries, odd-budget underfill,
 equal extrema, reverse-inserted duplicate timestamps, NULL/NaN exclusion, and
 post-filter counts.
 
-### Pre-hydration query boundary
+### Channel read boundary
 
-The run-detail path and the comparison measurement path use one shared retained-
-measurement selection seam. Before any `Measurement` ORM entity is hydrated,
-PostgreSQL must apply resolved-workspace ownership, run, public metric identity,
-quality, applicable time-window, and comparison phase predicates; exclude NULL
-and NaN numeric values; compute the per-run/per-variable counts, exact buckets,
-and deterministic extrema; and select the retained `Measurement.id` values.
-Metric identity keeps the current joined `MeasurementType` semantics and legacy
-metadata fallback rather than silently discarding legacy rows.
+The run-detail path, the comparison measurement path and scientific series queries
+read through one channel reader (`backend/app/services/channel_series.py`). One
+statement fetches the channel rows of the selection with their point arrays in
+PostgreSQL's binary array form; it applies resolved-workspace ownership, run, metric
+and acquisition, and leaves out a row that lies wholly outside the requested hour
+window. The reader then lays the applied point overrides over the stored points
+(`measurement-rw.md`, "Point overrides") and applies quality, the hour window, the
+comparison phase, eligibility, the counts and the reduction above to the arrays.
 
-The application may hydrate only retained measurement entities plus aggregate,
-count, warning, and metadata rows whose transferred cardinality is bounded by
-the requested runs and public series. PostgreSQL may scan filtered rows to
-compute these results, but database-to-application transfer and ORM construction
-must not grow with the full matching measurement set. This boundary applies
-literally to both endpoints: no compatibility shim, alternate backend path,
-feature gate, retry, or SQL-failure fallback may fetch all matching
-`Measurement` entities and reduce them in Python. A bounded-query failure fails
-the request explicitly.
+No `Measurement` entity is hydrated and no row table is read for points. There is no
+alternate path, feature gate, retry or fallback to the row tables: a failed channel
+read fails the request explicitly.
 
 Run detail with no remaining plottable variables returns `variables: []`,
 `unified_time: []`, `downsampled: false`, and `downsample_method: null`.
@@ -380,12 +375,11 @@ two enforcement-table lines:
 > (`/runs/{run_id}/data`) | Applies `max_points` per variable through
 > `downsample_series` and rebuilds `unified_time` from the kept timestamps. |
 
-The production enforcement site for `max_points` is
-`backend/app/services/retained_measurements.py`: `select_retained_measurements`
-builds the bounded query and `retained_cte` implements the exact retained-row
-algebra, including the guarded `bucket_count` branch. The run-data and comparison
-paths use that selector. The run-summary sparkline uses the same `retained_cte`
-SQL selector with `SPARKLINE_MAX_POINTS = 40`.
+The production enforcement site for `max_points` on the run-data and comparison
+paths is `decimate_series` (`backend/app/services/channel_decimation.py`), applied
+to each series the channel reader returns. The run-summary sparkline applies the
+same algebra in SQL through `retained_cte`
+(`backend/app/services/retained_measurements.py`) with `SPARKLINE_MAX_POINTS = 40`.
 
 `backend/tests/downsample_reference.py` (`downsample_series`) is the independent
 Python reference oracle for the SQL selector. It lives under `backend/tests/`, so
@@ -402,14 +396,14 @@ only the value constraint in its disposable test database.
 ## Cadence and gap semantics amendment (2026-09-03)
 
 Run-data variables and comparison series expose the sampling cadence and missing
-observation spans computed by the shared retained-measurement selector. These are
+observation spans computed by the shared channel reader. These are
 scientific fields owned by `data_revision`; adding them does not change private,
 immutable `?rev=N` response semantics.
 
-For each filtered plottable run/public-variable series, PostgreSQL orders the
-undecimated stored rows by `time_hours ASC, measurement_id ASC`. It computes each
-interval from a row's `time_hours` minus the preceding row's `time_hours` and sets
-`median_interval_hours` to PostgreSQL's continuous median of the strictly positive
+For each filtered plottable run/public-variable series, the reader takes the
+undecimated stored points in the source order above. It computes each
+interval from a point's `time_hours` minus the preceding point's `time_hours` and sets
+`median_interval_hours` to the continuous median of the strictly positive
 intervals. The result is null when the series has fewer than two points or has no
 positive interval. Duplicate timestamps remain distinct stored points but do not
 contribute a zero interval to the median.
@@ -731,8 +725,12 @@ sole observation identity. `observation_origins` parallels the variable's point
 vectors. Equal timestamps in different acquisitions remain separate series; all
 retention, cadence, gaps, and quality exclusion counts use the full series key.
 
-Unknown acquisition or metric identity is withheld with explicit
-`eligibility_exclusions`, before quality selection or reduction. Source-unit
+A channel row always names its acquisition and metric, so run data and
+comparison report no `acquisition_unresolved` or `metric_identity_unresolved`
+exclusion and no `metadata_incomplete`, `legacy_metric_identity` or
+`missing_relative_time` warning. A point whose unit evidence does not admit it is
+withheld with explicit `eligibility_exclusions`, before quality selection or
+reduction. Source-unit
 eligibility uses the generation-pinned evidence contract in
 `scientific-unit-evidence.md`; current catalog defaults cannot repair historical
 proof. Missing numeric values and quality remain separate decisions. Summary

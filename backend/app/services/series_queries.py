@@ -41,12 +41,14 @@ from app.services.audit_snapshots import (
     JsonValue,
     analysis_warning_snapshot,
 )
-from app.services.event_anchors import resolve_event_anchor_alignment_inputs
-from app.services.retained_measurements import (
-    RetainedMeasurementRow,
-    RetainedSeriesIdentity,
-    select_retained_measurements,
+from app.services.channel_decimation import decimate_series
+from app.services.channel_series import (
+    ChannelPoint,
+    ChannelQualityExclusion,
+    ChannelSeriesRead,
+    read_channel_series,
 )
+from app.services.event_anchors import resolve_event_anchor_alignment_inputs
 from app.services.run_data_revisions import RunDataRevision
 from app.services.run_status_moves import has_curated_generation
 from app.services.scientific_catalog import (
@@ -223,15 +225,6 @@ def _series_sort_key(key: tuple) -> tuple:
     return tuple((value is None, value) for value in key[1:])
 
 
-def _aligned_time_hours(row: RetainedMeasurementRow, anchor_ts: datetime | None) -> float:
-    """Return one point's hours from the anchor, or its persisted run-relative hours."""
-    if anchor_ts is None:
-        return row.time_hours
-    # No None guard: an anchored series holding a point without ts_utc is excluded before
-    # it reaches here, and a fallback to run-relative hours would mix two frames.
-    return elapsed_hours(row.ts_utc, anchor_ts)
-
-
 def run_detail_read(db: Session, run: Run) -> RunDetail:
     """Project one run's detail record, the shape the API and the export bundle both serve."""
     return RunDetail(
@@ -337,17 +330,27 @@ def read_cohort_phases(db: Session, run_ids: Sequence[str]) -> dict[str, list[Pr
     return result
 
 
+def _aligned_time_hours(point: ChannelPoint, anchor_ts: datetime | None) -> float:
+    if anchor_ts is None:
+        return point.time_hours
+    if point.ts_utc is None:
+        # A fallback to run-relative hours would mix two frames in one series.
+        raise ValueError("an anchored series holds a point without a UTC instant")
+    return elapsed_hours(point.ts_utc, anchor_ts)
+
+
 def _quality_exclusion_payload(
-    exclusion: dict, catalog_fingerprint: str, view: SeriesView
+    exclusion: ChannelQualityExclusion, catalog_fingerprint: str, view: SeriesView
 ) -> dict:
     """Attach the consumed snapshot identity to one quality-excluded native series."""
+    identity = exclusion.identity
     return {
-        "descriptor": exclusion["identity"].descriptor(catalog_fingerprint, view),
-        "run_id": str(exclusion["run_id"]),
-        "variable_name": exclusion["variable_name"],
-        "unit": exclusion["unit"],
-        "quality": exclusion["quality"],
-        "count": exclusion["count"],
+        "descriptor": identity.descriptor(catalog_fingerprint, view),
+        "run_id": identity.run_id,
+        "variable_name": identity.variable_name,
+        "unit": identity.unit,
+        "quality": exclusion.quality,
+        "count": exclusion.count,
     }
 
 
@@ -463,79 +466,33 @@ def _phase_diagnostics(
     )
 
 
-def _count_diagnostics(result, run_index: dict[str, int]) -> list[SeriesDiagnostic]:
-    """Report every observation the selection discovered but could not plot."""
-    legacy: dict[tuple[str, str], int] = {}
-    missing_time: dict[tuple[str, str], int] = {}
-    non_numeric: dict[tuple[str, str], int] = {}
-    for metadata in result.series_metadata:
-        key = (metadata.run_id, metadata.variable_name)
-        if metadata.legacy_identity_count:
-            legacy[key] = legacy.get(key, 0) + metadata.legacy_identity_count
-        if metadata.missing_time_count:
-            missing_time[key] = missing_time.get(key, 0) + metadata.missing_time_count
-        if metadata.non_numeric_count:
-            non_numeric[key] = non_numeric.get(key, 0) + metadata.non_numeric_count
-
+def _non_numeric_diagnostics(
+    result: ChannelSeriesRead, run_index: dict[str, int]
+) -> list[SeriesDiagnostic]:
+    """Report every selected observation that holds no number to plot."""
+    counts: dict[tuple[str, str], int] = {}
+    for item in result.series:
+        if item.non_numeric_count:
+            key = (item.identity.run_id, item.identity.variable_name)
+            counts[key] = counts.get(key, 0) + item.non_numeric_count
     diagnostics = []
-    for run_id, count in sorted(
-        result.metadata_incomplete_counts.items(),
-        key=lambda item: run_index.get(item[0], len(run_index)),
+    for (run_id, variable_name), count in sorted(
+        counts.items(),
+        key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
     ):
         logger.warning(
-            "Skipping measurement rows with incomplete metadata",
-            extra={"run_id": run_id, "row_count": count},
+            "Skipping measurement rows with non-numeric values",
+            extra={"run_id": run_id, "variable_name": variable_name, "row_count": count},
         )
         diagnostics.append(
             _diagnostic(
-                AnalysisWarningCode.METADATA_INCOMPLETE,
-                f"Skipped {count} measurement row(s) without variable metadata.",
+                AnalysisWarningCode.NON_NUMERIC_SKIPPED,
+                f"Skipped {count} measurement row(s) for '{variable_name}' "
+                "without numeric values.",
                 run_id=run_id,
+                variable_name=variable_name,
             )
         )
-    for code, log_message, message, counts in (
-        (
-            AnalysisWarningCode.LEGACY_METRIC_IDENTITY,
-            "Withholding measurements without a joined metric identity",
-            (
-                "Withheld {count} measurement row(s) for '{variable_name}' because "
-                "MeasurementType could not be joined."
-            ),
-            legacy,
-        ),
-        (
-            AnalysisWarningCode.MISSING_RELATIVE_TIME,
-            "Skipping measurement rows with missing relative time",
-            "Skipped {count} measurement row(s) for '{variable_name}' without time_hours.",
-            missing_time,
-        ),
-        (
-            AnalysisWarningCode.NON_NUMERIC_SKIPPED,
-            "Skipping measurement rows with non-numeric values",
-            "Skipped {count} measurement row(s) for '{variable_name}' without numeric values.",
-            non_numeric,
-        ),
-    ):
-        for (run_id, variable_name), count in sorted(
-            counts.items(),
-            key=lambda item: (run_index.get(item[0][0], len(run_index)), item[0][1]),
-        ):
-            logger.warning(
-                log_message,
-                extra={
-                    "run_id": run_id,
-                    "variable_name": variable_name,
-                    "row_count": count,
-                },
-            )
-            diagnostics.append(
-                _diagnostic(
-                    code,
-                    message.format(count=count, variable_name=variable_name),
-                    run_id=run_id,
-                    variable_name=variable_name,
-                )
-            )
     return diagnostics
 
 
@@ -612,11 +569,10 @@ def prepare_series(
     anchor_by_run, anchor_id_by_run = _anchor_alignment(db, selection, diagnostics)
     _phase_diagnostics(db, selection, diagnostics)
 
-    result = select_retained_measurements(
+    result = read_channel_series(
         db,
         actor,
         run_ids=list(selection.run_ids),
-        max_points=selection.point_budget,
         metric_codes=list(selection.metric_codes) if selection.metric_codes is not None else None,
         acquisition_ids=list(selection.acquisition_ids)
         if selection.acquisition_ids is not None
@@ -631,26 +587,24 @@ def prepare_series(
     metric_methods: dict[str, set[str]] = {}
     metric_bases: dict[str, set[str]] = {}
     metric_run_ids: dict[str, set[str]] = {}
-    for metadata in result.series_metadata:
-        if not metadata.plottable_count:
+    for item in result.series:
+        if not item.plottable_count:
             continue
-        metric_run_ids.setdefault(metadata.variable_name, set()).add(metadata.run_id)
-        if metadata.unit is not None:
-            metric_units.setdefault(metadata.variable_name, set()).add(metadata.unit)
-        if metadata.method is not None:
-            metric_methods.setdefault(metadata.variable_name, set()).add(metadata.method)
-        if metadata.basis is not None:
-            metric_bases.setdefault(metadata.variable_name, set()).add(metadata.basis)
+        identity = item.identity
+        metric_run_ids.setdefault(identity.variable_name, set()).add(identity.run_id)
+        if identity.unit is not None:
+            metric_units.setdefault(identity.variable_name, set()).add(identity.unit)
+        if identity.method is not None:
+            metric_methods.setdefault(identity.variable_name, set()).add(identity.method)
+        if identity.basis is not None:
+            metric_bases.setdefault(identity.variable_name, set()).add(identity.basis)
 
-    grouped_rows: dict[tuple, list[RetainedMeasurementRow]] = {}
+    plotted = [item for item in result.series if item.points.plottable.any()]
     metric_display_names: dict[str, str] = {}
-    for row in result.rows:
-        grouped_rows.setdefault(row.key, []).append(row)
-        metric_display_names.setdefault(
-            row.variable_name, row.variable_display_name or row.variable_name
-        )
+    for item in plotted:
+        metric_display_names.setdefault(item.identity.variable_name, item.variable_display_name)
 
-    diagnostics.extend(_count_diagnostics(result, run_index))
+    diagnostics.extend(_non_numeric_diagnostics(result, run_index))
     diagnostics.extend(
         _compatibility_diagnostics(
             selection, metric_display_names, metric_units, metric_methods, metric_bases
@@ -676,15 +630,11 @@ def prepare_series(
         for run_id, run in runs_by_id.items()
     }
 
-    discovered: dict[tuple, RetainedSeriesIdentity] = {}
-    for metadata in result.series_metadata:
-        if metadata.acquisition is None or metadata.measurement_type_id is None:
-            continue
-        if metadata.key not in discovered or metadata.ineligibility_reason is None:
-            discovered[metadata.key] = metadata
+    discovered = {item.identity.key: item.identity for item in result.series}
+    ineligible_keys = {item.identity.key for item in result.series if not item.eligible}
     for exclusion in result.quality_exclusions:
-        identity = exclusion["identity"]
-        discovered[identity.key] = identity
+        discovered[exclusion.identity.key] = exclusion.identity
+        ineligible_keys.discard(exclusion.identity.key)
 
     series: list[PreparedSeries] = []
     excluded_series: dict[tuple, RunComparisonMissingReason] = {}
@@ -695,25 +645,30 @@ def prepare_series(
         if selection.order_by_requested_metrics
         else {}
     )
-    for key, variable_rows in sorted(
-        grouped_rows.items(),
+    for item in sorted(
+        plotted,
         key=lambda item: (
-            run_index[item[0][0]],
-            metric_order.get(item[1][0].variable_name, len(metric_order)),
-            item[1][0].variable_name,
-            _series_sort_key(item[0]),
+            run_index[item.identity.run_id],
+            metric_order.get(item.identity.variable_name, len(metric_order)),
+            item.identity.variable_name,
+            _series_sort_key(item.identity.key),
         ),
     ):
-        first_row = variable_rows[0]
-        run_id = first_row.run_id
-        variable_name = first_row.variable_name
+        identity = item.identity
+        key = identity.key
+        run_id = identity.run_id
+        variable_name = identity.variable_name
+        points = item.points
         anchor_ts = anchor_by_run.get(run_id) if anchored else None
         if anchored and anchor_ts is None:
             excluded_series[key] = "missing_anchor"
             continue
-        if (
-            anchor_ts is not None or selection.alignment == "absolute"
-        ) and first_row.missing_absolute_count:
+        missing_instant_count = (
+            points.missing_instant_count
+            if anchor_ts is not None or selection.alignment == "absolute"
+            else 0
+        )
+        if missing_instant_count:
             # Every anchored point comes from a persisted ts_utc. Deriving one here from a
             # run origin would place exactly the rows the ingestion pipeline refused to
             # place, against a relation nothing enforces.
@@ -723,21 +678,26 @@ def prepare_series(
                     AnalysisWarningCode.MISSING_ABSOLUTE_TIMESTAMPS,
                     f"Series '{variable_name}' for run '{run_id}' is excluded from "
                     f"'{selection.event_anchor or selection.alignment}' alignment: "
-                    f"{first_row.missing_absolute_count} point(s) "
+                    f"{missing_instant_count} point(s) "
                     "have no ts_utc. Declaring a run origin persists one for the run's "
                     "relative-frame rows.",
                     run_id=run_id,
                     variable_name=variable_name,
                     event_anchor=selection.event_anchor,
-                    missing_point_count=first_row.missing_absolute_count,
-                    acquisition_id=str(first_row.acquisition.id),
+                    missing_point_count=missing_instant_count,
+                    acquisition_id=str(identity.acquisition.id),
                 )
             )
             continue
-        ordered = sorted(
-            ((_aligned_time_hours(row, anchor_ts), row) for row in variable_rows),
-            key=lambda item: item[0],
+        decimated = decimate_series(
+            points.time_hours,
+            points.value,
+            selection.point_budget,
+            unavailable=points.unavailable,
         )
+        retained = [points.point(int(position)) for position in decimated.indices]
+        aligned = [_aligned_time_hours(point, anchor_ts) for point in retained]
+        order = sorted(range(len(retained)), key=aligned.__getitem__)
         frame: SeriesFrame = (
             "absolute"
             if selection.alignment == "absolute"
@@ -747,36 +707,38 @@ def prepare_series(
         )
         series.append(
             PreparedSeries(
-                descriptor=first_row.descriptor(scope.catalog_fingerprint, views[run_id]),
+                descriptor=identity.descriptor(scope.catalog_fingerprint, views[run_id]),
                 run_id=run_id,
                 variable_name=variable_name,
-                variable_display_name=first_row.variable_display_name or variable_name,
-                unit=first_row.unit,
-                observation_origins=tuple(row.observation_origin for _time, row in ordered),
-                times=tuple(time_hours for time_hours, _row in ordered),
-                timestamps=tuple(row.ts_utc for _time, row in ordered),
-                values=tuple(row.value_numeric for _time, row in ordered),
-                qualities=tuple(row.quality for _time, row in ordered),
-                gap_after=tuple(row.gap_after for _time, row in ordered),
-                gap_reasons=tuple(row.gap_reason for _time, row in ordered),
-                terminal_gap_reason=ordered[-1][1].terminal_gap_reason,
-                median_interval_hours=first_row.median_interval_hours,
-                original_point_count=first_row.original_point_count,
+                variable_display_name=item.variable_display_name,
+                unit=identity.unit,
+                observation_origins=tuple(retained[at].observation_origin for at in order),
+                times=tuple(aligned[at] for at in order),
+                timestamps=tuple(retained[at].ts_utc for at in order),
+                values=tuple(retained[at].value for at in order),
+                qualities=tuple(retained[at].quality for at in order),
+                gap_after=tuple(bool(decimated.gap_after[at]) for at in order),
+                gap_reasons=tuple(decimated.gap_reasons[at] for at in order),
+                terminal_gap_reason=decimated.terminal_gap_reason
+                if order[-1] == len(retained) - 1
+                else None,
+                median_interval_hours=decimated.median_interval_hours,
+                original_point_count=decimated.original_point_count,
                 frame=frame,
                 anchor_event_type=selection.event_anchor if anchor_ts is not None else None,
             )
         )
-        if first_row.original_point_count > len(variable_rows):
+        if decimated.original_point_count > len(retained):
             diagnostics.append(
                 _diagnostic(
                     AnalysisWarningCode.SERIES_DOWNSAMPLED,
                     f"Series '{variable_name}' for run '{run_id}' was "
-                    f"downsampled from {first_row.original_point_count} to "
-                    f"{len(variable_rows)} points.",
+                    f"downsampled from {decimated.original_point_count} to "
+                    f"{len(retained)} points.",
                     run_id=run_id,
                     variable_name=variable_name,
-                    point_count=len(variable_rows),
-                    original_point_count=first_row.original_point_count,
+                    point_count=len(retained),
+                    original_point_count=decimated.original_point_count,
                 )
             )
 
@@ -786,11 +748,11 @@ def prepare_series(
         else sorted(
             {
                 *metric_display_names,
-                *(metadata.variable_name for metadata in result.series_metadata),
+                *(item.identity.variable_name for item in result.series),
             }
         )
     )
-    returned_keys = set(grouped_rows) - set(excluded_series)
+    returned_keys = {item.identity.key for item in plotted} - set(excluded_series)
     missing_series = [
         PreparedMissingSeries(
             run_id=identity.run_id,
@@ -799,7 +761,7 @@ def prepare_series(
             reason=excluded_series.get(
                 key,
                 "ineligible_observations"
-                if identity.ineligibility_reason
+                if key in ineligible_keys
                 else "no_numeric_measurements",
             ),
         )
@@ -868,14 +830,14 @@ def prepare_series(
         diagnostics=tuple(diagnostics),
         quality_exclusions=tuple(
             _quality_exclusion_payload(
-                item, scope.catalog_fingerprint, views[str(item["run_id"])]
+                item, scope.catalog_fingerprint, views[item.identity.run_id]
             )
             for item in result.quality_exclusions
         ),
         eligibility_exclusions=tuple(result.eligibility_exclusions),
         discovered_series_count=len(discovered),
-        runs_with_observations=frozenset(key[0] for key in grouped_rows),
-        hydrated_measurement_count=result.hydrated_measurement_count,
+        runs_with_observations=frozenset(item.identity.run_id for item in plotted),
+        hydrated_measurement_count=sum(len(item.points) for item in result.series),
     )
 
 

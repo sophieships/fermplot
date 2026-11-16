@@ -28,11 +28,8 @@ os.environ.setdefault("DATABASE_URL", PLACEHOLDER_DSN)
 from app.core.authorization import scope_workspace_query  # noqa: E402  (needs the DSN above at import time)
 from app.models.domain import Run  # noqa: E402
 from app.schemas.auth import Principal, WorkspaceAccess  # noqa: E402
+from app.services.channel_fetch import stored_channel_statement  # noqa: E402
 from app.services.ingestion_pipeline import job_raw_measurements_query  # noqa: E402
-from app.services.retained_measurements import (  # noqa: E402
-    _domain_filters,
-    _run_data_statement,
-)
 from app.services.run_discovery import (  # noqa: E402
     DEFAULT_RUN_SORT,
     DEFAULT_RUN_SORT_ORDER,
@@ -45,7 +42,6 @@ from app.services.run_discovery import (  # noqa: E402
 #: Compilation targets, in the order the baseline record tabulates their plans.
 SHAPES = ("dense-run", "comparison", "run-list", "raw-job-read")
 DEFAULT_COMPARISON_RUNS = 12
-DEFAULT_MAX_POINTS = 1000
 DEFAULT_LIMIT = 50
 DEFAULT_OFFSET = 0
 
@@ -128,34 +124,22 @@ def _compile(statement) -> tuple[str, Mapping[str, Any]]:
     return str(compiled).strip(), dict(compiled.params)
 
 
-def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int):
-    filters = _domain_filters(
-        Session(),
-        _stand_in_actor(),
-        run_ids=_stand_in_run_ids(run_count),
-        metric_codes=None,
-        start_hours=None,
-        end_hours=None,
-        phase_type=None,
-    )
+def _run_data_shape(shape: str, request: str, *, run_count: int):
     sql, parameters = _compile(
-        _run_data_statement(filters, max_points, unit_fingerprints={}, qualities=None)
+        stored_channel_statement(_STAND_IN_WORKSPACE_ID, run_ids=_stand_in_run_ids(run_count))
     )
     return CompiledStatement(
         shape=shape,
         request=request,
-        built_by=(
-            "app.services.retained_measurements._domain_filters",
-            "app.services.retained_measurements._run_data_statement",
-        ),
+        built_by=("app.services.channel_fetch.stored_channel_statement",),
         notes=(
             (
-                "no metric, quality, time-window or phase filter, matching the recorded"
+                "no metric, acquisition or time-window filter, matching the recorded"
                 " requests; the run-id placeholder count is the compiled request's arity"
             ),
             (
-                "the retained rows and the per-series aggregates arrive as one statement"
-                " over the `filtered_measurements` CTE (#613)"
+                "one row per stored channel chunk; quality, phase and eligibility filters"
+                " and the point budget are applied in Python after the fetch"
             ),
         ),
         sql=sql,
@@ -163,27 +147,15 @@ def _run_data_shape(shape: str, request: str, *, run_count: int, max_points: int
     )
 
 
-def dense_run_statement(*, max_points: int = DEFAULT_MAX_POINTS) -> CompiledStatement:
-    """The single-run selection behind `GET /api/runs/{run_id}/data`."""
-    return _run_data_shape(
-        "dense-run",
-        "GET /api/runs/{run_id}/data?max_points=<M>",
-        run_count=1,
-        max_points=max_points,
-    )
+def dense_run_statement() -> CompiledStatement:
+    """The single-run channel fetch behind `GET /api/runs/{run_id}/data`."""
+    return _run_data_shape("dense-run", "GET /api/runs/{run_id}/data", run_count=1)
 
 
-def comparison_statement(
-    *,
-    run_count: int = DEFAULT_COMPARISON_RUNS,
-    max_points: int = DEFAULT_MAX_POINTS,
-) -> CompiledStatement:
-    """The multi-run selection behind `POST /api/runs/compare`."""
+def comparison_statement(*, run_count: int = DEFAULT_COMPARISON_RUNS) -> CompiledStatement:
+    """The multi-run channel fetch behind `POST /api/runs/compare`."""
     return _run_data_shape(
-        "comparison",
-        "POST /api/runs/compare (run_ids: <N>, max_points_per_series: <M>)",
-        run_count=run_count,
-        max_points=max_points,
+        "comparison", "POST /api/runs/compare (run_ids: <N>)", run_count=run_count
     )
 
 
@@ -268,12 +240,9 @@ def raw_job_read_statement() -> CompiledStatement:
 def compile_shape(shape: str, options: argparse.Namespace) -> CompiledStatement:
     """Compile one named shape with the caller's request knobs."""
     if shape == "dense-run":
-        return dense_run_statement(max_points=options.max_points)
+        return dense_run_statement()
     if shape == "comparison":
-        return comparison_statement(
-            run_count=options.run_count,
-            max_points=options.max_points,
-        )
+        return comparison_statement(run_count=options.run_count)
     if shape == "run-list":
         return run_list_statement(
             limit=options.limit,
@@ -410,7 +379,6 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
             " the selection to a discarded client sink"
         ),
     )
-    parser.add_argument("--max-points", type=int, default=DEFAULT_MAX_POINTS)
     parser.add_argument("--run-count", type=int, default=DEFAULT_COMPARISON_RUNS)
     parser.add_argument("--limit", type=int, default=DEFAULT_LIMIT)
     parser.add_argument("--offset", type=int, default=DEFAULT_OFFSET)
@@ -419,8 +387,6 @@ def _parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     options = parser.parse_args(argv)
     if options.script and options.shape == "all":
         parser.error("--script needs a single --shape")
-    if options.max_points < 2:
-        parser.error("--max-points must be at least 2")
     if options.run_count < 1:
         parser.error("--run-count must be at least 1")
     return options

@@ -2,40 +2,30 @@
 
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field
-from datetime import datetime
-from typing import Any, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Sequence
 from uuid import UUID
 
 from sqlalchemy import (
-    BigInteger,
-    Boolean,
     Float,
     Integer,
-    Text,
     and_,
     case,
     cast,
     false,
     func,
     literal,
-    literal_column,
     null,
     or_,
     select,
-    true,
     union,
-    union_all,
 )
-from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID as PostgresUUID, aggregate_order_by
 from sqlalchemy.orm import Session
 
 from app.core.authorization import active_workspace
 from app.core.measurement_identity import metric_code_expression, metric_filter
 from app.core.quality import missing_reading_sql
 from app.models.domain import (
-    Acquisition,
     Measurement,
     MeasurementNormalized,
     MeasurementType,
@@ -43,7 +33,6 @@ from app.models.domain import (
     Unit,
     ValueCondition,
 )
-from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.schemas.auth import Principal
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
@@ -62,96 +51,6 @@ SERIES_COLUMNS = (
     "unit",
 )
 ORIGIN_COLUMNS = ("origin_source", "origin_row", "origin_column", "origin_metric")
-
-
-@dataclass(frozen=True)
-class RetainedSeriesIdentity:
-    """One native series; catalogue and view identity are supplied by its read snapshot."""
-
-    run_id: str
-    variable_name: str
-    acquisition: AcquisitionRead | None
-    measurement_type_id: UUID | None
-    measurement_type_version: int | None
-    unit_id: UUID | None
-    unit: str | None
-    method: str | None
-    basis: str | None
-    ineligibility_reason: str | None
-
-    @property
-    def key(self) -> tuple:
-        """Return the same scientific partition used by PostgreSQL."""
-        return (
-            self.run_id,
-            self.acquisition.id if self.acquisition else None,
-            self.measurement_type_id,
-            self.measurement_type_version,
-            self.unit_id,
-            self.unit,
-        )
-
-    def descriptor(self, catalog_fingerprint: str, view: SeriesView) -> SeriesDescriptor:
-        """Freeze a known native series in the requested coordinate view."""
-        if self.acquisition is None or self.measurement_type_id is None:
-            raise ValueError("An unresolved observation cannot identify a scientific series")
-        return SeriesDescriptor(
-            acquisition=self.acquisition,
-            metric_id=self.measurement_type_id,
-            metric_version=self.measurement_type_version,
-            unit_id=self.unit_id,
-            unit_symbol=self.unit,
-            method=self.method,
-            basis=self.basis,
-            catalog_fingerprint=catalog_fingerprint,
-            view=view,
-        )
-
-
-@dataclass(frozen=True)
-class RetainedMeasurementRow(RetainedSeriesIdentity):
-    """One retained stored observation and the facts of its complete native series."""
-
-    measurement_id: UUID
-    variable_display_name: str
-    time_hours: float
-    ts_utc: datetime | None
-    value_numeric: float
-    quality: str | None
-    observation_origin: dict
-    original_point_count: int
-    missing_absolute_count: int
-    median_interval_hours: float | None = None
-    gap_after: bool = False
-    gap_reason: str | None = None
-    terminal_gap_reason: str | None = None
-
-
-@dataclass(frozen=True)
-class RetainedSeriesMetadata(RetainedSeriesIdentity):
-    """Bounded aggregate metadata for one complete native series."""
-
-    legacy_identity_count: int
-    missing_time_count: int
-    non_numeric_count: int
-    plottable_count: int
-    missing_absolute_count: int
-
-
-@dataclass(frozen=True)
-class RetainedMeasurementResult:
-    """Rows and aggregates transferred by the shared bounded query seam."""
-
-    rows: tuple[RetainedMeasurementRow, ...]
-    series_metadata: tuple[RetainedSeriesMetadata, ...]
-    metadata_incomplete_counts: dict[str, int]
-    quality_exclusions: tuple[dict, ...] = field(default_factory=tuple)
-    eligibility_exclusions: tuple[dict, ...] = field(default_factory=tuple)
-
-    @property
-    def hydrated_measurement_count(self) -> int:
-        """Report the exact number of measurement rows crossing into Python."""
-        return len(self.rows)
 
 
 def _phase_predicate(phase_type: str):
@@ -253,33 +152,6 @@ def _unit_expression():
     return func.coalesce(Unit.symbol, Measurement.measurement_metadata["unit_symbol"].astext)
 
 
-def _acquisition_payload():
-    return case(
-        (
-            Acquisition.id.isnot(None),
-            func.jsonb_build_object(
-                "id",
-                Acquisition.id,
-                "run_id",
-                Acquisition.run_id,
-                "source_kind",
-                Acquisition.source_kind,
-                "identity_status",
-                Acquisition.identity_status,
-                "native_origin",
-                Acquisition.native_origin,
-                "instrument_label",
-                Acquisition.instrument_label,
-                "channel_label",
-                Acquisition.channel_label,
-                "technical_replicate_label",
-                Acquisition.technical_replicate_label,
-            ),
-        ),
-        else_=null(),
-    )
-
-
 def _series_columns(relation):
     return tuple(relation.c[name] for name in SERIES_COLUMNS)
 
@@ -358,53 +230,6 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
             MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id
         )
         .where(*filters)
-    )
-
-
-def _series_metadata_statement(filtered):
-    """Count each full native series without transferring its observations."""
-    usable_numeric = ~missing_reading_sql(filtered.c.value_numeric)
-    plottable = and_(
-        filtered.c.ineligibility_reason.is_(None),
-        filtered.c.variable_name.isnot(None),
-        filtered.c.time_hours.isnot(None),
-        usable_numeric,
-    )
-    grouped = (
-        select(
-            *_series_columns(filtered),
-            filtered.c.variable_name,
-            filtered.c.method,
-            filtered.c.basis,
-            filtered.c.ineligibility_reason,
-            func.count()
-            .filter(filtered.c.variable_name.is_(None))
-            .label("metadata_incomplete_count"),
-            func.count()
-            .filter(filtered.c.has_metric_code.is_(False))
-            .label("legacy_identity_count"),
-            func.count().filter(filtered.c.time_hours.is_(None)).label("missing_time_count"),
-            func.count()
-            .filter(filtered.c.time_hours.isnot(None), ~usable_numeric)
-            .label("non_numeric_count"),
-            func.count().filter(plottable).label("plottable_count"),
-            func.count()
-            .filter(plottable, filtered.c.ts_utc.is_(None))
-            .label("missing_absolute_count"),
-        )
-        .where(filtered.c.quality_selected)
-        .group_by(
-            *_series_columns(filtered),
-            filtered.c.variable_name,
-            filtered.c.method,
-            filtered.c.basis,
-            filtered.c.ineligibility_reason,
-        )
-        .subquery("native_series_metadata")
-    )
-    return select(grouped, _acquisition_payload().label("acquisition")).outerjoin(
-        Acquisition,
-        Acquisition.id == grouped.c.acquisition_id,
     )
 
 
@@ -672,162 +497,6 @@ def retained_cte(filtered, max_points: int, *, with_cadence: bool = True):
     return _gap_flagged_cte(decimated)
 
 
-METADATA_RESULT_KIND = 0
-ROW_RESULT_KIND = 1
-
-
-def _run_data_statement(
-    filters,
-    max_points: int,
-    *,
-    unit_fingerprints: dict[str, str],
-    qualities: Sequence[str] | None,
-):
-    """Return retained observations and bounded metadata from one filtered scan."""
-    quality_selected = true() if qualities is None else Measurement.quality.in_(qualities)
-    statement = measurement_series_statement(
-        filters, unit_fingerprints=unit_fingerprints
-    ).add_columns(quality_selected.label("quality_selected"))
-    if qualities is not None:
-        # Validation skips an unavailable observation, so its quality is not a judgement
-        # of the value; filtering on it would hide the break between two kept points.
-        statement = statement.where(or_(quality_selected, _unavailable_expression()))
-    filtered = statement.cte("filtered_measurements")
-    metadata = _series_metadata_statement(filtered).cte("series_metadata")
-    retained = retained_cte(filtered, max_points)
-    metadata_payload = cast(
-        select(
-            func.json_agg(
-                aggregate_order_by(
-                    literal_column("series_metadata"),
-                    metadata.c.run_id,
-                    metadata.c.variable_name,
-                    metadata.c.acquisition_id,
-                    metadata.c.measurement_type_version,
-                    metadata.c.unit_id,
-                    metadata.c.unit,
-                )
-            )
-        )
-        .select_from(metadata)
-        .scalar_subquery(),
-        Text,
-    )
-    result_types = (
-        ("measurement_id", PostgresUUID(as_uuid=True)),
-        ("run_id", PostgresUUID(as_uuid=True)),
-        ("variable_name", Text),
-        ("variable_display_name", Text),
-        ("unit", Text),
-        ("time_hours", Float),
-        ("ts_utc", TIMESTAMP(timezone=True)),
-        ("value_numeric", Float),
-        ("quality", Text),
-        ("original_point_count", BigInteger),
-        ("median_interval_hours", Float),
-        ("gap_after", Boolean),
-        ("gap_reason", Text),
-        ("terminal_gap_reason", Text),
-        ("acquisition", Text),
-        ("acquisition_id", PostgresUUID(as_uuid=True)),
-        ("measurement_type_id", PostgresUUID(as_uuid=True)),
-        ("measurement_type_version", Integer),
-        ("unit_id", PostgresUUID(as_uuid=True)),
-        ("method", Text),
-        ("basis", Text),
-        ("observation_origin", Text),
-        ("missing_absolute_count", BigInteger),
-        ("origin_source", Text),
-        ("origin_row", Integer),
-        ("origin_column", Text),
-        ("origin_metric", Text),
-    )
-    metadata_branch = select(
-        literal(METADATA_RESULT_KIND, Integer).label("result_kind"),
-        *(cast(null(), data_type).label(name) for name, data_type in result_types),
-        metadata_payload.label("series_metadata"),
-    )
-    row_branch = (
-        select(
-            literal(ROW_RESULT_KIND, Integer),
-            retained.c.measurement_id,
-            retained.c.run_id,
-            retained.c.variable_name,
-            display_name_expression(retained.c.variable_name),
-            retained.c.unit,
-            retained.c.time_hours,
-            Measurement.ts_utc,
-            Measurement.value_numeric,
-            Measurement.quality,
-            retained.c.original_point_count,
-            retained.c.median_interval_hours,
-            retained.c.gap_after,
-            retained.c.gap_reason,
-            retained.c.terminal_gap_reason,
-            cast(_acquisition_payload(), Text),
-            retained.c.acquisition_id,
-            retained.c.measurement_type_id,
-            retained.c.measurement_type_version,
-            retained.c.unit_id,
-            MeasurementType.method,
-            MeasurementType.basis,
-            cast(Measurement.observation_origin, Text),
-            retained.c.missing_absolute_count,
-            *(retained.c[name] for name in ORIGIN_COLUMNS),
-            cast(null(), Text),
-        )
-        .select_from(Measurement)
-        .join(retained, retained.c.measurement_id == Measurement.id)
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .join(Acquisition, Acquisition.id == retained.c.acquisition_id)
-    )
-    combined = union_all(metadata_branch, row_branch).subquery("run_data_rows")
-    return select(combined).order_by(
-        combined.c.run_id.nullslast(),
-        combined.c.variable_name,
-        combined.c.acquisition_id,
-        combined.c.measurement_type_version,
-        combined.c.unit_id,
-        combined.c.unit,
-        combined.c.time_hours,
-        *(combined.c[name] for name in ORIGIN_COLUMNS),
-        combined.c.measurement_id,
-    )
-
-
-def _read_series_identity(
-    row: Mapping[Any, Any],
-    acquisitions: dict[str, AcquisitionRead],
-    *,
-    ineligibility_reason: str | None = None,
-) -> dict:
-    acquisition = None
-    if row["acquisition"] is not None:
-        payload = (
-            json.loads(row["acquisition"])
-            if isinstance(row["acquisition"], str)
-            else row["acquisition"]
-        )
-        acquisition_id = str(payload["id"])
-        if acquisition_id not in acquisitions:
-            acquisitions[acquisition_id] = AcquisitionRead.model_validate(payload)
-        acquisition = acquisitions[acquisition_id]
-    return {
-        "run_id": str(row["run_id"]),
-        "variable_name": row["variable_name"],
-        "acquisition": acquisition,
-        "measurement_type_id": UUID(str(row["measurement_type_id"]))
-        if row["measurement_type_id"]
-        else None,
-        "measurement_type_version": row["measurement_type_version"],
-        "unit_id": UUID(str(row["unit_id"])) if row["unit_id"] else None,
-        "unit": row["unit"],
-        "method": row["method"],
-        "basis": row["basis"],
-        "ineligibility_reason": ineligibility_reason,
-    }
-
-
 @dataclass(frozen=True)
 class DiscoveredSeriesCounts:
     """Native partitions and capped point bounds taken without transferring observations."""
@@ -929,160 +598,4 @@ def count_discovered_series(
         observation_ceiling=observation_ceiling,
         series_ceiling=series_ceiling,
         retained_point_bound=None if discovered > series_ceiling else int(retained_bound),
-    )
-
-
-def select_retained_measurements(
-    db: Session,
-    actor: Principal,
-    *,
-    run_ids: Sequence[str | UUID],
-    max_points: int,
-    metric_codes: Sequence[str] | None = None,
-    acquisition_ids: Sequence[UUID] | None = None,
-    qualities: Sequence[str] | None = None,
-    start_hours: float | None = None,
-    end_hours: float | None = None,
-    phase_type: str | None = None,
-) -> RetainedMeasurementResult:
-    """Select exact extrema IDs in PostgreSQL, then transfer only retained columns."""
-    if max_points < 2:
-        raise ValueError("max_points must be at least 2")
-
-    filters = _domain_filters(
-        db,
-        actor,
-        run_ids=run_ids,
-        metric_codes=metric_codes,
-        start_hours=start_hours,
-        end_hours=end_hours,
-        phase_type=phase_type,
-        acquisition_ids=acquisition_ids,
-    )
-    excluded = []
-    eligibility_exclusions = []
-    unit_fingerprints = unit_evidence_fingerprints(db)
-    domain = measurement_series_statement(filters, unit_fingerprints=unit_fingerprints).cte(
-        "unfiltered_plot_domain"
-    )
-    if qualities is not None:
-        quality_counts = (
-            select(
-                *_series_columns(domain),
-                domain.c.variable_name,
-                domain.c.method,
-                domain.c.basis,
-                domain.c.quality,
-                func.count().label("count"),
-            )
-            .where(
-                domain.c.ineligibility_reason.is_(None),
-                domain.c.quality.not_in(qualities),
-                domain.c.variable_name.isnot(None),
-            )
-            .group_by(
-                *_series_columns(domain),
-                domain.c.variable_name,
-                domain.c.method,
-                domain.c.basis,
-                domain.c.quality,
-            )
-            .subquery("quality_excluded_series")
-        )
-        statement = (
-            select(quality_counts, _acquisition_payload().label("acquisition"))
-            .join(
-                Acquisition,
-                Acquisition.id == quality_counts.c.acquisition_id,
-            )
-            .order_by(*_series_columns(quality_counts), quality_counts.c.quality)
-        )
-        excluded = [dict(row) for row in db.execute(statement).mappings()]
-    reason_statement = (
-        select(
-            domain.c.run_id,
-            domain.c.acquisition_id,
-            domain.c.measurement_type_id,
-            domain.c.variable_name,
-            domain.c.unit_id,
-            domain.c.unit,
-            domain.c.ineligibility_reason,
-            func.count().label("count"),
-        )
-        .where(domain.c.ineligibility_reason.isnot(None))
-        .group_by(
-            domain.c.run_id,
-            domain.c.acquisition_id,
-            domain.c.measurement_type_id,
-            domain.c.variable_name,
-            domain.c.unit_id,
-            domain.c.unit,
-            domain.c.ineligibility_reason,
-        )
-        .order_by(
-            domain.c.run_id,
-            domain.c.variable_name,
-            domain.c.acquisition_id,
-            domain.c.ineligibility_reason,
-        )
-    )
-    eligibility_exclusions = [dict(row) for row in db.execute(reason_statement).mappings()]
-    rows: list[RetainedMeasurementRow] = []
-    series_metadata: list[RetainedSeriesMetadata] = []
-    metadata_incomplete_counts: dict[str, int] = {}
-    acquisitions: dict[str, AcquisitionRead] = {}
-    for row in db.execute(
-        _run_data_statement(
-            filters, max_points, unit_fingerprints=unit_fingerprints, qualities=qualities
-        )
-    ).mappings():
-        if row["result_kind"] == ROW_RESULT_KIND:
-            rows.append(
-                RetainedMeasurementRow(
-                    **_read_series_identity(row, acquisitions),
-                    measurement_id=row["measurement_id"],
-                    variable_display_name=row["variable_display_name"],
-                    time_hours=row["time_hours"],
-                    ts_utc=row["ts_utc"],
-                    value_numeric=row["value_numeric"],
-                    quality=row["quality"],
-                    observation_origin=json.loads(row["observation_origin"]),
-                    original_point_count=int(row["original_point_count"]),
-                    missing_absolute_count=int(row["missing_absolute_count"]),
-                    median_interval_hours=row["median_interval_hours"],
-                    gap_after=bool(row["gap_after"]),
-                    gap_reason=row["gap_reason"],
-                    terminal_gap_reason=row["terminal_gap_reason"],
-                )
-            )
-            continue
-        for series in json.loads(row["series_metadata"] or "[]"):
-            run_id = str(series["run_id"])
-            if series["variable_name"] is None:
-                metadata_incomplete_counts[run_id] = metadata_incomplete_counts.get(
-                    run_id, 0
-                ) + int(series["metadata_incomplete_count"])
-                continue
-            series_metadata.append(
-                RetainedSeriesMetadata(
-                    **_read_series_identity(
-                        series, acquisitions, ineligibility_reason=series["ineligibility_reason"]
-                    ),
-                    legacy_identity_count=int(series["legacy_identity_count"]),
-                    missing_time_count=int(series["missing_time_count"]),
-                    non_numeric_count=int(series["non_numeric_count"]),
-                    plottable_count=int(series["plottable_count"]),
-                    missing_absolute_count=int(series["missing_absolute_count"]),
-                )
-            )
-    for exclusion in excluded:
-        exclusion["identity"] = RetainedSeriesIdentity(
-            **_read_series_identity(exclusion, acquisitions)
-        )
-    return RetainedMeasurementResult(
-        rows=tuple(rows),
-        series_metadata=tuple(series_metadata),
-        metadata_incomplete_counts=metadata_incomplete_counts,
-        quality_exclusions=tuple(excluded),
-        eligibility_exclusions=tuple(eligibility_exclusions),
     )

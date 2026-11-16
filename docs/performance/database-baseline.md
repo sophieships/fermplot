@@ -86,7 +86,7 @@ an immediate repeat in one session:
 
 ```bash
 make -s db-compile-statements \
-  COMPILE_ARGS='--shape dense-run --script explain --max-points 1000' \
+  COMPILE_ARGS='--shape dense-run --script explain' \
   > /tmp/fermplot-dense-run.sql
 PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 -f /tmp/fermplot-dense-run.sql
 rm /tmp/fermplot-dense-run.sql
@@ -141,7 +141,7 @@ prompts, so they are never retained in shell history or evidence:
 
 ```bash
 make -s db-compile-statements \
-  COMPILE_ARGS='--shape dense-run --script copy --max-points 1000' \
+  COMPILE_ARGS='--shape dense-run --script copy' \
   > /tmp/fermplot-dense-copy.sql
 time PGSERVICE=fermplot_perf psql -X -v ON_ERROR_STOP=1 \
   -f /tmp/fermplot-dense-copy.sql >/dev/null
