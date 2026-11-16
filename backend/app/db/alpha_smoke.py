@@ -14,7 +14,7 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Any, Protocol
+from typing import Any, NoReturn, Protocol
 
 import requests
 
@@ -39,7 +39,16 @@ class Response(Protocol):
 class Transport(Protocol):
     """The part of a ``requests.Session`` the check uses."""
 
-    def request(self, method: str, url: str, **kwargs: Any) -> Response:
+    def request(
+        self,
+        method: str,
+        url: str,
+        *,
+        json: Any = None,
+        params: dict[str, Any] | None = None,
+        headers: dict[str, str] | None = None,
+        timeout: float | None = None,
+    ) -> Response:
         """Send one request."""
         ...
 
@@ -121,7 +130,7 @@ class Smoke:
         )
         return response
 
-    def refuse(self, name: str, detail: str) -> None:
+    def refuse(self, name: str, detail: str) -> NoReturn:
         """Record a check that could not run because the deployment lacks what it needs.
 
         Raises:
