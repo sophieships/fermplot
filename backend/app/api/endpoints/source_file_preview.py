@@ -42,7 +42,7 @@ _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
 _INVALID = coded_refusal("invalid_source_file_request")
-_PAST_BOUND = coded_refusal(
+PAST_BOUND = coded_refusal(
     PREVIEW_BOUND_EXCEEDED,
     message=_TEXT,
     bound={"type": "string", "enum": ["bytes", "records"]},
@@ -62,7 +62,7 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
     operation_id="inspect_source_file",
     responses={
         **_NOT_FOUND,
-        **refusal_responses(413, "The file is over the preview's byte bound", _PAST_BOUND),
+        **refusal_responses(413, "The file is over the preview's byte bound", PAST_BOUND),
         **validation_responses(_INVALID),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -92,7 +92,7 @@ def inspect_source_file(
             413,
             "The request body, or the file, is over a preview bound",
             coded_refusal(TOO_LARGE_CODE),
-            _PAST_BOUND,
+            PAST_BOUND,
         ),
         **validation_responses(
             _INVALID,

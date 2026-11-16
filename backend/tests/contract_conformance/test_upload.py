@@ -19,7 +19,7 @@ from tests.contract_conformance._harness import (
     settings,
 )
 from tests.layout_profile_fixtures import CONTROLLER_GERMAN
-from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _upload_capacity
+from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _profile, _propose, _upload_capacity
 from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
@@ -73,7 +73,14 @@ def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
 def test_upload(operation, series_study, upload_environment, ids, request):
     client = upload_environment
     staged = _staged_source(client)
-    identifiers = ids(series_study, source_file_id=staged)
+    profiled = {}
+    if operation.path.startswith("/api/source-profiles"):
+        created = _propose(client, {}, staged)
+        assert created.status_code == 201, created.text
+        profile_id = created.json()["result"]["id"]
+        revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
+        profiled = {"profile_id": profile_id, "revision_id": revision_id}
+    identifiers = ids(series_study, source_file_id=staged, **profiled)
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)

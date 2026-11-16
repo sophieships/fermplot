@@ -7,13 +7,18 @@ import pytest
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
-from app.core.digests import sha256_hex
 from app.db import database as database_module
 from app.db.database import engine
-from app.models.domain import MeasurementType, Role, ServicePrincipal, ServicePrincipalRole, Unit
+from app.models.domain import MeasurementType, Unit
 from app.services import source_file_preview
 from tests.layout_profile_fixtures import CONTROLLER_GERMAN, HOURS, document, stress_bytes, value
-from tests.upload_fixtures import _preview, _previewed, _staged, previewing as previewing
+from tests.upload_fixtures import (
+    _preview,
+    _previewed,
+    _staged,
+    catalogue_admin,
+    previewing as previewing,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -63,20 +68,8 @@ def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinne
     assert digest() not in {first, pinned_metric}
 
 
-def _catalogue_admin(headers: dict[str, str]) -> None:
-    with Session(engine) as db:
-        service = db.scalars(
-            select(ServicePrincipal).where(
-                ServicePrincipal.api_key_hash == sha256_hex(headers["X-Api-Key"].encode())
-            )
-        ).one()
-        admin = db.scalar(select(Role.id).where(Role.name == "admin"))
-        db.add(ServicePrincipalRole(service_principal_id=service.id, role_id=admin))
-        db.commit()
-
-
 def test_the_preview_digest_follows_each_bound_metric_as_stored(previewing, client):
-    _catalogue_admin(previewing)
+    catalogue_admin(previewing)
     staged_id = _staged(client, previewing, "glucose.csv", b"Time (h),Glucose (g/L)\n0,1\n1,2\n")
     profile = document(["Time (h)", "Glucose (g/L)"], [HOURS, value()])
 
