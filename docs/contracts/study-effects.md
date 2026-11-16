@@ -90,12 +90,21 @@ the call. Interactions report no effect: a term with several degrees of freedom 
 single effect or interval, so its nested test is what is shown, for a 2 × 2 interaction
 too.
 
+The block is additive, so its effect is one number for the whole design. With two blocks
+and two factors, where every cell has its own mean, it is the average of the cells'
+differences between the blocks, each cell weighted by `n₁n₂ / (n₁ + n₂)` for the units it
+holds in the two blocks. Where the blocks differ by more in one cell than in another, the
+effect is that weighted average and not the difference in any one cell.
+
 **Units.** The units used, each with its response on the analysis scale, the number of
 values averaged and its standardised residual; the units left out and why; and the unit
 with the largest absolute standardised residual. The standardised residual is
 `e / (s √(1 − h))`, with `h` the unit's leverage. It is absent for a unit whose leverage
 is one (within 10⁻⁹), because such a unit alone fixes a term's estimate and its residual
-is zero by construction. The largest residual is a flag; no unit is ever removed.
+is zero by construction. The largest residual is a flag; no unit is ever removed. A unit
+far from the others of its cell stays in the fit: it raises `s`, which widens every
+interval and leaves fewer effects resolved, and it moves the block effect and its own
+cell's mean.
 
 ## Resolved, and the smallest resolvable effect
 
@@ -222,8 +231,10 @@ life, two factors without blocks; Montgomery's target detection, two factors in 
 Box, Hunter and Hunter's penicillin yield, one factor in blocks) and checks an unbalanced
 blocked two-factor design against an independent fit in another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
 study's numbers in #2107 from its regenerated measurements, through the study read's unit
-rule. Calibration on regenerated planted-effect campaigns is required before a study page
-shows the model.
+rule. `docs/evidence/2026-11-16-study-effects-calibration.md` measures how often the 95%
+intervals cover a known truth and how often a term with no true effect is called resolved,
+on regenerated campaigns of the pilot's design with and without its planted effects;
+`python -m scripts.study_calibration` from `backend/` repeats it.
 
 ## Not covered
 
