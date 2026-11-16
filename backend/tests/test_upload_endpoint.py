@@ -53,7 +53,7 @@ def _call_upload(
     return handler(
         request=SimpleNamespace(),
         response=Response(),
-        file=upload,
+        source=(upload, None),
         run_id=run_id,
         force_reprocess=force_reprocess,
         timezone=timezone,

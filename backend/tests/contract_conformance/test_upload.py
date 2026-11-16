@@ -79,13 +79,15 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         if response.status_code not in (400, 404, 409):
             return False
         detail = response.json().get("detail")
+        malformed = (case.media_type == "multipart/form-data" and body_is_invalid(case)
+                     and response.status_code == 400 and detail == "There was an error parsing the body")
         if operation.path == "/api/upload/file-kind":
-            return (case.media_type == "multipart/form-data" and body_is_invalid(case)
-                    and response.status_code == 400 and detail == "There was an error parsing the body")
-        return (operation.path == "/api/upload" and response.status_code == 400
-                and detail == "Only CSV files are supported" and isinstance(case.body, dict)
-                and case.body.get("file_kind", "timeseries") != "ambr250_station"
-                and "file" in case.body)
+            return malformed
+        return operation.path == "/api/upload" and (malformed or (
+            response.status_code == 400
+            and detail == "Only CSV files are supported" and isinstance(case.body, dict)
+            and case.body.get("file_kind", "timeseries") != "ambr250_station"
+            and "file" in case.body))
 
     def known_body(case, response):
         if response.status_code != 422:
@@ -152,8 +154,9 @@ def test_pin_upload_refusals(upload_environment, body):
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; #1561")
-def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload/file-kind")
+@pytest.mark.parametrize("path", ["/api/upload/file-kind", "/api/upload"])
+def test_pin_malformed_multipart(upload_environment, series_study, path):
+    operation = next(op for op in OPERATIONS if op.path == path)
     check_case(operation.Case(
         headers=keyed(authorized_headers(series_study.actor)),
         body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
@@ -167,6 +170,10 @@ STAGED_PINS = {
     "list-cursor": ("GET", "/api/source-files", None, 422, "invalid_cursor"),
     "read-missing": ("GET", "/api/source-files/{source_file_id}", None, 404, "not_found"),
     "delete-missing": ("DELETE", "/api/source-files/{source_file_id}", None, 404, "not_found"),
+    "promote-missing": ("POST", "/api/upload", {"staged_file_id": "missing"}, 404, "not_found"),
+    "promote-both": ("POST", "/api/upload", {"staged_file_id": "staged", "file": PLAIN_CSV}, 422,
+                     "upload_source_invalid"),
+    "promote-consumed": ("POST", "/api/upload", {"staged_file_id": "consumed"}, 409, "staged_file_consumed"),
 }
 
 
@@ -175,9 +182,15 @@ def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
     client = upload_environment
     method, path, body, status, code = STAGED_PINS[kind]
     operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
+    staged = {"missing": str(uuid4()), "staged": _staged_source(client), "consumed": _staged_source(client)}
+    promoted = client.post("/api/upload", headers=keyed({}), files={
+        "staged_file_id": (None, staged["consumed"]), "timezone": (None, "UTC")})
+    assert promoted.status_code == 202, promoted.text
     if kind == "stage-too-large":
         monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 2)
     kwargs = {"headers": keyed({})}
+    if isinstance(body, dict) and "staged_file_id" in body:
+        body = {**body, "staged_file_id": staged[body["staged_file_id"]], "timezone": "UTC"}
     if body is not None:
         kwargs.update(body=body, media_type="multipart/form-data")
     if operation.path_parameters:

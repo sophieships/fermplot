@@ -1,6 +1,7 @@
-"""Staged source files: who can see one, and its expiry."""
+"""Staged source files: who can see one, the upload that consumes it, and its expiry."""
 
 import logging
+from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from uuid import UUID
@@ -10,8 +11,8 @@ from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
 from app.core.listing import keyset_page
-from app.kernel.refusals import NotVisible
-from app.models.domain import StagedSourceFile
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.models.domain import StagedSourceFile, UploadedFile
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -22,6 +23,17 @@ from app.services.retained_storage import (
 logger = logging.getLogger(__name__)
 
 STAGED_FILE_LIFETIME = timedelta(days=7)
+
+
+@dataclass(frozen=True)
+class StagedBytes:
+    """The bytes a staged file id names: the staged file, or the upload that consumed it."""
+
+    id: UUID
+    name: str
+    size: int
+    file_path: str
+    reservation_id: UUID | None
 
 
 def visible_staged_file(
@@ -55,6 +67,50 @@ def read_staged_files(
         moment=StagedSourceFile.created_at,
         identity=StagedSourceFile.id,
     )
+
+
+def staged_bytes(db: Session, workspace_id: UUID, staged_file_id: UUID) -> StagedBytes:
+    """Return what a promotion reads: the staged file, or the upload a promotion made of it.
+
+    A consumed id resolves to its upload's durable bytes so a retried promotion can replay
+    its committed receipt; a new promotion of it is refused when it claims the file.
+    """
+    try:
+        row = visible_staged_file(db, workspace_id, staged_file_id)
+    except NotVisible:
+        uploaded = db.scalar(
+            select(UploadedFile).where(
+                UploadedFile.id == staged_file_id, UploadedFile.workspace_id == workspace_id
+            )
+        )
+        if uploaded is None or uploaded.file_path is None:
+            raise
+        return StagedBytes(
+            uploaded.id, uploaded.filename, uploaded.file_size, uploaded.file_path, None
+        )
+    return StagedBytes(row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id)
+
+
+def consume_staged_file(db: Session, workspace_id: UUID, staged_file_id: UUID | None) -> None:
+    """Delete the staged file an upload is promoting, in the upload's own transaction.
+
+    Raises:
+        Refusal: ``409 staged_file_consumed`` when an upload already consumed it.
+        NotVisible: The staged file is gone, expired or in another workspace.
+    """
+    if staged_file_id is None:
+        return
+    try:
+        row = visible_staged_file(db, workspace_id, staged_file_id, for_update=True)
+    except NotVisible:
+        consumed = select(UploadedFile.id).where(
+            UploadedFile.id == staged_file_id, UploadedFile.workspace_id == workspace_id
+        )
+        if db.scalar(consumed) is not None:
+            raise Refusal(RefusalKind.CONFLICT, "staged_file_consumed") from None
+        raise
+    db.delete(row)
+    db.flush()
 
 
 def release_staged_file(
