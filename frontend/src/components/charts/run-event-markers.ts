@@ -62,8 +62,19 @@ export interface RunEventMarkLine {
   symbol: 'none';
   animation: false;
   lineStyle: { color: string; type: 'solid'; width: number; opacity: number };
-  label: { show: true; formatter: string; color: string; fontSize: number; opacity: number };
-  data: Array<{ xAxis: number; name: string; label: ReturnType<typeof eventLabelOption> }>;
+  label: {
+    show: true;
+    formatter: string;
+    color: string;
+    fontFamily: string;
+    fontSize: number;
+    opacity: number;
+  };
+  data: Array<{
+    xAxis: number;
+    name: string;
+    label: ReturnType<typeof eventLabelOption> | { show: false };
+  }>;
 }
 
 // Below full strength: a rule spans the whole plot height, and at the series' own weight
@@ -91,16 +102,21 @@ export function runEventMarkLine(
       show: true,
       formatter: '{b}',
       color: theme.event,
+      fontFamily: theme.sans,
       fontSize: EVENT_LABEL_SIZE_PX,
       opacity: 1,
     },
-    data: placeEventLabels(markers, geometry.xDomain, geometry.plotWidthPx, geometry.insets).map(
-      (placement) => ({
-        xAxis: placement.hours,
-        name: placement.label,
-        label: eventLabelOption(placement),
-      })
-    ),
+    data: placeEventLabels(
+      markers,
+      geometry.xDomain,
+      geometry.plotWidthPx,
+      theme.sans,
+      geometry.insets
+    ).map(({ hours, label, slot }) => ({
+      xAxis: hours,
+      name: label,
+      label: slot ? eventLabelOption(slot) : { show: false as const },
+    })),
   };
 }
 

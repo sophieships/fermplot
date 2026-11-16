@@ -1,3 +1,4 @@
+import { format } from 'echarts/core';
 import type { RunEventMarker } from './run-event-markers';
 
 // 54, not the design's 34: a narrow range nices to six-glyph ticks (`0.0125`, `36.985`), and
@@ -16,7 +17,7 @@ const EVENT_LABEL_LIFT_PX = 4;
 /** The band above the plot the labels are drawn in. */
 export const EVENT_LABEL_STRIP_PX = EVENT_LABEL_LIFT_PX + EVENT_LABEL_ROWS * EVENT_LABEL_ROW_PX;
 export const EVENT_LABEL_PAD_PX = 3;
-const EVENT_LABEL_GAP_PX = 2;
+const EVENT_LABEL_GAP_PX = 6;
 const EVENT_LABEL_FLIP_FRACTION = 0.75;
 
 /** The plot's horizontal insets from the canvas edges, in px. */
@@ -27,77 +28,75 @@ export interface PlotInsets {
 
 const PANEL_INSETS: PlotInsets = { left: PANEL_Y_GUTTER_PX, right: PANEL_RIGHT_PX };
 
-export interface EventLabelPlacement extends RunEventMarker {
+export interface EventLabelSlot {
   /** The label's side of its rule: `left` aligned text runs to the right of it. */
   align: 'left' | 'right';
   /** 0 is the row nearest the plot. */
   row: number;
 }
 
-export function estimatedTextLengthPx(label: string): number {
-  return label.length * 0.6 * EVENT_LABEL_SIZE_PX;
+export interface EventLabelPlacement extends RunEventMarker {
+  /** Null when no slot is free: the rule is drawn without its label. */
+  slot: EventLabelSlot | null;
+}
+
+/** The label's drawn width, from the text measurer ECharts lays its own text out with. */
+export function eventLabelWidthPx(label: string, fontFamily: string): number {
+  return format.getTextRect(label, `${EVENT_LABEL_SIZE_PX}px ${fontFamily}`).width;
 }
 
 /**
- * Horizontal labels in rows above the plot: each beside its rule, flipped to the rule's
- * left near the right edge or when the right side is taken, and lifted a row when both
- * sides collide with a label already placed.
+ * Horizontal labels in rows above the plot: each beside its rule, on the rule's left near
+ * the right edge or when the right side is taken, and a row up when both sides are taken.
+ * A label with no free slot inside the plot is left out, so no label covers another.
  */
 export function placeEventLabels(
   rules: readonly RunEventMarker[],
   xDomain: readonly [number, number],
   plotWidthPx: number,
+  fontFamily: string,
   insets: PlotInsets = PANEL_INSETS
 ): EventLabelPlacement[] {
   const [from, to] = xDomain;
   const span = to - from;
   const plotLeftPx = insets.left;
   const plotRightPx = plotWidthPx - insets.right;
-  const placed: Array<{ placement: EventLabelPlacement; left: number; right: number }> = [];
+  const taken: Array<{ row: number; left: number; right: number }> = [];
 
-  for (const rule of [...rules].sort((left, right) => left.hours - right.hours)) {
-    const fraction = span > 0 ? (rule.hours - from) / span : 0;
-    const rulePx = plotLeftPx + fraction * (plotRightPx - plotLeftPx);
-    const width = estimatedTextLengthPx(rule.label);
-    const preferred = fraction > EVENT_LABEL_FLIP_FRACTION ? 'right' : 'left';
-    const other = preferred === 'left' ? 'right' : 'left';
-    const candidate = (align: 'left' | 'right', row: number) => {
-      const left = align === 'left' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
-      return { placement: { ...rule, align, row }, left, right: left + width };
-    };
-    const candidates = Array.from({ length: EVENT_LABEL_ROWS }, (_, row) => [
-      candidate(preferred, row),
-      candidate(other, row),
-    ]).flat();
-    const overlapPx = (entry: (typeof candidates)[number]) =>
-      placed
-        .filter((prior) => prior.placement.row === entry.placement.row)
-        .reduce(
-          (total, prior) =>
-            total +
-            Math.max(
-              0,
-              Math.min(entry.right, prior.right) -
-                Math.max(entry.left, prior.left) +
-                EVENT_LABEL_GAP_PX
-            ),
-          0
-        );
-    const inside = candidates.filter(
-      (entry) => entry.left >= plotLeftPx && entry.right <= plotRightPx
-    );
-    // When every slot collides, the one that covers least of its neighbours.
-    const chosen = (inside.length > 0 ? inside : candidates).reduce((best, entry) =>
-      overlapPx(entry) < overlapPx(best) ? entry : best
-    );
-    placed.push(chosen);
-  }
+  return [...rules]
+    .sort((left, right) => left.hours - right.hours)
+    .map((rule) => {
+      const fraction = span > 0 ? (rule.hours - from) / span : 0;
+      const rulePx = plotLeftPx + fraction * (plotRightPx - plotLeftPx);
+      const width = eventLabelWidthPx(rule.label, fontFamily);
+      const preferred = fraction > EVENT_LABEL_FLIP_FRACTION ? 'right' : 'left';
+      const sides = [preferred, preferred === 'left' ? 'right' : 'left'] as const;
 
-  return placed.map(({ placement }) => placement);
+      for (let row = 0; row < EVENT_LABEL_ROWS; row += 1) {
+        for (const align of sides) {
+          const left =
+            align === 'left' ? rulePx + EVENT_LABEL_PAD_PX : rulePx - EVENT_LABEL_PAD_PX - width;
+          const right = left + width;
+          const free =
+            left >= plotLeftPx &&
+            right <= plotRightPx &&
+            taken.every(
+              (label) =>
+                label.row !== row ||
+                right + EVENT_LABEL_GAP_PX <= label.left ||
+                label.right + EVENT_LABEL_GAP_PX <= left
+            );
+          if (!free) continue;
+          taken.push({ row, left, right });
+          return { ...rule, slot: { align, row } };
+        }
+      }
+      return { ...rule, slot: null };
+    });
 }
 
-/** The per-rule markLine label that draws a placement in the strip above the plot. */
-export function eventLabelOption({ align, row }: Pick<EventLabelPlacement, 'align' | 'row'>) {
+/** The markLine label that draws a slot in the strip above the plot. */
+export function eventLabelOption({ align, row }: EventLabelSlot) {
   return {
     position: 'end' as const,
     align,
