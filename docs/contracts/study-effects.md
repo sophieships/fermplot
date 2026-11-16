@@ -1,8 +1,8 @@
 # Study effects
 
-**Status:** Pure module, 2026-11-16, on the terms accepted in
-[#2107](https://github.com/sophieships/fermplot/issues/2107). Nothing in the product
-computes or stores the model yet: no route, job, stored result or screen calls it.
+**Status:** Pure module and study read, 2026-11-16, on the terms accepted in
+[#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on request and
+stores nothing; no job, stored result or screen calls the model.
 
 `backend/app/services/study_effects.py` fits one model to one response of one study and
 returns either the fit or a named refusal with no number. It is the one inferential method
@@ -13,7 +13,8 @@ the [scientific workbench](scientific-workbench.md) accepts.
 - **Units.** Each unit is a biological replicate: an id, a block label or none, one level
   per declared factor (text) and its values. A unit with several values holds its
   technical replicates; a missing value is `None`. Each unit says whether the study
-  declared its replicate structure. The caller groups runs into units.
+  declared its replicate structure. The [study read](#the-study-read) groups runs into
+  units.
 - **Factors.** The declared factor names, in the order results report them.
 - **Scale.** `raw` or `log` (natural logarithm), declared on the response before its first
   fit and reported with every result. It is never chosen from a fit.
@@ -122,7 +123,8 @@ resolved as readily. The residual figures are in natural-log units.
 When the residual sum of squares is exactly zero every interval has zero width and every
 smallest resolvable effect is zero, a ratio of one on the log scale. A term with a non-zero
 sum of squares then has `F` infinite and `p` zero, a term with a zero sum of squares has
-`F` zero and `p` one, and no unit has a standardised residual.
+`F` zero and `p` one, and no unit has a standardised residual. The study read reports
+every term's `F` as null then.
 
 ## Refusals
 
@@ -143,6 +145,58 @@ No column is ever dropped to make a fit possible. A call with no factor, a facto
 twice, a repeated unit id, a unit without exactly one level per factor, a value that is
 not a number or a level that is not text raises `ValueError`.
 
+## The study read
+
+`GET /api/experiments/{experiment_id}/effects` fits the model to every active response of
+the study, or to the `response_ids` given, on the raw scale. It is a workspace viewer read
+of one snapshot, answered `no-store`; a study or response outside the active workspace is
+a `404`. A cohort that cannot be read whole is a `409` and a result over the prepared
+payload bound a `413`, as for the summary. The result carries the study's
+`record_revision` and `context_revision`, the model version, the number of active
+responses and one entry per fitted response: `fitted` with the fit, `refused` with the
+refusal, or `withheld` with its reason.
+
+**Factors.** The study's factors that are not retired, in position order, under their
+current names. A unit's level is its planned value; a numeric value is written in its
+shortest decimal form, so `0.50` and `0.5` are one level. Recorded values are not read.
+
+**Runs to units.** The read takes the study's home runs; reference runs are not in that
+cohort, so none is ever a unit. A home run that is not a unit is counted under one reason:
+`archived`, `unplanned`, `blank` or `unclassified`, as in the summary, or `validation`
+when its design role is validation. Every other run becomes a unit by its design unit's
+replicate kind:
+
+- `biological`: the design unit is one unit with its run's value.
+- `technical` with a replicate group: the design units sharing the group are one unit,
+  whose id is the smallest of theirs and whose values are its technical replicates. They
+  must agree on block and planned levels; otherwise every response refuses with
+  `replicate_group_inconsistent`, naming the first such group.
+- `unspecified`, or `technical` without a group: the structure is undeclared, and every
+  response refuses with `undeclared_replicates`, naming the first such unit.
+
+The block is the design unit's block label. A unit missing a planned level of an active
+factor is left out, its runs counted as `levels_missing`. A unit whose design units are all
+centre points is an ordinary cell when each of its levels occurs among the units that are
+not; otherwise it is left out, counted as `centre_point_off_grid`. Any other unit off the
+grid stays in, and the model refuses it as `empty_cell`. Each response reports these
+counts under `exclusions`.
+
+**Values.** A unit's values are its runs' retained values of the response. When any of
+them is stale, not yet computed or unreadable the response is withheld as
+`responses_not_current`, and when none has a value it is withheld as `no_current_values`.
+A current outcome without a value is a missing value, so a unit with no value is
+`missing_response`.
+
+**Order.** For each response: `no_factors` when the study has no active factor,
+`replicate_group_inconsistent`, `undeclared_replicates`, then the withheld reasons, then
+the model's refusals.
+
+**Inputs digest.** Each response carries the canonical digest (`ARTIFACT_V1`) of the
+model version, the scale, each active factor's id and latest version, and, for each unit
+in id order, its id, block, levels by factor id and each run's retained result id. A
+recomputed result, a changed level or factor version or a new model version changes it;
+the order of runs does not. It is null only when a replicate group forms no unit.
+
 ## Evidence
 
 `backend/tests/test_study_effects.py` holds the analytic cases: noiseless balanced,
@@ -152,13 +206,14 @@ whose numbers the test derives from balanced, one-way and two-level formulas.
 printed analysis-of-variance tables of two published experiments (Montgomery's battery
 life, two factors without blocks; Box, Hunter and Hunter's penicillin yield, one factor in
 blocks) and checks an unbalanced blocked two-factor design against an independent fit in
-another coding. A published design with two factors and blocks, calibration on regenerated
-planted-effect campaigns and the alpha study's measurements in #2107 are required before
-the model ships.
+another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
+study's numbers in #2107 from its regenerated measurements, through the study read's unit
+rule. A published design with two factors and blocks and calibration on regenerated
+planted-effect campaigns are required before the model ships.
 
 ## Not covered
 
 Mixed models or random blocks, optimisation across responses, model selection, outlier
 removal, free-form regression, power-driven design, multiplicity, covariates, numeric
 factors as straight lines and interactions of three factors. Each response is fitted
-alone; how many responses of a study were modelled is for the caller to report.
+alone, and the read reports how many responses are active beside those it fitted.
