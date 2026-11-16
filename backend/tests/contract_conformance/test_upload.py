@@ -93,6 +93,9 @@ def test_upload(operation, series_study, upload_environment, ids, request):
                      and response.status_code == 400 and detail == "There was an error parsing the body")
         if operation.path == "/api/upload/file-kind":
             return malformed
+        if operation.path.startswith("/api/source-profiles"):
+            return (isinstance(case.body, bytes) and body_is_invalid(case)
+                    and response.status_code == 400 and detail == "There was an error parsing the body")
         return operation.path == "/api/upload" and (malformed or (
             response.status_code == 400
             and detail == "Only CSV files are supported" and isinstance(case.body, dict)
