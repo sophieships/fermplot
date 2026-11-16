@@ -1,0 +1,150 @@
+"""Enqueue a job with its command, request its cancellation, and read it in its workspace."""
+
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any
+from uuid import UUID, uuid4
+
+from sqlalchemy import select, text
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.orm import Session
+
+from app.core.clock import statement_time
+from app.core.job_status import JOB, JOB_LIVE, JOB_TERMINAL, JobActor, JobState
+from app.core.state_machine import move_locked
+from app.kernel.refusals import NotVisible, Refusal, RefusalKind
+from app.models.domain import Job
+from app.services.command_receipts import CommandContext
+from app.services.initiating_authority import initiating_authority_fields
+
+
+@dataclass(frozen=True)
+class NewJob:
+    """What a command asks the queue to run.
+
+    Attributes:
+        kind: Registered kind.
+        max_attempts: Claims allowed, from the kind's policy.
+        id: Job identity, which the kind's subject row shares.
+        payload: Arguments of a kind that has no subject row.
+        dedupe_key: Identity of the work; a second live job with it is refused.
+        run_after: Earliest claim time; the enqueue time when None.
+    """
+
+    kind: str
+    max_attempts: int
+    id: UUID = field(default_factory=uuid4)
+    payload: Mapping[str, Any] = field(default_factory=dict)
+    dedupe_key: str | None = None
+    run_after: datetime | None = None
+
+
+class JobAlreadyLive(Refusal):
+    """A queued or running job of the kind already holds the dedupe key."""
+
+    def __init__(self, job: "NewJob", holder: UUID) -> None:
+        super().__init__(
+            RefusalKind.CONFLICT,
+            "job_already_live",
+            job_kind=job.kind,
+            dedupe_key=job.dedupe_key,
+            job_id=str(holder),
+        )
+
+
+def enqueue_many(db: Session, context: CommandContext, jobs: Sequence[NewJob]) -> list[UUID]:
+    """Stage every job on the command's transaction, or refuse them all.
+
+    Nothing is committed: the rows commit or roll back with the command's receipt.
+
+    Raises:
+        JobAlreadyLive: A live job, or an earlier job of this call, holds a dedupe key.
+    """
+    if not jobs:
+        return []
+    shared = {
+        "workspace_id": context.workspace_id,
+        "receipt_id": context.receipt_id,
+        **initiating_authority_fields(context.actor),
+    }
+    rows = [
+        {
+            **shared,
+            "id": job.id,
+            "kind": job.kind,
+            "max_attempts": job.max_attempts,
+            "payload": dict(job.payload),
+            "dedupe_key": job.dedupe_key,
+            "run_after": job.run_after if job.run_after is not None else statement_time(),
+        }
+        for job in jobs
+    ]
+    staged = set(
+        db.execute(
+            insert(Job)
+            .values(rows)
+            .on_conflict_do_nothing(
+                index_elements=[Job.workspace_id, Job.kind, Job.dedupe_key],
+                index_where=text("state IN ('queued','running')"),
+            )
+            .returning(Job.id)
+        ).scalars()
+    )
+    refused = next((job for job in jobs if job.id not in staged), None)
+    if refused is not None:
+        holder = db.execute(
+            select(Job.id).where(
+                Job.workspace_id == context.workspace_id,
+                Job.kind == refused.kind,
+                Job.dedupe_key == refused.dedupe_key,
+                JOB_LIVE.sql(Job.state),
+            )
+        ).scalar_one()
+        raise JobAlreadyLive(refused, holder)
+    return [job.id for job in jobs]
+
+
+def enqueue(db: Session, context: CommandContext, job: NewJob) -> UUID:
+    """Stage one job on the command's transaction.
+
+    Raises:
+        JobAlreadyLive: A live job of the kind holds the dedupe key.
+    """
+    return enqueue_many(db, context, [job])[0]
+
+
+def visible_job(db: Session, workspace_id: UUID, job_id: UUID, *, lock: bool = False) -> Job:
+    """Load a job of the workspace, optionally holding its row for update.
+
+    Raises:
+        NotVisible: The workspace has no such job.
+    """
+    statement = select(Job).where(Job.workspace_id == workspace_id, Job.id == job_id)
+    if lock:
+        statement = statement.with_for_update()
+    job = db.execute(statement.execution_options(populate_existing=True)).scalar_one_or_none()
+    if job is None:
+        raise NotVisible()
+    return job
+
+
+def request_cancel(db: Session, workspace_id: UUID, job_id: UUID) -> Job:
+    """Cancel a queued job at once, or mark a running one for its next heartbeat to see.
+
+    A terminal job and a job already marked are returned unchanged. Nothing is committed.
+
+    Raises:
+        NotVisible: The workspace has no such job.
+    """
+    job = visible_job(db, workspace_id, job_id, lock=True)
+    if JOB_TERMINAL.holds(job.state) or job.cancel_requested_at is not None:
+        return job
+    if job.state == JobState.QUEUED:
+        move_locked(job, JOB, Job.state, target=JobState.CANCELLED, actor=JobActor.COMMAND)
+    else:
+        job.cancel_requested_at = statement_time()
+        job.control_revision = Job.control_revision + 1
+    db.flush()
+    db.refresh(job)
+    return job
