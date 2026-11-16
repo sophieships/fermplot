@@ -205,11 +205,25 @@ holder="$(sed -n 's/^busy=//p' <<< "$state")"
 if [ -n "$holder" ]; then
     die "process $holder on $HOST holds $REMOTE_DIR/.deploy.lock, so a deploy, an undo or a slot swap is running there. Wait for it to end; nothing was changed. If process $holder is none of these, remove the lock with: ssh $HOST rm -r $REMOTE_DIR/.deploy.lock"
 fi
-# The tag to go back to is the one that runs. The env file names another tag after a
-# deploy that stopped before it started its containers.
+# The env file names another tag than the container after a deploy that stopped before
+# it started its containers. Only a deploy of one of the two says which one is meant.
 previous="${running_tag:-$env_tag}"
+if [ "$previous" != "$env_tag" ] && [ "$tag" != "$env_tag" ] && [ "$tag" != "$previous" ]; then
+    die "the backend container on $HOST runs $previous and .env.prod names $env_tag: an earlier deploy did not finish, so there is no one tag to go back to. Deploy one of the two first: scripts/ops/alpha-deploy.sh $env_tag finishes that deploy, and scripts/ops/alpha-deploy.sh $previous goes back to the tag that runs. Nothing was changed."
+fi
 if [ "$previous" != "$env_tag" ]; then
-    echo "The backend container on $HOST runs $previous and .env.prod names $env_tag: an earlier deploy did not finish. $previous is the tag to go back to."
+    echo "The backend container on $HOST runs $previous and .env.prod names $env_tag: an earlier deploy did not finish."
+fi
+# A deploy that this script left running has ended, and the box runs its tag. The log
+# line of that run has the tag from before it and its kind.
+resumed_kind=""
+if [ "$previous" = "$tag" ] && [ -f "$LOG" ]; then
+    last="$(tail -n 1 "$LOG")"
+    if [[ "$last" == *" to=$tag kind="*" smoke=still-running rolled_back=no" ]]; then
+        previous="$(sed -n 's/.* from=\([^ ]*\) .*/\1/p' <<< "$last")"
+        resumed_kind="$(sed -n 's/.* kind=\([^ ]*\) .*/\1/p' <<< "$last")"
+        echo "The last run left the deploy of $tag running. $previous is the tag from before it."
+    fi
 fi
 previous_commit="$(commit_of "$previous")" || die "the live tag $previous does not name a commit in $REPO, so a failed deploy could not put its deploy files back. Nothing was changed."
 
@@ -233,13 +247,16 @@ case "$kind" in
         ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac
+if [ -n "$resumed_kind" ]; then
+    kind="$resumed_kind"
+fi
 echo "$tag is a $kind release."
 
 status=0
 release "$previous_commit" "$commit" "$tag" forward || status=$?
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     record still-running no
-    die "deploy.sh for $tag is still running on the box, so nothing was put back. When it ends, run this command again: it finds $tag deployed and runs the smoke check."
+    die "deploy.sh for $tag is still running on the box, so nothing was put back. When it ends, run this command again: it finds $tag deployed, runs the smoke check and, after a failure, takes the way back to $previous."
 fi
 result=not-run
 if [ "$status" -eq 0 ]; then

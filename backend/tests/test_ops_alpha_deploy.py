@@ -302,6 +302,74 @@ def test_a_dropped_session_waits_for_the_deploy_and_then_runs_the_smoke_check(
     ]
 
 
+def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it(
+    releases: Releases,
+):
+    (releases.host / "state" / "ssh-drops").write_text("during-the-deploy")
+    assert releases.deploy(releases.new, FERMPLOT_ALPHA_DEPLOY_WAIT="0").returncode == 1
+    (releases.host / "state" / "ssh-drops").unlink()
+    (releases.host / "state" / "running-image").write_text(
+        f"ghcr.io/sophieships/fermplot-backend:{releases.new}\n"
+    )
+    (releases.host / "state" / "smoke").write_text("fail\npass\n")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert f"{releases.live} is live again" in completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert releases.box_compose() == "live"
+    assert releases.log()[-1] == (
+        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=yes"
+    )
+
+
+def test_a_rerun_after_a_migration_left_running_names_the_undo(releases: Releases):
+    log = releases.host / "log" / "alpha-deploys.log"
+    log.parent.mkdir()
+    log.write_text(
+        f"2026-11-16T12:00:00Z from={releases.live} to={releases.new} kind=migration "
+        "smoke=still-running rolled_back=no\n"
+    )
+    env_file = releases.host / "deploy" / ".env.prod"
+    env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
+    (releases.host / "state" / "running-image").write_text(
+        f"ghcr.io/sophieships/fermplot-backend:{releases.new}\n"
+    )
+    (releases.host / "state" / "current").write_text("rev_02")
+    (releases.host / "state" / "head").write_text("rev_02")
+    (releases.host / "state" / f"head-{releases.live}").write_text("rev_01")
+    (releases.host / "state" / "smoke").write_text("fail\n")
+
+    completed = releases.deploy("--allow-migration", releases.new)
+
+    assert completed.returncode == 1
+    assert "undo-migration.sh --yes" in completed.stderr
+    assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
+    assert image_tag(releases.host) == releases.new
+    assert releases.log()[-1] == (
+        f"from={releases.live} to={releases.new} kind=migration smoke=fail rolled_back=no"
+    )
+
+
+def test_a_third_tag_is_refused_while_the_container_and_the_env_file_name_two_tags(
+    releases: Releases,
+):
+    third = _commit(releases.repo, "third")
+    env_file = releases.host / "deploy" / ".env.prod"
+    env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
+
+    completed = releases.deploy(third)
+
+    assert completed.returncode == 1
+    assert f"runs {releases.live} and .env.prod names {releases.new}" in completed.stderr
+    assert f"alpha-deploy.sh {releases.new} finishes that deploy" in completed.stderr
+    assert calls(releases.host) == []
+    assert image_tag(releases.host) == releases.new
+    assert releases.box_compose() == "live"
+    assert releases.log() == []
+
+
 def test_the_tag_to_go_back_to_is_the_one_the_backend_container_runs(releases: Releases):
     env_file = releases.host / "deploy" / ".env.prod"
     env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
