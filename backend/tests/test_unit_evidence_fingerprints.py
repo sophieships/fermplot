@@ -3,7 +3,7 @@
 from fractions import Fraction
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import event, select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Unit
@@ -67,6 +67,35 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
     assert [(row["variable_name"], row["ineligibility_reason"], row["count"])
             for row in data["eligibility_exclusions"]] == (
                 [] if remains_eligible else [("glucose", "unit_evidence_unreviewed", 2)])
+
+
+def test_the_stale_catalogue_walk_probes_the_source_fingerprint_index(authored_run):
+    statements = []
+
+    def capture(conn, cursor, statement, parameters, context, executemany):
+        statements.append((statement, parameters))
+
+    with SessionLocal() as db:
+        bind = db.get_bind()
+        event.listen(bind, "before_cursor_execute", capture)
+        try:
+            workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID)
+        finally:
+            event.remove(bind, "before_cursor_execute", capture)
+        statement, parameters = statements[-1]
+        connection = db.connection()
+        connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
+        connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
+        [plan] = connection.exec_driver_sql(
+            f"EXPLAIN (FORMAT JSON) {statement}", parameters
+        ).scalar_one()
+
+    nodes, indexes = [plan["Plan"]], set()
+    while nodes:
+        node = nodes.pop()
+        indexes.add(node.get("Index Name"))
+        nodes.extend(node.get("Plans", []))
+    assert "idx_norm_source_catalogue_fingerprint" in indexes, plan
 
 
 def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres):
