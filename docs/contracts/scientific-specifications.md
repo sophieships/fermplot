@@ -288,3 +288,44 @@ validation. `selection.quality` applies to every input. The calculation is one o
 three methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
 number with no default: the widest gap allowed between the two online readings an
 observation takes its volume, sampled volume and delivered mass between.
+
+`evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
+one `RunEvaluationInput` per role. Each method is the balance module's arithmetic under a
+registry name at version 1 (`BALANCE_METHODS`); the balance methods and their reasons stay
+out of `METHOD_REGISTRY`, `MethodName` and `ReasonCode`, which the API publishes. The
+inputs arrive on the run's clock: deciding that they share one (same source, an origin or
+a declared alignment) belongs to the resolver that produces them, and the evaluator checks
+no source or origin.
+
+Every input reports the evaluator's buckets in the evaluator's order, so for each input
+the buckets add up to the observations it was given. Every role needs a native time. A
+concentration's window is the requested one. An online input (volume, sampled volume,
+delivered mass) also keeps the latest reading at or before the window's start and the
+earliest at or after its end, because observations at the window's edges are interpolated
+between them; every other reading outside the window is `outside_window`.
+`growth_rate_on_amounts:v1` counts concentrations that are not positive as `nonpositive`,
+as `rate:v1` does. An input whose unit, acquisition or phase did not resolve refuses the
+result with its reason and role, and no input's observations are read.
+
+A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
+(`contracts/reactor-balance.md`) is a no-result reason of the same name, with the role and
+time that decided it:
+
+| Outcome | Reasons |
+| --- | --- |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume` |
+| `ambiguous` | `repeated_time` |
+
+The evidence names a role, not a species code: the role's metric carries the species in
+the caller's catalogue.
+
+`growth_rate_on_amounts:v1` fits `ln n + ∫ dVs/V` with `rate:v1`'s exact least squares
+and reports the same fit evidence: R², the slope's standard error and degrees of freedom,
+and the residual autocorrelation check that withholds the standard error. Its 95% interval
+is derived on read (`slope_interval` in `schemas/rate_interval.py`) and covers only the
+scatter of the corrected log amounts about the fit (`interval_covers`), not volume or
+assay error. `net_formation:v1` and `yield:v1` report no interval and say why
+(`interval_withheld`: `not_propagated_through_balance`); propagation through the balance
+is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
+the version 1 methods are unchanged.

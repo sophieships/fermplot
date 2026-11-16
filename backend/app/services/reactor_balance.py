@@ -3,8 +3,9 @@
 Time series in canonical units (g, L, h) in, a value or a closed refusal out; no database.
 A fed and sampled vessel is an open system, so every quantity is computed on amounts: the
 amount in the vessel is concentration times the measured working volume, net formation
-removes the mass delivered and adds back the amount withdrawn in samples, and a yield
-compares two species over one shared interval (``docs/contracts/reactor-balance.md``).
+removes the mass delivered and adds back the amount withdrawn in samples, a yield
+compares two species over one shared interval, and growth is read from log amounts
+corrected for what sampling withdrew (``docs/contracts/reactor-balance.md``).
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ class RefusalReason(StrEnum):
     NON_POSITIVE_CONSUMPTION = "non_positive_consumption"
     NON_POSITIVE_AMOUNT = "non_positive_amount"
     NON_POSITIVE_VOLUME = "non_positive_volume"
-    NON_FINITE_INPUT = "non_finite_input"
+    REPEATED_TIME = "repeated_time"
 
 
 class Channel(StrEnum):
@@ -50,23 +51,25 @@ def _require_number(value: object, name: str) -> None:
 
 @dataclass(frozen=True, slots=True)
 class Series:
-    """One channel's readings on its own clock, times in hours and strictly increasing.
+    """One channel's finite readings on its own clock, times in hours and never decreasing.
 
-    Non-finite readings are accepted here and refused by the call that reads them.
+    A repeated time is accepted here and refused by the call that reads it.
     """
 
     times_hours: Sequence[float]
     values: Sequence[float]
 
     def __post_init__(self) -> None:
-        """Store tuples; reject non-numbers, unequal lengths and times out of order."""
+        """Store tuples; reject non-numbers, non-finite numbers, unequal lengths and disorder."""
         times, values = tuple(self.times_hours), tuple(self.values)
         if len(times) != len(values):
             raise ValueError("a series has one value per time")
         for number in (*times, *values):
             _require_number(number, "a series reading")
-        if all(map(math.isfinite, times)) and any(b <= a for a, b in pairwise(times)):
-            raise ValueError("series times must strictly increase")
+            if not math.isfinite(number):
+                raise ValueError("a series reading must be finite")
+        if any(b < a for a, b in pairwise(times)):
+            raise ValueError("series times must not decrease")
         object.__setattr__(self, "times_hours", times)
         object.__setattr__(self, "values", values)
 
@@ -126,32 +129,16 @@ class SpeciesYield:
     consumed: SpeciesBalance
 
 
-@dataclass(frozen=True, slots=True)
-class GrowthOnAmounts:
-    """Least-squares slope of ln(amount) plus the sampled-over-working-volume integral.
-
-    ``n`` observations are fitted and ``nonpositive`` were left out of the log; the bounds
-    are the first and last fitted. ``r_squared`` is ``None`` when every fitted value is equal.
-    """
-
-    species: str
-    rate_per_hour: float
-    r_squared: float | None
-    n: int
-    nonpositive: int
-    start_hours: float
-    end_hours: float
-
-
 class _Refused(Exception):
     def __init__(self, refusal: Refusal) -> None:
         super().__init__(refusal.reason)
         self.refusal = refusal
 
 
-def _finite(series: Series, channel: Channel, species: str | None) -> Series:
-    if not all(map(math.isfinite, (*series.times_hours, *series.values))):
-        raise _Refused(Refusal(RefusalReason.NON_FINITE_INPUT, channel, species))
+def _distinct(series: Series, channel: Channel, species: str | None) -> Series:
+    for earlier, later in pairwise(series.times_hours):
+        if earlier == later:
+            raise _Refused(Refusal(RefusalReason.REPEATED_TIME, channel, species, later))
     return series
 
 
@@ -178,17 +165,19 @@ class _Species:
             raise _Refused(Refusal(RefusalReason.NO_VOLUME_CHANNEL))
         self.species = species
         self.max_gap = max_gap
-        self.volume = _finite(record.volume_l, Channel.VOLUME, None)
+        self.volume = _distinct(record.volume_l, Channel.VOLUME, None)
         sampled = record.sampled_volume_l
-        self.sampled = None if sampled is None else _finite(sampled, Channel.SAMPLED_VOLUME, None)
-        self.concentration = _finite(
+        self.sampled = (
+            None if sampled is None else _distinct(sampled, Channel.SAMPLED_VOLUME, None)
+        )
+        self.concentration = _distinct(
             record.concentrations_g_per_l.get(species, _NO_READINGS),
             Channel.CONCENTRATION,
             species,
         )
         delivered = record.delivered_g.get(species)
         self.delivered = (
-            None if delivered is None else _finite(delivered, Channel.DELIVERED, species)
+            None if delivered is None else _distinct(delivered, Channel.DELIVERED, species)
         )
 
     def observed(self, start: float, end: float, needed: int) -> Sequence[float]:
@@ -360,21 +349,21 @@ def species_yield(
     )
 
 
-def growth_rate_on_amounts(
+def corrected_log_amounts(
     record: ReactorRecord,
     species: str,
     start_hours: float,
     end_hours: float,
     *,
     max_bracket_gap_hours: float,
-) -> GrowthOnAmounts | Refusal:
-    """Return a species' specific growth rate from its amounts, not its concentrations.
+) -> Series | Refusal:
+    """Return ln(amount) plus the integral of sampled over working volume at each observation.
 
-    Each observation inside the request contributes ln(amount) plus the integral of sampled
-    volume over working volume from the first observation: the amount the culture would hold
-    had nothing been withdrawn, so feed dilution does not hide growth and sampling does not
-    look like death. Observations that are not positive are left out and counted, and the
-    fit is refused when fewer than three remain. Delivered mass is not subtracted; a feed
+    The integral runs from the first observation kept, so each value is the log of the
+    amount the culture would hold had nothing been withdrawn: feed dilution does not hide
+    growth and sampling does not look like death, and the slope on time is the specific
+    growth rate. Observations inside the request that are not positive are left out, and
+    fewer than three positive ones are refused. Delivered mass is not subtracted; a feed
     that carries the species reads as growth. Clock alignment is as in ``species_balance``.
 
     Raises:
@@ -393,25 +382,4 @@ def growth_rate_on_amounts(
         ]
     except _Refused as refused:
         return refused.refusal
-    slope, r_squared = _least_squares(times, corrected)
-    return GrowthOnAmounts(
-        species=species,
-        rate_per_hour=slope,
-        r_squared=r_squared,
-        n=len(times),
-        nonpositive=len(window) - len(times),
-        start_hours=times[0],
-        end_hours=times[-1],
-    )
-
-
-def _least_squares(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float | None]:
-    if all(y == ys[0] for y in ys):
-        return 0.0, None
-    mean_x, mean_y = math.fsum(xs) / len(xs), math.fsum(ys) / len(ys)
-    dx = [x - mean_x for x in xs]
-    dy = [y - mean_y for y in ys]
-    sxx = math.fsum(d * d for d in dx)
-    sxy = math.fsum(a * b for a, b in zip(dx, dy, strict=True))
-    syy = math.fsum(d * d for d in dy)
-    return sxy / sxx, sxy * sxy / (sxx * syy)
+    return Series(times, corrected)

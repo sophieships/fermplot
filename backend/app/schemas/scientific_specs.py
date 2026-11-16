@@ -337,11 +337,11 @@ _ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
     "consumed_concentration": "concentration",
     "consumed_delivered": "cumulative_amount_delivered",
 }
-_SPECIES_ROLES: tuple[tuple[BalanceRole, BalanceRole], ...] = (
-    ("concentration", "delivered"),
-    ("formed_concentration", "formed_delivered"),
-    ("consumed_concentration", "consumed_delivered"),
-)
+SPECIES_ROLES: Mapping[BalanceRole, BalanceRole] = {
+    "concentration": "delivered",
+    "formed_concentration": "formed_delivered",
+    "consumed_concentration": "consumed_delivered",
+}
 
 
 class BalanceSelection(SpecSelection):
@@ -425,7 +425,7 @@ def balance_role_problems(
         if identity.quantity_kind != _ROLE_QUANTITY_KINDS[role]
     }
     fitting = found.keys() - problems.keys()
-    for concentration, delivered in _SPECIES_ROLES:
+    for concentration, delivered in SPECIES_ROLES.items():
         if {concentration, delivered} <= fitting:
             expected, actual = found[concentration].species, found[delivered].species
             if actual != expected:
