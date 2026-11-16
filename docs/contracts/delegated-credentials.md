@@ -221,7 +221,11 @@ A person reviews the draft in the app and moves it forward; no credential does.
 The scope opens five commands, workspace mode only:
 
 - `POST /api/experiments`, which always creates a `planned` study. The request body
-  carries no status, so there is nothing else to ask for.
+  carries no status, so there is nothing else to ask for. A delegated credential may set
+  every create field except `owner_membership_id`, `predecessor_id` included: naming the
+  study a draft follows is part of designing it. The draft's owner is the credential
+  holder's membership; a body that names any owner is `403 delegated_study_owner_fixed`
+  and nothing is created (`create_experiment`, `backend/app/services/experiments.py`).
 - `PUT …/factors`, `PUT …/design-units`, `PUT …/conditions` and `PUT …/responses`.
 
 Each `PUT` handler takes the study row `FOR UPDATE` inside its command transaction and

@@ -11,7 +11,11 @@ from sqlalchemy import text
 from sqlalchemy.orm import Session
 
 from app.core.delegated_policy import ALLOWED_OPERATIONS
-from app.db.seeds.workspaces import COMPANY_HISTORY_ID
+from app.db.seeds.workspaces import (
+    COMPANY_HISTORY_ID,
+    DEVELOPER_USER_ID,
+    DEVELOPMENT_SANDBOX_ID,
+)
 from app.main import app
 from app.models.domain import (
     CommandReceipt,
@@ -20,6 +24,7 @@ from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentResponseDefinition,
     FactorDefinition,
+    WorkspaceMembership,
 )
 
 from tests.database_synchronization import wait_for_lock_waiters
@@ -27,6 +32,7 @@ from tests.delegated_fixtures import (
     FIRST_RUN,
     HUMAN,
     METRIC,
+    TECHNICIAN_USER_ID,
     _bearer,
     _mint,
     delegated as delegated,
@@ -199,6 +205,63 @@ def test_a_drafting_credential_drafts_a_whole_planned_study(drafting):
         )
     assert len(recorded) == 5
     assert {credential for _, credential in recorded} == {credential_id}
+
+
+def test_a_delegated_draft_is_owned_by_the_credential_holder(drafting):
+    client, engine, agent, _ = drafting
+    with Session(engine) as db:
+        owners = [
+            db.query(WorkspaceMembership.id)
+            .filter(
+                WorkspaceMembership.workspace_id == DEVELOPMENT_SANDBOX_ID,
+                WorkspaceMembership.user_id == member,
+            )
+            .scalar()
+            for member in (TECHNICIAN_USER_ID, DEVELOPER_USER_ID)
+        ]
+
+    refused = [
+        client.post(
+            "/api/experiments",
+            headers=_keyed(agent),
+            json={
+                "name": "Assigned draft",
+                "experiment_type": "optimization",
+                "owner_membership_id": str(owner),
+            },
+        )
+        for owner in owners
+    ]
+    created = _create(client, agent)
+
+    assert None not in owners
+    for answered in refused:
+        assert answered.status_code == 403, answered.text
+        assert answered.json()["detail"] == {"code": "delegated_study_owner_fixed"}
+        assert answered.headers["Cache-Control"] == "private, no-store"
+    assert created.status_code == 201, created.text
+    with Session(engine) as db:
+        assert db.query(Experiment).filter(Experiment.name == "Assigned draft").count() == 0
+        owner = db.get(Experiment, UUID(created.json()["result"]["id"])).owner_membership_id
+        holder = db.get(WorkspaceMembership, owner)
+    assert holder.user_id == DEVELOPER_USER_ID
+    assert holder.workspace_id == DEVELOPMENT_SANDBOX_ID
+
+
+def test_a_delegated_draft_may_name_its_predecessor(drafting):
+    client, engine, agent, _ = drafting
+    earlier = _create(client, agent).json()["result"]["id"]
+
+    followed = client.post(
+        "/api/experiments",
+        headers=_keyed(agent),
+        json={"name": "Follow-up", "experiment_type": "optimization", "predecessor_id": earlier},
+    )
+
+    assert followed.status_code == 201, followed.text
+    with Session(engine) as db:
+        study = db.get(Experiment, UUID(followed.json()["result"]["id"]))
+    assert study.predecessor_id == UUID(earlier)
 
 
 def test_a_session_write_names_no_credential_on_its_receipt(drafting):

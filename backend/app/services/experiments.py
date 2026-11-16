@@ -207,9 +207,32 @@ def publish_experiment_change(
     return experiment_command_result(experiment)
 
 
+def _delegated_draft_owner(db: Session, context: CommandContext, fields: dict[str, Any]) -> str:
+    """Return the credential holder's membership, the only owner a delegated draft takes.
+
+    Raises:
+        Refusal: 403 ``delegated_study_owner_fixed`` when the body names an owner.
+    """
+    if fields.get("owner_membership_id") is not None:
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_study_owner_fixed", headers=NO_STORE)
+    holder = (
+        db.query(WorkspaceMembership.id)
+        .filter(
+            WorkspaceMembership.workspace_id == context.workspace_id,
+            WorkspaceMembership.user_id == context.actor.id,
+        )
+        .scalar()
+    )
+    if holder is None:
+        raise workspace_not_found()
+    return str(holder)
+
+
 def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     """Stage a planned experiment and its initial authored evidence."""
     fields = dict(context.request.body)
+    if context.actor.delegated is not None:
+        fields["owner_membership_id"] = _delegated_draft_owner(db, context, fields)
     check_references(db, context.workspace_id, fields, assigning=True)
     experiment = Experiment(
         id=uuid4(),
