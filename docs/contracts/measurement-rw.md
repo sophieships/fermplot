@@ -346,3 +346,71 @@ from <old> to <new>`. An update that keeps the status, such as a remap reversal 
 its reverser, passes the status check. The reverser rule is unchanged. The writers are
 `services/correction_service.py` and `services/curation/remap_handler.py`; each moves an
 action only from `applied` to `reversed`, and `failed` is only ever inserted.
+
+## Point overrides (2026-11-16)
+
+Decided 2026-11-16 for #2137. Channel rows (`measurement_channels`) hold a generation as
+ingestion wrote it. What curation did to a point is held apart, in
+`measurement_point_overrides`, and applied when the point is read.
+
+### What an override holds
+
+A row is what one curation action set on one source cell: `curation_action_id` and the
+cell `(data_source_id, column_name, row_index)`, the primary identity of "Stable
+correction identity". It names no generation, so it outlives a reprocess. A curated row
+with no source cell has no channel row and no override.
+
+Curation changes two fields of a point, and the row has one nullable column for each:
+
+| Column | Set by | Meaning of NULL |
+| --- | --- | --- |
+| `quality` | `mark_invalid` (`bad`), `mark_suspect` (`suspect`), `restore_quality`, `reverse_action` | the action left the quality alone |
+| `value` | `edit_value`, `reverse_action` | the action left the value alone |
+
+A row sets at least one of them. `value` is finite and in the channel's canonical unit.
+`reverse_action` sets both, from its after-state, because it restores both; it sets
+`value` only where the restored value is finite.
+
+Nothing else is stored, because curation changes nothing else:
+
+- **Value condition.** An edit keeps the value kind and writes a finite number, and the
+  curated row pairs `finite` with a finite value, so an unavailable point cannot be edited
+  and a finite one stays finite. A point's value condition is always its channel's.
+- **Exclusion.** A point is excluded by its quality: `bad` is outside the default quality
+  set (`docs/contracts/run-data.md`, "Delivered quality semantics (2026-09-04)"). There is
+  no second exclusion state.
+- **Text and JSON values.** Channel rows are numeric.
+- `add_deviation_note` and `remap_metric` set no point field and hold no override.
+
+### Several overrides of one point
+
+An action holds at most one row per point; any number of actions may hold a row for the
+same point. A reader takes the rows whose action is `applied`, in the order replay uses,
+`(curation_actions.created_at, curation_actions.id)`, and lets each non-NULL column
+replace what came before. So each field of a point is the one the latest applied action
+that set it left, and the channel's own where none did.
+
+A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
+restored fields. An orphan ("Orphans") replays none of its targets, so it holds no rows
+until a reprocess replays it again.
+
+### Lineage
+
+The row's `workspace_id` is part of both its reference to the action and its reference to
+the data source, so the three are in one workspace. Deleting the action or the data source
+deletes the row.
+
+### Source values and the mapping on a channel row
+
+`measurement_channels.metric_mapping_id` names the mapping the generation was normalized
+by. The mapping is one of the channel's own data source, and deleting it clears the column.
+
+`measurement_channels.source_value` holds each point's value as the source reported it, in
+`source_unit_id`, with NULL where the cell held no number. It is stored only where the
+source unit differs, and `source_unit_id` against `unit_id` is the record of that:
+
+| `source_unit_id` and `unit_id` | `source_value` | Reported value of a point |
+| --- | --- | --- |
+| either is NULL, or they are equal | NULL (the database refuses an array) | its `value`, where its value condition is `finite` |
+| both set and different | an array | the array's element |
+| both set and different | NULL | not stored: the row predates the writer |
