@@ -69,6 +69,7 @@
           "normalize": {
             "rows_skipped": 0,
             "columns_matched": 2,
+            "ignored_columns": {},
             "rows_normalized": 6,
             "columns_resolved": 2,
             "unresolved_units": {

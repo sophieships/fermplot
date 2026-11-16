@@ -383,6 +383,7 @@
           "normalize": {
             "rows_skipped": 0,
             "columns_matched": 21,
+            "ignored_columns": {},
             "rows_normalized": 9638,
             "columns_resolved": 21,
             "unresolved_units": {

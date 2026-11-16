@@ -7,11 +7,13 @@ from uuid import UUID
 from sqlalchemy.orm import Session
 
 from app.core.record_producers import RecordProducer
-from app.models.domain import MeasurementType, UnitResolutionState
+from app.models.domain import ChannelIgnoreReason, MeasurementType, UnitResolutionState
 from app.services.metric_resolver import MetricResolver
 from app.services.unit_resolution import UnitResolver
 
 logger = logging.getLogger(__name__)
+
+PROFILE_METHOD = "profile"
 
 _METHODS = {
     "resolved": "exact",
@@ -35,6 +37,7 @@ class ColumnResolution:
         unit_id: The unit the channel's symbol names, or the metric's default unit when
             the source gave none.
         unit_state: How the unit was settled.
+        ignore_reason: Why a channel rule ignores the channel, which then binds nothing.
     """
 
     metric: MeasurementType | None
@@ -43,6 +46,7 @@ class ColumnResolution:
     candidates: list[str] | None
     unit_id: UUID | None
     unit_state: UnitResolutionState
+    ignore_reason: ChannelIgnoreReason | None = None
 
 
 def resolve_column(

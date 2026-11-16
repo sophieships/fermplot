@@ -11,6 +11,8 @@ from app.core.layout_profile.proposal import QuestionKind
 from app.core.layout_profile.workbook_survey import HeaderRows, Unlikely
 from app.core.layout_profile.xlsx_parts import SheetKind
 from app.core.timezone import validate_iana_timezone
+from app.models.domain import ChannelIgnoreReason
+from app.schemas.channel_rules import ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest
 
 SOURCE_FILE_PAGE_MAX = 100
@@ -204,9 +206,10 @@ class SourceFileInspection(Closed):
 
 
 class SourceFilePreviewRequest(Closed):
-    """The layout profile to read a staged file under, and the zone of its naive times."""
+    """The layout profile and channel rules to read a staged file under, and its zone."""
 
     layout_profile: dict[str, Any]
+    channels: ChannelRules = Field(default_factory=dict)
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
 
     @field_validator("timezone")
@@ -244,7 +247,8 @@ class SeriesRead(Closed):
     ``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are
     its earliest and latest readings. ``withheld`` is the reason
     ``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when
-    run data would admit them or the channel binds no metric.
+    run data would admit them or the channel binds no metric. ``ignore_reason`` is the
+    reason a channel rule ignores the channel, which then has no binding.
     """
 
     channel: str
@@ -255,6 +259,7 @@ class SeriesRead(Closed):
     last: ReadingRead
     binding: ChannelBindingRead | None
     withheld: str | None
+    ignore_reason: ChannelIgnoreReason | None
 
 
 class AccountingRead(Closed):

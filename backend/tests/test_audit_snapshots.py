@@ -92,6 +92,7 @@ def test_mapping_state_round_trips_through_json():
         "confidence": 100.0,
         "candidates": [{"code": "od600", "confidence": 100.0}],
         "is_confirmed": True,
+        "ignore_reason": None,
     }
 
 

@@ -42,7 +42,7 @@ import {
   OpenIngestionJobStatusSchema,
   TerminalIngestionJobStatusSchema,
 } from '../ingestion-status.schema';
-import { MappingConfirmationStateSchema } from '../metric-mappings.schema';
+import { MappingConfirmationStateSchema, MetricMappingSchema } from '../metric-mappings.schema';
 import {
   OpenPreparedRefreshStatusSchema,
   PreparedCellSchema,
@@ -173,6 +173,11 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     'metric mapping confirmation filter',
     MappingConfirmationStateSchema,
     { path: '/api/runs/{run_id}/metric-mappings', method: 'get', parameter: 'confirmation_state' },
+  ],
+  [
+    'metric mapping resolution method',
+    fieldSchema(MetricMappingSchema, 'resolution_method'),
+    field('MetricMappingRead', 'resolution_method'),
   ],
   [
     'prepared cell freshness',

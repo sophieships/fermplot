@@ -296,11 +296,16 @@ the proposer refuses return its refusal, in place of the draft and still with `2
 workbook's refusal still lists its sheets and groups.
 
 `POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
-"timezone": ...}`, at most 520 KiB. A profile that is not grammar 1, has the `samples`
-target, or whose container does not read the staged name is refused `422` as the upload
-route refuses it. Otherwise the producer ingestion runs reads every row of the file, and
-each channel is bound through `resolve_column`, the function normalisation calls before
-it writes a mapping. The response lists each channel, sorted by name, with its column,
+"channels": {...}, "timezone": ...}`, at most 520 KiB; `channels` is optional and holds
+channel rules as a source profile revision does (`source-profiles.md`, "Channel rules"),
+pinned the same way. A profile that is not grammar 1, has the `samples` target, or whose
+container does not read the staged name is refused `422` as the upload route refuses it.
+Otherwise the producer ingestion runs reads every row of the file, and each channel is
+bound through `bind_channel`, the function normalisation calls before it writes a
+mapping: by its rule when it has one, else by `resolve_column`. A channel its rule
+ignores has no binding and `ignore_reason` names the reason. Rules with a stale pin bind
+nothing: the preview carries the `source_profile_rules_stale` refusal and its `rules`,
+with no series. The response lists each channel, sorted by name, with its column,
 unit symbol, record count, earliest and latest readings (row, hours on the file's own
 axis, instant when the file has one, value and text as written, before any unit
 conversion), its binding (metric, method, confidence, candidates, unit resolution and
@@ -328,9 +333,10 @@ promoted and is ingested at the worker's full bounds. The bounds lift when the p
 runs as a worker job after #1993.
 
 `preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
-`layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
-producer's parser version and timestamp policy, the timezone, each channel's binding
-(metric id, unit id, unit resolution, method and `withheld`), for each metric a binding
+`layout_preview`, the staged file's SHA-256, the profile digest, the pinned channel rules,
+the grammar version, the producer's parser version and timestamp policy, the timezone,
+each channel's binding (metric id, unit id, unit resolution, method, `withheld` and the
+ignore reason), for each metric a binding
 names its row as stored, every column of it, and its unit-evidence fingerprint, and for
 each unit a binding names its conversion-tree fingerprint
 (`services/scientific_catalog.py`). A change to any other metric or unit, or to a plan

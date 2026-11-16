@@ -1,7 +1,8 @@
 # Source Profile Contract
 
 **Related contracts:** `docs/contracts/layout-profiles.md`,
-`docs/contracts/source-interpretation.md`, `docs/contracts/workspace-writer-inventory.md`
+`docs/contracts/source-interpretation.md`, `docs/contracts/metric-identity.md`,
+`docs/contracts/scientific-unit-evidence.md`, `docs/contracts/workspace-writer-inventory.md`
 
 A source profile is a workspace's reviewed reading of one lab file layout, approved once
 and reused for every file of that layout. It is private product data: a profile, its
@@ -15,9 +16,35 @@ A profile has two parts on two schedules. The **layout** part decodes the bytes:
 grammar 1 layout profile (`layout-profiles.md`), frozen into the interpretation of every
 source read under it, so changing it changes what the bytes mean. The **channel rules**
 part (metric, unit, ignore) becomes ordinary metric mapping rows that a reprocess can
-change. A revision's body holds the layout part only: canonical JSON
-`{"layout": <canonical layout profile>}`, with a database-generated SHA-256
-(`body_digest`). The rules part arrives with #2042.
+change. A revision's body holds both: canonical JSON
+`{"layout": <canonical layout profile>, "channels": {...}}`, with `channels` left out when
+the revision has no rule, and a database-generated SHA-256 (`body_digest`).
+
+## Channel rules
+
+`channels` is keyed by the exact channel name the producer emits, the raw row's
+`column_name`; there is no fuzzy matching inside a profile, and a channel with no rule
+goes to the metric resolver. A rule is one of:
+
+- `{"action": "metric", "metric_id", "unit_id", "metric_fingerprint", "unit_fingerprint"}`:
+  the channel is that metric in that unit. `metric_fingerprint` is the metric's row as
+  stored (`metric_row_fingerprints`) and `unit_fingerprint` the unit's conversion tree
+  (`unit_tree_fingerprints`), both as they stood when the rule was reviewed.
+- `{"action": "ignore", "reason"}`, with `reason` one of `setpoint`, `controller_output`
+  and `not_wanted`: the channel keeps its raw rows and normalises to nothing.
+
+A preview or proposal may send a metric rule without its fingerprints; the server pins
+each missing one to the catalogue as it stands, and keeps one the client sent, so a rule
+copied from a revision keeps the pin it was reviewed against. A rule naming a metric that
+is not active, or a unit the catalogue does not hold, is `422 channel_rule_invalid` with
+the `channel` and the `field`. A revision read returns the pinned rules.
+
+A rule is **stale** when the metric row or the unit tree it pins is no longer the
+catalogue's, and a revision with a stale rule is stale. A stale rule never falls back to
+the resolver: every place that would apply it refuses with `source_profile_rules_stale`
+and `rules`, one entry per stale rule, sorted by channel, naming its `channel`,
+`metric_id`, `unit_id` and which of `metric` and `unit` changed (`stale`). The repair is a
+new revision whose rules are pinned again.
 
 ## Profiles and revisions
 
@@ -43,9 +70,10 @@ the audit actor name.
 ## Proposing
 
 A proposal, at creation or later, names a staged file in the workspace
-(`source_file_id`), the layout and an optional `timezone`. The server previews the file
-under the layout before the command (`preview_staged_file`) and records the file's
-SHA-256, the zone and the digest; the client sends no digest. A layout the preview
+(`source_file_id`), the layout, optional channel rules (`channels`) and an optional
+`timezone`. The server pins the rules, previews the file under the layout and the rules
+before the command (`preview_staged_file`) and records the file's SHA-256, the zone and
+the digest; the client sends no digest. A layout the preview
 refuses is still a valid proposal and cannot be approved. A file over a preview bound is
 `413 preview_bound_exceeded`; a layout that is not grammar 1 is `422
 layout_profile_invalid`.
@@ -59,11 +87,13 @@ profile command): absent is `428`, stale is `412`. A retired profile takes no re
 Approval takes the `preview_digest` the approver saw and a staged file holding the
 example's bytes (`source_file_id`). The file may be staged again after the first copy
 expires; a file whose SHA-256 is not the example's is `409
-source_profile_example_mismatch`. The server previews it again under the revision's
-layout and recorded zone, and refuses `409 preview_digest_mismatch` when the digest
-differs from the one sent, and `409 source_profile_preview_refused`, with the preview's
-refusal, when the preview carries one. Anything the digest covers can stale an approval,
-a bound metric's catalogue entry among them.
+source_profile_example_mismatch`. A revision with a stale rule is `409
+source_profile_rules_stale`, checked before the preview and again inside the command.
+The server previews the file again under the revision's layout, rules and recorded zone,
+and refuses `409 preview_digest_mismatch` when the digest differs from the one sent, and
+`409 source_profile_preview_refused`, with the preview's refusal, when the preview
+carries one. Anything the digest covers can stale an approval, the rules and a bound
+metric's catalogue entry among them.
 
 Only a person on their own session approves: a principal that is not a user on a session
 credential is `403 session_credential_required`, whatever its role, checked before the
@@ -82,14 +112,52 @@ and keeps its name and its history.
 
 `POST /api/upload` takes `source_profile_revision_id` in place of `layout_profile`;
 naming both is `422 upload_layout_conflict`. The revision must be approved, in the
-caller's workspace, on a live profile: otherwise `409
-source_profile_revision_not_approved` with its state, `409 source_profile_retired`, or a
-generic `404` for a revision in another workspace. The server reads the layout from the
-revision, freezes it into the source's interpretation exactly as an inline layout would,
-and records the revision on the data source (`data_sources.source_profile_revision_id`,
-a same-workspace composite foreign key frozen with the other interpretation columns).
-The upload's command checks the revision again under a share lock on its profile, so a
-retirement that commits first refuses the upload. A duplicate of a source already in the
+caller's workspace, on a live profile, with no stale rule: otherwise `409
+source_profile_revision_not_approved` with its state, `409 source_profile_retired`, `409
+source_profile_rules_stale`, or a generic `404` for a revision in another workspace. The
+server reads the layout from the revision, freezes it into the source's interpretation
+exactly as an inline layout would, and records the revision on the data source
+(`data_sources.source_profile_revision_id`, a same-workspace composite foreign key frozen
+with the other interpretation columns). The upload's command checks the revision again
+under a share lock on its profile, so a retirement or a catalogue change that commits
+first refuses the upload.
+
+The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
+revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
+plain reprocess applies the rules the source was last pinned to, never the profile's
+latest revision. A catalogue change between the upload and its job fails the job with
+`source_profile_rules_stale` and the stale rules, a failure an operator retries once the
+rules are reviewed again; the job never resolves those channels instead. How a rule
+becomes a mapping is in `metric-identity.md`, "Channel rules".
+
+## Applying newer rules
+
+`POST /api/data-sources/{data_source_id}/channel-rules` with
+`{"source_profile_revision_id"}` is the one write that moves a source's rules pin. It
+pins the source to that revision and queues a reprocess on the ordinary reprocess path,
+answering `202` with the job as a reprocess does. The revision must be approved, in the
+caller's workspace, on a live profile, with no stale rule, as for an upload; it must be a
+revision of the profile the source was read under (`409 channel_rules_profile_mismatch`)
+whose layout part is identical to the one the source was read under (`409
+channel_rules_layout_mismatch`: a different layout is a new upload), and newer than the
+pinned revision (`409 channel_rules_revision_not_newer`, naming the pinned revision as
+`channel_rules_revision_id`). A revision whose rules ignore every channel the source holds
+that has no confirmed or `manual` mapping with a metric is `409
+channel_rules_ignore_every_channel`: the reprocess would curate nothing and keep the old
+readings. A source read under no profile is `409 channel_rules_source_unprofiled`, and a
+source with active ingestion work is `409 ingestion_already_active`. A source or a revision
+in another workspace is a generic `404`. The command locks the source row before it reads
+the pin, so of two overlapping applies the later one compares against the earlier one's
+pin.
+
+The interpretation (`source_profile_revision_id`) never changes. The database admits a
+rules pin only to the revision the source was read under or to an approved revision of
+the same profile with the same layout part, and a changed pin only to a revision of a
+profile that is not retired (`data_source_channel_rules_revision`). A reprocess that fails
+keeps the prior readings and mappings, and the pin names the rules the next reprocess
+reads. The command records the pin's before and after in an audit row on the data source. The
+reprocess keeps every confirmed or `manual` mapping and writes the others again under the
+new rules. A duplicate of a source already in the
 target run under the same interpretation answers with that source, whichever revision or
 inline layout it was read under. Matching a file to a profile is #2041's.
 
@@ -108,4 +176,5 @@ read names its latest approved revision.
 | `POST .../revisions/{revision_id}/approve` | `source_profiles.approve_revision` |
 | `POST .../revisions/{revision_id}/reject` | `source_profiles.reject_revision` |
 | `POST /api/source-profiles/{profile_id}/retire` | `source_profiles.retire` |
+| `POST /api/data-sources/{data_source_id}/channel-rules` | `data_source.channel_rules.apply` |
 | `GET /api/source-profiles`, `GET .../{profile_id}`, `GET .../revisions/{revision_id}` | reads |

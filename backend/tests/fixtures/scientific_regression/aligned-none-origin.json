@@ -53,6 +53,7 @@
           "normalize": {
             "rows_skipped": 0,
             "columns_matched": 1,
+            "ignored_columns": {},
             "rows_normalized": 5,
             "columns_resolved": 1,
             "unresolved_units": {

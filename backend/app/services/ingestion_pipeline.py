@@ -88,7 +88,7 @@ from app.services.audit import log_event
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
-from app.services.column_resolution import resolve_column
+from app.services.channel_rules import RULES_STALE, Rules, bind_channel, pinned_rules, stale_rules
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
@@ -1008,7 +1008,8 @@ class IngestionPipeline:
         raw_rows: list[MeasurementRaw] = job_raw_measurements_query(self._db, job.id).all()
 
         resolver = MetricResolver(self._db)
-        _, run = self._source_and_run(data_source_id)
+        data_source, run = self._source_and_run(data_source_id)
+        rules = self._channel_rules(job, step, data_source)
         producer = record_producer(self._db, interpretation, run.origin_ts_utc, run.origin_kind)
         unit_resolver = load_unit_resolver(self._db)
 
@@ -1032,8 +1033,8 @@ class IngestionPipeline:
                 continue
 
             unit_raw = column_units[col_name]
-            resolved = resolve_column(
-                self._db, producer, resolver, unit_resolver, col_name, unit_raw
+            resolved = bind_channel(
+                self._db, rules, producer, resolver, unit_resolver, col_name, unit_raw
             )
             if resolved is None:
                 continue
@@ -1049,6 +1050,7 @@ class IngestionPipeline:
                 confidence=resolved.confidence,
                 candidates_json=resolved.candidates,
                 is_confirmed=False,
+                ignore_reason=resolved.ignore_reason,
             )
             self._db.add(mapping)
             mapping_cache[col_name] = mapping
@@ -1083,7 +1085,7 @@ class IngestionPipeline:
             if raw.acquisition_id is None or raw.acquisition_source_segment_id is None:
                 raise ValueError("A new normalized generation requires a recorded acquisition")
             mapping = mapping_cache.get(raw.column_name)
-            if mapping is None:
+            if mapping is None or mapping.ignore_reason is not None:
                 rows_skipped += 1
                 continue
             measurement_type = measurement_type_map.get(mapping.measurement_type_id)
@@ -1119,6 +1121,7 @@ class IngestionPipeline:
                 norm_row, mapping, measurement_type,
                 catalogue_fingerprint=unit_fingerprints[str(measurement_type.id)],
                 resolver=unit_resolver,
+                rules_revision_id=data_source.channel_rules_revision_id,
             )
             if norm_row.norm_metadata and not norm_row.norm_metadata.get("unit_normalized", True):
                 rows_normalization_failed += 1
@@ -1135,10 +1138,15 @@ class IngestionPipeline:
             )
             raise CatalogueEpochChanged("Scientific catalogue changed during normalization")
         insert_models_in_batches(self._db, normalized_batch)
+        ignored_columns = {
+            column_name: mapping.ignore_reason
+            for column_name, mapping in sorted(mapping_cache.items())
+            if mapping.ignore_reason is not None
+        }
         unresolved_columns = sorted(
             column_name
             for column_name, mapping in mapping_cache.items()
-            if mapping.measurement_type_id is None
+            if mapping.measurement_type_id is None and mapping.ignore_reason is None
         )
         resolution_status: dict[str, object] = {
             "resolved": [],
@@ -1169,8 +1177,11 @@ class IngestionPipeline:
             t0,
             {
                 "columns_resolved": len(mapping_cache),
-                "columns_matched": len(mapping_cache) - len(unresolved_columns),
+                "columns_matched": (
+                    len(mapping_cache) - len(unresolved_columns) - len(ignored_columns)
+                ),
                 "unresolved_columns": unresolved_columns,
+                "ignored_columns": ignored_columns,
                 "rows_normalized": norm_count,
                 "rows_skipped": rows_skipped,
                 "rows_normalization_failed": rows_normalization_failed,
@@ -1193,6 +1204,17 @@ class IngestionPipeline:
                 },
             },
         )
+
+    def _channel_rules(self, job: IngestionJob, step: str, data_source: DataSource) -> Rules:
+        """Return the channel rules the source pins; a stale pin fails the job, never resolves."""
+        rules = pinned_rules(self._db, data_source.channel_rules_revision_id)
+        stale = stale_rules(self._db, rules)
+        if stale:
+            context = {"rules": stale}
+            message = "A channel rule pins a metric or unit the catalogue has changed"
+            self._fail_step(job, step, message, code=RULES_STALE, context=context)
+            raise CodedIngestionInputError(message, code=RULES_STALE, context=context)
+        return rules
 
     def _fail_duplicate_metric_instant(
         self,

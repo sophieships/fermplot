@@ -1,5 +1,6 @@
 """A preview withholds each series exactly as run data withholds its ingested readings (#2036)."""
 
+import json
 from uuid import UUID
 
 import pytest
@@ -7,13 +8,24 @@ from sqlalchemy import cast, null, select
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Session
 
+from app.core.layout_profile.grammar import canonical_json
 from app.db.database import engine
 from app.models.domain import MeasurementNormalized, MeasurementType
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
 from tests.layout_profile_fixtures import HOURS, profile, value
 from tests.unit_resolution_support import activate_ph_plan, create_run, run_data_admission
-from tests.upload_fixtures import _ingest, _previewed, _promoted, _staged, previewing as previewing
+from tests.upload_fixtures import (
+    _approved_revision,
+    _ingest,
+    _previewed,
+    _promote,
+    _promoted,
+    _staged,
+    metric_rule,
+    previewing as previewing,
+    profiling as profiling,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -26,6 +38,15 @@ CASES = {
     "a unit of another dimension": ("Temp (g/L)", None, "reported_unit_incompatible", False),
     "a metric with no canonical unit": ("CO2 (%)", None, "unit_evidence_unreviewed", True),
     "a fuzzy match": ("Glucosee (mg/L)", None, "mapping_unconfirmed", True),
+}
+RULED = {
+    "a fuzzy header its rule binds": ("Glucosee (mg/L)", ("glucose", "mg/L"), None, True),
+    "a rule naming a unit of another dimension": (
+        "Reactor temp",
+        ("temperature", "g/L"),
+        "reported_unit_incompatible",
+        False,
+    ),
 }
 
 
@@ -103,3 +124,34 @@ def test_the_preview_digest_follows_whether_a_series_would_be_withheld(previewin
     ]
     assert first["preview_digest"] == withholding["preview_digest"]
     assert withholding["preview_digest"] != adopting["preview_digest"]
+
+
+@pytest.mark.parametrize("case", sorted(RULED))
+def test_a_channel_bound_by_its_rule_is_withheld_as_run_data_withholds_it(
+    profiling, client, case
+):
+    header, (code, symbol), reason, curated = RULED[case]
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "ruled.csv", f"Time (h),{header}\n0,7\n1,8\n".encode())
+    layout = json.loads(canonical_json(profile(["Time (h)", header], [HOURS, value()])))
+    channels = {header: metric_rule(code, symbol)}
+
+    preview = client.post(
+        f"/api/source-files/{staged_id}/preview",
+        json={"layout_profile": layout, "timezone": "UTC", "channels": channels},
+        headers=headers,
+    )
+    (series,) = preview.json()["series"]
+    _, revision_id = _approved_revision(client, headers, staged_id, layout, channels=channels)
+    run_id = create_run(f"ruled {case}")
+    promoted = _promote(client, headers, staged_id, run_id, source_profile_revision_id=revision_id)
+    assert promoted.status_code == 202, promoted.text
+    _ingest()
+
+    key = profiling.api_key()["X-Api-Key"]
+    values, exclusions = run_data_admission(client, key, run_id)
+    reported = [(code, None, len(read)) for code, read in values.items()] + exclusions
+    shown = (series["binding"]["metric"]["code"], series["withheld"], series["record_count"])
+    assert series["binding"]["method"] == "profile"
+    assert (series["withheld"], _stored_reasons(promoted.json()["job_id"])) == (reason, {reason})
+    assert reported == ([shown] if curated else [])

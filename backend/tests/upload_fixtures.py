@@ -29,6 +29,7 @@ from app.models.domain import (
     Measurement,
     MeasurementChannel,
     MeasurementNormalized,
+    MeasurementType,
     RetainedStorageCapacity,
     Role,
     Run,
@@ -36,8 +37,10 @@ from app.models.domain import (
     ServicePrincipal,
     ServicePrincipalRole,
     TargetType,
+    Unit,
     UploadedFile,
     User,
+    Workspace,
     WorkspaceMembership,
 )
 from app.services.acquisitions import ensure_source_segment
@@ -373,6 +376,39 @@ def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
     return response.json()["job_id"]
 
 
+OTHER_KEY = "source-profile-other-workspace-key"
+
+
+def other_workspace() -> UUID:
+    """Seed a second workspace whose one technician is the service principal ``OTHER_KEY``."""
+    other = Workspace(id=uuid4(), slug="profiles-other", name="Profiles Other")
+    with Session(engine) as db:
+        db.add(other)
+        principal = ServicePrincipal(
+            id=uuid4(), name="profiles-other", api_key_hash=sha256_hex(OTHER_KEY.encode())
+        )
+        db.add(principal)
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=other.id,
+                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
+                service_principal_id=principal.id,
+            )
+        )
+        db.commit()
+        return other.id
+
+
+def metric_rule(code: str, symbol: str) -> dict[str, str]:
+    """Return a channel rule binding a channel to the metric ``code`` in the unit ``symbol``."""
+    with Session(engine) as db:
+        metric = db.scalar(select(MeasurementType.id).where(MeasurementType.code == code))
+        unit = db.scalar(select(Unit.id).where(Unit.symbol == symbol))
+    return {"action": "metric", "metric_id": str(metric), "unit_id": str(unit)}
+
+
 def catalogue_admin(headers: dict[str, str]) -> None:
     """Give the service principal behind ``headers`` the platform admin role."""
     with Session(engine) as db:
@@ -466,10 +502,17 @@ def _decide(client, headers, profile_id, revision_id, verdict="approve", **body)
     )
 
 
-def _approved_revision(client, headers, staged_id, layout=PROFILE_LAYOUT) -> tuple[str, str]:
-    created = _propose(client, headers, staged_id, layout)
+def _approved_revision(
+    client, headers, staged_id, layout=PROFILE_LAYOUT, *, profile_id=None, **fields
+) -> tuple[str, str]:
+    """Propose and approve a revision: a new profile's first, or the next of ``profile_id``."""
+    proposing = headers
+    if profile_id is not None:
+        etag = client.get(f"/api/source-profiles/{profile_id}", headers=headers).headers["ETag"]
+        proposing = {**headers, "If-Match": etag}
+    created = _propose(client, proposing, staged_id, layout, profile_id=profile_id, **fields)
     assert created.status_code == 201, created.text
-    profile_id = created.json()["result"]["id"]
+    profile_id = profile_id or created.json()["result"]["id"]
     revision = _profile(client, headers, profile_id)["revisions"][0]
     approved = _decide(
         client, headers, profile_id, revision["id"],

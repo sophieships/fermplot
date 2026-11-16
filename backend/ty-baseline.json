@@ -258,12 +258,6 @@
     "app/api/endpoints/ingestion.py": [
       {
         "rule": "invalid-argument-type",
-        "startColumn": 32,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 66,
         "lineCount": 1
@@ -474,6 +468,14 @@
         "rule": "invalid-argument-type",
         "startColumn": 12,
         "endColumn": 32,
+        "lineCount": 1
+      }
+    ],
+    "app/api/ingestion_queue.py": [
+      {
+        "rule": "invalid-argument-type",
+        "startColumn": 35,
+        "endColumn": 60,
         "lineCount": 1
       }
     ],

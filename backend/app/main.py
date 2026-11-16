@@ -31,6 +31,7 @@ from app.api.endpoints import (
     curation,
     capabilities,
     catalogue_status,
+    channel_rules,
     clock_alignment,
     data,
     docs,
@@ -296,6 +297,7 @@ app.include_router(analysis.router, prefix="/api", tags=["analysis"])
 app.include_router(docs.router, prefix="/api/docs", tags=["documentation"])
 app.include_router(metric_mappings.router, prefix="/api", tags=["metric-mappings"])
 app.include_router(clock_alignment.router, prefix="/api", tags=["data-sources"])
+app.include_router(channel_rules.router, prefix="/api", tags=["data-sources"])
 app.include_router(response_input_discovery.metric_router, prefix="/api", tags=["metrics"])
 app.include_router(response_input_discovery.run_router, prefix="/api", tags=["runs"])
 app.include_router(metrics.router, prefix="/api", tags=["metrics"])

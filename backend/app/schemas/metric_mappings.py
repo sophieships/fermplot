@@ -8,9 +8,9 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 from pydantic.experimental.missing_sentinel import MISSING
 
 from app.core.listing import OffsetPage
-from app.models.domain import UnitResolutionState
+from app.models.domain import ChannelIgnoreReason, UnitResolutionState
 
-MappingResolutionMethod = Literal[
+MappingReviewMethod = Literal[
     "exact",
     "fuzzy",
     "auto_created",
@@ -18,6 +18,7 @@ MappingResolutionMethod = Literal[
     "fallback",
     "unresolved",
 ]
+MappingResolutionMethod = Literal[MappingReviewMethod, "profile"]
 MappingConfirmationState = Literal["all", "confirmed", "unconfirmed"]
 
 
@@ -85,7 +86,10 @@ class MetricMappingSourceContext(BaseModel):
 
 
 class MetricMappingRead(BaseModel):
-    """Reviewable column-to-metric mapping row."""
+    """Reviewable column-to-metric mapping row.
+
+    ``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.
+    """
 
     id: UUID
     data_source_id: UUID
@@ -99,6 +103,7 @@ class MetricMappingRead(BaseModel):
     confidence: float = Field(..., ge=0, le=100)
     candidates: list[MetricMappingCandidate] = Field(default_factory=list)
     is_confirmed: bool
+    ignore_reason: Optional[ChannelIgnoreReason] = None
     data_source: MetricMappingDataSourceSummary
     source_data_context: MetricMappingSourceContext
     created_at: datetime
@@ -123,7 +128,7 @@ class MetricMappingUpdate(BaseModel):
     unit_id: Optional[UUID] = None
     unit_symbol: Optional[str] = Field(None, min_length=1)
     clear_unit: bool = False
-    resolution_method: MappingResolutionMethod | MISSING = MISSING
+    resolution_method: MappingReviewMethod | MISSING = MISSING
     confidence: float | MISSING = Field(MISSING, ge=0, le=100)
     candidates: Optional[list[str]] = None
     confirm: bool = False

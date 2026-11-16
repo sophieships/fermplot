@@ -32,6 +32,7 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     SourceFileSeriesRequest,
 )
+from app.services.channel_rules import RULE_INVALID, pin_rules
 from app.services.source_file_inspection import inspect_staged_file
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
@@ -59,6 +60,9 @@ PAST_BOUND = coded_refusal(
     bound={"type": "string", "enum": ["bytes", "records"]},
     limit={"type": "integer"},
     found={"type": "integer"},
+)
+RULE_REFUSED = coded_refusal(
+    RULE_INVALID, channel=_TEXT, field={"type": "string", "enum": ["metric_id", "unit_id"]}
 )
 
 
@@ -124,6 +128,7 @@ def inspect_source_file(
             _INVALID,
             coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
             coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            RULE_REFUSED,
         ),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -136,11 +141,13 @@ def preview_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Read a staged file in full under a layout profile, writing nothing.
+    """Read a staged file in full under a layout profile and channel rules, writing nothing.
 
-    The response shows each series as ingestion would bind it, or the refusal ingestion
-    would record, and the digest of what it shows. A file ingestion would refuse is still a
-    200; a file over a preview bound is a 413, and can still be promoted.
+    The response shows each series as ingestion would bind it, by its rule or by the
+    resolver, or the refusal ingestion would record, and the digest of what it shows. A
+    metric rule sent without its fingerprints is pinned to the catalogue as it stands. A
+    file ingestion would refuse is still a 200; a file over a preview bound is a 413, and
+    can still be promoted.
     """
     row, path = _staged(db, actor, source_file_id)
     profile = upload_options.parse_layout_document(body.layout_profile)
@@ -148,8 +155,9 @@ def preview_source_file(
         admit_preview(row, profile)
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
+    rules = pin_rules(db, body.channels)
     try:
-        return preview_staged_file(db, row, path, profile, body.timezone)
+        return preview_staged_file(db, row, path, profile, body.timezone, rules)
     except FileNotFoundError as exc:
         raise NotVisible() from exc
 

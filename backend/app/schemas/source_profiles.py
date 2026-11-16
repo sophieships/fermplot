@@ -7,6 +7,7 @@ from uuid import UUID
 from pydantic import ConfigDict, Field, field_validator
 
 from app.core.timezone import validate_iana_timezone
+from app.schemas.channel_rules import ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
 from app.schemas.experiments import Name
 from app.schemas.source_files import TIMEZONE_CHARS
@@ -15,11 +16,12 @@ SOURCE_PROFILE_PAGE_MAX = 100
 
 
 class SourceProfileProposal(Closed):
-    """A layout to propose, the staged example file to preview it on, and the zone for it."""
+    """A layout and channel rules to propose, the example file to preview them on, its zone."""
 
     source_file_id: UUID
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
     layout: dict[str, Any]
+    channels: ChannelRules = Field(default_factory=dict)
 
     @field_validator("timezone")
     @classmethod
@@ -62,10 +64,11 @@ class SourceProfileRevisionSummary(Closed):
 
 
 class SourceProfileRevisionRead(SourceProfileRevisionSummary):
-    """One revision with the layout its body holds."""
+    """One revision with the layout and the pinned channel rules its body holds."""
 
     profile_id: UUID
     layout: dict[str, Any]
+    channels: ChannelRules
 
 
 class SourceProfileSummary(Closed):
