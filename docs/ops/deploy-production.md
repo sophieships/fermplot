@@ -601,15 +601,26 @@ the install detail. It terminates TLS with the pair above, restores the visitor 
 from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 51M body (the app’s
 50 MiB file cap plus multipart framing) and a 300s read timeout, and does not cache `/api/`.
 
+When host nginx cannot reach `127.0.0.1:8080` (its own 502 or 504), it answers 503 with
+`docker/nginx/maintenance.html`, `Retry-After: 120` and `Cache-Control: no-store`, on every
+path including `/api/`. Responses from the app, its own 503s included, pass through
+unchanged. Cloudflare passes the origin's 503 body through to the visitor.
+
 ```bash
-scp docker/nginx/app-vhost.example.conf fermplot-alpha:/tmp/
+scp docker/nginx/app-vhost.example.conf docker/nginx/maintenance.html fermplot-alpha:/tmp/
 ssh fermplot-alpha '
+  sudo install -D -m 644 /tmp/maintenance.html /var/www/fermplot/maintenance.html &&
   sudo install -m 644 /tmp/app-vhost.example.conf /etc/nginx/sites-available/alpha.fermplot.com &&
   sudo ln -sfn /etc/nginx/sites-available/alpha.fermplot.com /etc/nginx/sites-enabled/alpha.fermplot.com &&
   sudo nginx -t && sudo systemctl reload nginx'
 ```
 
 `nginx -t` before every reload: a reload with a broken config leaves the old workers up.
+The reload is graceful: open connections finish on the old workers, so it costs no downtime.
+Install the page before the vhost, or the error page has nothing to serve.
+
+`scripts/ops/maintenance-page-rehearsal.sh` runs the vhost in Docker against a dead and a
+stub upstream and checks both behaviours; rerun it after changing the vhost.
 
 ### DNS and zone mode
 
