@@ -484,6 +484,29 @@
             "rows_curated": 3633
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "01bce75f96e362a3ab0b9264a5a2429f54788aaeab2bdd11550872d41657d41a"
+          },
+          "assay_ingest": {
+            "rows_parsed": 147,
+            "samples_created": 28,
+            "source_checksum": "01bce75f96e362a3ab0b9264a5a2429f54788aaeab2bdd11550872d41657d41a",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 147
+          }
+        }
       }
     ],
     "quality_flags": []
@@ -545,18 +568,6 @@
           }
         ]
       },
-      "product_concentration": {
-        "code": "product_concentration",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": []
-      },
       "do": {
         "code": "do",
         "version": 1,
@@ -590,6 +601,18 @@
             "severity": "warn"
           }
         ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": []
       }
     },
     "fixture_approvals": {

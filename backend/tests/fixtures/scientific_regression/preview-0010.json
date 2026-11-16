@@ -450,6 +450,29 @@
             "rows_curated": 4362
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "8008689b562ee93abda5d1d6cfab8d94afe551879d31eedaa20f02ddafb80b7a"
+          },
+          "assay_ingest": {
+            "rows_parsed": 178,
+            "samples_created": 38,
+            "source_checksum": "8008689b562ee93abda5d1d6cfab8d94afe551879d31eedaa20f02ddafb80b7a",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 178
+          }
+        }
       }
     ],
     "quality_flags": [
@@ -500,8 +523,8 @@
   },
   "catalogue": {
     "seed": {
-      "product_concentration": {
-        "code": "product_concentration",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -510,7 +533,18 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": []
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
       },
       "temperature": {
         "code": "temperature",
@@ -578,8 +612,8 @@
           }
         ]
       },
-      "glucose": {
-        "code": "glucose",
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -588,18 +622,7 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
+        "quality_rules": []
       }
     },
     "fixture_approvals": {

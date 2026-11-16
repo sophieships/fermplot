@@ -433,12 +433,67 @@
             "rows_curated": 9638
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "b4f391578fbe58dc44d23a13c49ba46ad74f5564de798dc305d89bbf23fa8e27"
+          },
+          "assay_ingest": {
+            "rows_parsed": 148,
+            "samples_created": 26,
+            "source_checksum": "b4f391578fbe58dc44d23a13c49ba46ad74f5564de798dc305d89bbf23fa8e27",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 148
+          }
+        }
       }
     ],
     "quality_flags": []
   },
   "catalogue": {
     "seed": {
+      "temperature": {
+        "code": "temperature",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "10.000000",
+        "valid_range_max": "40.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "warmup",
+            "params": {
+              "min_deviation": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+1"
+              },
+              "duration_hours": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
       "product_concentration": {
         "code": "product_concentration",
         "version": 1,
@@ -479,38 +534,6 @@
               "threshold_sigma": {
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p+2"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
-      "temperature": {
-        "code": "temperature",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "10.000000",
-        "valid_range_max": "40.000000",
-        "quality_rules": [
-          {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "warmup",
-            "params": {
-              "min_deviation": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+1"
-              },
-              "duration_hours": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p-2"
               }
             },
             "severity": "warn"

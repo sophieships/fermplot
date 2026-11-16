@@ -433,14 +433,37 @@
             "rows_curated": 10817
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "1262e40bfec694ac0aade69b174a1ab3c19892cc9fc88c4fedb3a1efe3e21659"
+          },
+          "assay_ingest": {
+            "rows_parsed": 166,
+            "samples_created": 29,
+            "source_checksum": "1262e40bfec694ac0aade69b174a1ab3c19892cc9fc88c4fedb3a1efe3e21659",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 166
+          }
+        }
       }
     ],
     "quality_flags": []
   },
   "catalogue": {
     "seed": {
-      "product_concentration": {
-        "code": "product_concentration",
+      "glucose": {
+        "code": "glucose",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -449,36 +472,13 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": []
-      },
-      "do": {
-        "code": "do",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": "0.000000",
-        "valid_range_max": "200.000000",
         "quality_rules": [
           {
-            "rule": "range",
-            "params": {},
-            "severity": "warn"
-          },
-          {
-            "rule": "spike",
+            "rule": "impossible",
             "params": {
-              "window": 13,
-              "min_delta": {
+              "hard_min": {
                 "kind": "finite",
-                "hexadecimal": "0x1.e000000000000p+3"
-              },
-              "require_return": true,
-              "threshold_sigma": {
-                "kind": "finite",
-                "hexadecimal": "0x1.0000000000000p+2"
+                "hexadecimal": "-0x1.999999999999ap-5"
               }
             },
             "severity": "warn"
@@ -517,8 +517,42 @@
           }
         ]
       },
-      "glucose": {
-        "code": "glucose",
+      "do": {
+        "code": "do",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": "0.000000",
+        "valid_range_max": "200.000000",
+        "quality_rules": [
+          {
+            "rule": "range",
+            "params": {},
+            "severity": "warn"
+          },
+          {
+            "rule": "spike",
+            "params": {
+              "window": 13,
+              "min_delta": {
+                "kind": "finite",
+                "hexadecimal": "0x1.e000000000000p+3"
+              },
+              "require_return": true,
+              "threshold_sigma": {
+                "kind": "finite",
+                "hexadecimal": "0x1.0000000000000p+2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "product_concentration": {
+        "code": "product_concentration",
         "version": 1,
         "default_unit": null,
         "reviewed": true,
@@ -527,18 +561,7 @@
         "basis": null,
         "valid_range_min": null,
         "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
+        "quality_rules": []
       }
     },
     "fixture_approvals": {

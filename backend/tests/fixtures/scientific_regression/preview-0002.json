@@ -450,35 +450,35 @@
             "rows_curated": 2151
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "9ec334f3a4dd1242597f78045d777eda7a7f95553adac69fa511a843a49302ce"
+          },
+          "assay_ingest": {
+            "rows_parsed": 93,
+            "samples_created": 19,
+            "source_checksum": "9ec334f3a4dd1242597f78045d777eda7a7f95553adac69fa511a843a49302ce",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 93
+          }
+        }
       }
     ],
     "quality_flags": []
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
       "temperature": {
         "code": "temperature",
         "version": 1,
@@ -505,6 +505,29 @@
               "duration_hours": {
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
               }
             },
             "severity": "warn"

@@ -450,35 +450,35 @@
             "rows_curated": 2852
           }
         }
+      },
+      {
+        "status": "completed",
+        "steps": {
+          "intake": {
+            "checksum": "787b4f53efc5e11bf9d67c188471e266cc92471ac61f2ba8165cec07400334a4"
+          },
+          "assay_ingest": {
+            "rows_parsed": 115,
+            "samples_created": 23,
+            "source_checksum": "787b4f53efc5e11bf9d67c188471e266cc92471ac61f2ba8165cec07400334a4",
+            "original_columns": [
+              "sample_code",
+              "sample_name",
+              "sample_time_hours",
+              "analyte",
+              "value",
+              "unit",
+              "method"
+            ],
+            "assay_results_created": 115
+          }
+        }
       }
     ],
     "quality_flags": []
   },
   "catalogue": {
     "seed": {
-      "glucose": {
-        "code": "glucose",
-        "version": 1,
-        "default_unit": null,
-        "reviewed": true,
-        "active": true,
-        "method": null,
-        "basis": null,
-        "valid_range_min": null,
-        "valid_range_max": null,
-        "quality_rules": [
-          {
-            "rule": "impossible",
-            "params": {
-              "hard_min": {
-                "kind": "finite",
-                "hexadecimal": "-0x1.999999999999ap-5"
-              }
-            },
-            "severity": "warn"
-          }
-        ]
-      },
       "temperature": {
         "code": "temperature",
         "version": 1,
@@ -505,6 +505,29 @@
               "duration_hours": {
                 "kind": "finite",
                 "hexadecimal": "0x1.0000000000000p-2"
+              }
+            },
+            "severity": "warn"
+          }
+        ]
+      },
+      "glucose": {
+        "code": "glucose",
+        "version": 1,
+        "default_unit": null,
+        "reviewed": true,
+        "active": true,
+        "method": null,
+        "basis": null,
+        "valid_range_min": null,
+        "valid_range_max": null,
+        "quality_rules": [
+          {
+            "rule": "impossible",
+            "params": {
+              "hard_min": {
+                "kind": "finite",
+                "hexadecimal": "-0x1.999999999999ap-5"
               }
             },
             "severity": "warn"
@@ -2913,16 +2936,16 @@
       "candidate_count": 4,
       "eligible_count": 2,
       "exclusions": {
-        "uncomputed": 1,
-        "blank": 1
+        "blank": 1,
+        "uncomputed": 1
       },
       "blocks": [
         {
           "block_label": "A",
           "candidate_count": 4,
           "exclusions": {
-            "uncomputed": 1,
-            "blank": 1
+            "blank": 1,
+            "uncomputed": 1
           },
           "statistics": {
             "run_count": 2,
