@@ -5,7 +5,8 @@ from __future__ import annotations
 import codecs
 import re
 from collections import Counter
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 
 from app.core.layout_profile.cells import bare_unit
 from app.core.layout_profile.container import (
@@ -15,8 +16,19 @@ from app.core.layout_profile.container import (
     loose_cells,
     split_lines,
 )
-from app.core.layout_profile.grammar import Delimiter, ElapsedUnit, Encoding
-from app.core.layout_profile.refusal import LAYOUT_NOT_TABULAR, LayoutRefusal
+from app.core.layout_profile.grammar import (
+    DelimitedContainer,
+    Delimiter,
+    ElapsedUnit,
+    Encoding,
+    TimeEncoding,
+    WorkbookContainer,
+)
+from app.core.layout_profile.refusal import (
+    LAYOUT_HEADER_ROW_OUT_OF_RANGE,
+    LAYOUT_NOT_TABULAR,
+    LayoutRefusal,
+)
 from app.core.numeric_cells import CellReading, read_cell
 from app.core.parse_refusal_codes import CSV_PARSE_INVALID
 
@@ -42,20 +54,22 @@ class Sheet:
     """The table a file holds, tokenized as the executor will tokenize it.
 
     Attributes:
-        encoding: The grammar encoding the bytes decode in.
-        delimiter: The grammar delimiter that splits them.
-        header_index: The zero-based line of the header row.
+        container: How the bytes become rows.
+        header_index: The zero-based line of the header row, or of a two-row header's names.
         header: The header cells, trimmed.
         units: The units row's cells, when the header has one below it.
         rows: Each non-blank data row's zero-based line and cells.
+        typed: The line and header position of each cell a workbook stores as a number.
+        times: The time encoding of each column whose stored cell types settle it.
     """
 
-    encoding: Encoding
-    delimiter: Delimiter
+    container: DelimitedContainer | WorkbookContainer
     header_index: int
     header: tuple[str, ...]
     units: tuple[str, ...] | None
     rows: tuple[tuple[int, list[str]], ...]
+    typed: frozenset[tuple[int, int]] = frozenset()
+    times: Mapping[int, TimeEncoding] = field(default_factory=dict)
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""
@@ -132,6 +146,21 @@ def _header(lines: list[str], char: str, width: int) -> int:
     raise _not_tabular("No row of column names sits above rows of numbers", "no_header")
 
 
+def header_row_refusal(row: int, rows: int, where: str, **context: object) -> LayoutRefusal:
+    """Return the refusal of a chosen header row that is past the table's rows or blank."""
+    return LayoutRefusal(
+        LAYOUT_HEADER_ROW_OUT_OF_RANGE,
+        f"Row {row} of {where} is blank or past its last row, {rows}",
+        {"header_row": row, "rows": rows, **context},
+    )
+
+
+def _chosen(lines: list[str], char: str, row: int) -> tuple[int, int]:
+    if not 1 <= row <= len(lines) or not lines[row - 1].strip():
+        raise header_row_refusal(row, len(lines), "the file")
+    return row - 1, len(loose_cells(lines[row - 1], char))
+
+
 def _unit_like(cells: list[str]) -> bool:
     tokens = [cell.strip() for cell in cells if cell.strip()]
     plain = all(len(token) <= UNIT_TOKEN_CHARS and not looks_valued(token) for token in tokens)
@@ -148,12 +177,14 @@ def _units_row(lines: list[str], char: str, width: int, found: int) -> tuple[int
     return found, None
 
 
-def read_sheet(data: bytes) -> Sheet:
-    """Return the table a delimited export holds.
+def read_sheet(data: bytes, header_row: int | None = None) -> Sheet:
+    """Return the table a delimited export holds, its header at ``header_row`` when given.
 
     Raises:
         LayoutRefusal: ``layout_not_tabular`` when the bytes are not text or hold no
-            header above rows of numbers; the executor's container refusals otherwise.
+            header above rows of numbers; ``layout_header_row_out_of_range`` when the
+            one-based ``header_row`` is blank or past the last line; the executor's
+            container refusals otherwise.
     """
     encoding, text = _decoded(data)
     if "\x00" in text:
@@ -161,11 +192,18 @@ def read_sheet(data: bytes) -> Sheet:
     lines = split_lines(text)
     delimiter, width = _delimiter(lines)
     char = DELIMITERS[delimiter]
-    header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
+    if header_row is None:
+        header_index, units_index = _units_row(lines, char, width, _header(lines, char, width))
+    else:
+        header_index, width = _chosen(lines, char, header_row)
+        below = lines[header_index + 1] if header_index + 1 < len(lines) else ""
+        cells = loose_cells(below, char)
+        units_index = header_index + 1 if len(cells) == width and _unit_like(cells) else None
     rows = data_rows(lines, header_index, char, width)
     header = tuple(cell.strip() for cell in next(rows)[1] or ())
     units = None
     if units_index is not None:
         units = tuple(next(rows)[1] or ())
     body = tuple((index, cells) for index, cells in rows if cells is not None)
-    return Sheet(encoding, delimiter, header_index, header, units, body)
+    container = DelimitedContainer(kind="delimited", encoding=encoding, delimiter=delimiter)
+    return Sheet(container, header_index, header, units, body)

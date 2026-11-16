@@ -63,11 +63,10 @@ class _Draft:
     def __init__(self, sheet: Sheet) -> None:
         self.sheet = sheet
         self.find = sheet.header
+        container = sheet.container.model_dump(mode="json")
         self.fields: dict[str, Any] = {
             "grammar_version": 1,
-            "container.kind": "delimited",
-            "container.encoding": sheet.encoding,
-            "container.delimiter": sheet.delimiter,
+            **{f"container.{key}": value for key, value in container.items()},
             "header.find": list(self.find),
             "number.missing": [],
             "series": None,
@@ -114,6 +113,8 @@ class _Draft:
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
             for index, text in cells:
+                if (index, position) in self.sheet.typed:
+                    continue
                 if _COMMA_NUMBER.fullmatch(text):
                     commas.append(Cell(index + 1, position, text))
                 elif _POINT_NUMBER.fullmatch(text):
@@ -277,7 +278,12 @@ class _Draft:
         empty: list[int] = []
         for p, header in enumerate(self.find):
             cells = self.filled[p]
-            typing = type_time(p, header, cells, self.decimal, None if units is None else units[p])
+            stored = self.sheet.times.get(p)
+            typing = (
+                TimeTyping(stored, evidence=self._first(p))
+                if stored is not None
+                else type_time(p, header, cells, self.decimal, None if units is None else units[p])
+            )
             if not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
@@ -345,7 +351,7 @@ class _Draft:
         return Proposal(dict(self.fields), numbered, dict(self.evidence))
 
 
-def propose(data: bytes) -> Proposal:
+def propose(data: bytes, header_row: int | None = None) -> Proposal:
     """Return a draft grammar 1 profile for a delimited export, with what it leaves open.
 
     The bytes settle the encoding, delimiter, and header and units rows; the cells settle
@@ -354,11 +360,14 @@ def propose(data: bytes) -> Proposal:
     column's unit, a column that never changes, the key a restarting clock needs, a
     column of mixed time encodings. No model, network or database is used.
 
+    The one-based ``header_row``, when given, is the header in place of the row found.
+
     Raises:
-        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table, or the
-            executor's container refusal when they do not decode or tokenize.
+        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table,
+            ``layout_header_row_out_of_range`` for a blank or missing ``header_row``, or
+            the executor's container refusal when they do not decode or tokenize.
     """
-    return propose_sheet(read_sheet(data))
+    return propose_sheet(read_sheet(data, header_row))
 
 
 def propose_sheet(sheet: Sheet) -> Proposal:

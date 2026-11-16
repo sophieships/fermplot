@@ -396,3 +396,21 @@ def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> 
 def test_an_answer_that_settles_nothing_is_refused(answers: dict[str, object], code: str) -> None:
     """An unanswered question, an unknown id or an option with no profile is refused."""
     assert _refusal(VESSELS, answers).code == code
+
+
+def test_a_header_row_drafts_a_file_the_sniffer_finds_no_header_in() -> None:
+    """A chosen header row is read as the header; a blank one is refused."""
+    data = b"Run,7\nTime (h),pH\n0,7.0\n1,7.1\n2,7.2\n3,7.1\n"
+
+    with pytest.raises(LayoutRefusal) as sniffed:
+        propose(data)
+    with pytest.raises(LayoutRefusal) as blank:
+        propose(b"Time (h),pH\n0,7.0\n\n1,7.1\n", header_row=3)
+
+    assert sniffed.value.code == "layout_not_tabular"
+    assert propose(data, header_row=2).fields["header.find"] == ["Time (h)", "pH"]
+    assert (blank.value.code, blank.value.context) == (
+        "layout_header_row_out_of_range",
+        {"header_row": 3, "rows": 4},
+    )
+
