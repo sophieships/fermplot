@@ -192,6 +192,17 @@ No `Measurement` entity is hydrated and no row table is read for points. There i
 alternate path, feature gate, retry or fallback to the row tables: a failed channel
 read fails the request explicitly.
 
+The run-list summary (`GET /api/runs/summary`, `backend/app/services/run_summaries.py`)
+reads its metric columns and its sparkline through the same reader, in one read for
+the page, and decimates the sparkline with `decimate_series`. Its quality counts are
+the stored points of the run's channel rows by quality after point overrides: one
+statement counts each channel's sparse quality array, and only a channel with an
+applied quality override is fetched and counted point by point. A curated row with
+no channel form is therefore not in any summary count: a row without a metric or an
+acquisition is neither a quality count nor an `excluded_observation_count`. `mean`
+is the exactly rounded sum of the usable values divided by their count, so it can
+differ from the former SQL average in the last bit.
+
 Run detail with no remaining plottable variables returns `variables: []`,
 `unified_time: []`, `downsampled: false`, and `downsample_method: null`.
 Comparison keeps its existing `missing_series` representation and its existing
@@ -380,21 +391,18 @@ two enforcement-table lines:
 
 The production enforcement site for `max_points` on the run-data and comparison
 paths is `decimate_series` (`backend/app/services/channel_decimation.py`), applied
-to each series the channel reader returns. The run-summary sparkline applies the
-same algebra in SQL through `retained_cte`
-(`backend/app/services/retained_measurements.py`) with `SPARKLINE_MAX_POINTS = 40`.
+to each series the channel reader returns. The run-summary sparkline applies it to
+the run's one eligible series with `SPARKLINE_MAX_POINTS = 40`.
 
 `backend/tests/downsample_reference.py` (`downsample_series`) is the independent
-Python reference oracle for the SQL selector. It lives under `backend/tests/`, so
+Python reference oracle for `decimate_series`. It lives under `backend/tests/`, so
 it has no production caller.
 
-The selector excludes NULL and PostgreSQL NaN numeric values but does not filter
-positive or negative infinity. `downsample_series` follows that SQL rule and
-treats an infinity as a numeric extremum. Production measurement tables reject
-infinite values and times through their `not_infinite` CHECK constraints before
-the selector can receive them. The canonical infinity fixture tests the selector
-algebra outside that persisted input domain; its PostgreSQL fixture test removes
-only the value constraint in its disposable test database.
+`decimate_series` excludes NaN values but does not filter positive or negative
+infinity. `downsample_series` follows that rule and treats an infinity as a numeric
+extremum. Storage rejects infinite values and times through CHECK constraints before
+a reader can receive them, so `backend/tests/test_downsample.py` runs the canonical
+infinity fixture against the algorithm alone.
 
 ## Cadence and gap semantics amendment (2026-09-03)
 
@@ -581,7 +589,7 @@ from nor written into a default read's entry.
 ### Run-list coverage
 
 The quality visibility amendment below extends the shared default to
-`summary_sparklines`, `summary_metric_aggregates` and the stored run duration.
+`summary_sparkline`, `summary_metric_aggregates` and the stored run duration.
 Quality inventory counts retain every flag.
 
 ### Verification (amended)

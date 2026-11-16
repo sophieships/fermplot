@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import random
-import time
+from pathlib import Path
 from uuid import UUID, uuid4
 
 from tests.scientific_read_fixtures import establish_scientific_read_fixture, unavailable_condition
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine, select, text
-from sqlalchemy.orm import Query, Session
+from sqlalchemy import create_engine, select
+from sqlalchemy.orm import Session
 
-from app.services.run_summaries import summary_quality_counts
 from app.services.run_temporal_boundaries import refresh_run_temporal_boundaries
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
@@ -27,10 +26,12 @@ from app.models.domain import (
     Unit,
     UploadedFile,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.run_summaries import SPARKLINE_MAX_POINTS
 from tests.downsample_reference import downsample_series
 from tests.database_synchronization import _count_statements
+from tests.test_curation_reprocess import _upload_and_ingest
+from tests.test_point_override_writes import GLUCOSE, Curation, _cell
+from tests.unit_resolution_support import authorize_ingest_api_key, prepare_catalog
 
 # Points per seeded run for the headline metric; past SPARKLINE_MAX_POINTS so decimation runs.
 SERIES_POINTS = 240
@@ -346,84 +347,6 @@ def _read_statements(statements: list[str]) -> list[str]:
     ]
 
 
-def _vacuum_until_all_visible(connection, table: str, *, attempts: int = 40) -> None:
-    """VACUUM ``table`` until every heap page is all-visible.
-
-    With ``relallvisible = 0`` an Index Only Scan cannot skip heap fetches and the covering
-    index costs the same as any ``run_id`` index; a concurrent older snapshot blocks VACUUM.
-    """
-    relpages = relallvisible = 0
-    for _ in range(attempts):
-        connection.exec_driver_sql(f"VACUUM (ANALYZE) {table}")
-        relpages, relallvisible = connection.exec_driver_sql(
-            "SELECT relpages, relallvisible FROM pg_class WHERE relname = %s",
-            (table,),
-        ).one()
-        if relpages > 0 and relallvisible >= relpages:
-            return
-        time.sleep(0.25)
-    pytest.fail(f"{table} never became all-visible ({relallvisible}/{relpages} pages)")
-
-
-@pytest.mark.integration
-def test_run_summary_quality_counts_are_index_only(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    ids = _seed_summary_rows(guarded_database.database_url)
-    engine = create_engine(guarded_database.database_url)
-    queries: list[Query] = []
-
-    class CapturingQuery(Query):
-        def all(self) -> list:
-            queries.append(self)
-            return []
-
-    access = WorkspaceAccess(
-        id=DEVELOPMENT_SANDBOX_ID,
-        slug="development-sandbox",
-        name="Development Sandbox",
-        role="viewer",
-    )
-    actor = Principal(
-        id=UUID("00000000-0000-0000-0000-000000000301"),
-        display_name="Summary Viewer",
-        principal_type="user",
-        roles=[],
-        workspaces=[access],
-        active_workspace=access,
-    )
-
-    try:
-        with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as connection:
-            _vacuum_until_all_visible(connection, "measurements")
-
-        with Session(engine, query_cls=CapturingQuery) as db:
-            summary_quality_counts(db, actor, [UUID(ids["visible"])])
-            assert len(queries) == 1
-            compiled = queries[0].statement.compile(
-                bind=db.get_bind(),
-                compile_kwargs={"literal_binds": True},
-            )
-            db.execute(text("SET LOCAL enable_seqscan = off"))
-            db.execute(text("SET LOCAL enable_bitmapscan = off"))
-            document = db.execute(text(f"EXPLAIN (FORMAT JSON) {compiled}")).scalar_one()
-    finally:
-        engine.dispose()
-
-    nodes = [document[0]["Plan"]]
-    while nodes:
-        node = nodes.pop()
-        if node.get("Node Type") == "Index Only Scan" and node.get("Index Name") == (
-            "idx_measurements_run_quality"
-        ):
-            break
-        nodes.extend(node.get("Plans", []))
-    else:
-        pytest.fail(f"quality-count plan did not use the covering index: {document}")
-
-
 @pytest.mark.integration
 def test_run_summary_reports_quality_trend_and_metric_columns(
     guarded_database,
@@ -481,60 +404,6 @@ def test_run_summary_reports_quality_trend_and_metric_columns(
         assert empty["mappings_to_review"] == 2
         assert empty["sparkline"] is None
         assert [metric["value"] for metric in empty["metrics"]] == [None, None]
-
-
-@pytest.mark.integration
-def test_run_summary_counts_a_legacy_row_without_a_type(
-    guarded_database,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    ids = _seed_summary_rows(guarded_database.database_url)
-    legacy_last = 987.65
-
-    engine = create_engine(guarded_database.database_url)
-    try:
-        with Session(engine) as db:
-            # This disposable clone recreates a legacy row without weakening the
-            # current production schema's type-id requirement.
-            db.execute(
-                text("ALTER TABLE measurements ALTER COLUMN measurement_type_id DROP NOT NULL")
-            )
-            db.add(
-                Measurement(
-                    id=uuid4(),
-                    workspace_id=DEVELOPMENT_SANDBOX_ID,
-                    run_id=UUID(ids["visible"]),
-                    measurement_type_id=None,
-                    measurement_metadata={"variable_name": "summary_vcd"},
-                    time_hours=float(SERIES_POINTS + 1),
-                    quality="good",
-                    value_numeric=legacy_last,
-                )
-            )
-            establish_scientific_read_fixture(
-                db, run_ids=db.scalars(select(Measurement.run_id).distinct()).all()
-            )
-            db.commit()
-    finally:
-        engine.dispose()
-
-    with TestClient(app) as client:
-        response = client.get(
-            "/api/runs/summary",
-            params=[
-                ("ids", ids["visible"]),
-                ("columns", "metric:summary_vcd:last"),
-                ("sparkline", "summary_vcd"),
-            ],
-        )
-
-    assert response.status_code == 200, response.text
-    run = response.json()["runs"][0]
-    assert run["metrics"][0]["value"] == pytest.approx(239.0)
-    assert run["metrics"][0]["excluded_observation_count"] == 1
-    assert run["sparkline"]["original_point_count"] == SERIES_POINTS - 1
 
 
 @pytest.mark.integration
@@ -965,3 +834,45 @@ def test_run_list_default_science_excludes_bad_extrema(guarded_database, monkeyp
     assert row["quality"]["bad"] == 1
     listed = next(run for run in runs.json()["runs"] if run["id"] == run_id)
     assert listed["duration_hours"] == 1.0
+
+
+def _glucose_summary(client, monkeypatch, run_id: str) -> dict:
+    api_key = f"summary-reader-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, api_key, role="viewer")
+    response = client.get(
+        "/api/runs/summary",
+        params=[
+            ("ids", run_id),
+            ("columns", "metric:glucose:max"),
+            ("columns", "metric:glucose:last"),
+            ("sparkline", "glucose"),
+        ],
+        headers={"X-Api-Key": api_key},
+    )
+    assert response.status_code == 200, response.text
+    return response.json()["runs"][0]
+
+
+@pytest.mark.integration
+def test_run_summary_reads_points_as_curation_left_them(
+    requires_postgres, client, monkeypatch, tmp_path: Path
+):
+    prepare_catalog()
+    payload = _upload_and_ingest(client, monkeypatch, tmp_path)
+    source_id = payload["data_source_id"]
+    before = _glucose_summary(client, monkeypatch, payload["run_id"])
+
+    curation = Curation(client, monkeypatch)
+    curation.mark("mark-invalid", _cell(source_id, GLUCOSE, 1))
+    curation.edit(_cell(source_id, GLUCOSE, 0), 14.0)
+    after = _glucose_summary(client, monkeypatch, payload["run_id"])
+
+    assert [metric["value"] for metric in before["metrics"]] == [15.0, 15.0]
+    assert before["sparkline"]["values"] == [13.0, 15.0]
+    assert after["quality"] == {
+        **before["quality"],
+        "good": before["quality"]["good"] - 1,
+        "bad": before["quality"]["bad"] + 1,
+    }
+    assert [metric["value"] for metric in after["metrics"]] == [14.0, 14.0]
+    assert after["sparkline"] == {"times": [0.0], "values": [14.0], "original_point_count": 1}
