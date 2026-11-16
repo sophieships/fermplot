@@ -3,7 +3,7 @@
 from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -452,7 +452,7 @@ def preview_staged_file(
         return _read_preview(snapshot, row, profile, timezone, producer, result)
 
 
-def staged_series(size: int, path: Path, profile: LayoutProfile) -> list[tuple[str, int]]:
+def staged_series(size: int, source: BinaryIO, profile: LayoutProfile) -> list[tuple[str, int]]:
     """Return the series a staged file holds under a profile that selects none, in file order.
 
     Raises:
@@ -462,7 +462,7 @@ def staged_series(size: int, path: Path, profile: LayoutProfile) -> list[tuple[s
             the code and cell ingestion would record.
     """
     _admit(size, PREVIEW_BYTES[profile.container.kind])
-    return list_series(path.read_bytes(), profile)
+    return list_series(source.read(), profile)
 
 
 def series_listing(
@@ -475,7 +475,8 @@ def series_listing(
             for its container.
     """
     try:
-        found = staged_series(row.size_bytes, path, profile)
+        with path.open("rb") as source:
+            found = staged_series(row.size_bytes, source, profile)
     except LayoutRefusal as exc:
         listed: list[SeriesCountRead] = []
         refusal = _refusal(exc.code, safe_failure_message(exc.code, exc.context), exc.context)

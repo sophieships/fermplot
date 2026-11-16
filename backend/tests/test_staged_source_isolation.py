@@ -135,6 +135,41 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_l
     assert [series["record_count"] for series in own_preview.json()["series"]] == [2]
 
 
+def test_another_workspaces_staged_file_run_unit_and_split_are_not_found_to_a_split(
+    two_workspaces, client, tmp_path
+):
+    acting_as, owner_key, _, other_run = two_workspaces
+    plate = b"Time (h),Well,OD 600\n0,A01,0.1\n0,A02,0.2\n"
+    staged = _stage(client, acting_as(owner_key), content=plate)
+    assert staged.status_code == 201, staged.text
+    staged_id = staged.json()["result"]["id"]
+    layout = document(["Time (h)", "Well", "OD 600"], [HOURS, {"role": "series_key"}, value()])
+
+    def split(headers, rows):
+        return client.post(
+            f"/api/source-files/{staged_id}/split",
+            json={"layout_profile": layout, "timezone": "UTC", "rows": rows},
+            headers=keyed(headers),
+        )
+
+    taken = split(acting_as(OTHER_KEY), [{"series": "A01", "run_id": other_run}])
+    owner = acting_as(owner_key)
+    foreign_run = split(owner, [{"series": "A01", "run_id": other_run}])
+    foreign_unit = split(
+        owner, [{"series": "A01", "destination": {"experiment_id": str(uuid4()), "unit_id": str(uuid4())}}]
+    )
+    own = split(owner, [{"series": "A02", "new_run_name": "Owner A02"}])
+    assert own.status_code == 202, own.text
+    split_id = own.json()["result"]["id"]
+    owner_read = client.get(f"/api/source-file-splits/{split_id}", headers=owner)
+    stranger_read = client.get(f"/api/source-file-splits/{split_id}", headers=acting_as(OTHER_KEY))
+
+    for refused in (taken, foreign_run, foreign_unit, stranger_read):
+        assert (refused.status_code, refused.json()) == NOT_FOUND
+    assert owner_read.status_code == 200, owner_read.text
+    assert [entry["series"] for entry in owner_read.json()["series"]] == ["A02"]
+
+
 def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_workspaces, tmp_path):
     _, _, other, _ = two_workspaces
     reservation = reserve_retained_upload(

@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from fastapi import HTTPException
-from sqlalchemy import func
+from sqlalchemy import and_, func
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
@@ -154,6 +154,34 @@ def lock_destination(
     return experiment
 
 
+def _bound_siblings(db: Session, intent: IngestionUploadDestination) -> int:
+    """Count the other intents of this intent's command already bound in its study.
+
+    A split queues several intents into one study at one revision, and each binding
+    advances the study's revision by one, so an intent expects its study past the
+    bindings of its own command and no other change. The study is locked first, so a
+    sibling binding committed while this worker waited is counted.
+    """
+    visible_experiment(db, intent.workspace_id, intent.experiment_id, lock=True)
+    return (
+        db.query(func.count(IngestionUploadDestination.id))
+        .join(
+            ExperimentUnitBinding,
+            and_(
+                ExperimentUnitBinding.workspace_id == IngestionUploadDestination.workspace_id,
+                ExperimentUnitBinding.unit_id == IngestionUploadDestination.unit_id,
+                ExperimentUnitBinding.run_id == IngestionUploadDestination.run_id,
+            ),
+        )
+        .filter(
+            IngestionUploadDestination.receipt_id == intent.receipt_id,
+            IngestionUploadDestination.experiment_id == intent.experiment_id,
+            IngestionUploadDestination.id != intent.id,
+        )
+        .scalar()
+    )
+
+
 def prepare_upload_destination(
     db: Session,
     *,
@@ -172,7 +200,9 @@ def prepare_upload_destination(
         assert_live_workspace_authority(db, actor, "technician")
         require_capability_enabled("planning")
         precondition = versioned_etag(
-            "experiment", intent.experiment_id, intent.expected_record_revision
+            "experiment",
+            intent.experiment_id,
+            intent.expected_record_revision + _bound_siblings(db, intent),
         )
         lock_destination(
             db,

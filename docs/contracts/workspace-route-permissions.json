@@ -73,6 +73,8 @@
   "GET /api/source-files/{source_file_id}/inspection": "workspace_technician",
   "POST /api/source-files/{source_file_id}/preview": "workspace_technician",
   "POST /api/source-files/{source_file_id}/series": "workspace_technician",
+  "POST /api/source-files/{source_file_id}/split": "workspace_technician",
+  "GET /api/source-file-splits/{split_id}": "workspace_technician",
   "GET /api/source-profiles": "workspace_viewer",
   "POST /api/source-profiles": "workspace_technician",
   "GET /api/source-profiles/{profile_id}": "workspace_viewer",

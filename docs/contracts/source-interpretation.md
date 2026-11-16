@@ -551,7 +551,10 @@ delimited media types as `layout_profile_media_types`, and `layout_profile_max_b
 it, so a profile that differs in any field is a different interpretation. The same bytes
 under the same profile take the duplicate response; under another profile, on the same run, they are
 refused with `409 source_interpretation_conflict` under "Reinterpreted upload
-amendment". The interpretation timezone, the upload's `timezone`, places naive
+amendment". A split (`retained-scientific-inputs.md`, "Splitting a staged file into
+runs") makes one upload several sources, each holding the profile with `series.select`
+set to its own label, so each is its own interpretation, and a run with an active source
+of one series refuses another series of the same file as a reinterpretation. The interpretation timezone, the upload's `timezone`, places naive
 timestamps, and the rules of "Timestamp interpretation" apply to every timestamp the
 declared format reads.
 
