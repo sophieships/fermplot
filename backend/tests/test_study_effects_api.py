@@ -14,6 +14,7 @@ from app.db.seeds.workspaces import (
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
 from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.study_effects import Scale, StudyUnit, fit_study_effects
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -115,6 +116,7 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
         ))
         reading.value_numeric = 5.0
         db.get(MeasurementNormalized, reading.normalized_measurement_id).value_numeric = 5.0
+        rewrite_run_channels(db, study.run_ids[0])
         db.get(Run, study.run_ids[0]).data_revision += 1
         db.commit()
     assert study.effects()["withheld"] == "responses_not_current"

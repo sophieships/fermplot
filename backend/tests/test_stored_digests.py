@@ -176,12 +176,12 @@ class _Snapshot:
 
 def _observation():
     return RetainedObservation(
-        observation_id=IDENTITY, acquisition_id=None, origin=None,
+        assay_result_id=IDENTITY, acquisition_id=None, origin=None,
         reported_value=RetainedNumber.encode(-0.0), normalized_value=RetainedNumber.encode(1e20),
         canonical_value=RetainedNumber.encode(math.nan), output_value=RetainedNumber.encode(None),
         native_time_hours=RetainedNumber.encode(0.1), evaluation_time_hours=RetainedNumber.encode(2.5),
         timestamp_utc=WHEN, quality="good", nonnumeric_kind=None, value_text="µ", exclusion=None,
-        normalized_id=IDENTITY, raw_measurement_id=None, metric_mapping_id=None, sample_id=None,
+        metric_mapping_id=None, sample_id=None,
         assay_method=None, ingestion_job_id=None, data_source_id=None, metric_version=2,
         source_unit_id=None, canonical_unit_id=None, unit_resolution="direct",
         unit_evidence={"µ": [1, 2.5, None]}, unit_review=None,
@@ -196,18 +196,19 @@ def _written_line(record) -> bytes:
 
 def test_a_stored_retained_observation_line_is_unchanged():
     assert _written_line(_observation()) == (
-        b'{"acquisition_id":null,"assay_method":null,"canonical_unit_id":null,'
+        b'{"acquisition_id":null,"assay_method":null,'
+        b'"assay_result_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51","canonical_unit_id":null,'
         b'"canonical_value":{"hexadecimal":null,"kind":"nan"},"data_source_id":null,'
         b'"evaluation_time_hours":{"hexadecimal":"0x1.4000000000000p+1","kind":"finite"},'
         b'"exclusion":null,"ingestion_job_id":null,"kind":"observation","metric_mapping_id":null,'
         b'"metric_version":2,'
         b'"native_time_hours":{"hexadecimal":"0x1.999999999999ap-4","kind":"finite"},'
-        b'"nonnumeric_kind":null,"normalized_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51",'
+        b'"nonnumeric_kind":null,'
         b'"normalized_value":{"hexadecimal":"0x1.5af1d78b58c40p+66","kind":"finite"},'
-        b'"observation_id":"3b1f6c1e-2d8e-4a6f-9c3a-0f5d8e7b6a51","origin":null,'
+        b'"origin":null,'
         b'"output_value":{"hexadecimal":null,"kind":"null"},"quality":"good",'
-        b'"raw_measurement_id":null,"reported_value":{"hexadecimal":"-0x0.0p+0","kind":"finite"},'
-        b'"sample_id":null,"schema_version":1,"source_unit_id":null,'
+        b'"reported_value":{"hexadecimal":"-0x0.0p+0","kind":"finite"},'
+        b'"sample_id":null,"schema_version":2,"source_unit_id":null,'
         b'"timestamp_utc":"2026-10-22T09:30:00Z","unit_evidence":{"\\u00b5":[1,2.5,null]},'
         b'"unit_resolution":"direct","unit_review":null,"value_text":"\\u00b5"}\n'
     )

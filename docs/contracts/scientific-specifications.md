@@ -235,8 +235,8 @@ of `resolver:<RESOLVER_VERSION>` (`services/retained_execution.py`). Neither rea
 files or installed dependency versions, so a comment edit or a dependency upgrade keeps
 stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
-baseline is the signal. `RESOLVER_VERSION` is 6, the version that resolves
-physical windows through a declared clock alignment. An evaluator bump also widens the accepted `evaluator_version`
+baseline is the signal. `RESOLVER_VERSION` is 7, the version that reads observations
+from channel rows (`retained-scientific-inputs.md`, "Retained observations (2026-11-16)"). An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
 
 Stored digests are opaque identities. Rows recorded before this amendment hold

@@ -72,13 +72,13 @@ from app.services.retained_input_files import (
     retained_relative_key,
     verify_retained_file,
 )
+from app.services.retained_channels import ChannelInputs
 from app.services.retained_snapshot import (
     MAX_CONTEXT_BYTES,
+    AssayInputs,
+    RecordContext,
     bounded_json,
     catalogue,
-    eligibility,
-    observation_query,
-    observation_records,
     output_reason,
     resolve_window,
     retained_units,
@@ -257,7 +257,7 @@ class _ChunkWriter:
         self.count = 0
 
 
-RESOLVER_VERSION = 6
+RESOLVER_VERSION = 7
 RESOLVER_IMPLEMENTATION_DIGEST = version_digest("resolver", RESOLVER_VERSION)
 
 
@@ -298,16 +298,7 @@ class _VerifiedSource:
         return self.facts["retained_state"] == "verified"
 
 
-def _verified_sources(db, base, workspace_id, run_id, *, storage_root, checkpoint):
-    identities = list(
-        db.scalars(
-            select(base.c.data_source_id)
-            .where(base.c.data_source_id.is_not(None))
-            .distinct()
-            .order_by(base.c.data_source_id)
-            .limit(1025)
-        )
-    )
+def _verified_sources(db, identities, workspace_id, run_id, *, storage_root, checkpoint):
     if len(identities) > 1024:
         raise RetainedStorageError("retained_source_limit")
     verified = 0
@@ -367,21 +358,18 @@ def _verified_sources(db, base, workspace_id, run_id, *, storage_root, checkpoin
         yield _VerifiedSource(identity, uploaded_id, facts, tuple(checked))
 
 
-def _provenance(db, base, workspace_id, run_id, source_ids, writer, checkpoint):
-    acq_ids = select(base.c.acquisition_id).where(base.c.acquisition_id.is_not(None)).distinct()
+def _provenance(db, inputs, workspace_id, run_id, source_ids, writer, checkpoint):
     for model, condition, category in (
         (
             Acquisition,
-            Acquisition.id.in_(acq_ids)
+            Acquisition.id.in_(inputs.acquisition_ids())
             & (Acquisition.workspace_id == workspace_id)
             & (Acquisition.run_id == run_id),
             "acquisition",
         ),
         (
             MetricMapping,
-            MetricMapping.id.in_(
-                select(base.c.metric_mapping_id).where(base.c.metric_mapping_id.is_not(None))
-            )
+            MetricMapping.id.in_(inputs.mapping_ids())
             & MetricMapping.data_source_id.in_(source_ids),
             "normalization_mapping",
         ),
@@ -538,10 +526,20 @@ def _stream_scalar_snapshot(
     if spec.calculation.method == "rate:v1" and spec.calculation.parameters.fit == "log_linear":
         log_incompatible = tuple(unit_id for unit_id in approval.source_unit_ids
                                  if not log_chain_compatible(unit_id, units))
-    base = observation_query(workspace_id, run_id, spec, unit_evidence_fingerprints(db))
+    fingerprints = unit_evidence_fingerprints(db)
+    inputs = (
+        ChannelInputs(db, workspace_id, run_id, metric, fingerprints)
+        if spec.input.source_kind == "measurements"
+        else AssayInputs(db, workspace_id, run_id, spec, fingerprints)
+    )
     evidence, references, proofs, unavailable, source_ids = [], [], [], set(), []
     for source in _verified_sources(
-        db, base, workspace_id, run_id, storage_root=storage_root, checkpoint=checkpoint
+        db,
+        inputs.source_ids(1025),
+        workspace_id,
+        run_id,
+        storage_root=storage_root,
+        checkpoint=checkpoint,
     ):
         source_ids.append(source.data_source_id)
         if not source.available:
@@ -581,19 +579,15 @@ def _stream_scalar_snapshot(
                 proofs.append(proof)
     # Both paths stream provenance so both refuse an oversized record identically; only
     # the durable path retains what it read.
-    _provenance(db, base, workspace_id, run_id, source_ids, writer, checkpoint)
-    reason = eligibility(base, approval, unavailable, log_incompatible=log_incompatible)
-    if budget.count_before_extraction:
+    _provenance(db, inputs, workspace_id, run_id, source_ids, writer, checkpoint)
+    # Channel rows are read whole before their first record, so every path counts them first.
+    if budget.count_before_extraction or isinstance(inputs, ChannelInputs):
         checkpoint()
-        eligible = db.execute(
-            select(func.count()).select_from(
-                select(base.c.id).limit(budget.row_limit + 1).subquery()
-            )
-        ).scalar_one()
-        if eligible > budget.row_limit:
+        if inputs.exceeds(budget.row_limit):
             raise RetainedStorageError("retained_observation_limit")
+    inputs.exclude(approval, unavailable, log_incompatible=log_incompatible)
     acquisition, acq_reason, acq_count = select_acquisition(
-        db, workspace_id, run_id, spec, base, reason
+        db, workspace_id, run_id, spec, *inputs.eligible_acquisitions()
     )
     window = resolve_window(db, run, acquisition, spec)
     unresolved = bool(acq_reason or unit_reason or window.kind == "unresolved")
@@ -602,16 +596,8 @@ def _stream_scalar_snapshot(
 
     def observations():
         nonlocal selected_count
-        for record in observation_records(
-            db,
-            base,
-            reason,
-            acquisition=acquisition,
-            context_unresolved=unresolved,
-            spec=spec,
-            units=units,
-            run=run,
-            checkpoint=checkpoint,
+        for record in inputs.records(
+            RecordContext(acquisition, unresolved, spec, units, run, checkpoint)
         ):
             selected_count += 1
             if selected_count > budget.row_limit:

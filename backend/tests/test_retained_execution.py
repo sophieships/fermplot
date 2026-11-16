@@ -5,6 +5,7 @@ import io
 import json
 import math
 import shutil
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from itertools import count
@@ -36,6 +37,7 @@ from app.models.domain import (
     ExperimentDesignUnit,
     ExperimentResponseResult,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementType,
     ProcessPhase,
@@ -62,7 +64,7 @@ from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
 from app.services import completion_responses, prepared_study
 from app.services import retained_execution as execution
-from app.services import retained_snapshot
+from app.services import channel_cells, retained_channels
 from app.services.acquisitions import create_manual_acquisition
 from app.services.audit_context import AuditContext
 from app.services.catalogue_readiness import catalogue_snapshot
@@ -79,6 +81,7 @@ from app.services.scientific_catalog import scientific_catalog_fingerprint, unit
 from app.services.scientific_eligibility import record_assay_unit_evidence
 from app.services.study_summary import read_study_summary
 from app.services.unit_resolution import load_unit_resolver
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.planning_fixtures import _transition
 from tests.response_fixtures import _etag, _put_responses, _recompute, _versions
 from tests.retained_execution_fixtures import (
@@ -86,6 +89,7 @@ from tests.retained_execution_fixtures import (
     prepare,
     publish,
     scalar_fixture as scalar_fixture,
+    shifted_column,
 )
 from tests.retained_replay import _chunk_records, replay_retained_scalar
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
@@ -167,6 +171,7 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
     restored_root = fixture.root.parent / (fixture.root.name + "-restored")
     shutil.copytree(fixture.root, restored_root)
     with Session(fixture.engine) as db:
+        db.execute(delete(MeasurementChannel).where(MeasurementChannel.run_id == fixture.run_id))
         db.execute(delete(Measurement).where(Measurement.run_id == fixture.run_id))
         db.get(Run, fixture.run_id).data_revision += 1
         db.get(MeasurementType, fixture.spec.input.metric_id).name = "Changed current catalogue"
@@ -194,6 +199,7 @@ def test_complete_snapshot_replays_after_canonical_generation_and_catalogue_chan
     assert replayed == prepared.context.result
     assert not any(
         "from measurements" in sql
+        or "from measurement_channels" in sql
         or "from units" in sql
         or "from measurement_types" in sql
         or "from run_events" in sql
@@ -395,7 +401,7 @@ def test_an_interval_window_is_recorded_in_the_preview_and_the_stored_manifest(s
 @pytest.mark.integration
 def test_origin_the_python_adapter_rejects_aborts_the_snapshot(scalar_fixture, monkeypatch):
     monkeypatch.setattr(
-        retained_snapshot, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin)
+        retained_channels, "ORIGIN_ADAPTER", TypeAdapter(ManualObservationOrigin)
     )
 
     with pytest.raises(ValidationError):
@@ -499,6 +505,7 @@ def test_retained_limits_reject_complete_inputs_without_truncation(scalar_fixtur
                 "oversized_evidence": "x" * (5 * 1024**2),
             }
             measurement.measurement_metadata = metadata
+            rewrite_run_channels(db, fixture.run_id)
         else:
             db.get(MeasurementType, fixture.spec.input.metric_id).description = "x" * (6 * 1024**2)
         db.commit()
@@ -544,6 +551,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
             row.measurement_metadata = metadata
             if overflow and row.value_numeric == 1:
                 row.value_numeric = 1e308
+        rewrite_run_channels(db, fixture.run_id)
         db.commit()
         definitions = catalogue_snapshot(
             list(db.scalars(select(MeasurementType))),
@@ -573,7 +581,7 @@ def test_output_conversion_uses_frozen_exact_affine_chain(scalar_fixture, overfl
         assert prepared.context.result.value == -16
         first = next(record for record in records if record.canonical_value.decode() == 1)
         assert first.output_value.decode() == -18
-        assert first.reported_value.kind == "null"
+        assert first.reported_value.decode() == 1
         assert first.normalized_value.decode() == 1
 
 
@@ -1253,14 +1261,32 @@ def test_a_preview_writes_no_evidence_reservation_execution_or_audit_row(scalar_
 
 
 @pytest.mark.integration
-def test_a_preview_refuses_an_input_above_its_capped_eligible_row_limit(
-    scalar_fixture, monkeypatch
+@pytest.mark.parametrize("path", ["preview", "durable"])
+def test_an_input_above_the_row_limit_refuses_before_its_points_are_read(
+    scalar_fixture, monkeypatch, path
 ):
     fixture = scalar_fixture
-    monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", 2)
+    fetched = []
+    original = channel_cells.fetch_stored_channels
+
+    def fetch(*args, **kwargs):
+        fetched.append(kwargs)
+        return original(*args, **kwargs)
+
+    def run(limit):
+        monkeypatch.setattr(execution, "PREVIEW_ROW_LIMIT", limit)
+        monkeypatch.setattr(
+            execution, "RETAINED_BUDGET", replace(execution.RETAINED_BUDGET, row_limit=limit)
+        )
+        return preview(fixture) if path == "preview" else prepare(fixture)
+
+    monkeypatch.setattr(channel_cells, "fetch_stored_channels", fetch)
     with pytest.raises(RetainedStorageError, match="retained_observation_limit"):
-        preview(fixture)
+        run(3)
+    assert not fetched
     assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
+    run(4)
+    assert len(fetched) == 1
 
 
 @pytest.mark.integration
@@ -1387,7 +1413,7 @@ def test_rate_replay_uses_retained_basis_values_and_preserves_legacy_unit_shape(
     for time, value in [(0.0, 1.0), (1.0, 2.0), (3.0, 8.0)]:
         fields = {name: None for name in RetainedObservation.model_fields
                   if RetainedObservation.model_fields[name].is_required()}
-        fields.update(observation_id=uuid4(), acquisition_id=acquisition_id,
+        fields.update(acquisition_id=acquisition_id,
                       origin={"kind": "manual_entry", "entry_id": uuid4()}, quality="good",
                       reported_value=RetainedNumber.encode(value),
                       normalized_value=RetainedNumber.encode(value),
@@ -1429,6 +1455,7 @@ def test_rate_preview_retained_replay_and_relation_epoch(scalar_fixture):
         for row, time, value in zip(rows[:3], [0.0, 1.0, 3.0], [1.0, 2.0, 2.0], strict=True):
             row.time_hours, row.value_numeric, row.quality = time, value, "good"
             row.value_condition = "finite"
+        rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     rate = RateApproval(fit="linear", input_basis={"unit_id": basis_id}, output_unit_id=output_id,
@@ -1484,7 +1511,8 @@ def test_log_rate_counts_mixed_source_exclusion_and_replays_it(scalar_fixture):
             metadata["scientific_unit_review"] = {
                 **metadata["scientific_unit_review"], "catalogue_fingerprint": fingerprints[str(row.measurement_type_id)]}
             row.measurement_metadata = metadata
-        db.get(MeasurementNormalized, rows[-1].normalized_measurement_id).original_unit_id = shifted.id
+        shifted_column(db, rows[-1], shifted.id)
+        rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.flush()
         digest = catalogue_snapshot(list(db.scalars(select(MeasurementType))),

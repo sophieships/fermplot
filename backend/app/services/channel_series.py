@@ -235,7 +235,8 @@ def _nulls_last(value) -> tuple:
     return (value is None, value)
 
 
-def _reasons(stored: StoredChannel, unit_fingerprints: dict[str, str]) -> NDArray:
+def point_reasons(stored: StoredChannel, unit_fingerprints: dict[str, str]) -> NDArray:
+    """Return the unit-ineligibility reason of every point of a channel, None where admitted."""
     ineligibility = stored_channel_ineligibility(
         stored.channel, unit_fingerprints=unit_fingerprints
     )
@@ -352,7 +353,7 @@ def read_channel_series(
             inside &= in_phase(stored, windows.get(channel.run_id, []))
         if not inside.any():
             continue
-        reasons = _reasons(stored, unit_fingerprints)[inside]
+        reasons = point_reasons(stored, unit_fingerprints)[inside]
         value = stored.value[inside]
         quality = stored.quality[inside]
         unavailable = stored.unavailable[inside]
