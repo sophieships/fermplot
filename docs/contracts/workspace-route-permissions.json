@@ -77,6 +77,7 @@
   "GET /api/runs/{run_id}/metric-mappings": "workspace_viewer",
   "PATCH /api/metric-mappings/{mapping_id}": "workspace_technician",
   "POST /api/metric-mappings/{mapping_id}/confirm": "workspace_technician",
+  "GET /api/runs/{run_id}/data-sources": "workspace_viewer",
   "PUT /api/data-sources/{data_source_id}/clock-alignment": "workspace_technician",
   "DELETE /api/data-sources/{data_source_id}/clock-alignment": "workspace_technician",
   "GET /api/runs/{run_id}/acquisitions": "workspace_viewer",

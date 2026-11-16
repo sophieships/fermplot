@@ -1,9 +1,9 @@
-"""Declared clock alignment of an elapsed-time source: its commands and the resolver's read."""
+"""Declared clock alignment of an elapsed-time source: its commands and its reads."""
 
 from uuid import UUID, uuid4
 
 from pydantic import JsonValue
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import transaction_now
@@ -15,6 +15,12 @@ from app.models.domain import (
     Run,
     SourceClockAlignment,
     TargetType,
+    UploadedFile,
+)
+from app.schemas.clock_alignment import (
+    ClockAlignmentRead,
+    RunDataSourceListResponse,
+    RunDataSourceRead,
 )
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
@@ -31,6 +37,60 @@ def visible_data_source(db: Session, workspace_id: UUID, data_source_id: UUID) -
     if source is None:
         raise NotVisible()
     return source
+
+
+def list_run_data_sources(
+    db: Session, workspace_id: UUID, run_id: UUID, *, limit: int, offset: int
+) -> RunDataSourceListResponse:
+    """Return a page of the run's data sources, oldest first, each with its alignment.
+
+    Raises:
+        NotVisible: when the run is not in the workspace.
+    """
+    if db.scalar(select(Run.id).where(Run.workspace_id == workspace_id, Run.id == run_id)) is None:
+        raise NotVisible()
+    scope = (DataSource.workspace_id == workspace_id, DataSource.run_id == run_id)
+    total = db.scalar(select(func.count()).select_from(DataSource).where(*scope)) or 0
+    rows = db.execute(
+        select(DataSource, UploadedFile.filename, SourceClockAlignment)
+        .outerjoin(
+            UploadedFile,
+            (UploadedFile.id == DataSource.uploaded_file_id)
+            & (UploadedFile.workspace_id == DataSource.workspace_id),
+        )
+        .outerjoin(SourceClockAlignment, SourceClockAlignment.data_source_id == DataSource.id)
+        .where(*scope)
+        .order_by(DataSource.created_at, DataSource.id)
+        .limit(limit)
+        .offset(offset)
+    ).all()
+    return RunDataSourceListResponse(
+        run_id=run_id,
+        data_sources=[
+            RunDataSourceRead(
+                id=source.id,
+                source_type=source.source_type,
+                source_kind=source.source_kind,
+                source_name=source.source_name,
+                filename=filename,
+                created_at=source.created_at,
+                origin_provenance=source.origin_provenance,
+                clock_alignment=(
+                    None
+                    if alignment is None
+                    else ClockAlignmentRead(
+                        kind=alignment.kind,
+                        actor_name=alignment.actor_name,
+                        declared_at=alignment.declared_at,
+                    )
+                ),
+            )
+            for source, filename, alignment in rows
+        ],
+        total=total,
+        limit=limit,
+        offset=offset,
+    )
 
 
 def alignment_evidence(alignment: SourceClockAlignment) -> dict[str, JsonValue]:

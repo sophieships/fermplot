@@ -43,12 +43,15 @@ def headers(requires_postgres, monkeypatch, tmp_path):
 
 
 def _source(
-    *, provenance: str | None = "relative_frame", workspace_id: UUID = INGEST_WORKSPACE_ID
+    *,
+    provenance: str | None = "relative_frame",
+    workspace_id: UUID = INGEST_WORKSPACE_ID,
+    run_id: UUID | None = None,
 ) -> UUID:
     with SessionLocal() as db:
-        if workspace_id == INGEST_WORKSPACE_ID:
+        if run_id is None and workspace_id == INGEST_WORKSPACE_ID:
             run_id = UUID(create_run("clock alignment"))
-        else:
+        elif run_id is None:
             db.add(Workspace(id=workspace_id, slug=f"other-{workspace_id}", name="Other lab"))
             db.flush()
             run = Run(workspace_id=workspace_id, name="elsewhere", status="completed")
@@ -284,6 +287,74 @@ def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
     assert response.status_code == 422, response.text
     assert response.json()["detail"] == {"code": "idempotency_key_required"}
     assert _untouched(source_id, DECLARE)
+
+
+def _run_of(source_id: UUID) -> UUID:
+    with SessionLocal() as db:
+        return db.get(DataSource, source_id).run_id
+
+
+def _listed(client, headers, run_id: UUID) -> dict[str, dict]:
+    response = client.get(f"/api/runs/{run_id}/data-sources", headers=headers)
+    assert response.status_code == 200, response.text
+    return {row["id"]: row for row in response.json()["data_sources"]}
+
+
+def test_the_run_lists_each_source_with_whether_it_can_be_aligned(client, headers):
+    elapsed = _source()
+    run_id = _run_of(elapsed)
+    stamped = _source(provenance=None, run_id=run_id)
+    _source(provenance="relative_frame")
+
+    listed = _listed(client, headers, run_id)
+
+    assert set(listed) == {str(elapsed), str(stamped)}
+    assert listed[str(elapsed)]["origin_provenance"] == "relative_frame"
+    assert listed[str(stamped)]["origin_provenance"] is None
+    assert listed[str(elapsed)]["clock_alignment"] is None
+    assert listed[str(stamped)]["clock_alignment"] is None
+
+
+def test_the_run_lists_the_declared_alignment_until_it_is_withdrawn(client, headers):
+    source_id = _source()
+    run_id = _run_of(source_id)
+    other = _source(run_id=run_id)
+    assert _declare(client, headers, source_id).status_code == 200
+    alignment, principal = _alignment(source_id), _principal(headers)
+
+    declared = _listed(client, headers, run_id)
+
+    assert declared[str(source_id)]["clock_alignment"] == {
+        "kind": "run_zero",
+        "actor_name": principal.name,
+        "declared_at": alignment.declared_at.isoformat().replace("+00:00", "Z"),
+    }
+    assert declared[str(other)]["clock_alignment"] is None
+
+    assert _withdraw(client, headers, source_id).status_code == 200
+
+    assert _listed(client, headers, run_id)[str(source_id)]["clock_alignment"] is None
+
+
+def test_a_viewer_reads_the_alignment(client, headers, monkeypatch):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    viewer = f"alignment-reader-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
+
+    listed = _listed(client, {"X-Api-Key": viewer}, _run_of(source_id))
+
+    assert listed[str(source_id)]["clock_alignment"]["kind"] == "run_zero"
+
+
+@pytest.mark.parametrize("hidden", ["other-workspace", "missing"])
+def test_a_run_the_caller_cannot_see_lists_no_sources(client, headers, hidden):
+    run_id = _run_of(_source(workspace_id=uuid4())) if hidden == "other-workspace" else uuid4()
+
+    response = client.get(f"/api/runs/{run_id}/data-sources", headers=headers)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == {"code": "not_found"}
 
 
 def _insert_alignment(source_id: UUID, **overrides) -> None:

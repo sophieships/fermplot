@@ -1,23 +1,29 @@
-"""Declare and withdraw the clock alignment of an elapsed-time data source."""
+"""A run's data sources with their clock alignment, and declaring and withdrawing it."""
 
 from typing import Any
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request, Response
+from fastapi import APIRouter, Depends, Query, Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_command
 from app.api.refusals import coded_validation_responses
 from app.core.auth import require_auth
-from app.core.authorization import require_workspace_technician
+from app.core.authorization import (
+    active_workspace,
+    require_workspace_technician,
+    require_workspace_viewer,
+)
 from app.core.commands import require_idempotency_key
-from app.core.rate_limit import WRITE_LIMIT, limiter
+from app.core.listing import Offset
+from app.core.rate_limit import DATA_LIMIT, WRITE_LIMIT, limiter
 from app.db.database import get_db
 from app.schemas.auth import Principal
-from app.schemas.clock_alignment import ClockAlignmentDeclare
+from app.schemas.clock_alignment import ClockAlignmentDeclare, RunDataSourceListResponse
 from app.schemas.runs import RunCommandReceiptRead
 from app.services.clock_alignment import (
     declare_clock_alignment,
+    list_run_data_sources,
     visible_data_source,
     withdraw_clock_alignment,
 )
@@ -27,6 +33,27 @@ router = APIRouter(dependencies=[Depends(require_auth)])
 _NOT_FOUND: dict[int | str, dict[str, Any]] = {
     404: {"description": "No data source in the active workspace has this id"}
 }
+
+
+@router.get(
+    "/runs/{run_id}/data-sources",
+    response_model=RunDataSourceListResponse,
+    responses={404: {"description": "No run in the active workspace has this id"}},
+    dependencies=[Depends(require_workspace_viewer)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_run_data_sources(
+    request: Request,
+    run_id: UUID,
+    limit: int = Query(100, ge=1, le=200),
+    offset: Offset = 0,
+    actor: Principal = Depends(require_workspace_viewer),
+    db: Session = Depends(get_db),
+):
+    """List the run's data sources, oldest first, each with its clock alignment."""
+    return list_run_data_sources(
+        db, active_workspace(actor).id, run_id, limit=limit, offset=offset
+    )
 
 
 @router.put(

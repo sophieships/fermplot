@@ -253,6 +253,11 @@ the first declaration's person and time in place.
   declaring principal, its name at the time and the transaction time. The row's
   workspace and run are the source's, enforced by a composite foreign key, and the
   row is deleted with its source.
+- The alignment is read with `GET /api/runs/{run_id}/data-sources`, a viewer read that
+  lists the run's sources oldest first in the offset form. Each source carries its
+  `origin_provenance`, which says whether it can be aligned, and `clock_alignment`, null
+  or `{kind, actor_name, declared_at}`. A run outside the active workspace is a
+  generic `404`.
 - The alignment is consumed only by physical-window resolution
   (`docs/contracts/scientific-specifications.md`, "Physical window frame
   amendment"). Plots, exports, run-data series and the projection of
