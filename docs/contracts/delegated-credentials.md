@@ -255,7 +255,7 @@ These study operations stay denied to every delegated credential, whatever its s
   duplicate, move-runs and the reference-run writes;
 - `POST …/runs` and `POST …/runs/{run_id}/unassign`. Assigning the first run to a
   `planned` study starts it, which is a lifecycle move and stays with a person;
-- `POST …/responses/preview`, recompute and refresh. A preview runs in a contained child
+- `POST …/responses/preview`, recompute and refresh. A preview runs on a worker thread
   that restores the initiating authority, and that authority carries no credential
   identity, for the reason "Draft evidence" gives for deferred preparation.
 

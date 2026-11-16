@@ -234,8 +234,8 @@ stay accounted as charged orphans. A chunk that dedupes against an existing blob
 nothing and does not hold the reserve. Only a new chunk whose file was installed without
 its blob row committing is an unknown outcome, and its reservation keeps the full charge.
 
-That charge is settled from durable state once the owning attempt is released (child
-exit and backend absence proven) and the reservation is still active, which means its job
+That charge is settled from durable state once the owning attempt is released (job body
+returned or worker lost, and backend absence proven) and the reservation is still active, which means its job
 did not publish with it. Chunk files under the workspace's tree that no blob row names
 and that were written before the release are the attempt's possible leftovers. The
 operator reconciler removes them under the exclusive volume lock after re-checking that

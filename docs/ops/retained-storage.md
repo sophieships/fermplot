@@ -151,11 +151,11 @@ references and run the command again.
 
 A response attempt holds a `scalar` reservation while it prepares chunks. Each new chunk
 moves its bytes from reserved to accounted when its blob row commits. When the attempt
-fails, its child returns the unwritten reserve at once, unless a new chunk's file was
+fails, its job body returns the unwritten reserve at once, unless a new chunk's file was
 installed and its row did not commit. That reservation, and every reservation of an
-attempt that ended without reaching its own release (the wall-time alarm, the post-grace
-kill, a supervisor that died), stays `active` until the sweep or this command settles
-it. The request id is the response job.
+attempt whose worker ended before the job body returned (exit code 70 at an overrun wall
+deadline, a kill, a memory-limit kill), stays `active` until the sweep or this command
+settles it. The request id is the response job.
 
 - `abandoned`: the attempt with the reservation's attempt id is released, more than
   `--older-than-hours` ago, and the reservation is still active, so its job did not
@@ -166,8 +166,8 @@ it. The request id is the response job.
   (a live writer makes this refuse with `retained_storage_busy` after a short bounded
   wait) after re-checking that no blob or manifest source names them, and then the
   remaining reserve returns. Bytes of blobs the attempt committed stay accounted.
-- `needs_operator`, with a `reason`: `attempt_unreleased` (no exit and backend proof
-  yet), `attempt_recently_released`, `attempt_missing`, `writer_files_present`
+- `needs_operator`, with a `reason`: `attempt_unreleased` (the attempt is not
+  released yet), `attempt_recently_released`, `attempt_missing`, `writer_files_present`
   (something in the workspace's chunk tree is not a chunk file or pending temporary),
   or the refusal code from the removal or release.
 
