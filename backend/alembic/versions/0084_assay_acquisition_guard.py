@@ -7,7 +7,8 @@ whose acquisition is not an assay acquisition, or whose segment is not an
 ``assay_results`` segment. Three kinds of row stay outside that rule as before: a result
 with no acquisition, which is unresolved legacy lineage; a projection, which names its
 curated measurement and must carry that measurement's acquisition; and a former
-projection whose measurement was deleted, which keeps the identity it already had.
+projection whose measurement was deleted, which keeps the identity it already had as long
+as nothing else about it changes in the same write.
 
 Nothing is dropped and stored rows are not rechecked, so alpha's corpus assays stay as the
 older loader wrote them until alpha is rebuilt from empty (#1997). The deploy itself needs
@@ -37,7 +38,10 @@ _ASSAY_FUNCTION = """
             channel_kind text; job_source uuid; projection_acquisition uuid;
             projection_segment uuid; projection_origin jsonb;
     BEGIN
-        IF TG_OP = 'UPDATE' AND OLD.measurement_id IS NOT NULL AND NEW.measurement_id IS NULL THEN
+        IF TG_OP = 'UPDATE' AND OLD.measurement_id IS NOT NULL AND NEW.measurement_id IS NULL
+           AND NEW.data_source_id IS NOT DISTINCT FROM OLD.data_source_id
+           AND NEW.ingestion_job_id IS NOT DISTINCT FROM OLD.ingestion_job_id
+           AND NEW.measurement_type_id IS NOT DISTINCT FROM OLD.measurement_type_id THEN
             RETURN NEW;
         END IF;
         IF NEW.measurement_id IS NOT NULL THEN

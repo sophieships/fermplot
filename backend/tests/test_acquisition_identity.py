@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select
+from sqlalchemy import create_engine, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -262,6 +262,18 @@ def test_a_projection_keeps_its_identity_when_its_measurement_is_deleted(observa
     assert rows["assay"].measurement_id is None
     assert rows["assay"].acquisition_id == rows["segments"][0].acquisition_id
     assert rows["assay"].observation_origin == source_cell_origin(rows["sources"][0].id, 0, "Probe")
+
+
+def test_unlinking_a_projection_cannot_also_move_it(observations):
+    db, rows = observations
+    unlink = (
+        update(AssayResult)
+        .where(AssayResult.id == rows["assay"].id)
+        .values(measurement_id=None, data_source_id=rows["sources"][1].id)
+    )
+    with pytest.raises(IntegrityError, match="not on an assay acquisition"):
+        db.execute(unlink)
+    db.rollback()
 
 
 @pytest.mark.parametrize("attack", [
