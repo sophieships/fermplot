@@ -1,0 +1,231 @@
+#!/usr/bin/env bash
+# Routine alpha deploy, run on the Mac (docs/ops/deploy-production.md (g)):
+#   alpha-deploy.sh [--allow-migration] <image-tag>
+# It refuses a release that is not code-only before anything on the box changes, syncs
+# the deploy files of the tag's commit, deploys, and runs the timed smoke check. After a
+# failure it goes back to the previous tag when that tag needs no migration against the
+# database as it is then; otherwise it prints the undo. --allow-migration records that
+# Sophie gave her go for a migration release. Each deploy appends one line to
+# ~/.config/fermplot/alpha-deploys.log.
+# FERMPLOT_ALPHA_SSH, FERMPLOT_ALPHA_URL, FERMPLOT_ALPHA_DEPLOY_DIR and
+# FERMPLOT_ALPHA_DEPLOY_LOG name another host, public URL, deploy directory and log, for
+# a rehearsal.
+
+# The command lines for the box are built on this side on purpose.
+# shellcheck disable=SC2029
+
+set -euo pipefail
+
+HOST="${FERMPLOT_ALPHA_SSH:-fermplot-alpha}"
+URL="${FERMPLOT_ALPHA_URL:-https://alpha.fermplot.com}"
+REMOTE_DIR="${FERMPLOT_ALPHA_DEPLOY_DIR:-/srv/fermplot/deploy}"
+LOG="${FERMPLOT_ALPHA_DEPLOY_LOG:-$HOME/.config/fermplot/alpha-deploys.log}"
+LOCK="$(dirname "$LOG")/alpha-deploy.lock"
+REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+COMPOSE="docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
+NGINX_FILES=(
+    docker/nginx/nginx.conf.template
+    docker/nginx/entrypoint.sh
+    docker/nginx/maintenance.html
+)
+DEPLOY_FILES=(
+    docker-compose.base.yml
+    docker-compose.prod.yml
+    "${NGINX_FILES[@]}"
+    scripts/ops/pg-backup-to-s3.sh
+    scripts/ops/stuck-states-to-cloudwatch.sh
+    scripts/ops/stuck_states_metrics.py
+    scripts/ops/deploy.sh
+    scripts/ops/detached.sh
+    scripts/ops/undo-migration.sh
+    scripts/ops/alpha-slot.sh
+)
+
+die() {
+    echo "alpha-deploy: $*" >&2
+    exit 1
+}
+
+usage() {
+    die "usage: alpha-deploy.sh [--allow-migration] <image-tag>"
+}
+
+remote() {
+    ssh "$HOST" "cd $REMOTE_DIR && $1"
+}
+
+commit_of() {
+    [[ "$1" =~ ^sha-([0-9a-f]{7,40})$ ]] || return 1
+    git -C "$REPO" rev-parse --verify --quiet "${BASH_REMATCH[1]}^{commit}"
+}
+
+sync_files() {
+    local commit="$1" file files=()
+    for file in "${DEPLOY_FILES[@]}"; do
+        if git -C "$REPO" cat-file -e "$commit:$file" 2> /dev/null; then
+            files+=("$file")
+        fi
+    done
+    git -C "$REPO" archive "$commit" "${files[@]}" | ssh "$HOST" "tar -xf - -C $REMOTE_DIR"
+}
+
+set_tag() {
+    remote "umask 077 && draft=\$(mktemp .env.prod.XXXXXX) && sed 's/^IMAGE_TAG=.*/IMAGE_TAG=$1/' .env.prod > \"\$draft\" && mv -f \"\$draft\" .env.prod"
+}
+
+# This checkout's deploy.sh classifies, not the box's: the box's is the live commit's, and
+# one from before --classify would take the flag for a plain deploy.
+classify() {
+    remote "cat > .alpha-deploy-classify.sh && FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} bash .alpha-deploy-classify.sh --classify $1; status=\$?; rm -f .alpha-deploy-classify.sh; exit \$status" \
+        < "$REPO/scripts/ops/deploy.sh" | tail -n 1
+}
+
+# deploy.sh runs detached on the box, so a dropped session leaves it running; this side
+# then waits for the exit status the run writes.
+run_deploy() {
+    local name status=0 deadline answer
+    name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1"
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} ./scripts/ops/detached.sh $name ./scripts/ops/deploy.sh" || status=$?
+    [ "$status" -eq 255 ] || return "$status"
+    echo "alpha-deploy: the ssh session dropped; waiting for ~/$name.log.exit on $HOST" >&2
+    deadline=$((SECONDS + 1800))
+    while [ "$SECONDS" -lt "$deadline" ]; do
+        if answer="$(ssh "$HOST" "if [ -e ~/$name.log.exit ]; then cat ~/$name.log.exit; elif [ -e ~/$name.log ]; then echo running; else echo absent; fi" 2> /dev/null)"; then
+            if [[ "$answer" =~ ^[0-9]+$ ]]; then
+                return "$answer"
+            elif [ "$answer" = absent ]; then
+                return 255
+            fi
+        fi
+        sleep 5
+    done
+    return 255
+}
+
+restart_nginx_if_changed() {
+    if ! git -C "$REPO" diff --quiet "$1" "$2" -- "${NGINX_FILES[@]}"; then
+        remote "$COMPOSE restart nginx"
+    fi
+    if ! git -C "$REPO" diff --quiet "$1" "$2" -- docker/nginx/app-vhost.example.conf; then
+        echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md (f))" >&2
+    fi
+}
+
+healthy() {
+    local deadline=$((SECONDS + 120)) root me
+    while :; do
+        root="$(curl -sL -o /dev/null -w '%{http_code}' --max-time 20 "$URL/" || true)"
+        me="$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$URL/api/auth/me" || true)"
+        if [ "$root" = 200 ] && [ "$me" = 401 ]; then
+            return 0
+        fi
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "alpha-deploy: $URL/ answers $root and /api/auth/me $me after 120 s" >&2
+            return 1
+        fi
+        sleep 2
+    done
+}
+
+smoke() {
+    (cd "$REPO/backend" && DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
+        uv run python -m app.db.alpha_smoke --base-url "$URL")
+}
+
+record() {
+    printf '%s from=%s to=%s kind=%s smoke=%s rolled_back=%s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$previous" "$tag" "$kind" "$1" "$2" >> "$LOG"
+}
+
+refuse() {
+    die "$1 Nothing on the box was changed."
+}
+
+allow_migration=""
+tag=""
+for argument in "$@"; do
+    case "$argument" in
+        --allow-migration) allow_migration=1 ;;
+        -*) usage ;;
+        *)
+            [ -z "$tag" ] || usage
+            tag="$argument"
+            ;;
+    esac
+done
+[ -n "$tag" ] || usage
+
+commit="$(commit_of "$tag")" || die "$tag does not name a commit in $REPO. A tag is sha-<short commit>; fetch main first."
+previous="$(ssh "$HOST" "sed -n 's/^IMAGE_TAG=//p' $REMOTE_DIR/.env.prod | tail -n 1")"
+[ -n "$previous" ] || die "$HOST:$REMOTE_DIR/.env.prod sets no IMAGE_TAG"
+previous_commit="$(commit_of "$previous")" || die "the live tag $previous does not name a commit in $REPO, so a failed deploy could not put its deploy files back. Nothing was changed."
+
+mkdir -p "$(dirname "$LOG")"
+mkdir "$LOCK" 2> /dev/null || die "another alpha-deploy holds $LOCK; remove that directory if the run is dead"
+trap 'rmdir "${LOCK:?}"' EXIT
+
+echo "Live: $previous. Deploying: $tag."
+kind="$(classify "$tag")" || refuse "deploy.sh --classify failed for $tag."
+case "$kind" in
+    code-only) ;;
+    migration)
+        [ -n "$allow_migration" ] || refuse "$tag carries a migration, which needs Sophie's go. Run again with --allow-migration when she gave it."
+        ;;
+    rebuild)
+        refuse "$tag reads another data generation, so it goes through a slot rebuild (docs/ops/empty-database-bootstrap.md)."
+        ;;
+    *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
+esac
+echo "$tag is a $kind release."
+
+sync_files "$commit"
+set_tag "$tag"
+result=not-run
+if run_deploy forward; then
+    restart_nginx_if_changed "$previous_commit" "$commit"
+    if healthy && smoke; then
+        result=pass
+    else
+        result=fail
+    fi
+fi
+if [ "$result" = pass ]; then
+    record pass no
+    echo "Deployed $tag."
+    exit 0
+fi
+
+if [ "$result" = fail ]; then
+    problem="the smoke check failed on $tag"
+else
+    problem="deploy.sh failed for $tag"
+fi
+if [ "$previous" = "$tag" ]; then
+    record "$result" no
+    die "$problem, and it was already the live tag, so there is no tag to go back to."
+fi
+back="$(classify "$previous" FERMPLOT_SKIP_PULL=1)" || back=unknown
+if [ "$back" != code-only ]; then
+    record "$result" no
+    echo "alpha-deploy: $problem. $tag stays: $previous is a '$back' release against the database as it is now, so the code alone cannot go back." >&2
+    echo "If deploy.sh stopped partway through the migration, a rerun resumes it:" >&2
+    echo "  scripts/ops/alpha-deploy.sh --allow-migration $tag" >&2
+    echo "To undo the migration, put back the database copy and $previous, then check them:" >&2
+    echo "  ssh $HOST 'cd $REMOTE_DIR && ./scripts/ops/undo-migration.sh --yes'" >&2
+    echo "  scripts/ops/alpha-deploy.sh $previous" >&2
+    exit 1
+fi
+
+echo "alpha-deploy: $problem; going back to $previous." >&2
+rolled_back=failed
+if sync_files "$previous_commit" && set_tag "$previous" && run_deploy back FERMPLOT_SKIP_PULL=1; then
+    restart_nginx_if_changed "$commit" "$previous_commit"
+    if healthy && smoke; then
+        rolled_back=yes
+    fi
+fi
+record "$result" "$rolled_back"
+if [ "$rolled_back" = yes ]; then
+    die "$problem. $previous is live again and passes the smoke check."
+fi
+die "$problem, and going back to $previous failed too. Alpha needs attention: ssh $HOST and read the newest ~/alpha-deploy-*.log."
