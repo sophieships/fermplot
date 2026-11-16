@@ -38,7 +38,14 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     UnitRef,
 )
-from app.services.column_resolution import ColumnResolution, resolve_column
+from app.services.channel_rules import (
+    RULES_STALE,
+    Rules,
+    bind_channel,
+    rules_document,
+    stale_rules,
+)
+from app.services.column_resolution import ColumnResolution
 from app.services.empty_ingestion import (
     EMPTY_PARSE_CODE,
     empty_ingestion_code,
@@ -134,7 +141,7 @@ class _Channel:
 def _binding(
     resolved: ColumnResolution | None, units: Mapping[Any, Unit]
 ) -> ChannelBindingRead | None:
-    if resolved is None:
+    if resolved is None or resolved.ignore_reason is not None:
         return None
     return ChannelBindingRead(
         metric=None if resolved.metric is None else metric_ref(resolved.metric),
@@ -161,12 +168,14 @@ def _preview_digest(
     timezone: str | None,
     bindings: Mapping[str, ColumnResolution | None],
     withheld: Mapping[str, str | None],
+    rules: Rules,
 ) -> str:
     """Return the digest of what a preview shows.
 
-    It covers the file, the profile, the reader, the zone, each channel's binding and
-    whether its readings would be withheld, and for every metric and unit a channel binds
-    to its row as stored and its catalogue fingerprints, and nothing else.
+    It covers the file, the profile, the channel rules, the reader, the zone, each
+    channel's binding or ignore and whether its readings would be withheld, and for every
+    metric and unit a channel binds to its row as stored and its catalogue fingerprints,
+    and nothing else.
     """
     rows = metric_row_fingerprints(db)
     metrics = unit_evidence_fingerprints(db)
@@ -178,6 +187,7 @@ def _preview_digest(
             "unit_resolution": bound.unit_state.value,
             "method": bound.method,
             "withheld": withheld[name],
+            "ignore_reason": bound.ignore_reason,
         }
         for name, bound in bindings.items()
     }
@@ -187,6 +197,7 @@ def _preview_digest(
         "kind": PREVIEW_KIND,
         "file_sha256": sha256,
         "profile_digest": profile_digest(profile),
+        "rules": rules_document(rules),
         "grammar_version": profile.grammar_version,
         "parser_version": PARSER_VERSION,
         "timestamp_policy": TIMESTAMP_POLICY,
@@ -250,16 +261,19 @@ def _read_preview(
     row: StagedSourceFile,
     profile: LayoutProfile,
     timezone: str | None,
+    rules: Rules,
     producer: ProfiledTableProducer,
     result: ParseResult,
 ) -> SourceFilePreview:
-    if not result["success"]:
-        code, context = result["error_code"], result.get("error_context") or {}
+    stale = stale_rules(db, rules)
+    if not result["success"] or stale:
+        code = RULES_STALE if stale else result["error_code"]
+        context = {"rules": stale} if stale else result.get("error_context") or {}
         return SourceFilePreview(
             id=row.id,
             sha256=row.sha256,
             profile_digest=profile_digest(profile),
-            preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}, {}),
+            preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}, {}, rules),
             series=[],
             accounting=None,
             refusal=refusal_read(code, safe_failure_message(code, context), context),
@@ -272,7 +286,7 @@ def _read_preview(
         channel.add(record)
     metrics, units = MetricResolver(db), load_unit_resolver(db)
     bindings = {
-        name: resolve_column(db, producer, metrics, units, name, gathered[name].unit_raw)
+        name: bind_channel(db, rules, producer, metrics, units, name, gathered[name].unit_raw)
         for name in sorted(gathered)
     }
     fingerprints = unit_evidence_fingerprints(db)
@@ -284,7 +298,9 @@ def _read_preview(
         id=row.id,
         sha256=row.sha256,
         profile_digest=profile_digest(profile),
-        preview_digest=_preview_digest(db, row.sha256, profile, timezone, bindings, withheld),
+        preview_digest=_preview_digest(
+            db, row.sha256, profile, timezone, bindings, withheld, rules
+        ),
         series=[] if refusal is not None else [
             SeriesRead(
                 channel=name,
@@ -295,6 +311,7 @@ def _read_preview(
                 last=_reading(gathered[name].last),
                 binding=_binding(binding, catalogue),
                 withheld=withheld[name],
+                ignore_reason=None if binding is None else binding.ignore_reason,
             )
             for name, binding in bindings.items()
         ],
@@ -328,9 +345,17 @@ def admit_preview(row: StagedSourceFile, profile: LayoutProfile) -> None:
 
 
 def preview_staged_file(
-    db: Session, row: StagedSourceFile, path: Path, profile: LayoutProfile, timezone: str | None
+    db: Session,
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    timezone: str | None,
+    rules: Rules,
 ) -> SourceFilePreview:
     """Read a staged file in full under a profile, and bind its channels as normalisation would.
+
+    A channel with a rule binds by it; the others go to the resolver. Rules with a stale
+    pin bind nothing: the preview carries the refusal ingestion would record.
 
     The producer that ingestion runs reads every row, so a refusal anywhere in the file
     comes back with the code, message and cell the ingestion job would record. Readings
@@ -353,7 +378,7 @@ def preview_staged_file(
         raise _past_bound("records", context["limit"], context["found"])
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(snapshot, interpretation)
-        return _read_preview(snapshot, row, profile, timezone, producer, result)
+        return _read_preview(snapshot, row, profile, timezone, rules, producer, result)
 
 
 def staged_series(size: int, source: BinaryIO, profile: LayoutProfile) -> list[tuple[str, int]]:

@@ -171,6 +171,7 @@ FAILURE_POLICIES: Mapping[str, RetryPolicy] = MappingProxyType({
     "unknown_unit": NEEDS_OPERATOR_ACTION,
     # A deployment carrying the stored parser profile lets the same job succeed.
     "source_interpretation_unsupported": NEEDS_OPERATOR_ACTION,
+    "source_profile_rules_stale": NEEDS_OPERATOR_ACTION,
     "ambr_catalog_format_unsupported": MALFORMED_INPUT,
     "ambr_catalog_invalid": MALFORMED_INPUT,
     "ambr_channel_duplicate": MALFORMED_INPUT,

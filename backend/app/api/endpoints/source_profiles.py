@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from app.api import upload_options
 from app.api.command_routes import BodyLimit, command_receipt, no_store_route, run_scoped_command
 from app.api.endpoints import upload as upload_endpoint
-from app.api.endpoints.source_file_preview import PAST_BOUND
+from app.api.endpoints.source_file_preview import PAST_BOUND, RULE_REFUSED
 from app.api.refusals import coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import (
     active_workspace,
@@ -35,6 +35,7 @@ from app.schemas.source_profiles import (
     SourceProfileRevisionRead,
 )
 from app.services import source_profiles as service
+from app.services.channel_rules import Rules, pin_rules, rules_digest
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
@@ -79,6 +80,7 @@ _PROPOSAL = {
         *_KEY,
         coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
         coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+        RULE_REFUSED,
     ),
 }
 
@@ -150,11 +152,16 @@ def _proposed(body: SourceProfileProposal, layout: LayoutProfile) -> dict[str, s
         "source_file_id": str(body.source_file_id),
         "timezone": body.timezone,
         "layout_digest": profile_digest(layout),
+        "rules_digest": rules_digest(body.channels),
     }
 
 
 def _example(
-    db: Session, workspace_id: UUID, body: SourceProfileProposal, layout: LayoutProfile
+    db: Session,
+    workspace_id: UUID,
+    body: SourceProfileProposal,
+    layout: LayoutProfile,
+    rules: Rules,
 ) -> service.Example:
     return service.read_example(
         db,
@@ -162,6 +169,7 @@ def _example(
         upload_endpoint.UPLOAD_STORAGE_DIR,
         layout,
         body.timezone,
+        rules,
     )
 
 
@@ -184,7 +192,8 @@ def create_source_profile(
 ):
     """Name a new profile and propose its first revision, previewed on a staged example file.
 
-    A layout the preview refuses is still proposed; its revision cannot be approved.
+    A layout the preview refuses is still proposed; its revision cannot be approved. A
+    metric rule sent without its fingerprints is pinned to the catalogue as it stands.
     """
     layout = upload_options.parse_layout_document(body.layout)
     workspace_id = active_workspace(actor).id
@@ -196,13 +205,16 @@ def create_source_profile(
     )
     outcome = _replayed(db, actor, command)
     if outcome is None:
-        example = _example(db, workspace_id, body, layout)
+        rules = pin_rules(db, body.channels)
+        example = _example(db, workspace_id, body, layout, rules)
         outcome = _run(
             request,
             db,
             actor,
             command,
-            lambda context: service.create_profile(db, context, body.name, layout, example),
+            lambda context: service.create_profile(
+                db, context, body.name, layout, rules, example
+            ),
         )
     return _receipt(response, outcome, location=lambda created: f"/api/source-profiles/{created}")
 
@@ -275,7 +287,8 @@ def propose_source_profile_revision(
     """Propose the profile's next revision, previewed on a staged example file.
 
     ``If-Match`` names the profile's current record revision. A layout the preview refuses
-    is still proposed; its revision cannot be approved.
+    is still proposed; its revision cannot be approved. A metric rule sent without its
+    fingerprints is pinned to the catalogue as it stands.
     """
     layout = upload_options.parse_layout_document(body.layout)
     workspace_id = active_workspace(actor).id
@@ -289,13 +302,16 @@ def propose_source_profile_revision(
     outcome = _replayed(db, actor, command)
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
-        example = _example(db, workspace_id, body, layout)
+        rules = pin_rules(db, body.channels)
+        example = _example(db, workspace_id, body, layout, rules)
         outcome = _run(
             request,
             db,
             actor,
             command,
-            lambda context: service.propose_revision(db, context, profile_id, layout, example),
+            lambda context: service.propose_revision(
+                db, context, profile_id, layout, rules, example
+            ),
             lambda: _visible(db, workspace_id, profile_id),
         )
     return _receipt(
@@ -321,7 +337,7 @@ def get_source_profile_revision(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Read one revision with the layout its body holds."""
+    """Read one revision with the layout and pinned channel rules its body holds."""
     return service.read_revision(db, active_workspace(actor).id, profile_id, revision_id)
 
 
@@ -351,7 +367,8 @@ def approve_source_profile_revision(
 
     ``source_file_id`` is a staged file holding the example's bytes, which may be staged
     again once the first copy expires. The server previews it again under the revision
-    and refuses an approval whose digest differs or whose preview carries a refusal.
+    and refuses an approval whose digest differs or whose preview carries a refusal, and
+    one whose channel rules pin a metric row or unit tree the catalogue no longer holds.
     """
     workspace_id = active_workspace(actor).id
     command = CommandRequest(

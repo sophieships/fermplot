@@ -9214,6 +9214,32 @@
         "title": "HeadingNode",
         "type": "object"
       },
+      "IgnoreRule": {
+        "additionalProperties": false,
+        "description": "The channel is not wanted: it keeps its raw rows and normalises to nothing.",
+        "properties": {
+          "action": {
+            "const": "ignore",
+            "title": "Action",
+            "type": "string"
+          },
+          "reason": {
+            "enum": [
+              "setpoint",
+              "controller_output",
+              "not_wanted"
+            ],
+            "title": "Reason",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "title": "IgnoreRule",
+        "type": "object"
+      },
       "IngestionAcceptedResponse": {
         "description": "Durable queue identity returned by an asynchronous ingestion mutation.",
         "properties": {
@@ -12080,6 +12106,58 @@
           "snapshot"
         ],
         "title": "MetricRevisionRead",
+        "type": "object"
+      },
+      "MetricRule": {
+        "additionalProperties": false,
+        "description": "The channel is this metric in this unit, pinned to the catalogue entries reviewed.\n\n``metric_fingerprint`` is the metric's row as stored and ``unit_fingerprint`` the\nunit's conversion tree. A request may leave either out, and the server pins it to the\ncatalogue as it stands; a revision's rule carries both.",
+        "properties": {
+          "action": {
+            "const": "metric",
+            "title": "Action",
+            "type": "string"
+          },
+          "metric_fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric Fingerprint"
+          },
+          "metric_id": {
+            "format": "uuid",
+            "title": "Metric Id",
+            "type": "string"
+          },
+          "unit_fingerprint": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Fingerprint"
+          },
+          "unit_id": {
+            "format": "uuid",
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "metric_id",
+          "unit_id"
+        ],
+        "title": "MetricRule",
         "type": "object"
       },
       "MetricUpdate": {
@@ -24210,7 +24288,7 @@
       },
       "SeriesRead": {
         "additionalProperties": false,
-        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are\nits earliest and latest readings. ``withheld`` is the reason\n``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when\nrun data would admit them or the channel binds no metric.",
+        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are\nits earliest and latest readings. ``withheld`` is the reason\n``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when\nrun data would admit them or the channel binds no metric. ``ignore_reason`` is the\nreason a channel rule ignores the channel, which then has no binding.",
         "properties": {
           "binding": {
             "anyOf": [
@@ -24232,6 +24310,22 @@
           },
           "first": {
             "$ref": "#/components/schemas/ReadingRead"
+          },
+          "ignore_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "setpoint",
+                  "controller_output",
+                  "not_wanted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignore Reason"
           },
           "last": {
             "$ref": "#/components/schemas/ReadingRead"
@@ -24271,7 +24365,8 @@
           "first",
           "last",
           "binding",
-          "withheld"
+          "withheld",
+          "ignore_reason"
         ],
         "title": "SeriesRead",
         "type": "object"
@@ -24882,8 +24977,34 @@
       },
       "SourceFilePreviewRequest": {
         "additionalProperties": false,
-        "description": "The layout profile to read a staged file under, and the zone of its naive times.",
+        "description": "The layout profile and channel rules to read a staged file under, and its zone.",
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
           "layout_profile": {
             "additionalProperties": true,
             "title": "Layout Profile",
@@ -25371,6 +25492,32 @@
         "additionalProperties": false,
         "description": "A new profile's name, and the layout its first revision proposes.",
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
           "layout": {
             "additionalProperties": true,
             "title": "Layout",
@@ -25447,8 +25594,34 @@
       },
       "SourceProfileProposal": {
         "additionalProperties": false,
-        "description": "A layout to propose, the staged example file to preview it on, and the zone for it.",
+        "description": "A layout and channel rules to propose, the example file to preview them on, its zone.",
         "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
           "layout": {
             "additionalProperties": true,
             "title": "Layout",
@@ -25625,7 +25798,7 @@
       },
       "SourceProfileRevisionRead": {
         "additionalProperties": false,
-        "description": "One revision with the layout its body holds.",
+        "description": "One revision with the layout and the pinned channel rules its body holds.",
         "properties": {
           "approved_preview_digest": {
             "anyOf": [
@@ -25643,6 +25816,32 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Body Digest",
             "type": "string"
+          },
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
           },
           "decided_at": {
             "anyOf": [
@@ -25747,7 +25946,8 @@
           "decided_at",
           "approved_preview_digest",
           "profile_id",
-          "layout"
+          "layout",
+          "channels"
         ],
         "title": "SourceProfileRevisionRead",
         "type": "object"
@@ -48225,7 +48425,7 @@
     },
     "/api/source-files/{source_file_id}/preview": {
       "post": {
-        "description": "Read a staged file in full under a layout profile, writing nothing.\n\nThe response shows each series as ingestion would bind it, or the refusal ingestion\nwould record, and the digest of what it shows. A file ingestion would refuse is still a\n200; a file over a preview bound is a 413, and can still be promoted.",
+        "description": "Read a staged file in full under a layout profile and channel rules, writing nothing.\n\nThe response shows each series as ingestion would bind it, by its rule or by the\nresolver, or the refusal ingestion would record, and the digest of what it shows. A\nmetric rule sent without its fingerprints is pinned to the catalogue as it stands. A\nfile ingestion would refuse is still a 200; a file over a preview bound is a 413, and\ncan still be promoted.",
         "operationId": "preview_source_file",
         "parameters": [
           {
@@ -48481,6 +48681,38 @@
                             "code",
                             "message",
                             "container"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "channel": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "channel_rule_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "metric_id",
+                                "unit_id"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "channel",
+                            "field"
                           ],
                           "type": "object"
                         }
@@ -49365,7 +49597,7 @@
         ]
       },
       "post": {
-        "description": "Name a new profile and propose its first revision, previewed on a staged example file.\n\nA layout the preview refuses is still proposed; its revision cannot be approved.",
+        "description": "Name a new profile and propose its first revision, previewed on a staged example file.\n\nA layout the preview refuses is still proposed; its revision cannot be approved. A\nmetric rule sent without its fingerprints is pinned to the catalogue as it stands.",
         "operationId": "create_source_profile",
         "parameters": [
           {
@@ -49697,6 +49929,38 @@
                             "code",
                             "message",
                             "container"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "channel": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "channel_rule_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "metric_id",
+                                "unit_id"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "channel",
+                            "field"
                           ],
                           "type": "object"
                         }
@@ -50101,7 +50365,7 @@
     },
     "/api/source-profiles/{profile_id}/revisions": {
       "post": {
-        "description": "Propose the profile's next revision, previewed on a staged example file.\n\n``If-Match`` names the profile's current record revision. A layout the preview refuses\nis still proposed; its revision cannot be approved.",
+        "description": "Propose the profile's next revision, previewed on a staged example file.\n\n``If-Match`` names the profile's current record revision. A layout the preview refuses\nis still proposed; its revision cannot be approved. A metric rule sent without its\nfingerprints is pinned to the catalogue as it stands.",
         "operationId": "propose_source_profile_revision",
         "parameters": [
           {
@@ -50497,6 +50761,38 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "channel": {
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "channel_rule_invalid",
+                              "type": "string"
+                            },
+                            "field": {
+                              "enum": [
+                                "metric_id",
+                                "unit_id"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "channel",
+                            "field"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
@@ -50543,7 +50839,7 @@
     },
     "/api/source-profiles/{profile_id}/revisions/{revision_id}": {
       "get": {
-        "description": "Read one revision with the layout its body holds.",
+        "description": "Read one revision with the layout and pinned channel rules its body holds.",
         "operationId": "get_source_profile_revision",
         "parameters": [
           {
@@ -50700,7 +50996,7 @@
     },
     "/api/source-profiles/{profile_id}/revisions/{revision_id}/approve": {
       "post": {
-        "description": "Approve a proposed revision, bound to the digest of the preview the approver saw.\n\n``source_file_id`` is a staged file holding the example's bytes, which may be staged\nagain once the first copy expires. The server previews it again under the revision\nand refuses an approval whose digest differs or whose preview carries a refusal.",
+        "description": "Approve a proposed revision, bound to the digest of the preview the approver saw.\n\n``source_file_id`` is a staged file holding the example's bytes, which may be staged\nagain once the first copy expires. The server previews it again under the revision\nand refuses an approval whose digest differs or whose preview carries a refusal, and\none whose channel rules pin a metric row or unit tree the catalogue no longer holds.",
         "operationId": "approve_source_profile_revision",
         "parameters": [
           {

@@ -112,6 +112,10 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
             "Reprocessing after the metric change could not be completed."
         ),
         "source_file_missing": "The retained source file is unavailable.",
+        "source_profile_rules_stale": (
+            "A channel rule names a metric or unit that changed after the source profile "
+            "was reviewed; review the profile again."
+        ),
         "source_interpretation_unsupported": (
             "This deployment cannot reproduce the parser settings this upload was read with."
         ),

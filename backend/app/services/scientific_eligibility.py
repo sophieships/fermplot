@@ -1,6 +1,8 @@
 """Generation-pinned source-unit evidence shared by scientific reads and inventory."""
 
-from sqlalchemy import String, and_, case, cast, func, literal, null
+from uuid import UUID
+
+from sqlalchemy import String, and_, case, cast, func, literal, null, or_
 from sqlalchemy.dialects.postgresql import JSONB
 
 from app.models.domain import (
@@ -12,7 +14,7 @@ from app.models.domain import (
     UnitResolutionState,
 )
 from app.schemas.common import DIGEST_PATTERN
-from app.services.column_resolution import ColumnResolution
+from app.services.column_resolution import PROFILE_METHOD, ColumnResolution
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
 
@@ -133,6 +135,8 @@ def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
 def _unit_origin(
     normalized: MeasurementNormalized, mapping: MetricMapping, resolver: UnitResolver
 ) -> str | None:
+    if normalized.original_unit_id is not None and mapping.resolution_method == PROFILE_METHOD:
+        return "profile"
     if normalized.original_unit_id is not None:
         header = resolver.resolve(mapping.unit_symbol_raw).unit
         if header is not None and header.id == normalized.original_unit_id:
@@ -150,11 +154,13 @@ def record_normalization_unit_evidence(
     *,
     catalogue_fingerprint: str,
     resolver: UnitResolver,
+    rules_revision_id: UUID | None = None,
 ) -> None:
     """Capture the actual mapping decision when a new normalization row is authored.
 
     This records source-unit meaning independently of numeric availability and quality.
     Catalogue approval and acquisition selection are separate scientific requirements.
+    A mapping a channel rule made names the source profile revision the rule came from.
     """
     evidence = {
         "schema_version": 1,
@@ -174,6 +180,10 @@ def record_normalization_unit_evidence(
         "unit_resolution": normalized.unit_resolution,
         "unit_origin": _unit_origin(normalized, mapping, resolver),
     }
+    if mapping.resolution_method == PROFILE_METHOD:
+        evidence["source_profile_revision_id"] = (
+            None if rules_revision_id is None else str(rules_revision_id)
+        )
     normalized.norm_metadata = {**(normalized.norm_metadata or {}), EVIDENCE_KEY: evidence}
 
 
@@ -184,8 +194,9 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
     Neither finite values nor quality choose which acquisition is eligible. A review
     can establish missing historical evidence; it cannot override a missing or
     unresolved unit, a substituted default, a different generation's metric/unit
-    identity or a mapping that was neither an exact match nor confirmed. Evidence that
-    does not record the mapping's resolution method proves no exact match. A metric
+    identity or a mapping that was neither an exact match, a reviewed channel rule naming
+    its source profile revision, nor confirmed. Evidence that does not record the
+    mapping's resolution method proves no exact match. A metric
     default adopted for a source that gave no unit is admitted only when the active
     plan's approval adopts that canonical unit and the creation evidence records the
     default as the unit's origin; a plain fingerprint mapping that is not
@@ -200,9 +211,14 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         type_=JSONB,
     )
     one = cast(literal("1"), JSONB)
+    method = evidence["mapping_resolution_method"].astext
     mapping_unconfirmed = and_(
         evidence.is_not(None),
-        evidence["mapping_resolution_method"].astext.is_distinct_from("exact"),
+        method.is_distinct_from("exact"),
+        or_(
+            method.is_distinct_from(PROFILE_METHOD),
+            evidence["source_profile_revision_id"].astext.is_(None),
+        ),
         evidence["mapping_confirmed"].is_distinct_from(cast(literal("true"), JSONB)),
     )
     same_review_target = and_(
@@ -291,7 +307,7 @@ def channel_ineligibility_reason(
     unit_fingerprints: dict[str, str],
 ) -> str | None:
     """Give one bound channel's fresh rows the reason above; test_staged_source_withheld pins it."""
-    if resolution.method != "exact":
+    if resolution.method not in ("exact", PROFILE_METHOD):
         return MAPPING_UNCONFIRMED
     canonical = units.by_id(metric.default_unit_id)
     if resolution.unit_state in (UnitResolutionState.ABSENT, UnitResolutionState.ABSENT_DEFAULT):

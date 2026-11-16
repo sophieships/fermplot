@@ -3,6 +3,7 @@
 import json
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import func, select
@@ -35,6 +36,7 @@ from app.schemas.source_profiles import (
     SourceProfileSummary,
 )
 from app.services.audit import log_event
+from app.services.channel_rules import Rules, refuse_stale, revision_rules, rules_document
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.source_file_preview import admit_preview, preview_staged_file
 from app.services.staged_source_files import visible_staged_file
@@ -56,8 +58,11 @@ class Example:
     refusal: SourceFileRefusalRead | None
 
 
-def _body(layout: LayoutProfile) -> str:
-    return canonical_bytes({"layout": layout.model_dump(mode="json")}, UTF8_COMPACT).decode()
+def _body(layout: LayoutProfile, rules: Rules) -> str:
+    body: dict[str, Any] = {"layout": layout.model_dump(mode="json")}
+    if rules:
+        body["channels"] = rules_document(rules)
+    return canonical_bytes(body, UTF8_COMPACT).decode()
 
 
 def _layout(revision: SourceProfileRevision) -> LayoutProfile:
@@ -123,8 +128,9 @@ def approved_layout(
 
     Raises:
         NotVisible: No revision in the workspace has this id.
-        Refusal: ``409 source_profile_retired``, or ``409
-            source_profile_revision_not_approved`` with the revision's state.
+        Refusal: ``409 source_profile_retired``, ``409
+            source_profile_revision_not_approved`` with the revision's state, or ``409
+            source_profile_rules_stale`` listing each channel rule with a stale pin.
     """
     statement = (
         select(SourceProfileRevision, SourceProfile)
@@ -145,6 +151,7 @@ def approved_layout(
         raise Refusal(
             RefusalKind.CONFLICT, "source_profile_revision_not_approved", state=revision.state
         )
+    refuse_stale(db, revision_rules(revision))
     return _layout(revision)
 
 
@@ -154,8 +161,9 @@ def read_example(
     storage_root: Path,
     layout: LayoutProfile,
     timezone: str | None,
+    rules: Rules,
 ) -> Example:
-    """Preview a staged example file under a layout, writing nothing.
+    """Preview a staged example file under a layout and channel rules, writing nothing.
 
     A layout the preview cannot read the file under comes back with its refusal and no
     digest; one ingestion would refuse comes back with both.
@@ -170,7 +178,9 @@ def read_example(
         refusal = SourceFileRefusalRead(code=exc.code, message=str(exc), context=dict(exc.context))
         return Example(row.sha256, timezone, None, refusal)
     try:
-        preview = preview_staged_file(db, row, storage_root / row.file_path, layout, timezone)
+        preview = preview_staged_file(
+            db, row, storage_root / row.file_path, layout, timezone, rules
+        )
     except FileNotFoundError as exc:
         raise NotVisible() from exc
     return Example(row.sha256, timezone, preview.preview_digest, preview.refusal)
@@ -203,8 +213,9 @@ def check_approval(
     """Refuse an approval before its command, previewing the example file again.
 
     The approval is refused for a principal not on a session, a decided revision, a
-    retired profile, a staged file whose bytes are not the example's, a preview whose
-    digest differs from the one the approver saw, and a preview that carries a refusal.
+    retired profile, channel rules with a stale pin, a staged file whose bytes are not the
+    example's, a preview whose digest differs from the one the approver saw, and a preview
+    that carries a refusal.
 
     Raises:
         NotVisible: The revision or the staged file is not in the workspace.
@@ -214,6 +225,8 @@ def check_approval(
     require_session_credential(actor)
     _live(visible_profile(db, workspace_id, profile_id))
     _proposed(revision)
+    rules = revision_rules(revision)
+    refuse_stale(db, rules)
     row = visible_staged_file(db, workspace_id, approval.source_file_id)
     if row.sha256 != revision.example_sha256:
         raise Refusal(
@@ -221,7 +234,9 @@ def check_approval(
             "source_profile_example_mismatch",
             example_sha256=revision.example_sha256,
         )
-    example = read_example(db, row, storage_root, _layout(revision), revision.example_timezone)
+    example = read_example(
+        db, row, storage_root, _layout(revision), revision.example_timezone, rules
+    )
     if example.preview_digest is not None and example.preview_digest != approval.preview_digest:
         raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")
     if example.refusal is not None:
@@ -253,13 +268,14 @@ def _propose(
     profile_id: UUID,
     number: int,
     layout: LayoutProfile,
+    rules: Rules,
     example: Example,
 ) -> SourceProfileRevision:
     revision = SourceProfileRevision(
         workspace_id=context.workspace_id,
         profile_id=profile_id,
         revision_number=number,
-        body=_body(layout),
+        body=_body(layout, rules),
         proposed_by=context.audit.actor_name,
         example_sha256=example.sha256,
         example_timezone=example.timezone,
@@ -281,7 +297,12 @@ def _proposal_audit(revision: SourceProfileRevision) -> dict:
 
 
 def create_profile(
-    db: Session, context: CommandContext, name: str, layout: LayoutProfile, example: Example
+    db: Session,
+    context: CommandContext,
+    name: str,
+    layout: LayoutProfile,
+    rules: Rules,
+    example: Example,
 ) -> CommandResult:
     """Stage a new profile under its unique name, with its first revision proposed.
 
@@ -296,7 +317,7 @@ def create_profile(
     )
     if profile_id is None:
         raise Refusal(RefusalKind.CONFLICT, "source_profile_name_taken")
-    revision = _propose(db, context, profile_id, 1, layout, example)
+    revision = _propose(db, context, profile_id, 1, layout, rules, example)
     _audit(db, context, profile_id, AuditAction.CREATE, {"name": name, **_proposal_audit(revision)})
     return CommandResult(201, PROFILE_KIND, profile_id, 1, None)
 
@@ -306,6 +327,7 @@ def propose_revision(
     context: CommandContext,
     profile_id: UUID,
     layout: LayoutProfile,
+    rules: Rules,
     example: Example,
 ) -> CommandResult:
     """Stage the next numbered revision of a live profile the ``If-Match`` names."""
@@ -319,7 +341,7 @@ def propose_revision(
             SourceProfileRevision.profile_id == profile.id
         )
     )
-    revision = _propose(db, context, profile.id, (latest or 0) + 1, layout, example)
+    revision = _propose(db, context, profile.id, (latest or 0) + 1, layout, rules, example)
     profile.record_revision += 1
     _audit(db, context, profile.id, AuditAction.UPDATE, _proposal_audit(revision))
     return CommandResult(201, REVISION_KIND, revision.id, profile.record_revision, None)
@@ -334,7 +356,8 @@ def decide_revision(
 ) -> CommandResult:
     """Stage the one decision of a proposed revision: approved with a digest, else rejected.
 
-    An approval refuses any principal not on a session again, inside the command.
+    An approval refuses any principal not on a session, and channel rules with a stale
+    pin, again inside the command.
     """
     if approved_digest is not None:
         require_session_credential(context.actor)
@@ -342,6 +365,8 @@ def decide_revision(
     revision = visible_revision(db, context.workspace_id, profile_id, revision_id, lock=True)
     _live(profile)
     _proposed(revision)
+    if approved_digest is not None:
+        refuse_stale(db, revision_rules(revision))
     revision.state = _REJECTED if approved_digest is None else _APPROVED
     revision.decided_by = context.audit.actor_name
     revision.decided_at = transaction_time()
@@ -434,10 +459,11 @@ def read_profile(db: Session, workspace_id: UUID, profile_id: UUID) -> SourcePro
 def read_revision(
     db: Session, workspace_id: UUID, profile_id: UUID, revision_id: UUID
 ) -> SourceProfileRevisionRead:
-    """Read one revision of the workspace's profile with the layout its body holds."""
+    """Read one revision of the workspace's profile with the layout and rules its body holds."""
     revision = visible_revision(db, workspace_id, profile_id, revision_id)
     return SourceProfileRevisionRead(
         **SourceProfileRevisionSummary.model_validate(revision).model_dump(),
         profile_id=revision.profile_id,
         layout=json.loads(revision.body)["layout"],
+        channels=revision_rules(revision),
     )
