@@ -170,7 +170,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
 - Only `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, its relationships,
   the styles part its relationships name (else `xl/styles.xml`), `xl/sharedStrings.xml`
   and the sheet's own part are read. Each is parsed as XML with a DTD or entity
-  declaration refused, so no entity is expanded, and copied into the stored archive
+  declaration refused, so no entity is expanded, and copied into the archive
   calamine reads, the styles part as `xl/styles.xml`. A part read twice refuses
   (`member_duplicate`). No other part is opened. Every bound is
   checked before calamine opens the archive, except `merged_cells` and a header wider than

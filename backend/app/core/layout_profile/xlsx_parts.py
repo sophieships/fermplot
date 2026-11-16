@@ -1,7 +1,7 @@
 """The xlsx parts a sheet is read from, bounded before calamine reads any of them.
 
 Every part calamine reads is first read here, counted against the bounds and parsed with a
-DTD refused, then copied into a stored archive that is all calamine ever sees.
+DTD refused, then copied into an archive that is all calamine ever sees.
 """
 
 from __future__ import annotations
@@ -189,7 +189,8 @@ class _Archive:
         self.read_bytes = 0
         self.copied: set[str] = set()
         self.output = io.BytesIO()
-        self.copy = zipfile.ZipFile(self.output, "w", zipfile.ZIP_STORED)
+        # Deflated, since calamine holds the whole archive in memory while it reads.
+        self.copy = zipfile.ZipFile(self.output, "w", zipfile.ZIP_DEFLATED, compresslevel=1)
 
     def has(self, name: str) -> bool:
         return name.casefold() in self.infos
@@ -465,7 +466,7 @@ def _string_lengths(archive: _Archive) -> list[int]:
 class Book:
     """A workbook's shared parts, read once, and the sheets scanned after them.
 
-    Every part lands in one stored archive under one count of bytes read, so sheets
+    Every part lands in one archive under one count of bytes read, so sheets
     scanned from one book share a calamine workbook and the ``read_bytes`` bound.
 
     Attributes:
@@ -513,5 +514,5 @@ class Book:
         return Parts(hidden, self._book.date1904, scan.facts)
 
     def archive(self) -> bytes:
-        """Return the stored archive of every part read."""
+        """Return the archive of every part read."""
         return self._archive.archive()
