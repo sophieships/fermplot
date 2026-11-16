@@ -6,7 +6,9 @@ put the action, the source and the row in one workspace, and deleting the action
 its overrides. The table is empty: nothing writes it yet.
 
 ``measurement_channels`` gains ``metric_mapping_id``, which must be a mapping of the
-channel's own source, and ``source_value``, the values as the source reported them, held
+channel's own source and is checked at commit, so a mapping is deleted only in a
+transaction that also removes the channel rows naming it, and ``source_value``, the
+values as the source reported them, held
 only where ``source_unit_id`` and ``unit_id`` are both set and differ. ``metric_mappings``
 gains a unique ``(id, data_source_id)`` key for that reference. Existing channel rows keep
 both columns NULL until their source is next ingested.
@@ -68,7 +70,7 @@ ALTER TABLE public.measurement_channels
     ADD CONSTRAINT measurement_channels_metric_mapping_id_fkey
         FOREIGN KEY (metric_mapping_id, data_source_id)
         REFERENCES public.metric_mappings (id, data_source_id)
-        ON DELETE SET NULL (metric_mapping_id),
+        DEFERRABLE INITIALLY DEFERRED,
     ADD CONSTRAINT chk_measurement_channels_source_value CHECK (
         source_value IS NULL
         OR (

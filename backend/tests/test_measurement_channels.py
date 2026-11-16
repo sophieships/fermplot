@@ -114,6 +114,13 @@ def _mapping(db, lineage, metric) -> MetricMapping:
     return mapping
 
 
+def _refused_at_commit(db) -> str:
+    with pytest.raises(IntegrityError) as refused:
+        db.commit()
+    db.rollback()
+    return refused.value.orig.sqlstate
+
+
 def test_source_values_are_held_only_where_the_source_unit_differs(channels):
     db, home, _, metric = channels
     canonical, source = _two_units(db)
@@ -134,13 +141,17 @@ def test_source_values_are_held_only_where_the_source_unit_differs(channels):
 def test_a_channel_names_only_a_mapping_of_its_own_source(channels):
     db, home, foreign, metric = channels
     own, other = _mapping(db, home, metric), _mapping(db, foreign, metric)
-    assert _refused(db, measurement_channel(home, metric, metric_mapping_id=other.id)) == "23503"
+    db.add(measurement_channel(home, metric, metric_mapping_id=other.id))
+    assert _refused_at_commit(db) == "23503"
     row = measurement_channel(home, metric, metric_mapping_id=own.id)
     db.add(row)
     db.commit()
     db.execute(delete(MetricMapping).where(MetricMapping.id == own.id))
+    assert _refused_at_commit(db) == "23503"
+    db.execute(delete(MetricMapping).where(MetricMapping.id == own.id))
+    db.execute(delete(MeasurementChannel).where(MeasurementChannel.id == row.id))
     db.commit()
-    assert _stored(db, MeasurementChannel, id=row.id, metric_mapping_id=None) == 1
+    assert _stored(db, MetricMapping, id=own.id) == 0
 
 
 def _action(db, lineage) -> CurationAction:

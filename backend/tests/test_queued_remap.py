@@ -145,6 +145,39 @@ def test_a_remap_and_its_reversal_change_nothing_until_the_worker_applies_each_o
         assert remap.reversed_by_action_id == reversal.id
 
 
+_NAME_MAPPINGS = text(
+    "UPDATE measurement_channels AS c SET metric_mapping_id = m.id FROM metric_mappings AS m "
+    "WHERE m.data_source_id = c.data_source_id AND m.column_name = c.column_name "
+    "AND c.data_source_id = :source"
+)
+_NAMED_MAPPINGS = text(
+    "SELECT c.ingestion_job_id, c.column_name, c.metric_mapping_id, m.id IS NOT NULL "
+    "FROM measurement_channels AS c LEFT JOIN metric_mappings AS m "
+    "ON m.id = c.metric_mapping_id WHERE c.data_source_id = :source ORDER BY c.column_name"
+)
+
+
+def test_a_remap_replaces_the_channels_that_name_the_mappings_its_reprocess_deletes(remap_env):
+    env = remap_env
+    with SessionLocal() as db:
+        assert db.execute(_NAME_MAPPINGS, {"source": env.source_id}).rowcount == 2
+        db.commit()
+        before = db.execute(_NAMED_MAPPINGS, {"source": env.source_id}).all()
+
+    job = _applied_remap(env)
+
+    assert job["status"] == "completed", job
+    with SessionLocal() as db:
+        after = db.execute(_NAMED_MAPPINGS, {"source": env.source_id}).all()
+        glucose = before[0].metric_mapping_id
+        assert db.get(MetricMapping, glucose) is None
+    assert [(row.column_name, row[3]) for row in before] == [("Glucose (g/L)", True), ("pH", True)]
+    assert [(str(row.ingestion_job_id), row.metric_mapping_id) for row in after] == [
+        (job["id"], None),
+        (job["id"], None),
+    ]
+
+
 def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):
     env = remap_env
     before = _state(env)

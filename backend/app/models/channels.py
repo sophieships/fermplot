@@ -85,7 +85,8 @@ class MeasurementChannel(Base):
         unit_resolution: Persisted unit resolution state (``UnitResolutionState``).
         unit_evidence: Scientific unit evidence document of the generation.
         unit_review: Scientific unit review document for the channel.
-        metric_mapping_id: Column mapping of the same source the generation was normalized by.
+        metric_mapping_id: Column mapping of the same source the generation was normalized by;
+            the mapping cannot be deleted while a committed channel row names it.
         time_source: Where the time basis came from; ``projected`` leaves ``ts_utc`` NULL.
         timezone: IANA timezone of the source timestamps.
         time_hours: Elapsed hours of every point.
@@ -150,7 +151,10 @@ class MeasurementChannel(Base):
             ["metric_mapping_id", "data_source_id"],
             ["metric_mappings.id", "metric_mappings.data_source_id"],
             name="measurement_channels_metric_mapping_id_fkey",
-            ondelete="SET NULL (metric_mapping_id)",
+            # Deferred: a reprocess deletes the source's unconfirmed mappings before it
+            # replaces the generation that names them, in one transaction.
+            deferrable=True,
+            initially="DEFERRED",
         ),
         CheckConstraint("chunk_no >= 0", name="chk_measurement_channels_chunk_no"),
         CheckConstraint(

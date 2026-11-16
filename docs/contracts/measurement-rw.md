@@ -403,7 +403,10 @@ deletes the row.
 ### Source values and the mapping on a channel row
 
 `measurement_channels.metric_mapping_id` names the mapping the generation was normalized
-by. The mapping is one of the channel's own data source, and deleting it clears the column.
+by. The mapping is one of the channel's own data source. The column is never rewritten:
+the database refuses, at commit, a transaction that deletes a mapping and leaves a channel
+row naming it. A reprocess deletes the source's unconfirmed mappings and replaces the
+generation that named them in one transaction, and deleting a data source removes both.
 
 `measurement_channels.source_value` holds each point's value as the source reported it, in
 `source_unit_id`, with NULL where the cell held no number. It is stored only where the
