@@ -12572,7 +12572,7 @@
       },
       "OptionRead": {
         "additionalProperties": false,
-        "description": "One answer to a question and the profile fields, by path, it sets.",
+        "description": "One answer to a question and the profile fields, by path, it sets.\n\nA ``table`` option that sets nothing is another table: the file is inspected again\nwith its ``sheet`` and ``header_row``.",
         "properties": {
           "explains": {
             "anyOf": [
@@ -12597,13 +12597,24 @@
             "additionalProperties": true,
             "title": "Sets",
             "type": "object"
+          },
+          "table": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TableChoiceRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
           "id",
           "label",
           "sets",
-          "explains"
+          "explains",
+          "table"
         ],
         "title": "OptionRead",
         "type": "object"
@@ -24487,6 +24498,83 @@
         "title": "SettingUpdate",
         "type": "object"
       },
+      "SheetRead": {
+        "additionalProperties": false,
+        "description": "One sheet of a workbook, why it is unlikely to hold run data, and its tables.\n\n``unlikely`` is ``name`` for a readme, notes, description, calibration or settings\nsheet, ``text`` for a few rows of mostly text, ``empty``, or ``unreadable`` with the\n``refusal`` that kept it from being read.",
+        "properties": {
+          "columns": {
+            "title": "Columns",
+            "type": "integer"
+          },
+          "hidden": {
+            "title": "Hidden",
+            "type": "boolean"
+          },
+          "kind": {
+            "enum": [
+              "worksheet",
+              "chart",
+              "other"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFileRefusalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "rows": {
+            "title": "Rows",
+            "type": "integer"
+          },
+          "tables": {
+            "items": {
+              "$ref": "#/components/schemas/TableRead"
+            },
+            "title": "Tables",
+            "type": "array"
+          },
+          "unlikely": {
+            "anyOf": [
+              {
+                "enum": [
+                  "name",
+                  "text",
+                  "empty",
+                  "unreadable"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unlikely"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "hidden",
+          "rows",
+          "columns",
+          "unlikely",
+          "tables",
+          "refusal"
+        ],
+        "title": "SheetRead",
+        "type": "object"
+      },
       "SourceCellOrigin": {
         "additionalProperties": false,
         "description": "A parser row and channel within one retained source.",
@@ -24548,7 +24636,7 @@
       },
       "SourceFileInspection": {
         "additionalProperties": false,
-        "description": "A staged delimited file's table, its draft layout profile and catalogue suggestions.",
+        "description": "A staged file's table, its draft layout profile and catalogue suggestions.\n\nA workbook lists every sheet and the sets of sheets that share one layout;\n``header_row`` is the one-based row the drafted header starts at.",
         "properties": {
           "channels": {
             "items": {
@@ -24560,12 +24648,48 @@
           "container": {
             "anyOf": [
               {
-                "$ref": "#/components/schemas/DelimitedContainer"
+                "discriminator": {
+                  "mapping": {
+                    "delimited": "#/components/schemas/DelimitedContainer",
+                    "workbook": "#/components/schemas/WorkbookContainer"
+                  },
+                  "propertyName": "kind"
+                },
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/DelimitedContainer"
+                  },
+                  {
+                    "$ref": "#/components/schemas/WorkbookContainer"
+                  }
+                ]
               },
               {
                 "type": "null"
               }
-            ]
+            ],
+            "title": "Container"
+          },
+          "groups": {
+            "items": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "title": "Groups",
+            "type": "array"
+          },
+          "header_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Row"
           },
           "id": {
             "format": "uuid",
@@ -24609,12 +24733,22 @@
             "pattern": "^[0-9a-f]{64}$",
             "title": "Sha256",
             "type": "string"
+          },
+          "sheets": {
+            "items": {
+              "$ref": "#/components/schemas/SheetRead"
+            },
+            "title": "Sheets",
+            "type": "array"
           }
         },
         "required": [
           "id",
           "sha256",
           "container",
+          "header_row",
+          "sheets",
+          "groups",
           "sample",
           "proposal",
           "channels",
@@ -26732,6 +26866,33 @@
         "title": "SummaryRunContext",
         "type": "object"
       },
+      "TableChoiceRead": {
+        "additionalProperties": false,
+        "description": "A table to inspect again from: its sheet, when the file has sheets, and header row.",
+        "properties": {
+          "header_row": {
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          }
+        },
+        "required": [
+          "sheet",
+          "header_row"
+        ],
+        "title": "TableChoiceRead",
+        "type": "object"
+      },
       "TableQuery": {
         "additionalProperties": false,
         "description": "One approved matrix page with its planned context columns.",
@@ -26970,6 +27131,55 @@
           "matrix"
         ],
         "title": "TableQueryResult",
+        "type": "object"
+      },
+      "TableRead": {
+        "additionalProperties": false,
+        "description": "A table a sheet may hold: where its header starts and how far its readings reach.\n\nRows are one-based and columns are letters; ``timed`` says a column reads as times.",
+        "properties": {
+          "first_column": {
+            "title": "First Column",
+            "type": "string"
+          },
+          "header_row": {
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "header_rows": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Header Rows",
+            "type": "integer"
+          },
+          "last_column": {
+            "title": "Last Column",
+            "type": "string"
+          },
+          "last_row": {
+            "title": "Last Row",
+            "type": "integer"
+          },
+          "timed": {
+            "title": "Timed",
+            "type": "boolean"
+          },
+          "units_row": {
+            "title": "Units Row",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "header_row",
+          "header_rows",
+          "units_row",
+          "last_row",
+          "first_column",
+          "last_column",
+          "timed"
+        ],
+        "title": "TableRead",
         "type": "object"
       },
       "TargetType": {
@@ -28489,6 +28699,38 @@
           "message"
         ],
         "title": "ValidationFlagResponse",
+        "type": "object"
+      },
+      "WorkbookContainer": {
+        "additionalProperties": false,
+        "description": "How the bytes become rows: one named sheet of an Excel workbook.\n\nWith two header rows, the upper one holds group labels over the lower one's names.",
+        "properties": {
+          "header_rows": {
+            "enum": [
+              1,
+              2
+            ],
+            "title": "Header Rows",
+            "type": "integer"
+          },
+          "kind": {
+            "const": "workbook",
+            "title": "Kind",
+            "type": "string"
+          },
+          "sheet": {
+            "maxLength": 31,
+            "minLength": 1,
+            "title": "Sheet",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "sheet",
+          "header_rows"
+        ],
+        "title": "WorkbookContainer",
         "type": "object"
       },
       "WorkspaceAccess": {
@@ -47671,7 +47913,7 @@
     },
     "/api/source-files/{source_file_id}/inspection": {
       "get": {
-        "description": "Read a staged delimited file's table, its draft layout profile and metric suggestions.",
+        "description": "Read a staged file's table, its draft layout profile and metric suggestions.\n\nA workbook lists its sheets, their tables and the sheets that share a layout.\n``sheet`` and the one-based ``header_row`` draft from the table a person chose; one\nthe file does not have is a 422.",
         "operationId": "inspect_source_file",
         "parameters": [
           {
@@ -47682,6 +47924,41 @@
               "format": "uuid",
               "title": "Source File Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sheet",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 31,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sheet"
+            }
+          },
+          {
+            "in": "query",
+            "name": "header_row",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Header Row"
             }
           },
           {
@@ -47845,6 +48122,66 @@
                           },
                           "required": [
                             "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_sheet_not_found",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "sheet": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "sheet"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_header_row_out_of_range",
+                              "type": "string"
+                            },
+                            "header_row": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            },
+                            "rows": {
+                              "type": "integer"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "header_row",
+                            "rows"
                           ],
                           "type": "object"
                         }
