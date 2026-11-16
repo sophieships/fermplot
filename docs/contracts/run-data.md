@@ -203,6 +203,11 @@ acquisition is neither a quality count nor an `excluded_observation_count`. `mea
 is the exactly rounded sum of the usable values divided by their count, so it can
 differ from the former SQL average in the last bit.
 
+The growth suggestion (`GET /api/runs/{run_id}/growth-suggestion`,
+`backend/app/services/growth_suggestion_read.py`) reads its series through the same
+reader, in one read of every quality, and never reduces the points ("Growth rate
+window").
+
 The run list's `flagged` filter (`backend/app/services/flagged_channel_points.py`)
 keeps a run that holds a channel point whose quality after point overrides is `suspect`
 or `bad`.
@@ -907,8 +912,8 @@ newest row computed under each, with ties ordered by the filter text. Rows with 
 recorded filter are not listed. The field does not depend on the requested filter, and an omitted
 `quality` still reads the shared default.
 
-With no quality selected, the run Analysis tab opens on the first listed filter, so the
-filter it opens on never depends on how many analysis runs the run has.
+The run Analysis tab's growth suggestion ("Growth rate window") reads `good` points
+until the user includes suspect points.
 
 ## Derived metric method version (2026-11-14)
 
@@ -927,28 +932,78 @@ unit is; `peaks` is series-only and carries no unit. `GET /api/analysis-runs` an
 `GET /api/analysis-runs/{id}` return a stored analysis run with every result it stored,
 whatever its method version or result types.
 
-## Growth rate window (2026-11-14)
+## Growth rate window (2026-11-16)
 
-The `growth_rate` result is `rate:v1` with `fit=log_linear`
-(`scientific-specifications.md`) over one inclusive interval of the biomass series. The
-window search only chooses that interval; no other fit reaches the result.
+`GET /api/runs/{run_id}/growth-suggestion` suggests one exponential growth window on a
+run and the growth rate over it. The suggestion is computed on each read and nothing is
+stored: no analysis run, no result, no job, no receipt, and the run's `data_revision`
+does not move. It needs no capability and no pilot-catalogue plan. Nobody declared the
+window; the run Analysis tab shows it as a suggestion.
 
-The search reads the finite, positive observations in time order. For each start
-observation the candidate is the shortest run of at least `min(5, n)` consecutive
-observations whose fitted log-linear change spans a doubling:
+**The search.** The search reads the finite, positive observations in time order. For
+each start observation the candidate is the shortest run of at least `min(5, n)`
+consecutive observations whose fitted log-linear change spans a doubling:
 `slope * (t_end - t_start) >= ln 2`. A candidate qualifies with R² of at least 0.95. The
 chosen window is the qualifying candidate with the largest slope and, among slopes
 within a relative 1e-9 of it, the earliest. There is no minimum rate and no fallback:
-with no qualifying candidate, or fewer than three positive observations, `growth_rate`,
-`r_squared` and `doubling_time` are null, `exponential_phase` is `[null, null]` and the
-result carries the warning `no_exponential_window`.
+with no qualifying candidate, or fewer than three positive observations, there is no
+window and no number.
 
-`window_outputs.diagnostics` names the rule (`window_strategy:
-shortest_fitted_doubling`), the number of non-positive observations the search skipped
-(`search_nonpositive_excluded`) and, when a window was evaluated, the `rate:v1`
-evidence under `rate`: `method`, `fit`, `evaluator_version`, `outcome`, `reason`, the
-fit's `n` and the full observation `accounting`, in which observations outside the
-window are `outside_window`.
+**The number.** The rate is `rate:v1` with `fit=log_linear`
+(`scientific-specifications.md`) over the chosen window as one inclusive interval,
+computed by the evaluator (`scientific_methods.evaluate`). The search only chooses the
+interval; no other fit reaches the response. `rate` carries the evaluator's `outcome`
+and `reason` unchanged, with `value`, `r_squared`, `n` and `standard_error`; the unit is
+`1/h` and `doubling_time_hours` is `ln 2 / value`. The evaluator receives every point of
+the series with its quality, so `accounting` counts the points of an unselected quality
+as `quality_excluded` and the selected points outside the window as `outside_window`.
+`search_nonpositive_excluded` is the number of selected finite observations the search
+skipped because they are not positive. Values stay in the series' unit.
+
+**Which series.** The series is chosen by metric identity (`metric-identity.md`,
+"Quantity kind and species"), not by `analysis_role`. Without `metric_id`, the candidates
+are the active metrics with `quantity_kind = concentration` and `species` `biomass` or
+`viable_cells` that hold a number on the run. One candidate is used. `metric_id` names
+any other metric that holds a number on the run; it is the only way to an unclassified
+metric such as `od_600`. The points come from the channel reader ("Channel read
+boundary"), after point overrides, and only eligible points count. The reader gives one
+series per acquisition, metric version and unit. The suggestion never joins two series
+and takes no acquisition parameter.
+
+**Quality.** `quality` is the evaluator's selection: `good` (the default) or
+`good,suspect`. It selects the points the search reads and the points the evaluator
+includes.
+
+**Outcomes.** A visible run always answers `200` with one `outcome`:
+
+| `outcome` | Meaning | Carries |
+| --- | --- | --- |
+| `suggested` | A window was found | `metric`, `acquisition`, `unit`, `window`, `rate`, `accounting` |
+| `no_window` | The series has no qualifying window | `metric` and, when one series holds a selected number, `acquisition` and `unit` |
+| `no_biomass_metric` | No candidate metric holds a number on the run | nothing |
+| `metric_choice_required` | Several candidate metrics hold a number | `candidates`, one per metric |
+| `series_choice_required` | Several series of the metric hold a selected number | `metric` and `candidates`, one per series with its `acquisition` and `unit` |
+
+`rate.value` is null when the evaluator returns no value over the window; `rate.outcome`
+and `rate.reason` say why.
+
+**Refusals.** A run the caller cannot see is the generic `404 not_found`. A `metric_id`
+that names no metric, or a metric with no number on the run, is `404 metric_not_found`.
+Any other `quality`, including `bad`, and a malformed `metric_id` are
+`422 invalid_growth_suggestion_request`. Delegated credentials are denied the route.
+
+The response also carries `run_id`, the run's `data_revision`, the `quality` used and
+the `evaluator_version`.
+
+Run analysis (`POST /api/runs/{run_id}/derived-metrics/recompute`) stores a
+`growth_rate` result from the same search and the same `rate:v1` evaluation over the
+biomass role's series. Without a window its `growth_rate`, `r_squared` and
+`doubling_time` are null, `exponential_phase` is `[null, null]` and the result carries
+the warning `no_exponential_window`. Its `window_outputs.diagnostics` names the rule
+(`window_strategy: shortest_fitted_doubling`), `search_nonpositive_excluded` and, when a
+window was evaluated, the `rate:v1` evidence under `rate`: `method`, `fit`,
+`evaluator_version`, `outcome`, `reason`, the fit's `n` and the full observation
+`accounting`.
 
 `make analysis-scoring` scores the rule against generator truth (`docs/analysis-scoring.md`);
 the first holdout measurement is `docs/evidence/2026-11-15-analysis-scoring-holdout.md`.

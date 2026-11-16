@@ -9639,6 +9639,137 @@
         "title": "ForgotPasswordRequest",
         "type": "object"
       },
+      "GrowthSuggestionRead": {
+        "additionalProperties": false,
+        "description": "A suggested growth window and rate, or why the run has none.\n\n``window``, ``rate`` and ``accounting`` are set only when ``outcome`` is ``suggested``;\n``candidates`` only when it asks for a choice.",
+        "properties": {
+          "accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionAccounting"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/SuggestionCandidate"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "data_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Data Revision",
+            "type": "string"
+          },
+          "evaluator_version": {
+            "title": "Evaluator Version",
+            "type": "integer"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionMetric"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "outcome": {
+            "enum": [
+              "suggested",
+              "no_window",
+              "no_biomass_metric",
+              "metric_choice_required",
+              "series_choice_required"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "quality": {
+            "items": {
+              "enum": [
+                "good",
+                "suspect"
+              ],
+              "type": "string"
+            },
+            "title": "Quality",
+            "type": "array"
+          },
+          "rate": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionRate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "search_nonpositive_excluded": {
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Search Nonpositive Excluded"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "window": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SuggestionWindow"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "run_id",
+          "data_revision",
+          "quality",
+          "evaluator_version",
+          "outcome"
+        ],
+        "title": "GrowthSuggestionRead",
+        "type": "object"
+      },
       "HTTPValidationError": {
         "properties": {
           "detail": {
@@ -27754,6 +27885,232 @@
           "priority"
         ],
         "title": "SubMetricResponse",
+        "type": "object"
+      },
+      "SuggestionAccounting": {
+        "additionalProperties": false,
+        "description": "Where the evaluator put every point of the series; each is in one bucket.",
+        "properties": {
+          "included": {
+            "minimum": 0.0,
+            "title": "Included",
+            "type": "integer"
+          },
+          "missing_value": {
+            "minimum": 0.0,
+            "title": "Missing Value",
+            "type": "integer"
+          },
+          "non_finite": {
+            "minimum": 0.0,
+            "title": "Non Finite",
+            "type": "integer"
+          },
+          "nonpositive": {
+            "minimum": 0.0,
+            "title": "Nonpositive",
+            "type": "integer"
+          },
+          "outside_window": {
+            "minimum": 0.0,
+            "title": "Outside Window",
+            "type": "integer"
+          },
+          "quality_excluded": {
+            "minimum": 0.0,
+            "title": "Quality Excluded",
+            "type": "integer"
+          },
+          "untimed": {
+            "minimum": 0.0,
+            "title": "Untimed",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "quality_excluded",
+          "missing_value",
+          "untimed",
+          "outside_window",
+          "non_finite",
+          "included",
+          "nonpositive"
+        ],
+        "title": "SuggestionAccounting",
+        "type": "object"
+      },
+      "SuggestionCandidate": {
+        "additionalProperties": false,
+        "description": "One metric, or one series of the chosen metric, the caller must choose between.",
+        "properties": {
+          "acquisition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AcquisitionRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/SuggestionMetric"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          }
+        },
+        "required": [
+          "metric"
+        ],
+        "title": "SuggestionCandidate",
+        "type": "object"
+      },
+      "SuggestionMetric": {
+        "additionalProperties": false,
+        "description": "The catalogue metric a suggestion reads.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "SuggestionMetric",
+        "type": "object"
+      },
+      "SuggestionRate": {
+        "additionalProperties": false,
+        "description": "The ``rate:v1`` log-linear result over the window; only outcome ``value`` has a value.",
+        "properties": {
+          "doubling_time_hours": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Doubling Time Hours"
+          },
+          "n": {
+            "minimum": 0.0,
+            "title": "N",
+            "type": "integer"
+          },
+          "outcome": {
+            "enum": [
+              "value",
+              "missing",
+              "incompatible",
+              "ambiguous"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "r_squared": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "R Squared"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "standard_error": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standard Error"
+          },
+          "unit": {
+            "const": "1/h",
+            "default": "1/h",
+            "title": "Unit",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "value",
+          "doubling_time_hours",
+          "r_squared",
+          "n",
+          "standard_error",
+          "outcome",
+          "reason"
+        ],
+        "title": "SuggestionRate",
+        "type": "object"
+      },
+      "SuggestionWindow": {
+        "additionalProperties": false,
+        "description": "Closed bounds of the chosen window on the run's own clock.",
+        "properties": {
+          "end_hours": {
+            "title": "End Hours",
+            "type": "number"
+          },
+          "start_hours": {
+            "title": "Start Hours",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start_hours",
+          "end_hours"
+        ],
+        "title": "SuggestionWindow",
         "type": "object"
       },
       "SummaryMember": {
@@ -46907,6 +47264,204 @@
           }
         },
         "summary": "Export Run Bundle",
+        "tags": [
+          "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/growth-suggestion": {
+      "get": {
+        "description": "Suggest an exponential growth window and its ``rate:v1`` rate; nothing is stored.",
+        "operationId": "get_run_growth_suggestion",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "metric_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Metric Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quality",
+            "required": false,
+            "schema": {
+              "default": "good",
+              "enum": [
+                "good",
+                "good,suspect"
+              ],
+              "title": "Quality",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrowthSuggestionRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "metric_not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No such run in the active workspace, or the named metric holds no number on it"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_growth_suggestion_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Growth Suggestion",
         "tags": [
           "runs"
         ]

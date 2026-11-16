@@ -36,7 +36,7 @@ PINS = sorted([
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="runs")
 VALIDATION_PINS = {
-    "runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70",
+    "runs-08", "runs-26", "runs-37", "runs-41", "runs-50", "runs-67", "runs-70", "runs-79",
     *(pin["id"] for pin in PINS if "location" in pin),
 }
 
