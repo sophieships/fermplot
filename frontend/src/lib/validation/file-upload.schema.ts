@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { CountSchema, DataRevisionSchema } from './common.schema';
 import { IngestionJobStatusSchema, UploadedFileStatusSchema } from './ingestion-status.schema';
+import { SourceProfileReferenceSchema } from './source-profiles.schema';
 
 const FileKindSchema = z.enum(['timeseries', 'assay']);
 
@@ -50,6 +51,7 @@ export const FileUploadResponseSchema = z.object({
   job_id: z.string().nullable().optional(),
   is_duplicate: z.boolean().default(false),
   interpretation: SourceInterpretationSchema,
+  source_profile: SourceProfileReferenceSchema.nullable().optional(),
 });
 
 const FileUploadAcceptedResponseSchema = z.object({
@@ -61,6 +63,7 @@ const FileUploadAcceptedResponseSchema = z.object({
   job_id: z.string(),
   is_duplicate: z.boolean().default(false),
   interpretation: SourceInterpretationSchema,
+  source_profile: SourceProfileReferenceSchema.nullable().optional(),
 });
 
 export const FileUploadOutcomeSchema = z.union([

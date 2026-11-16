@@ -15,6 +15,7 @@ import {
   type StagedSourceFileReceipt,
   StagedSourceFileReceiptSchema,
 } from '@/lib/validation/source-files.schema';
+import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
 import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
@@ -66,7 +67,7 @@ export const sourceFilesAPI = {
 
   preview: (
     id: string,
-    body: { layout_profile: LayoutFields; timezone: string | null },
+    body: { layout_profile: LayoutFields; channels: ChannelRules; timezone: string | null },
     config: RequestConfig = {}
   ) =>
     apiClient.post<SourceFilePreview>(path(id, 'preview'), body, {

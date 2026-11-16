@@ -1,101 +1,65 @@
 'use client';
 
+import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import {
-  type LayoutFields,
-  PreviewBoundRefusalSchema,
-  type SourceFileRefusal,
-} from '@/lib/validation/source-files.schema';
+import type { FileKind } from '@/lib/validation/file-upload.schema';
+import type { SourceProfileMatch } from '@/lib/validation/source-profiles.schema';
 import { useLayoutReview } from '../hooks/use-layout-review';
+import { fileKindOf, useProfileApproval } from '../hooks/use-profile-approval';
 import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/layout-answers';
 import { splitLayout } from '../lib/layout-split';
+import { extension } from '../lib/profile-matches';
+import { CommandError, ReasonedButton, boundRefusal, previewReason } from './layout-review-approve';
 import { LayoutReviewCells } from './layout-review-cells';
+import { LayoutReviewExtend } from './layout-review-extend';
+import { LayoutReviewMatch } from './layout-review-match';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { LayoutReviewQuestion } from './layout-review-question';
+import { ruleControls } from './layout-review-rules';
 import { LayoutReviewSplit } from './layout-review-split';
 import { LayoutReviewTable } from './layout-review-table';
 
-const REASON_ID = 'layout-review-reason';
+const NAME_ID = 'layout-profile-name';
+const NAME_CHARS = 255;
 
 type Review = ReturnType<typeof useLayoutReview>;
 
-function boundRefusal(error: unknown): SourceFileRefusal | null {
-  if (!isAPIError(error)) return null;
-  const parsed = PreviewBoundRefusalSchema.safeParse(error.body);
-  if (!parsed.success) return null;
-  const { code, message, ...context } = parsed.data.detail;
-  return { code, message, context };
-}
-
-function approveReason(review: Review, draft: LayoutDraft): string | null {
-  const { preview } = review;
+function approveReason(review: Review, draft: LayoutDraft, name: string): string | null {
   if (review.choosing !== null) return 'Reading the chosen table…';
   if (!review.tableConfirmed) return 'Choose the table to read.';
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
-  if (preview.isError) {
-    return boundRefusal(preview.error)
-      ? 'The file is too large to preview.'
-      : getApiErrorMessage(preview.error);
-  }
-  if (!preview.data || preview.isPlaceholderData || preview.isFetching) {
-    return 'Reading the file under these answers…';
-  }
-  return preview.data.preview.refusal ? 'The file is refused under these answers.' : null;
+  return previewReason(review.rules) ?? (name.trim() ? null : 'Name the profile.');
 }
 
-function ReasonedButton({
-  label,
-  busy,
-  reason,
-  onClick,
-}: {
-  label: string;
-  busy: boolean;
-  reason: string | null;
-  onClick: () => void;
-}) {
-  const shown = busy ? null : reason;
-  return (
-    <div className="space-y-2 text-center">
-      <Button
-        type="button"
-        size="lg"
-        disabled={busy || reason !== null}
-        aria-describedby={shown ? REASON_ID : undefined}
-        onClick={onClick}
-      >
-        {label}
-      </Button>
-      {shown && (
-        <p id={REASON_ID} className="text-muted-foreground text-sm">
-          {shown}
-        </p>
-      )}
-    </div>
-  );
-}
-
-/** Stages a file the plain parser cannot read, asks the proposer's questions and approves one reading. */
+/**
+ * Stages a file the plain parser cannot read and uploads it under a profile revision: one
+ * it matches, one extending a partial match, or a new profile's, approved here.
+ */
 export function LayoutReview({
   file,
   timezone,
   busy,
   blockedReason,
-  onApprove,
+  onUpload,
 }: {
   file: File;
   timezone: string;
   busy: boolean;
   blockedReason: string | null;
-  onApprove: (stagedId: string, profile: LayoutFields) => void;
+  onUpload: (stagedId: string, revisionId: string, fileKind: FileKind) => void;
 }) {
   const review = useLayoutReview(file, timezone);
   const { stagedId, inspection, proposal, draft, preview } = review;
+  const approval = useProfileApproval(stagedId);
+  const stem = file.name.replace(/\.[^.]+$/, '');
+  const [name, setName] = useState(stem);
+  const working = busy || approval.busy;
 
   if (stagedId === null) {
     return (
@@ -118,7 +82,7 @@ export function LayoutReview({
     return (
       <LayoutReviewSplit
         stagedId={stagedId}
-        stem={file.name.replace(/\.[^.]+$/, '')}
+        stem={stem}
         profile={review.splitting}
         timezone={timezone || null}
         onBack={() => review.split(null)}
@@ -138,7 +102,44 @@ export function LayoutReview({
       </Alert>
     );
   }
-  const { sample, refusal } = inspection.data;
+  const { sample, refusal, channels } = inspection.data;
+  const { opened } = review;
+  const takeMatch = async (match: SourceProfileMatch) => {
+    const extended = extension(match);
+    if (extended) {
+      review.route(extended);
+      return;
+    }
+    const kind = await approval.kindOf(match);
+    if (kind) onUpload(stagedId, match.profile.revision.id, kind);
+  };
+  if (opened && 'extend' in opened) {
+    return (
+      <LayoutReviewExtend
+        stagedId={stagedId}
+        extension={opened.extend}
+        timezone={timezone}
+        channels={channels}
+        busy={busy}
+        blockedReason={blockedReason}
+        approval={approval}
+        onUpload={(revisionId, kind) => onUpload(stagedId, revisionId, kind)}
+        onReview={() => review.route('new')}
+      />
+    );
+  }
+  if (opened) {
+    return (
+      <LayoutReviewMatch
+        matches={opened.offer}
+        busy={working}
+        blockedReason={blockedReason}
+        error={approval.error}
+        onUse={(match) => void takeMatch(match)}
+        onReview={() => review.route('new')}
+      />
+    );
+  }
   const table = <LayoutReviewTable review={review} inspection={inspection.data} />;
   if (proposal === null || draft === null) {
     return (
@@ -163,10 +164,18 @@ export function LayoutReview({
   const spanOf = (column: number) =>
     (current && previewSpan(current.preview.series, column, draft.fields)) ??
     sampleSpan(sample, column, draft.fields);
-  const settled = approveReason(review, draft);
+  const settled = approveReason(review, draft, name);
   const reason = blockedReason ?? settled;
   const splitProfile = current && settled === null ? splitLayout(current.profile) : null;
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
+  const approveNew = async (shown: NonNullable<typeof current>) => {
+    const revisionId = await approval.approve(
+      { name: name.trim() },
+      { layout: shown.profile, channels: shown.channels, timezone: timezone || null },
+      shown.preview.preview_digest
+    );
+    if (revisionId) onUpload(stagedId, revisionId, fileKindOf(shown.profile));
+  };
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
       <h3 id="layout-review-heading" className="text-lg font-medium">
@@ -197,23 +206,33 @@ export function LayoutReview({
           preview={preview.data.preview}
           zone={timezone}
           stale={current === null || preview.isFetching || review.choosing !== null}
+          rule={ruleControls(review.rules, channels, working)}
         />
       )}
       {previewBound && <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />}
+      <div className="mx-auto max-w-sm space-y-1.5">
+        <Label htmlFor={NAME_ID}>Profile name</Label>
+        <Input
+          id={NAME_ID}
+          value={name}
+          maxLength={NAME_CHARS}
+          disabled={working || approval.profileCreated}
+          onChange={(event) => setName(event.target.value)}
+        />
+      </div>
       <ReasonedButton
-        label={busy ? 'Approving…' : 'Approve'}
-        busy={busy}
+        label={working ? 'Approving…' : 'Approve'}
+        busy={working}
         reason={reason}
-        onClick={() => {
-          if (current) onApprove(stagedId, current.profile);
-        }}
+        onClick={() => current && void approveNew(current)}
       />
+      <CommandError error={approval.error} />
       {splitProfile && (
         <div className="text-center">
           <Button
             type="button"
             variant="outline"
-            disabled={busy}
+            disabled={working}
             onClick={() => review.split(splitProfile)}
           >
             Split into runs

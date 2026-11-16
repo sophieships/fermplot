@@ -11,6 +11,10 @@ import {
 } from '@/lib/validation/__tests__/source-file-fixtures';
 import type { TableChoice } from '@/lib/api/endpoints/source-files';
 import { APIError } from '@/lib/api/errors';
+import {
+  PREVIEW_DIGEST,
+  answerProfileCommands,
+} from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -21,13 +25,35 @@ vi.mock(
       typeof import('@/lib/api/endpoints/source-files')
     >
 );
+const profiles = vi.hoisted(() => ({
+  create: vi.fn(),
+  get: vi.fn(),
+  propose: vi.fn(),
+  approve: vi.fn(),
+  revision: vi.fn(),
+}));
+vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
+  sourceProfilesAPI: profiles,
+}));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
 
 const STAGED = workbookInspection.id;
-const readings = { schema_version: 1, series: [], accounting: null, refusal: null };
-const onApprove = vi.fn();
+const readings = {
+  schema_version: 1,
+  series: [],
+  accounting: null,
+  refusal: null,
+  preview_digest: PREVIEW_DIGEST,
+};
+const onUpload = vi.fn();
+
+async function approvedLayout() {
+  await waitFor(() => expect(onUpload).toHaveBeenCalledTimes(1));
+  return profiles.create.mock.calls[0][0].layout;
+}
 
 function inspected(choice: TableChoice) {
   if (choice.headerRow === 99) {
@@ -56,7 +82,7 @@ function openReview(inspection?: object) {
         timezone="UTC"
         busy={false}
         blockedReason={null}
-        onApprove={onApprove}
+        onUpload={onUpload}
       />
     </QueryClientProvider>
   );
@@ -75,6 +101,7 @@ beforeEach(() => {
   api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
   api.inspect.mockImplementation((_id: string, choice: TableChoice) => inspected(choice));
   api.preview.mockResolvedValue(readings);
+  answerProfileCommands(profiles);
 });
 
 it('names the bound of a header row past the sheet and keeps the table it had', async () => {
@@ -108,7 +135,7 @@ it('drafts from a header row set by hand and approves what it reads', async () =
   await waitFor(() => expect(approve).toBeEnabled());
   fireEvent.click(approve);
 
-  const [, profile] = onApprove.mock.calls[0];
+  const profile = await approvedLayout();
   expect(profile.container).toEqual({ kind: 'workbook', sheet: 'Vessel 1', header_rows: 1 });
   expect(profile.header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
@@ -169,7 +196,7 @@ it('asks for the table before any other question and reads the drafted one', asy
   fireEvent.click(approveButton());
 
   expect(api.inspect).toHaveBeenCalledTimes(1);
-  const [, profile] = onApprove.mock.calls[0];
+  const profile = await approvedLayout();
   expect(profile.container).toEqual({ kind: 'workbook', sheet: 'Vessel 1', header_rows: 1 });
   expect(profile.header).toEqual({ find: ['Time (h)', 'Temp (°C)', 'pH'] });
 });
@@ -189,7 +216,7 @@ it('inspects again from another table and drafts from it', async () => {
   expect(screen.getByRole('radio', { name: /^A1:B6/ })).toBeChecked();
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
-  expect(onApprove.mock.calls[0][1].header).toEqual({ find: ['Time (h)', 'OD600'] });
+  expect((await approvedLayout()).header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
 
 it('shows why a chosen sheet has no table and keeps the other sheets to choose', async () => {
@@ -255,12 +282,12 @@ it('holds Approve while the readings shown are of another table', async () => {
   expect(await screen.findByRole('cell', { name: 'OD600' })).toBeVisible();
   expect(approveButton()).toHaveAccessibleDescription('Reading the file under these answers…');
   fireEvent.click(approveButton());
-  expect(onApprove).not.toHaveBeenCalled();
+  expect(profiles.create).not.toHaveBeenCalled();
 
   offlineReadings.resolve(readings);
   await waitFor(() => expect(approveButton()).toBeEnabled());
   fireEvent.click(approveButton());
-  expect(onApprove.mock.calls[0][1].header).toEqual({ find: ['Time (h)', 'OD600'] });
+  expect((await approvedLayout()).header).toEqual({ find: ['Time (h)', 'OD600'] });
 });
 
 it('counts a two-row header from its first row, not as preamble', async () => {

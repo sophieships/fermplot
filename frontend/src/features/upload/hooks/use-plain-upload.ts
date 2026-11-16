@@ -8,20 +8,38 @@ import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind, FileUploadOutcome } from '@/lib/validation/file-upload.schema';
-import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
-export function plainUploadRefusal(failure: unknown): CommandRefusal | null {
-  logError(failure, { operation: 'uploadFile' });
-  if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
-  if (!isAPIError(failure) || failure.status >= 500) return null;
-  const code = problemCode(failure.body);
-  const message =
-    code && Object.hasOwn(REJECTION_MESSAGES, code)
-      ? REJECTION_MESSAGES[code]
-      : getApiErrorMessage(failure);
-  return { error: message, retain: code === 'command_busy' };
+const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
+  source_profile_name_taken: 'A profile with this name exists. Choose another name.',
+  preview_digest_mismatch: 'The file reads differently now. Check the readings and approve again.',
+  source_profile_preview_refused: 'The file is refused under this layout.',
+  source_profile_rules_stale:
+    'A metric or unit these channel rules name has changed in the catalogue. Review the rules again.',
+  source_profile_revision_not_approved: 'This profile revision is not approved.',
+  source_profile_retired: 'This profile is retired.',
+  source_profile_example_mismatch: 'This file is not the example the revision was proposed on.',
+  session_credential_required: 'Only a person signed in on their own session approves a profile.',
+  channel_rule_invalid: 'A chosen metric or unit is no longer in the catalogue.',
+  precondition_failed: 'The profile changed while you reviewed it. Approve again.',
+};
+
+const MESSAGES: Readonly<Record<string, string>> = { ...REJECTION_MESSAGES, ...PROFILE_REFUSALS };
+
+/** How a refused upload or profile command reads, logged under `operation`. */
+export function uploadRefusal(operation: string) {
+  return (failure: unknown): CommandRefusal | null => {
+    logError(failure, { operation });
+    if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
+    if (!isAPIError(failure) || failure.status >= 500) return null;
+    const code = problemCode(failure.body);
+    const message =
+      code && Object.hasOwn(MESSAGES, code) ? MESSAGES[code] : getApiErrorMessage(failure);
+    return { error: message, retain: code === 'command_busy' };
+  };
 }
+
+export const plainUploadRefusal = uploadRefusal('uploadFile');
 
 /** Sends one plain upload at a time; a retry of the same file and fields replays its key. */
 export function usePlainUpload() {
@@ -43,16 +61,21 @@ export function usePlainUpload() {
     });
   }
 
-  function promote(file: File, stagedId: string, profile: LayoutFields, timezone: string) {
+  function promote(
+    file: File,
+    stagedId: string,
+    revisionId: string,
+    fileKind: FileKind,
+    timezone: string
+  ) {
     setFailedFile(file.name);
-    const layout = JSON.stringify(profile);
-    const signature = commandSignature('uploads.promote', [stagedId, layout, timezone]);
+    const signature = commandSignature('uploads.promote', [stagedId, revisionId, fileKind, timezone]);
     return run(signature, (key) => {
       const formData = new FormData();
       formData.append('staged_file_id', stagedId);
-      formData.append('layout_profile', layout);
+      formData.append('source_profile_revision_id', revisionId);
       if (timezone) formData.append('timezone', timezone);
-      formData.append('file_kind', profile.target === 'samples' ? 'assay' : 'timeseries');
+      formData.append('file_kind', fileKind);
       return uploadAPI.plain(formData, key);
     });
   }

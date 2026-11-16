@@ -405,9 +405,9 @@ export default function FileUpload({
           timezone={selectedTimezone}
           busy={isUploading}
           blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
-          onApprove={(stagedId, profile) =>
+          onUpload={(stagedId, revisionId, fileKind) =>
             void sendPlain(firstFile.name, () =>
-              plainUpload.promote(firstFile, stagedId, profile, selectedTimezone)
+              plainUpload.promote(firstFile, stagedId, revisionId, fileKind, selectedTimezone)
             )
           }
         />
@@ -478,7 +478,11 @@ export default function FileUpload({
         .filter((entry) => entry.scope === scopeKey)
         .map((entry) =>
           'response' in entry ? (
-            <UploadCompleteAlert key={entry.key} response={entry.response} />
+            <UploadCompleteAlert
+              key={entry.key}
+              response={entry.response}
+              profile={entry.response.source_profile}
+            />
           ) : (
             <PlainUploadTracker
               key={entry.key}

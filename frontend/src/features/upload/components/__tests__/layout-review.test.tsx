@@ -5,6 +5,12 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
 import { seriesListing } from '@/lib/validation/__tests__/source-file-fixtures';
+import {
+  PREVIEW_DIGEST,
+  PROFILE_ID,
+  REVISION_ID,
+  answerProfileCommands,
+} from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({
@@ -20,6 +26,17 @@ vi.mock(
       typeof import('@/lib/api/endpoints/source-files')
     >
 );
+const profiles = vi.hoisted(() => ({
+  create: vi.fn(),
+  get: vi.fn(),
+  propose: vi.fn(),
+  approve: vi.fn(),
+  revision: vi.fn(),
+}));
+vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
+  sourceProfilesAPI: profiles,
+}));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
 }));
@@ -32,6 +49,8 @@ const delimited = {
   container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'semicolon' },
   sheets: [],
   groups: [],
+  channels: [],
+  matches: [],
 };
 
 const semicolon = {
@@ -82,11 +101,13 @@ const readings = {
       first: { row: 4, time_hours: 0, ts_utc: '2026-11-01T13:00:00Z', value_raw: '7,01' },
       last: { row: 5, time_hours: 24.17, ts_utc: '2026-11-02T13:10:00Z', value_raw: '7,05' },
       binding: null,
+      ignore_reason: null,
       withheld: null,
     },
   ],
   accounting: { rows_read: 2, rows_excluded: 0, blank_rows: 0 },
   refusal: null,
+  preview_digest: PREVIEW_DIGEST,
 };
 
 function refused(context: Record<string, unknown>) {
@@ -98,7 +119,7 @@ function refused(context: Record<string, unknown>) {
   };
 }
 
-const onApprove = vi.fn();
+const onUpload = vi.fn();
 
 function openReview(inspection: object = semicolon) {
   api.inspect.mockResolvedValue(inspection);
@@ -110,7 +131,7 @@ function openReview(inspection: object = semicolon) {
         timezone="UTC"
         busy={false}
         blockedReason={null}
-        onApprove={onApprove}
+        onUpload={onUpload}
       />
     </QueryClientProvider>
   );
@@ -125,9 +146,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
   api.preview.mockResolvedValue(readings);
+  answerProfileCommands(profiles);
 });
 
-it('approves the profile behind the readings shown for the answered date order', async () => {
+it('saves the readings shown as an approved profile and uploads under it', async () => {
   openReview();
   await screen.findByRole('heading', { name: 'Review the layout' });
   const approve = screen.getByRole('button', { name: 'Approve' });
@@ -142,10 +164,26 @@ it('approves the profile behind the readings shown for the answered date order',
   expect(shown.getByText('1 Nov 2026, 13:00 UTC')).toBeVisible();
   fireEvent.click(approve);
 
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'timeseries'));
   const [id, body] = api.preview.mock.calls[0];
   expect(id).toBe(STAGED);
   expect(body.layout_profile.columns).toEqual([DAY_FIRST, { role: 'value', time_column: 0 }]);
-  expect(onApprove).toHaveBeenCalledWith(STAGED, body.layout_profile);
+  expect(profiles.create).toHaveBeenCalledWith(
+    {
+      name: 'export',
+      source_file_id: STAGED,
+      timezone: 'UTC',
+      layout: body.layout_profile,
+      channels: {},
+    },
+    expect.any(String)
+  );
+  expect(profiles.approve).toHaveBeenCalledWith(
+    PROFILE_ID,
+    REVISION_ID,
+    { preview_digest: PREVIEW_DIGEST, source_file_id: STAGED },
+    expect.any(String)
+  );
   expect(screen.queryByRole('button', { name: 'Split into runs' })).not.toBeInTheDocument();
 });
 
