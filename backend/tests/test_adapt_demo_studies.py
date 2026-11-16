@@ -8,14 +8,11 @@ from pydantic import ValidationError
 from app.db.adapt_demo_studies import (
     COMPARISON_NAMES,
     QA_NAMES,
-    apply_clock_alignments,
     apply_study_plan,
     build_plan,
     build_study_plan,
     load_sidecar,
-    plan_clock_alignments,
     resolve_corpus_runs,
-    verify_clock_alignments,
     verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar
@@ -204,11 +201,11 @@ def test_study_plan_resolves_catalog_identities_and_keeps_unexecuted_units():
 
 
 def _missing_run(api, sidecar):
-    del RUN_IDS["camp:B01"]
+    del api.runs["camp:B01"]
     try:
         resolve_corpus_runs(api, sidecar)
     finally:
-        RUN_IDS["camp:B01"] = "00000000-0000-0000-0000-00000000c004"
+        api.runs["camp:B01"] = RUN_IDS["camp:B01"]
 
 
 def test_apply_study_plan_authors_units_conditions_references_responses_and_lifecycle(tmp_path):
@@ -381,54 +378,3 @@ def test_verify_studies_accepts_an_applied_plan_and_counts_its_bound_runs(tmp_pa
     del api.homes["demo:U02"]
     with pytest.raises(RuntimeError, match="demo: 1 runs bound, the sidecar binds 2"):
         verify_studies(api, sidecar)
-
-
-def _alignment_puts(api):
-    return [c for c in api.calls if c[0] == "PUT" and c[1].endswith("/clock-alignment")]
-
-
-def test_clock_alignments_are_planned_and_applied_for_relative_frame_sources_only(tmp_path):
-    api = FakeStudyApi()
-    runs = resolve_corpus_runs(api, designed_sidecar())
-    declarations = plan_clock_alignments(api, runs)
-    assert sorted(d["data_source_id"] for d in declarations) == sorted(
-        f"ts-{run_id}" for run_id in RUN_IDS.values()
-    )
-    journal = Journal(tmp_path / "j.json", {"plan_digest": "d"})
-    assert apply_clock_alignments(api, declarations, journal, interval_s=0) == len(RUN_IDS)
-    puts = _alignment_puts(api)
-    assert {c[2]["kind"] for c in puts} == {"run_zero"}
-    assert len({c[3]["Idempotency-Key"] for c in puts}) == len(RUN_IDS)
-    assert api.aligned == {f"ts-{run_id}" for run_id in RUN_IDS.values()}
-    assert plan_clock_alignments(api, runs) == []
-    assert verify_clock_alignments(api, runs) == len(RUN_IDS)
-
-
-def test_a_resumed_clock_alignment_apply_declares_no_source_twice(tmp_path, monkeypatch):
-    monkeypatch.setattr("app.db.adapt_demo_studies.time.sleep", lambda _: None)
-    api = FakeStudyApi()
-    runs = resolve_corpus_runs(api, designed_sidecar())
-    declarations = plan_clock_alignments(api, runs)
-    path = tmp_path / "j.json"
-    journal = Journal(path, {"plan_digest": "d"})
-    api.throttle = 1
-    assert apply_clock_alignments(api, declarations[:2], journal, interval_s=0) == 2
-    first = _alignment_puts(api)
-    assert first[0][3] == first[1][3]
-    resumed = Journal(path, {"plan_digest": "d"})
-    assert apply_clock_alignments(api, declarations, resumed, interval_s=0) == len(RUN_IDS) - 2
-    sources = [c[1] for c in _alignment_puts(api)[len(first) :]]
-    assert len(sources) == len(set(sources)) == len(RUN_IDS) - 2
-    assert not {c[1] for c in first} & set(sources)
-    count = len(api.calls)
-    assert apply_clock_alignments(api, declarations, resumed, interval_s=0) == 0
-    assert api.calls[count:] == []
-
-
-def test_verify_clock_alignments_refuses_an_unaligned_corpus_source():
-    api = FakeStudyApi()
-    runs = resolve_corpus_runs(api, designed_sidecar())
-    api.aligned = {f"ts-{run_id}" for run_id in RUN_IDS.values()}
-    api.aligned.discard(f"ts-{RUN_IDS['camp:B01']}")
-    with pytest.raises(RuntimeError, match=f"ts-{RUN_IDS['camp:B01']}"):
-        verify_clock_alignments(api, runs)

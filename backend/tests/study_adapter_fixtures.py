@@ -147,8 +147,9 @@ def designed_sidecar() -> StudiesSidecar:
 class FakeStudyApi:
     """Answer the adapter's reads and record every command it sends."""
 
-    def __init__(self, homes=None, existing_names=(), archived_names=()):
+    def __init__(self, homes=None, existing_names=(), archived_names=(), extra_runs=None):
         self.calls = []
+        self.runs = {**RUN_IDS, **(extra_runs or {})}
         self.pending_jobs = False
         self.homes = homes or {}
         self.existing_names = list(existing_names)
@@ -216,7 +217,7 @@ class FakeStudyApi:
             return {"data_sources": rows, "total": len(rows)}
         if path.startswith("/api/runs/"):
             run_id = path.rsplit("/", 1)[1]
-            key = next(k for k, v in RUN_IDS.items() if v == run_id)
+            key = next(k for k, v in self.runs.items() if v == run_id)
             return {"id": run_id, "metadata": {"corpus_run_key": key}}
         if path.startswith("/api/runs"):
             return {
@@ -227,9 +228,9 @@ class FakeStudyApi:
                         "status": "completed",
                         "experiment_id": self.homes.get(key),
                     }
-                    for key, run_id in RUN_IDS.items()
+                    for key, run_id in self.runs.items()
                 ],
-                "total": len(RUN_IDS),
+                "total": len(self.runs),
             }
         if path.startswith("/api/metrics"):
             rows = [{"id": v, "code": k} for k, v in METRIC_IDS.items()]

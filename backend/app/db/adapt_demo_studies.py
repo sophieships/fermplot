@@ -320,9 +320,27 @@ def load_catalog(api: StudyApi) -> dict:
     return {"metrics": metrics, "units": units}
 
 
-def resolve_corpus_runs(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, dict]:
-    """Map every corpus run key the sidecar needs to its loaded, completed run."""
-    needed = sidecar.all_run_keys()
+def manifest_run_keys(sidecar_path: Path, sidecar: StudiesSidecar) -> set[str]:
+    """Every run key of the corpus manifest generated beside the sidecar."""
+    entries = read_manifest(sidecar_path.parent / "manifest.jsonl")
+    identity = (entries[0]["corpus_name"], entries[0]["generator_revision"])
+    if identity != (sidecar.corpus_name, sidecar.generator_revision):
+        raise ValueError(
+            f"Manifest beside the sidecar is corpus {identity}, "
+            f"not {(sidecar.corpus_name, sidecar.generator_revision)}"
+        )
+    keys = {entry["corpus_run_key"] for entry in entries}
+    unknown = sorted(sidecar.all_run_keys() - keys)
+    if unknown:
+        raise ValueError(f"Sidecar run keys absent from the corpus manifest: {unknown}")
+    return keys
+
+
+def resolve_corpus_runs(
+    api: StudyApi, sidecar: StudiesSidecar, run_keys: set[str] | None = None
+) -> dict[str, dict]:
+    """Map each run key, by default the ones the sidecar needs, to its loaded, completed run."""
+    needed = sidecar.all_run_keys() if run_keys is None else run_keys
     listed = api.page(f"/api/runs?campaign={sidecar.corpus_name}", "runs")
     resolved: dict[str, dict] = {}
     for run in listed:
@@ -848,7 +866,11 @@ def main() -> None:
     parser.add_argument("--workspace", required=True)
     parser.add_argument("--manifest", type=Path, help="Retrospective mode: subset manifest.")
     parser.add_argument("--responses", type=Path, help="Retrospective mode: response file.")
-    parser.add_argument("--studies", type=Path, help="Designed mode: generated studies.json.")
+    parser.add_argument(
+        "--studies",
+        type=Path,
+        help="Designed mode: generated studies.json beside its manifest.jsonl.",
+    )
     parser.add_argument("--output", type=Path)
     parser.add_argument("--journal", type=Path)
     parser.add_argument("--apply", action="store_true")
@@ -876,14 +898,19 @@ def main() -> None:
         if args.verify:
             sidecar = load_sidecar(args.studies)
             print(json.dumps(verify_studies(api, sidecar)))
-            aligned = verify_clock_alignments(api, resolve_corpus_runs(api, sidecar))
+            corpus_runs = resolve_corpus_runs(
+                api, sidecar, manifest_run_keys(args.studies, sidecar)
+            )
+            aligned = verify_clock_alignments(api, corpus_runs)
             print(json.dumps({"clock_alignments": aligned}))
             return
         declarations: list[dict] = []
         corpus_runs: dict[str, dict] = {}
         if args.studies is not None:
             sidecar = load_sidecar(args.studies)
-            corpus_runs = resolve_corpus_runs(api, sidecar)
+            corpus_runs = resolve_corpus_runs(
+                api, sidecar, manifest_run_keys(args.studies, sidecar)
+            )
             plan = build_study_plan(sidecar, corpus_runs, load_catalog(api))
             declarations = plan_clock_alignments(api, corpus_runs)
             mode = "studies"

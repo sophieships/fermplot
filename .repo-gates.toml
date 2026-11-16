@@ -59,7 +59,6 @@ version = "27ea27d9461b136b964fa81ff816bcb62e5f3dc7"
 "backend/scripts/synth_data/studies/definitions.py" = 40336
 "backend/tests/scientific_regression/readback.py" = 29011
 "backend/tests/scientific_regression/runner.py" = 27097
-"backend/tests/test_adapt_demo_studies.py" = 21449
 "backend/tests/test_alpha_studies.py" = 24351
 "backend/tests/test_analysis_results_api.py" = 55991
 "backend/tests/test_artifact_materialization.py" = 40995
