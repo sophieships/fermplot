@@ -252,3 +252,39 @@ whitespace and lower-cased, equals the selector's: the normalisation `event_anch
 applies to a comparison anchor, so an event a comparison aligns on is never `event_missing` for a
 spec. Two events that normalise to the same type are `event_repeated`. Phase windows
 keep their exact `phase_type` match.
+
+## Balance quantities on several inputs (2026-11-16)
+
+`ScientificSpecV2` (`schemas/scientific_specs.py`) specifies a quantity of an open reactor
+read from several inputs (`contracts/reactor-balance.md`). `ScientificSpecV1` and every
+stored spec keep their meaning. No route, job, stored result or API schema accepts a
+version 2 spec yet; the pure evaluator and the scoring harness are its only readers.
+
+The version is the integer `2` and has no default. `inputs` is a closed map from role to
+the `SpecInput` above: metric, source kind, acquisition selection and assay method. A
+method reads its own roles; a missing required role, or a role the method does not
+read, fails validation. The method fixes the result unit, so the spec has no `output`.
+
+| Method | Required roles | Optional roles | Result |
+| --- | --- | --- | --- |
+| `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
+| `yield:v1` | `volume`, `formed_concentration`, `consumed_concentration` | `sampled_volume`, `formed_delivered`, `consumed_delivered` | g/g |
+| `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
+
+A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
+checks the catalogue facts its caller passes in, and queries nothing: each role's metric
+has the role's quantity kind (`volume` for `volume`, `cumulative_volume_withdrawn` for
+`sampled_volume`, `concentration` for a concentration role, `cumulative_amount_delivered`
+for a delivered role), a species' concentration and delivered metrics carry one species
+code, and a yield's formed and consumed species differ. It returns the problem of each
+role that does not fit, and nothing when every role fits.
+
+Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered mass,
+L for both volumes. The resolver converts to it as it does to `input_basis`; a metric that
+cannot convert is `output_unit_incompatible`.
+
+The window is `all`, `interval` or `phase`, as for `rate:v1`; an event window fails
+validation. `selection.quality` applies to every input. The calculation is one of the
+three methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
+number with no default: the widest gap allowed between the two online readings an
+observation takes its volume, sampled volume and delivered mass between.

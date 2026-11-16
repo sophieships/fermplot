@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Annotated, Literal, get_args
+from collections.abc import Mapping
+from typing import Annotated, Literal, NamedTuple, get_args
 from uuid import UUID
 
 from pydantic import Field, StrictBool, StringConstraints, field_validator, model_validator
@@ -11,6 +12,17 @@ from app.core.quality import SelectableQuality
 from app.schemas.common import Closed
 
 MethodName = Literal["min:v1", "max:v1", "sample_mean:v1", "last:v1", "event_value:v1", "rate:v1"]
+BalanceMethodName = Literal["net_formation:v1", "yield:v1", "growth_rate_on_amounts:v1"]
+BalanceRole = Literal[
+    "volume",
+    "sampled_volume",
+    "concentration",
+    "delivered",
+    "formed_concentration",
+    "formed_delivered",
+    "consumed_concentration",
+    "consumed_delivered",
+]
 SourceKind = Literal["measurements", "assay_results"]
 EventSelection = Literal["exact", "prior", "next", "nearest"]
 WindowKind = Literal["all", "interval", "phase", "event"]
@@ -301,3 +313,125 @@ def evaluator_input_basis(spec: ScientificSpecV1) -> SpecOutput:
     if isinstance(spec.calculation, RateCalculation):
         return spec.calculation.parameters.input_basis
     return spec.output
+
+
+BalanceWindow = Annotated[AllWindow | IntervalWindow | PhaseWindow, Field(discriminator="kind")]
+
+_REQUIRED_ROLES: Mapping[BalanceMethodName, frozenset[BalanceRole]] = {
+    "net_formation:v1": frozenset({"volume", "concentration"}),
+    "yield:v1": frozenset({"volume", "formed_concentration", "consumed_concentration"}),
+    "growth_rate_on_amounts:v1": frozenset({"volume", "concentration"}),
+}
+_OPTIONAL_ROLES: Mapping[BalanceMethodName, frozenset[BalanceRole]] = {
+    "net_formation:v1": frozenset({"sampled_volume", "delivered"}),
+    "yield:v1": frozenset({"sampled_volume", "formed_delivered", "consumed_delivered"}),
+    "growth_rate_on_amounts:v1": frozenset({"sampled_volume"}),
+}
+_ROLE_QUANTITY_KINDS: Mapping[BalanceRole, str] = {
+    "volume": "volume",
+    "sampled_volume": "cumulative_volume_withdrawn",
+    "concentration": "concentration",
+    "delivered": "cumulative_amount_delivered",
+    "formed_concentration": "concentration",
+    "formed_delivered": "cumulative_amount_delivered",
+    "consumed_concentration": "concentration",
+    "consumed_delivered": "cumulative_amount_delivered",
+}
+_SPECIES_ROLES: tuple[tuple[BalanceRole, BalanceRole], ...] = (
+    ("concentration", "delivered"),
+    ("formed_concentration", "formed_delivered"),
+    ("consumed_concentration", "consumed_delivered"),
+)
+
+
+class BalanceSelection(SpecSelection):
+    """Window and quality that admit every input's candidates; no event window."""
+
+    window: BalanceWindow = Field(default_factory=AllWindow)
+
+
+class BalanceParameters(Closed):
+    """The widest gap between the two online readings an observation is placed between."""
+
+    max_bracket_gap_hours: FiniteFloat
+
+    @field_validator("max_bracket_gap_hours")
+    @classmethod
+    def _not_negative(cls, value: float) -> float:
+        if value < 0:
+            raise ValueError("max_bracket_gap_hours must not be negative")
+        return value
+
+
+class BalanceCalculation(Closed):
+    """One balance method with its bracket gap, which has no default."""
+
+    method: BalanceMethodName
+    parameters: BalanceParameters
+
+
+class ScientificSpecV2(Closed):
+    """A quantity of an open reactor read from several inputs, one per role."""
+
+    schema_version: Literal[2]
+    inputs: dict[BalanceRole, SpecInput]
+    selection: BalanceSelection = Field(default_factory=BalanceSelection)
+    calculation: BalanceCalculation
+
+    @field_validator("schema_version", mode="before")
+    @classmethod
+    def _integer_version(cls, value: object) -> object:
+        if type(value) is not int:
+            raise ValueError("schema_version must be the integer 2")
+        return value
+
+    @model_validator(mode="after")
+    def _roles_fit_the_method(self) -> ScientificSpecV2:
+        method = self.calculation.method
+        missing = sorted(_REQUIRED_ROLES[method] - self.inputs.keys())
+        if missing:
+            raise ValueError(f"{method} needs the roles {', '.join(missing)}")
+        unread = sorted(self.inputs.keys() - _REQUIRED_ROLES[method] - _OPTIONAL_ROLES[method])
+        if unread:
+            raise ValueError(f"{method} does not read the roles {', '.join(unread)}")
+        return self
+
+
+class MetricIdentity(NamedTuple):
+    """The catalogue facts a balance role is checked against."""
+
+    quantity_kind: str | None
+    species: str | None
+
+
+def balance_role_problems(
+    spec: ScientificSpecV2, identities: Mapping[UUID, MetricIdentity]
+) -> dict[BalanceRole, str]:
+    """Return why each role's metric does not fit the role; empty when every role fits.
+
+    A role needs a metric of its quantity kind, a species' concentration and delivered
+    metrics name one species, and a yield's formed and consumed species differ.
+
+    Raises:
+        KeyError: ``identities`` lacks a metric the spec names.
+    """
+    found = {role: identities[spec_input.metric_id] for role, spec_input in spec.inputs.items()}
+    problems: dict[BalanceRole, str] = {
+        role: (
+            f"needs a {_ROLE_QUANTITY_KINDS[role]} metric, not "
+            f"{identity.quantity_kind or 'an unclassified one'}"
+        )
+        for role, identity in found.items()
+        if identity.quantity_kind != _ROLE_QUANTITY_KINDS[role]
+    }
+    fitting = found.keys() - problems.keys()
+    for concentration, delivered in _SPECIES_ROLES:
+        if {concentration, delivered} <= fitting:
+            expected, actual = found[concentration].species, found[delivered].species
+            if actual != expected:
+                problems[delivered] = f"is species {actual}, but {concentration} is {expected}"
+    if {"formed_concentration", "consumed_concentration"} <= fitting:
+        formed = found["formed_concentration"].species
+        if found["consumed_concentration"].species == formed:
+            problems["consumed_concentration"] = f"is species {formed}, the species formed"
+    return problems
