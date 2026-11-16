@@ -131,8 +131,9 @@ take_copy() {
     note="image_tag=$previous_tag from=$current to=$head state=pending"
     # The copy needs the database to itself. With the writers stopped, a session still
     # here is a backup, a probe or an operator command: each can run again, and waiting
-    # for one keeps the site down.
-    ended="$(sql "SELECT usename || ' ' || application_name || ' ' || state FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid() AND pg_terminate_backend(pid)")"
+    # for one keeps the site down. pg_terminate_backend is in the select list because the
+    # planner may run a WHERE condition before the ones that pick the sessions.
+    ended="$(sql "SELECT CASE WHEN pg_terminate_backend(pid) THEN concat_ws(' ', usename, application_name, state) END FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()")"
     if [ -n "$ended" ]; then
         echo "Ended the sessions left on $database:"
         echo "$ended"
