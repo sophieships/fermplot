@@ -209,6 +209,13 @@ names a mapping while its `metric_mapping_id` is NULL, predates the writer of th
 columns. A scalar over such a row refuses with `retained_channel_predates_writer`;
 reprocessing its source rewrites the row.
 
+A run's channel rows are read whole, so their points are counted first, as the sum of the
+rows' `point_count`, and an oversized input refuses before any array is fetched: with
+`retained_observation_limit` above the row limit on either path, and on the stored path
+with `retained_chunk_limit` above 3,067,392 points, the most that 512 chunks of 4 MiB hold
+of a record of 700 bytes. No record is that small, so the count refuses nothing the chunk
+ceiling would have admitted.
+
 ## Default workspace allowance amendment (2026-10-08)
 
 A deployment may configure one default workspace allowance in bytes. Approving an access
