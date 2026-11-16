@@ -89,7 +89,7 @@ def _confirmed[Key: Hashable](
         table = read()
     except LayoutRefusal:
         return None
-    found = signature(known.layout, table.units)
+    found = signature(known.layout, table.units, table.header_groups())
     return found if fingerprint(found) == known.fingerprint else None
 
 

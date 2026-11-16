@@ -349,7 +349,11 @@ is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSO
 - `container`: a delimited file's `kind`, `encoding` and `delimiter`, or a workbook's
   `kind` and `header_rows`;
 - `header`: the header cells, as `header.find` names them, in order with repeats;
-- `units`: the units row's cells trimmed, or null when the profile reads no units row.
+- `units`: the units row's cells trimmed, or null when the profile reads no units row;
+- `groups`: a two-row header's group label over each header cell, a merged label
+  repeated over its span, or null for a one-row header. The joined `header` text alone
+  does not say which row holds a unit an `in_header` channel reads, so two workbooks that
+  split one joined header differently have different fingerprints.
 
 It leaves out every value, date and preamble cell, the row the header stands at, the
 column it starts at, the sheet that holds it, and the profile's cell, row and time

@@ -405,7 +405,9 @@ class _Execution:
             "metadata": {
                 "total_rows": self.table.total_rows,
                 "original_columns": list(self.find),
-                "layout_signature": signature(self.profile, self.table.units),
+                "layout_signature": signature(
+                    self.profile, self.table.units, self.table.header_groups()
+                ),
                 "origin_provenance": "relative_frame" if relative else None,
                 "origin_candidate_ts_utc": min(instants, default=None),
                 "origin_ts_utc": origin,

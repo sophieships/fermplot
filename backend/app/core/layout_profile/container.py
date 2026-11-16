@@ -72,6 +72,10 @@ class Table:
         """Return None: a delimited header has no group labels."""
         return None
 
+    def header_groups(self) -> None:
+        """Return None: a delimited header has no group row."""
+        return None
+
     def accounting(self) -> dict[str, object]:
         """Return nothing beyond the executor's own accounting."""
         return {}

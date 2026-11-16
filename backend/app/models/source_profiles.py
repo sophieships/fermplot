@@ -110,8 +110,8 @@ class SourceProfileRevision(Base):
         decided_by: Audit actor name of the approver or rejecter.
         decided_at: Decision time.
         approved_preview_digest: Digest of the preview the approver saw.
-        layout_signature: The decode facts, header cells and units row the layout read
-            from the example, absent when the preview could not read it.
+        layout_signature: The decode facts, header cells, units row and group row the
+            layout read from the example, absent when the preview could not read it.
         layout_fingerprint: The versioned hash of ``layout_signature``.
     """
 

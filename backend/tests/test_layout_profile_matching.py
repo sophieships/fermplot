@@ -132,3 +132,39 @@ def test_a_workbook_table_on_a_sheet_of_another_name_is_a_partial_match_that_nam
     assert (adapted.new, adapted.absent) == ((), ())
     assert adapted.layout is not None
     assert adapted.layout.container.model_dump()["sheet"] == "Run 2"
+
+
+def test_a_two_row_header_split_at_another_row_matches_nothing_exactly() -> None:
+    joined = ["Time (h)", "Temperature (C) / Channel (K) / Probe A", "DO (%) / Probe B"]
+    reviewed = sheet_profile(
+        joined, [HOURS, value(), value()], sheet="Data", header_rows=2, units="in_header"
+    )
+    readings = [[hour, 273.15 + hour, 40 + hour] for hour in range(4)]
+    celsius = workbook(
+        {
+            "Data": Sheet(
+                [
+                    ["Time (h)", "Temperature (C)", "DO (%)"],
+                    ["", "Channel (K) / Probe A", "Probe B"],
+                    *readings,
+                ]
+            )
+        }
+    )
+    kelvin = workbook(
+        {
+            "Data": Sheet(
+                [
+                    ["Time (h)", "Temperature (C) / Channel (K)", "DO (%)"],
+                    ["", "Probe A", "Probe B"],
+                    *readings,
+                ]
+            )
+        }
+    )
+    survey = survey_workbook(kelvin)
+
+    found = match(kelvin, [_known("celsius", celsius, reviewed)], survey=survey)
+
+    assert [table.header for table in survey.sheets[0].candidates][0] == tuple(joined)
+    assert found.exact == {}

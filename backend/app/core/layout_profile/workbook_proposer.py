@@ -119,7 +119,10 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
     stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
-    return Sheet(container, names, header, units, tuple(body), stored, times)
+    groups = None
+    if candidate.header_rows == 2:
+        groups = tuple(cells.groups(candidate.header_row, candidate.left, candidate.right))
+    return Sheet(container, names, header, units, tuple(body), stored, times, groups)
 
 
 def _drafted(
@@ -138,10 +141,8 @@ def _drafted(
         )
     else:
         candidate = chosen.primary
-    groups: list[str] = []
-    if candidate.header_rows == 2:
-        groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
-    return candidate, _read(cells, chosen.name, candidate), groups
+    table = _read(cells, chosen.name, candidate)
+    return candidate, table, list(table.groups or ())
 
 
 def _group_units(groups: list[str], candidate: Candidate, proposal: Proposal) -> Proposal:

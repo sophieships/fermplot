@@ -1427,8 +1427,8 @@ class DataSource(Base):
         channel_rules_revision_id: Approved revision of the same profile, with the same
             layout, whose channel rules normalisation applies.
         origin_provenance: Coded provenance when source time stays in a relative frame.
-        layout_signature: The decode facts, header cells and units row a layout profile
-            read, set at ingestion; absent for every other parser.
+        layout_signature: The decode facts, header cells, units row and group row a layout
+            profile read, set at ingestion; absent for every other parser.
         layout_fingerprint: The versioned hash of ``layout_signature``.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.

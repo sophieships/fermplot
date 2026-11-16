@@ -179,7 +179,8 @@ more were left out. Exact matches come first, then partial ones, each by profile
 
 - **Exact.** The file read under the revision's layout, with every container check,
   gives the revision's fingerprint: the same decode facts, the same header cells in the
-  same order and positions, and the same units row. A workbook is read only where the
+  same order and positions, the same units row and, for a two-row header, the same group
+  row. A workbook is read only where the
   inspection's survey finds a table with the revision's header on the revision's sheet.
 - **Partial.** The file decodes as the revision's layout decodes it (the drafted header
   row splits the same under the revision's encoding and delimiter, or a workbook's

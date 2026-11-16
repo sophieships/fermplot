@@ -166,7 +166,7 @@ def match_staged_file(
     if exact:
         layout_fingerprint: str | None = fingerprint(found.exact[exact[0]])
     elif draft is not None:
-        drafted = draft_signature(draft.container, draft.header, draft.units)
+        drafted = draft_signature(draft.container, draft.header, draft.units, draft.groups)
         layout_fingerprint = fingerprint(drafted)
     else:
         layout_fingerprint = None
