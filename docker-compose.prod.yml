@@ -59,6 +59,7 @@ services:
     command: ["python", "-m", "uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000"]
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
 
   worker:
@@ -89,14 +90,15 @@ services:
     # Ingestion and the three scientific jobs share one interpreter. The bound leaves the
     # database, API and frontend about 1.8 GB of the 3.8 GB host; swap equal to the limit
     # so an overrun is killed and restarted rather than thrashing.
-    mem_limit: 2g
-    memswap_limit: 2g
+    mem_limit: ${WORKER_MEM_LIMIT:-2g}
+    memswap_limit: ${WORKER_MEM_LIMIT:-2g}
     volumes:
       - ${FERMPLOT_DATA_ROOT:-/srv/fermplot}/storage:/app/storage
     entrypoint: []
     command: ["python", "-m", "app.workers"]
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
 
   frontend:
@@ -107,6 +109,7 @@ services:
       - NODE_ENV=production
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
     # `!override` drops the base file's fermplot_network: the frontend makes no outbound
     # calls, so it gets no route to the internet or the instance metadata service.
@@ -132,6 +135,7 @@ services:
     entrypoint: ["/docker-entrypoint.sh"]
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
     networks:
       - fermplot_network
@@ -155,8 +159,10 @@ services:
       interval: 10s
       timeout: 5s
       retries: 5
+    stop_grace_period: 60s
     restart: unless-stopped
     cpu_shares: ${CPU_SHARES:-1024}
+    oom_score_adj: ${OOM_SCORE_ADJ:-0}
     logging: *logging
     networks:
       - fermplot_network
