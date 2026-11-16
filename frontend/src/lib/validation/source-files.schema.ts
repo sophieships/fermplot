@@ -128,6 +128,16 @@ export const SourceFilePreviewSchema = z.object({
   refusal: RefusalSchema.nullable(),
 });
 
+const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const SourceFileSeriesSchema = z.object({
+  id: UuidSchema,
+  sha256: DigestSchema,
+  profile_digest: DigestSchema,
+  series: z.array(z.object({ label: z.string().min(1), row_count: CountSchema })),
+  refusal: RefusalSchema.nullable(),
+});
+
 export const PreviewBoundRefusalSchema = z.object({
   detail: z.object({
     code: z.literal('preview_bound_exceeded'),
@@ -157,3 +167,4 @@ export type WorkbookSheet = z.infer<typeof SheetSchema>;
 export type WorkbookTable = z.infer<typeof TableSchema>;
 export type SourceFilePreview = z.infer<typeof SourceFilePreviewSchema>;
 export type PreviewSeries = z.infer<typeof SeriesSchema>;
+export type SourceFileSeries = z.infer<typeof SourceFileSeriesSchema>;

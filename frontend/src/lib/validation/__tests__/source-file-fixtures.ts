@@ -246,3 +246,61 @@ export const headerRowOutOfRange = {
     message: "Row 99 of sheet 'Vessel 1' is blank or past its last row, 48",
   },
 };
+
+const STAGED_ID = '11111111-1111-4111-8111-111111111111';
+const SPLIT_ID = '22222222-2222-4222-8222-222222222222';
+
+function uuid(kind: number, position: number): string {
+  return `${kind}0000000-0000-4000-8000-${String(position).padStart(12, '0')}`;
+}
+
+export const PLATE = Array.from(
+  { length: 96 },
+  (_, index) => `${'ABCDEFGH'[Math.floor(index / 12)]}${String((index % 12) + 1).padStart(2, '0')}`
+);
+
+export function seriesListing(labels: readonly string[]) {
+  return {
+    id: STAGED_ID,
+    sha256: 'a'.repeat(64),
+    profile_digest: 'b'.repeat(64),
+    series: labels.map((label) => ({ label, row_count: 100 })),
+    refusal: null,
+  };
+}
+
+export const splitReceipt = {
+  receipt_id: '33333333-3333-4333-8333-333333333333',
+  operation: 'source_files.split',
+  idempotency_key: 'split-key',
+  status_code: 202,
+  committed_at: '2026-11-15T10:00:00Z',
+  result: { kind: 'source_file_split', id: SPLIT_ID },
+};
+
+/** Each label's series of a split, completed unless `failed` names its failure code. */
+export function splitOutcome(labels: readonly string[], failed: Readonly<Record<string, string>>) {
+  const codes = [...new Set(Object.values(failed))];
+  return {
+    id: SPLIT_ID,
+    uploaded_file_id: STAGED_ID,
+    filename: 'plate.csv',
+    active: 0,
+    series: labels.map((label, position) => ({
+      position,
+      series: label,
+      run: { id: uuid(1, position), name: `plate ${label}` },
+      data_source_id: uuid(2, position),
+      job_id: uuid(3, position),
+      status: failed[label] ? 'failed' : 'completed',
+      destination: null,
+      failure: failed[label]
+        ? { code: failed[label], message: `Cell C9 of ${label} is not a number` }
+        : null,
+    })),
+    failures: codes.map((code) => {
+      const series = labels.filter((label) => failed[label] === code);
+      return { code, count: series.length, series };
+    }),
+  };
+}

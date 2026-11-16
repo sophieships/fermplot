@@ -1,12 +1,21 @@
 import {
+  type SourceFileSplit,
+  type SourceFileSplitReceipt,
+  SourceFileSplitReceiptSchema,
+  SourceFileSplitSchema,
+} from '@/lib/validation/source-file-splits.schema';
+import {
   type LayoutFields,
   type SourceFileInspection,
   SourceFileInspectionSchema,
   type SourceFilePreview,
   SourceFilePreviewSchema,
+  type SourceFileSeries,
+  SourceFileSeriesSchema,
   type StagedSourceFileReceipt,
   StagedSourceFileReceiptSchema,
 } from '@/lib/validation/source-files.schema';
+import type { UploadDestination } from '@/lib/validation/upload-destination.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
@@ -14,6 +23,20 @@ import type { RequestConfig } from '../types';
 export interface TableChoice {
   sheet: string | null;
   headerRow: number | null;
+}
+
+/** One series and exactly one place it is read into. */
+export type SplitRowBody = { series: string } & (
+  | { run_id: string }
+  | { destination: UploadDestination }
+  | { new_run_name: string }
+);
+
+export interface SourceFileSplitBody {
+  layout_profile: LayoutFields;
+  timezone: string | null;
+  rows: SplitRowBody[];
+  experiment_etags: Record<string, string>;
 }
 
 function path(id: string, action: string): string {
@@ -49,5 +72,27 @@ export const sourceFilesAPI = {
     apiClient.post<SourceFilePreview>(path(id, 'preview'), body, {
       ...config,
       schema: SourceFilePreviewSchema,
+    }),
+
+  series: (id: string, body: { layout_profile: LayoutFields }, config: RequestConfig = {}) =>
+    apiClient.post<SourceFileSeries>(path(id, 'series'), body, {
+      ...config,
+      schema: SourceFileSeriesSchema,
+    }),
+
+  split: (id: string, body: SourceFileSplitBody, key: string, config: RequestConfig = {}) =>
+    apiClient.post<SourceFileSplitReceipt>(path(id, 'split'), body, {
+      ...config,
+      headers: {
+        ...(config.headers as Record<string, string> | undefined),
+        'Idempotency-Key': key,
+      },
+      schema: SourceFileSplitReceiptSchema,
+    }),
+
+  readSplit: (splitId: string, config: RequestConfig = {}) =>
+    apiClient.get<SourceFileSplit>(`/source-file-splits/${encodeURIComponent(splitId)}`, {
+      ...config,
+      schema: SourceFileSplitSchema,
     }),
 };
