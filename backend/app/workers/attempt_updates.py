@@ -86,6 +86,22 @@ def _record_backend(
     return matched
 
 
+def name_backend(connection: Connection, application_name: str) -> dict:
+    """Name the scientific connection and return the backend columns that identify it."""
+    connection.execute(
+        text("SELECT set_config('application_name', :name, false)"),
+        {"name": application_name},
+    )
+    pid, backend_start = connection.execute(
+        text("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
+    ).one()
+    return {
+        "backend_pid": pid,
+        "backend_start": backend_start,
+        "backend_application_name": application_name,
+    }
+
+
 def register_attempt_backend(
     control: Engine,
     connection: Connection,
@@ -99,18 +115,7 @@ def register_attempt_backend(
 
     False means the fenced update matched no row and nothing was recorded.
     """
-    connection.execute(
-        text("SELECT set_config('application_name', :name, false)"),
-        {"name": application_name},
-    )
-    pid, backend_start = connection.execute(
-        text("SELECT pid, backend_start FROM pg_stat_activity WHERE pid = pg_backend_pid()")
-    ).one()
-    values = {
-        "backend_pid": pid,
-        "backend_start": backend_start,
-        "backend_application_name": application_name,
-    }
+    values = name_backend(connection, application_name)
     return _record_backend(control, model, attempt_id, token, values, *fence)
 
 
