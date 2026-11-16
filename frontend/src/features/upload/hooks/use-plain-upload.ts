@@ -8,9 +8,10 @@ import { isAPIError, isUnsentRequest } from '@/lib/api/errors';
 import { problemCode } from '@/lib/api/problem';
 import { getApiErrorMessage, logError } from '@/lib/error-utils';
 import type { FileKind, FileUploadOutcome } from '@/lib/validation/file-upload.schema';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import { fileIdentity, REJECTION_MESSAGES } from '../lib/upload-destination';
 
-function plainUploadRefusal(failure: unknown): CommandRefusal | null {
+export function plainUploadRefusal(failure: unknown): CommandRefusal | null {
   logError(failure, { operation: 'uploadFile' });
   if (isUnsentRequest(failure)) return { error: getApiErrorMessage(failure), retain: true };
   if (!isAPIError(failure) || failure.status >= 500) return null;
@@ -42,11 +43,26 @@ export function usePlainUpload() {
     });
   }
 
+  function promote(file: File, stagedId: string, profile: LayoutFields, timezone: string) {
+    setFailedFile(file.name);
+    const layout = JSON.stringify(profile);
+    const signature = commandSignature('uploads.promote', [stagedId, layout, timezone]);
+    return run(signature, (key) => {
+      const formData = new FormData();
+      formData.append('staged_file_id', stagedId);
+      formData.append('layout_profile', layout);
+      if (timezone) formData.append('timezone', timezone);
+      formData.append('file_kind', profile.target === 'samples' ? 'assay' : 'timeseries');
+      return uploadAPI.plain(formData, key);
+    });
+  }
+
   const dismiss = useCallback(() => setFailedFile(null), []);
 
   return {
     error: error && failedFile ? `Failed to upload ${failedFile}: ${error}` : null,
     dismiss,
     upload,
+    promote,
   };
 }

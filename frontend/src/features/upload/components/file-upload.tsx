@@ -8,10 +8,11 @@ import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
 import { formatFileSize } from '@/lib/format-number';
-import type { FileKind, FileUploadResponse } from '@/lib/validation/file-upload.schema';
+import type { FileUploadOutcome, FileUploadResponse } from '@/lib/validation/file-upload.schema';
 import type { BoundUploadDestination } from '@/lib/validation/upload-destination.schema';
 import { usePlainUpload } from '../hooks/use-plain-upload';
 import { type QueuedUpload, useUploadIngestion } from '../hooks/use-upload-ingestion';
+import { fileIdentity } from '../lib/upload-destination';
 import { DestinationBoundAlert } from './destination-outcome';
 import {
   UploadQueuedAlert,
@@ -26,6 +27,13 @@ import {
 } from './plain-upload-outcome';
 import type { DestinationSelection } from './upload-destination-picker';
 import { DestinationUploadSection } from './destination-upload-section';
+import { LayoutReview } from './layout-review';
+import {
+  type ReadAs,
+  readsPlain,
+  type TimezoneStatus,
+  UploadReadOptions,
+} from './upload-read-options';
 import {
   useDestinationUploadSection,
   type DestinationAccess,
@@ -35,25 +43,8 @@ export type { DestinationAccess } from '../hooks/use-destination-upload-section'
 /** Exported: the page header's "Upload files" action is a `<label>` for this input. */
 export const FILE_BROWSE_INPUT_ID = 'file-browse-input';
 
-const FILE_KINDS: { value: FileKind; label: string }[] = [
-  { value: 'timeseries', label: 'Time-series measurements' },
-  { value: 'assay', label: 'Sample and assay results' },
-];
-
-const COMMON_TIMEZONES = [
-  { value: 'UTC', label: 'UTC' },
-  { value: 'America/New_York', label: 'Eastern Time (US)' },
-  { value: 'America/Chicago', label: 'Central Time (US)' },
-  { value: 'America/Denver', label: 'Mountain Time (US)' },
-  { value: 'America/Los_Angeles', label: 'Pacific Time (US)' },
-  { value: 'Europe/London', label: 'London (GMT/BST)' },
-  { value: 'Europe/Paris', label: 'Central European Time' },
-  { value: 'Europe/Berlin', label: 'Berlin (CET/CEST)' },
-  { value: 'Asia/Tokyo', label: 'Japan Standard Time' },
-  { value: 'Asia/Shanghai', label: 'China Standard Time' },
-  { value: 'Asia/Singapore', label: 'Singapore Time' },
-  { value: 'Australia/Sydney', label: 'Sydney (AEST/AEDT)' },
-];
+const REVIEW_UNIT_REASON =
+  'A reviewed layout uploads as a new run on its own, not into a planned unit.';
 
 interface FileUploadProps {
   onUploadComplete?: (success: boolean, fileName?: string) => void;
@@ -88,9 +79,9 @@ export default function FileUpload({
   const [uploadMessage, setUploadMessage] = useState<string | null>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [selectedTimezone, setSelectedTimezone] = useState<string>('UTC');
-  const [timezoneStatus, setTimezoneStatus] = useState<'loading' | 'ready' | 'error'>('loading');
-  // Null until the header identifies a kind or the person picks one: the kind picks the parser.
-  const [fileKind, setFileKind] = useState<FileKind | null>(null);
+  const [timezoneStatus, setTimezoneStatus] = useState<TimezoneStatus>('loading');
+  // Null until the header is read or the person picks: a kind picks the parser, `layout` the review.
+  const [readAs, setReadAs] = useState<ReadAs | null>(null);
   const [fileKindInferring, setFileKindInferring] = useState(false);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
@@ -169,13 +160,17 @@ export default function FileUpload({
 
   const firstFile = selectedFiles[0] ?? null;
   useEffect(() => {
-    setFileKind(null);
+    setReadAs(null);
     if (!firstFile) return;
+    if (!readsPlain(firstFile)) {
+      setReadAs('layout');
+      return;
+    }
     const controller = new AbortController();
     setFileKindInferring(true);
     uploadAPI
       .inferFileKind(firstFile, { signal: controller.signal })
-      .then((inference) => setFileKind((chosen) => chosen ?? inference.file_kind))
+      .then((inference) => setReadAs((chosen) => chosen ?? inference.file_kind ?? 'layout'))
       .catch((error: unknown) => {
         if (!controller.signal.aborted) logError(error, { operation: 'inferFileKind' });
       })
@@ -222,16 +217,16 @@ export default function FileUpload({
     setIsDragOver(false);
   }, []);
 
-  async function uploadFile(file: File, fileKind: FileKind): Promise<void> {
+  async function sendPlain(name: string, send: () => Promise<FileUploadOutcome | null>) {
     setIsUploading(true);
     setUploadProgress(0);
     setUploadMessage(null);
 
-    const data = await plainUpload.upload(file, fileKind, selectedTimezone);
+    const data = await send();
     setIsUploading(false);
     setUploadProgress(100);
     if (data === null) {
-      onUploadComplete?.(false, file.name);
+      onUploadComplete?.(false, name);
       return;
     }
     setSelectedFiles([]);
@@ -265,15 +260,16 @@ export default function FileUpload({
       setUploadMessage('Select a data timezone before uploading.');
       return;
     }
-    if (!fileKind) {
+    if (!readAs || readAs === 'layout') {
       setUploadMessage('Choose how to read the file before uploading.');
       return;
     }
+    const [file] = selectedFiles;
     if (destinationActive) {
-      await uploadToDestination(selectedFiles[0], fileKind);
+      await uploadToDestination(file, readAs);
       return;
     }
-    await uploadFile(selectedFiles[0], fileKind);
+    await sendPlain(file.name, () => plainUpload.upload(file, readAs, selectedTimezone));
   }
 
   function removeFile(fileName: string): void {
@@ -365,110 +361,56 @@ export default function FileUpload({
 
       {selectedFiles.length > 0 && !isUploading && (
         <div className="mt-6 space-y-4">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div>
-              <label
-                htmlFor="file-kind-select"
-                className="block text-sm font-medium text-foreground mb-1"
-              >
-                Read file as
-              </label>
-              <select
-                id="file-kind-select"
-                value={fileKind ?? ''}
-                disabled={destinationLocked}
-                onChange={(e) => setFileKind(e.target.value as FileKind)}
-                className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
-              >
-                {!fileKind && (
-                  <option value="" disabled>
-                    {fileKindInferring ? 'Reading the header…' : 'Choose how to read this file'}
-                  </option>
-                )}
-                {FILE_KINDS.map((kind) => (
-                  <option key={kind.value} value={kind.value}>
-                    {kind.label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label
-                htmlFor="timezone-select"
-                className="block text-sm font-medium text-foreground mb-1"
-              >
-                Data timezone
-              </label>
-              <select
-                id="timezone-select"
-                value={selectedTimezone}
-                onChange={(e) => setSelectedTimezone(e.target.value)}
-                disabled={timezoneStatus === 'loading' || destinationLocked}
-                aria-describedby={
-                  timezoneStatus === 'loading'
-                    ? 'timezone-help'
-                    : timezoneStatus === 'error'
-                      ? 'timezone-status'
-                      : undefined
+          <UploadReadOptions
+            file={selectedFiles[0]}
+            readAs={readAs}
+            onReadAsChange={setReadAs}
+            inferring={fileKindInferring}
+            locked={destinationLocked}
+            timezone={selectedTimezone}
+            onTimezoneChange={setSelectedTimezone}
+            timezoneStatus={timezoneStatus}
+          />
+          {readAs !== 'layout' && (
+            <div className="text-center">
+              <Button
+                type="button"
+                size="lg"
+                onClick={handleUpload}
+                disabled={
+                  isUploading ||
+                  destinationUpload.busy ||
+                  selectedFiles.length === 0 ||
+                  timezoneStatus === 'loading' ||
+                  !selectedTimezone ||
+                  !readAs ||
+                  (destinationActive && (!destinationReady || destinationUpload.pending !== null))
                 }
-                className="w-full px-3 py-2 bg-background border border-input rounded-md text-sm focus:outline-none focus:ring-2 focus:ring-primary"
               >
-                {!selectedTimezone && (
-                  <option value="" disabled>
-                    Select a timezone
-                  </option>
-                )}
-                {COMMON_TIMEZONES.map((tz) => (
-                  <option key={tz.value} value={tz.value}>
-                    {tz.label}
-                  </option>
-                ))}
-              </select>
-              {timezoneStatus === 'loading' && (
-                <p id="timezone-help" className="mt-1 text-xs text-muted-foreground">
-                  Loading the workspace default timezone...
-                </p>
-              )}
-              {timezoneStatus === 'error' && (
-                <Alert
-                  id="timezone-status"
-                  variant="warning"
-                  // assertive: this fires mid-form, and the select it describes cannot be used correctly until read.
-                  role="alert"
-                  className="mt-2 px-3 py-2 text-xs"
-                >
-                  <AlertDescription className="block text-xs">
-                    {selectedTimezone
-                      ? `The workspace default could not be loaded. Using your explicit selection: ${selectedTimezone}.`
-                      : 'The workspace default timezone could not be loaded. Choose a timezone before uploading; UTC will only be used if you select it.'}
-                  </AlertDescription>
-                </Alert>
-              )}
+                {destinationUpload.busy
+                  ? 'Uploading…'
+                  : destinationActive
+                    ? 'Upload into planned unit'
+                    : 'Upload'}
+              </Button>
             </div>
-          </div>
-          <div className="text-center">
-            <Button
-              type="button"
-              size="lg"
-              onClick={handleUpload}
-              disabled={
-                isUploading ||
-                destinationUpload.busy ||
-                selectedFiles.length === 0 ||
-                timezoneStatus === 'loading' ||
-                !selectedTimezone ||
-                !fileKind ||
-                (destinationActive && (!destinationReady || destinationUpload.pending !== null))
-              }
-            >
-              {destinationUpload.busy
-                ? 'Uploading…'
-                : destinationActive
-                  ? 'Upload into planned unit'
-                  : 'Upload'}
-            </Button>
-          </div>
+          )}
         </div>
+      )}
+
+      {firstFile && readAs === 'layout' && (
+        <LayoutReview
+          key={`${scopeKey}:${fileIdentity(firstFile)}`}
+          file={firstFile}
+          timezone={selectedTimezone}
+          busy={isUploading}
+          blockedReason={destinationActive ? REVIEW_UNIT_REASON : null}
+          onApprove={(stagedId, profile) =>
+            void sendPlain(firstFile.name, () =>
+              plainUpload.promote(firstFile, stagedId, profile, selectedTimezone)
+            )
+          }
+        />
       )}
 
       {isUploading && (
