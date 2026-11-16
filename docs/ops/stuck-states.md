@@ -18,7 +18,11 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   absence is still unproven. A retryable failure then keeps its job `running` and its
   slot occupied; the reaper retries the proof every pass and never fails the job.
   `terminal_reason`, `exit_confirmed` and `backend_registered` say which proof is
-  missing; the worker log names the backend.
+  missing; the worker log names the attempt. The reaper acts on attempts from any host
+  or PID namespace, so with the worker running only an attempt whose backend cannot be
+  confirmed absent stays listed. A listed response attempt still holds one of its
+  workspace's execution slots, and a listed preview or artifact attempt holds its
+  preparation slot while it has a backend registered. Do not edit the rows by hand.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stopped at its `--limit` ends its
@@ -101,9 +105,14 @@ Two periods let a row stuck only across a deploy's restart clear before it alarm
 replaced instance has a new id: update both alarms.
 
 When `fermplot-stuck-states` fires, the per-machine `stuck_rows` names the machine. Run
-the report inside the worker
-([Stranded attempts](response-runtime.md#stranded-attempts)) and follow that machine's
-entry above. It returns to `OK` once a report counts no rows.
+the report inside the worker and follow that machine's entry above:
+
+```sh
+docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml \
+  exec worker python -m app.db.stuck_states
+```
+
+The alarm returns to `OK` once a report counts no rows.
 
 When `fermplot-stuck-states-missed` fires, the last `FAILED:` line in
 `/var/log/fermplot-stuck-states.log` says which step stopped: `worker` not
