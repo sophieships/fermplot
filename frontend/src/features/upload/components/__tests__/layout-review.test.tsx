@@ -199,3 +199,40 @@ it('holds Approve until one of several series is chosen', async () => {
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
   expect(api.preview.mock.calls[0][1].layout_profile.series).toEqual({ select: 'B2' });
 });
+
+it('reads the sampled elapsed column as a run length under each unit', async () => {
+  const unit = (id: string) => ({
+    id,
+    label: id,
+    sets: { 'columns.0': { role: 'time', time: { kind: 'elapsed', unit: id } } },
+    explains: null,
+  });
+  openReview({
+    schema_version: 1,
+    sample: [
+      { row: 1, cells: ['Elapsed', 'OD'] },
+      { row: 2, cells: ['0', '0,10'] },
+      { row: 3, cells: ['30', '0,12'] },
+      { row: 4, cells: ['60', '0,20'] },
+    ],
+    proposal: {
+      fields: { ...semicolon.proposal.fields, 'header.find': ['Elapsed', 'OD'] },
+      questions: [
+        {
+          id: 'q1',
+          kind: 'elapsed_unit',
+          columns: [0],
+          per_column: true,
+          evidence: [],
+          options: ['s', 'min', 'h'].map(unit),
+        },
+      ],
+    },
+    refusal: null,
+  });
+
+  const question = await screen.findByRole('group', { name: 'Elapsed time unit: Elapsed' });
+  expect(within(question).getByText('Rows 2–4')).toBeVisible();
+  expect(within(question).getByRole('radio', { name: 'min 60 min' })).toBeVisible();
+  expect(within(question).getByRole('radio', { name: 'h 2.5 d' })).toBeVisible();
+});
