@@ -32,6 +32,10 @@ _COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
 _GROUP_DIGITS = 3
 _ORDER = get_args(QuestionKind)
+_FRAMES = (
+    ("elapsed", "Each elapsed time column, for the columns after it", False),
+    ("timestamp", "Each timestamp column, for the columns after it", True),
+)
 _TIME_KINDS: tuple[QuestionKind, ...] = ("time_encoding", "date_order", "elapsed_unit")
 _IDENTIFIER = {"role": "identifier"}
 _TAG = {"role": "tag"}
@@ -63,11 +67,10 @@ class _Draft:
     def __init__(self, sheet: Sheet) -> None:
         self.sheet = sheet
         self.find = sheet.header
+        container = sheet.container.model_dump(mode="json")
         self.fields: dict[str, Any] = {
             "grammar_version": 1,
-            "container.kind": "delimited",
-            "container.encoding": sheet.encoding,
-            "container.delimiter": sheet.delimiter,
+            **{f"container.{key}": value for key, value in container.items()},
             "header.find": list(self.find),
             "number.missing": [],
             "series": None,
@@ -113,7 +116,10 @@ class _Draft:
         commas: list[Cell] = []
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
+            typed = self.sheet.typed.get(position, frozenset())
             for index, text in cells:
+                if index in typed:
+                    continue
                 if _COMMA_NUMBER.fullmatch(text):
                     commas.append(Cell(index + 1, position, text))
                 elif _POINT_NUMBER.fullmatch(text):
@@ -166,13 +172,28 @@ class _Draft:
             evidence = tuple(cell for typing in group.values() for cell in typing.evidence)
             self._ask(kind, tuple(group), options, evidence, per_column=True)
 
-    def _assign(self, values: list[int], clocks: list[int], frames: set[bool], long: bool) -> None:
-        if len(frames) > 1 or (long and len(clocks) > 1):
-            options = []
-            for clock in clocks:
-                sets = {f"columns.{other}": UNREAD_OTHER for other in clocks if other != clock}
-                sets.update({f"columns.{v}": _value(clock) for v in values})
-                options.append(Option(str(clock), self.find[clock], sets))
+    def _clock_option(
+        self, option_id: str, label: str, chosen: list[int], values: list[int], clocks: list[int]
+    ) -> Option | None:
+        sets = {f"columns.{other}": UNREAD_OTHER for other in clocks if other not in chosen}
+        for v in values:
+            fitting = _clocks_for(v, chosen)
+            if len(fitting) != 1:
+                return None
+            sets[f"columns.{v}"] = _value(fitting[0])
+        return Option(option_id, label, sets)
+
+    def _assign(self, values: list[int], clocks: list[int], stamped: set[int], long: bool) -> None:
+        mixed = 0 < len(stamped) < len(clocks)
+        if mixed or (long and len(clocks) > 1):
+            found = [self._clock_option(str(c), self.find[c], [c], values, clocks) for c in clocks]
+            if not long:
+                elapsed = [clock for clock in clocks if clock not in stamped]
+                for option_id, label, frame in _FRAMES:
+                    chosen = sorted(stamped) if frame else elapsed
+                    if len(chosen) > 1:
+                        found.append(self._clock_option(option_id, label, chosen, values, clocks))
+            options = [option for option in found if option is not None]
             evidence = tuple(Cell(self.sheet.header_index + 1, p, self.find[p]) for p in clocks)
             self._ask("time_column", tuple(clocks), options, evidence)
             return
@@ -277,7 +298,12 @@ class _Draft:
         empty: list[int] = []
         for p, header in enumerate(self.find):
             cells = self.filled[p]
-            typing = type_time(p, header, cells, self.decimal, None if units is None else units[p])
+            stored = self.sheet.times.get(p)
+            typing = (
+                TimeTyping(stored, evidence=self._first(p))
+                if stored is not None
+                else type_time(p, header, cells, self.decimal, None if units is None else units[p])
+            )
             if not header:
                 self._set(p, UNREAD_OTHER)
             elif typing is not None:
@@ -302,7 +328,7 @@ class _Draft:
                 self.evidence[f"columns.{p}"] = typing.evidence
         self._time_questions(typings)
         clocks = {p: typing.clock for p, typing in typings.items() if typing.clock is not None}
-        frames = {isinstance(clock, Timestamp) for clock in clocks.values()}
+        stamped = {p for p, clock in clocks.items() if isinstance(clock, Timestamp)}
         tag, values = self._shape(numbers, texts, empty, sorted(clocks))
         long = tag is not None
         keyed = set()
@@ -323,7 +349,7 @@ class _Draft:
             if p not in keyed:
                 comment = _COMMENT_NAME.search(self.find[p])
                 self._set(p, _UNREAD_COMMENT if comment else _UNREAD_TEXT)
-        self._assign(values, sorted(clocks), frames, long)
+        self._assign(values, sorted(clocks), stamped, long)
         if constants:
             self._identifiers(constants, sorted(clocks), long)
         if self.mixed:
@@ -345,7 +371,7 @@ class _Draft:
         return Proposal(dict(self.fields), numbered, dict(self.evidence))
 
 
-def propose(data: bytes) -> Proposal:
+def propose(data: bytes, header_row: int | None = None) -> Proposal:
     """Return a draft grammar 1 profile for a delimited export, with what it leaves open.
 
     The bytes settle the encoding, delimiter, and header and units rows; the cells settle
@@ -354,11 +380,14 @@ def propose(data: bytes) -> Proposal:
     column's unit, a column that never changes, the key a restarting clock needs, a
     column of mixed time encodings. No model, network or database is used.
 
+    The one-based ``header_row``, when given, is the header in place of the row found.
+
     Raises:
-        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table, or the
-            executor's container refusal when they do not decode or tokenize.
+        LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table,
+            ``layout_header_row_out_of_range`` for a blank or missing ``header_row``, or
+            the executor's container refusal when they do not decode or tokenize.
     """
-    return propose_sheet(read_sheet(data))
+    return propose_sheet(read_sheet(data, header_row))
 
 
 def propose_sheet(sheet: Sheet) -> Proposal:

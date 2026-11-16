@@ -1,0 +1,109 @@
+import type { SourceFileSplitBody, SplitRowBody } from '@/lib/api/endpoints/source-files';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { REJECTION_MESSAGES } from './upload-destination';
+
+export interface ChosenRun {
+  id: string;
+  name: string;
+}
+
+interface ChosenUnit {
+  experimentId: string;
+  unitId: string;
+  label: string;
+  etag: string;
+}
+
+export type SplitPlace =
+  | { kind: 'none' }
+  | { kind: 'new'; name: string }
+  | { kind: 'run'; run: ChosenRun | null }
+  | { kind: 'unit'; unit: ChosenUnit | null };
+
+export interface SplitRow {
+  label: string;
+  rowCount: number;
+  place: SplitPlace;
+}
+
+export const SPLIT_ROW_MESSAGES: Readonly<Record<string, string>> = {
+  ...REJECTION_MESSAGES,
+  series_not_in_file: 'This series is not in the file.',
+  series_repeated: 'Another row reads this series.',
+  run_repeated: 'Another row reads into this run.',
+  unit_repeated: 'Another row reads into this planned unit.',
+  run_name_repeated: 'Another row names this new run.',
+  run_name_taken: 'A run already has this name.',
+  run_name_invalid: 'Name the new run.',
+  source_already_in_run: 'This run already holds this series of the file.',
+  source_interpretation_conflict: 'This run already reads this file under another layout.',
+};
+
+function isRecord(value: unknown): value is LayoutFields {
+  return value !== null && typeof value === 'object' && !Array.isArray(value);
+}
+
+/** The settled profile with no series selected, or null when it names no series to split by. */
+export function splitLayout(profile: LayoutFields): LayoutFields | null {
+  const columns = Array.isArray(profile.columns) ? profile.columns : [];
+  const keyed = columns.some(
+    (role) => isRecord(role) && (role.role === 'series_key' || typeof role.series === 'string')
+  );
+  return profile.target === 'timeseries' && keyed ? { ...profile, series: null } : null;
+}
+
+function placeKey(place: SplitPlace): string | null {
+  if (place.kind === 'new') return `new:${place.name.trim()}`;
+  if (place.kind === 'run') return place.run && `run:${place.run.id}`;
+  if (place.kind === 'unit') return place.unit && `unit:${place.unit.unitId}`;
+  return null;
+}
+
+function ownProblem(place: SplitPlace): string | null {
+  if (place.kind === 'new' && place.name.trim() === '') return SPLIT_ROW_MESSAGES.run_name_invalid;
+  if (place.kind === 'run' && place.run === null) return 'Choose a run.';
+  if (place.kind === 'unit' && place.unit === null) return 'Choose a planned unit.';
+  return null;
+}
+
+const REPEATED: Readonly<Record<SplitPlace['kind'], string>> = {
+  none: '',
+  new: SPLIT_ROW_MESSAGES.run_name_repeated,
+  run: SPLIT_ROW_MESSAGES.run_repeated,
+  unit: SPLIT_ROW_MESSAGES.unit_repeated,
+};
+
+/** What keeps each row from being sent: an unfinished place, or one another row also names. */
+export function placeProblems(rows: readonly SplitRow[]): ReadonlyMap<string, string> {
+  const named = new Map<string, number>();
+  for (const { place } of rows) {
+    const key = placeKey(place);
+    if (key !== null) named.set(key, (named.get(key) ?? 0) + 1);
+  }
+  const problems = new Map<string, string>();
+  for (const { label, place } of rows) {
+    const key = placeKey(place);
+    const repeated = key !== null && (named.get(key) ?? 0) > 1;
+    const problem = ownProblem(place) ?? (repeated ? REPEATED[place.kind] : null);
+    if (problem !== null) problems.set(label, problem);
+  }
+  return problems;
+}
+
+/** The split command's body: each row with a place, in file order, and its studies' tags. */
+export function splitRequest(
+  rows: readonly SplitRow[],
+  profile: LayoutFields,
+  timezone: string | null
+): SourceFileSplitBody {
+  const etags: Record<string, string> = {};
+  const sent = rows.flatMap(({ label: series, place }): SplitRowBody[] => {
+    if (place.kind === 'new') return [{ series, new_run_name: place.name.trim() }];
+    if (place.kind === 'run' && place.run) return [{ series, run_id: place.run.id }];
+    if (place.kind !== 'unit' || !place.unit) return [];
+    const { experimentId, unitId, etag } = place.unit;
+    etags[experimentId] = etag;
+    return [{ series, destination: { experiment_id: experimentId, unit_id: unitId } }];
+  });
+  return { layout_profile: profile, timezone, rows: sent, experiment_etags: etags };
+}

@@ -4,9 +4,15 @@ import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { APIError } from '@/lib/api/errors';
+import { seriesListing } from '@/lib/validation/__tests__/source-file-fixtures';
 import { LayoutReview } from '../layout-review';
 
-const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
+const api = vi.hoisted(() => ({
+  stage: vi.fn(),
+  inspect: vi.fn(),
+  preview: vi.fn(),
+  series: vi.fn(),
+}));
 vi.mock(
   '@/lib/api/endpoints/source-files',
   () =>
@@ -21,8 +27,16 @@ vi.mock('@/providers/auth-provider', () => ({
 const STAGED = '11111111-1111-4111-8111-111111111111';
 const DAY_FIRST = { role: 'time', time: { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' } };
 
-const semicolon = {
+const delimited = {
   schema_version: 1,
+  container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'semicolon' },
+  sheets: [],
+  groups: [],
+};
+
+const semicolon = {
+  ...delimited,
+  header_row: 3,
   sample: [
     { row: 3, cells: ['Timestamp', 'pH'] },
     { row: 4, cells: ['01.11.2026 13:00:00', '7,01'] },
@@ -132,6 +146,7 @@ it('approves the profile behind the readings shown for the answered date order',
   expect(id).toBe(STAGED);
   expect(body.layout_profile.columns).toEqual([DAY_FIRST, { role: 'value', time_column: 0 }]);
   expect(onApprove).toHaveBeenCalledWith(STAGED, body.layout_profile);
+  expect(screen.queryByRole('button', { name: 'Split into runs' })).not.toBeInTheDocument();
 });
 
 it('marks only the series run data would withhold, and still approves', async () => {
@@ -210,47 +225,77 @@ it('names the bound a file is over when its inspection is refused as too large',
   expect(within(alert).getByText('250,000')).toBeVisible();
 });
 
-it('shows why a workbook cannot be reviewed', async () => {
+it('shows why a file cannot be reviewed', async () => {
   openReview({
-    schema_version: 1,
+    ...delimited,
+    container: null,
+    header_row: null,
     sample: [],
     proposal: null,
-    refusal: { code: 'layout_container_mismatch', message: 'Choose a sheet.', context: {} },
+    refusal: {
+      code: 'layout_not_tabular',
+      message: 'No delimiter splits the rows.',
+      context: { reason: 'no_delimiter' },
+    },
   });
 
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByText('This file cannot be reviewed')).toBeVisible();
-  expect(within(alert).getByText('Choose a sheet.')).toBeVisible();
+  expect(within(alert).getByText('No delimiter splits the rows.')).toBeVisible();
 });
 
-it('holds Approve until one of several series is chosen', async () => {
-  const series = {
-    id: 'q2',
-    kind: 'series',
-    columns: [2],
-    per_column: false,
-    evidence: [],
-    options: ['B1', 'B2'].map((key) => ({
-      id: `2:${key}`,
-      label: `Vessel = ${key}`,
-      sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
-      explains: 1,
-    })),
-  };
-  const { fields, questions } = semicolon.proposal;
-  openReview({
-    ...semicolon,
-    proposal: {
-      fields: { ...fields, 'header.find': ['Timestamp', 'pH', 'Vessel'] },
-      questions: [...questions, series],
+const keyed = {
+  ...semicolon,
+  proposal: {
+    fields: {
+      ...semicolon.proposal.fields,
+      'header.find': ['Timestamp', 'pH', 'Vessel'],
+      target: 'timeseries',
     },
-  });
+    questions: [
+      ...semicolon.proposal.questions,
+      {
+        id: 'q2',
+        kind: 'series',
+        columns: [2],
+        per_column: false,
+        evidence: [],
+        options: ['B1', 'B2'].map((key) => ({
+          id: `2:${key}`,
+          label: `Vessel = ${key}`,
+          sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
+          explains: 1,
+        })),
+      },
+    ],
+  },
+};
+
+it('holds Approve until one of several series is chosen', async () => {
+  openReview(keyed);
   await chooseDayFirst();
   expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
 
   fireEvent.click(screen.getByRole('radio', { name: 'Vessel = B2' }));
   await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
   expect(api.preview.mock.calls[0][1].layout_profile.series).toEqual({ select: 'B2' });
+});
+
+it('splits a file of several series under the layout settled for one of them', async () => {
+  api.series.mockResolvedValue(seriesListing(['B1', 'B2']));
+  openReview(keyed);
+  await chooseDayFirst();
+  fireEvent.click(screen.getByRole('radio', { name: 'Vessel = B2' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Split into runs' }));
+
+  expect(await screen.findByRole('combobox', { name: 'Destination of B1' })).toHaveValue('none');
+  expect(screen.getByRole('combobox', { name: 'Destination of B2' })).toHaveValue('none');
+  const settled = api.preview.mock.calls.at(-1)?.[1].layout_profile;
+  expect(api.series).toHaveBeenCalledWith(
+    STAGED,
+    { layout_profile: { ...settled, series: null } },
+    expect.anything()
+  );
 });
 
 it('reads the sampled elapsed column as a run length under each unit', async () => {
@@ -261,7 +306,8 @@ it('reads the sampled elapsed column as a run length under each unit', async () 
     explains: null,
   });
   openReview({
-    schema_version: 1,
+    ...delimited,
+    header_row: 1,
     sample: [
       { row: 1, cells: ['Elapsed', 'OD'] },
       { row: 2, cells: ['0', '0,10'] },

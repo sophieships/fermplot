@@ -8,6 +8,7 @@ const MappingResolutionMethodSchema = z.enum([
   'manual',
   'fallback',
   'unresolved',
+  'profile',
 ]);
 
 export const MappingConfirmationStateSchema = z.enum(['all', 'confirmed', 'unconfirmed']);

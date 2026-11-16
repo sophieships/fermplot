@@ -468,6 +468,29 @@ local MCP adapter sends one. An edit that changes neither the metric nor the uni
 records the method its body names, and a reprocess re-resolves it unless it is
 confirmed or `manual`.
 
+## Channel rules (2026-11-15)
+
+Normalisation binds each channel of a source in this order: a kept mapping of the source
+(confirmed or `manual`); else the rule for its exact name in the source profile revision
+the source pins (`data_sources.channel_rules_revision_id`, `source-profiles.md`); else
+the metric resolver. A rule becomes an ordinary unconfirmed `metric_mappings` row with
+`resolution_method = 'profile'`. A metric rule's row names the rule's metric and unit,
+`resolved`, with confidence 100. A `profile` mapping is neither confirmed nor `manual`,
+so a reprocess deletes it and normalisation writes it again from the pinned revision;
+confirmed or edited, it is kept like any other. An edit cannot name `profile`, which only
+normalisation writes, and an edit that moves a mapping off `profile` clears its ignore
+reason.
+
+An ignore rule's row names no metric and no unit, `absent`, and records the rule's reason
+in `ignore_reason` (`chk_metric_mappings_ignore_reason`: `setpoint`, `controller_output`
+or `not_wanted`, only on a `profile` row with no metric and no unit). The channel keeps its
+raw rows and has no normalised or curated row. An ignored channel is not unresolved: the
+normalise step lists it under `ignored_columns` with its reason, never under
+`unresolved_columns`, and the empty-run notice counts only unresolved mappings. The ignore
+is a mapping row, not a missing one, because the mapping row is what review reads and what
+a reprocess derives again: a channel with no row reads as one the resolver skipped, and
+nobody could tell a reviewed "not wanted" from a channel nobody looked at.
+
 ## Quantity kind and species (2026-11-15)
 
 A metric states what **kind** of quantity it reports and, for an amount, the **species** it

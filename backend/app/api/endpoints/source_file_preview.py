@@ -3,7 +3,7 @@
 from pathlib import Path
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Query, Request
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
@@ -12,8 +12,13 @@ from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.grammar import require_splittable
-from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
+from app.core.layout_profile.grammar import MAX_SHEET_NAME_CHARS, require_splittable
+from app.core.layout_profile.refusal import (
+    LAYOUT_HEADER_ROW_OUT_OF_RANGE,
+    LAYOUT_PROFILE_INVALID,
+    LAYOUT_SHEET_NOT_FOUND,
+    LayoutRefusal,
+)
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import NotVisible
@@ -27,10 +32,11 @@ from app.schemas.source_files import (
     SourceFileSeriesRead,
     SourceFileSeriesRequest,
 )
+from app.services.channel_rules import RULE_INVALID, pin_rules
+from app.services.source_file_inspection import inspect_staged_file
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
     admit_preview,
-    inspect_staged_file,
     preview_staged_file,
     series_listing,
 )
@@ -43,6 +49,7 @@ router = APIRouter(route_class=no_store_route(
 ))
 
 _TEXT: dict[str, object] = {"type": "string"}
+_ROW: dict[str, object] = {"type": "integer"}
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
@@ -53,6 +60,9 @@ PAST_BOUND = coded_refusal(
     bound={"type": "string", "enum": ["bytes", "records"]},
     limit={"type": "integer"},
     found={"type": "integer"},
+)
+RULE_REFUSED = coded_refusal(
+    RULE_INVALID, channel=_TEXT, field={"type": "string", "enum": ["metric_id", "unit_id"]}
 )
 
 
@@ -68,7 +78,13 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
     responses={
         **_NOT_FOUND,
         **refusal_responses(413, "The file is over the preview's byte bound", PAST_BOUND),
-        **validation_responses(_INVALID),
+        **validation_responses(
+            _INVALID,
+            coded_refusal(LAYOUT_SHEET_NOT_FOUND, message=_TEXT, sheet=_TEXT),
+            coded_refusal(
+                LAYOUT_HEADER_ROW_OUT_OF_RANGE, message=_TEXT, header_row=_ROW, rows=_ROW
+            ),
+        ),
     },
     dependencies=[Depends(require_workspace_technician)],
 )
@@ -76,15 +92,24 @@ def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[Staged
 def inspect_source_file(
     request: Request,
     source_file_id: UUID,
+    sheet: str | None = Query(None, min_length=1, max_length=MAX_SHEET_NAME_CHARS),
+    header_row: int | None = Query(None, ge=1),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Read a staged delimited file's table, its draft layout profile and metric suggestions."""
+    """Read a staged file's table, its draft layout profile and metric suggestions.
+
+    A workbook lists its sheets, their tables and the sheets that share a layout.
+    ``sheet`` and the one-based ``header_row`` draft from the table a person chose; one
+    the file does not have is a 422.
+    """
     row, path = _staged(db, actor, source_file_id)
     try:
-        return inspect_staged_file(db, row, path)
+        return inspect_staged_file(db, row, path, sheet, header_row)
     except FileNotFoundError as exc:
         raise NotVisible() from exc
+    except LayoutRefusal as exc:
+        raise upload_options.coded_refusal(exc) from exc
 
 
 @router.post(
@@ -103,6 +128,7 @@ def inspect_source_file(
             _INVALID,
             coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
             coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            RULE_REFUSED,
         ),
     },
     dependencies=[Depends(require_workspace_technician)],
@@ -115,11 +141,13 @@ def preview_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Read a staged file in full under a layout profile, writing nothing.
+    """Read a staged file in full under a layout profile and channel rules, writing nothing.
 
-    The response shows each series as ingestion would bind it, or the refusal ingestion
-    would record, and the digest of what it shows. A file ingestion would refuse is still a
-    200; a file over a preview bound is a 413, and can still be promoted.
+    The response shows each series as ingestion would bind it, by its rule or by the
+    resolver, or the refusal ingestion would record, and the digest of what it shows. A
+    metric rule sent without its fingerprints is pinned to the catalogue as it stands. A
+    file ingestion would refuse is still a 200; a file over a preview bound is a 413, and
+    can still be promoted.
     """
     row, path = _staged(db, actor, source_file_id)
     profile = upload_options.parse_layout_document(body.layout_profile)
@@ -127,8 +155,9 @@ def preview_source_file(
         admit_preview(row, profile)
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
+    rules = pin_rules(db, body.channels)
     try:
-        return preview_staged_file(db, row, path, profile, body.timezone)
+        return preview_staged_file(db, row, path, profile, body.timezone, rules)
     except FileNotFoundError as exc:
         raise NotVisible() from exc
 

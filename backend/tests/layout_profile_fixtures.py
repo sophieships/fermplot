@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from functools import lru_cache
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
@@ -12,6 +13,8 @@ from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.proposal import Answer, Proposal, Question, answer, profile_fields
 from app.core.layout_profile.proposer import propose
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.workbook_proposer import propose_workbook
+from app.core.layout_profile.workbook_survey import Survey
 
 STRESS_FIXTURES = Path(__file__).parent / "fixtures" / "intake_stress"
 HOURS = {"role": "time", "time": {"kind": "elapsed", "unit": "h"}}
@@ -22,6 +25,8 @@ DAYS = {"kind": "elapsed", "unit": "d"}
 HMS = {"kind": "elapsed_hms"}
 _LONG = {"shape": "long", "units": "none"}
 OUTCOMES = ("right", "answered", "flagged", "missed", "silent")
+REACHED = ("drafted", "group", "offered", "unreached", "refused")
+_TABLE = ("container.sheet", "container.header_rows")
 _ABSENT = object()
 
 
@@ -272,6 +277,60 @@ def attempt(data: bytes) -> Proposal | LayoutRefusal:
         return propose(data)
     except LayoutRefusal as refusal:
         return refusal
+
+
+@lru_cache(maxsize=64)
+def attempt_workbook(
+    data: bytes, survey: Survey, sheet: str | None = None, header_row: int | None = None
+) -> Proposal | LayoutRefusal:
+    """Return the draft for one table of a surveyed workbook, or the refusal the proposer raised."""
+    try:
+        return propose_workbook(data, survey, sheet, header_row).proposal
+    except LayoutRefusal as refusal:
+        return refusal
+
+
+def _holds(drafted: Proposal | LayoutRefusal, target: Mapping[str, Any]) -> bool:
+    if isinstance(drafted, LayoutRefusal):
+        return False
+    if any(drafted.fields.get(path) != target.get(path) for path in _TABLE):
+        return False
+    find, wanted = list(drafted.fields["header.find"]), list(target["header.find"])
+    return any(find[i : i + len(wanted)] == wanted for i in range(len(find) - len(wanted) + 1))
+
+
+def reach(
+    data: bytes, survey: Survey, profile: LayoutProfile
+) -> tuple[str, Proposal | LayoutRefusal]:
+    """Return how a person reaches an answer profile's table from the draft, and the draft there.
+
+    ``drafted`` is the proposer's own table; ``group`` another sheet of the drafted sheet's
+    group, which the sheet picker moves to; ``offered`` a table the table question offers,
+    or another sheet of its group; ``unreached`` none of these, with the proposer's draft.
+    """
+    drafted = attempt_workbook(data, survey)
+    if isinstance(drafted, LayoutRefusal):
+        return "refused", drafted
+    target = profile_fields(profile)
+    if _holds(drafted, target):
+        return "drafted", drafted
+    wanted = target["container.sheet"]
+    grouped = {(a, b) for group in survey.groups() for a in group for b in group}
+    if (drafted.fields["container.sheet"], wanted) in grouped:
+        moved = attempt_workbook(data, survey, wanted)
+        if _holds(moved, target):
+            return "group", moved
+    for question in (q for q in drafted.questions if q.kind == "table"):
+        for option in (o for o in question.options if not o.sets and o.table is not None):
+            sheet = option.table.sheet
+            moves: list[tuple[str | None, int | None]] = [(sheet, option.table.header_row)]
+            if sheet != wanted and (sheet, wanted) in grouped:
+                moves.append((wanted, None))
+            for choice in moves:
+                moved = attempt_workbook(data, survey, *choice)
+                if _holds(moved, target):
+                    return "offered", moved
+    return "unreached", drafted
 
 
 def stress_scores() -> dict[str, list[Score]]:

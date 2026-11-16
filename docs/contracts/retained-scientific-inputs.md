@@ -275,22 +275,37 @@ and visibility: a technician of the owning workspace, and the generic `404` othe
 Neither writes a row, a receipt or an audit event, and neither applies a suggestion.
 
 `GET /api/source-files/{source_file_id}/inspection` runs the proposer
-(`layout-profiles.md`, "Proposer") over the whole file. It returns the encoding and
-delimiter, a sample of the header row, the units row and the first 20 data rows with
-their one-based physical rows and each cell cut to 200 characters, the draft's fields,
-questions and evidence, and for each of the first 256 channels the draft reads or a
-question offers (a value column's header, or each distinct text of a tag column) the
-five metrics `MetricResolver` scores highest against it, below the fuzzy threshold
-too, with each metric's canonical unit. A name that is not `.csv`, `.tsv` or `.txt`
-returns `layout_container_mismatch`, and bytes the proposer refuses return its refusal,
-in place of the draft and still with `200`.
+(`layout-profiles.md`, "Proposer") over the whole file. It returns the draft's
+container and the one-based row its header starts at, a sample of the header row, the
+units row and the first 20 data rows with their one-based rows and each cell cut to 200
+characters, the draft's fields, questions and evidence, and for each of the first 256
+channels the draft reads or a question offers (a value column's header, or each
+distinct text of a tag column) the five metrics `MetricResolver` scores highest against
+it, below the fuzzy threshold too, with each metric's canonical unit. A `.xlsx` also
+lists every sheet (name, kind of `worksheet`, `chart` or `other`, hidden, rows and
+columns, `unlikely` with its reason, the refusal of one that cannot be read, and its
+candidate tables: header row, one or two header rows, units row, last row, first and
+last column, and whether a column reads as times) and `groups`, the sheets whose
+tables share one header and units row. `sheet=<name>` drafts from that worksheet and
+`header_row=<n>` from the header starting at that one-based row; a delimited file takes
+`header_row` too. A sheet the workbook lacks, a chart tab, or any `sheet` of a delimited
+file is `422 layout_sheet_not_found`; a blank row or one past the sheet or file is
+`422 layout_header_row_out_of_range` with the row and the row count. A name that is
+not `.csv`, `.tsv`, `.txt` or `.xlsx` returns `layout_container_mismatch`, and bytes
+the proposer refuses return its refusal, in place of the draft and still with `200`; a
+workbook's refusal still lists its sheets and groups.
 
 `POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
-"timezone": ...}`, at most 520 KiB. A profile that is not grammar 1, has the `samples`
-target, or whose container does not read the staged name is refused `422` as the upload
-route refuses it. Otherwise the producer ingestion runs reads every row of the file, and
-each channel is bound through `resolve_column`, the function normalisation calls before
-it writes a mapping. The response lists each channel, sorted by name, with its column,
+"channels": {...}, "timezone": ...}`, at most 520 KiB; `channels` is optional and holds
+channel rules as a source profile revision does (`source-profiles.md`, "Channel rules"),
+pinned the same way. A profile that is not grammar 1, has the `samples` target, or whose
+container does not read the staged name is refused `422` as the upload route refuses it.
+Otherwise the producer ingestion runs reads every row of the file, and each channel is
+bound through `bind_channel`, the function normalisation calls before it writes a
+mapping: by its rule when it has one, else by `resolve_column`. A channel its rule
+ignores has no binding and `ignore_reason` names the reason. Rules with a stale pin bind
+nothing: the preview carries the `source_profile_rules_stale` refusal and its `rules`,
+with no series. The response lists each channel, sorted by name, with its column,
 unit symbol, record count, earliest and latest readings (row, hours on the file's own
 axis, instant when the file has one, value and text as written, before any unit
 conversion), its binding (metric, method, confidence, candidates, unit resolution and
@@ -318,9 +333,10 @@ promoted and is ingested at the worker's full bounds. The bounds lift when the p
 runs as a worker job after #1993.
 
 `preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
-`layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
-producer's parser version and timestamp policy, the timezone, each channel's binding
-(metric id, unit id, unit resolution, method and `withheld`), for each metric a binding
+`layout_preview`, the staged file's SHA-256, the profile digest, the pinned channel rules,
+the grammar version, the producer's parser version and timestamp policy, the timezone,
+each channel's binding (metric id, unit id, unit resolution, method, `withheld` and the
+ignore reason), for each metric a binding
 names its row as stored, every column of it, and its unit-evidence fingerprint, and for
 each unit a binding names its conversion-tree fingerprint
 (`services/scientific_catalog.py`). A change to any other metric or unit, or to a plan

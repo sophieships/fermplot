@@ -12,16 +12,14 @@ from app.core.digests import sha256_hex
 from app.db.database import engine
 from app.models.domain import (
     DataSource,
-    Role,
     Run,
-    ServicePrincipal,
     SourceProfile,
     SourceProfileRevision,
     Workspace,
-    WorkspaceMembership,
 )
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, keyed
 from tests.upload_fixtures import (
+    OTHER_KEY,
     PLAIN_CSV,
     PROFILE_LAYOUT,
     _approved_revision,
@@ -29,35 +27,14 @@ from tests.upload_fixtures import (
     _profile,
     _propose,
     _staged,
+    other_workspace,
     previewing as previewing,
     profiling as profiling,
 )
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
 
-OTHER_KEY = "source-profile-other-workspace-key"
 NOT_FOUND = (404, {"detail": {"code": "not_found"}})
-
-
-def _other_workspace() -> Workspace:
-    other = Workspace(id=uuid4(), slug="profiles-other", name="Profiles Other")
-    with Session(engine) as db:
-        db.add(other)
-        principal = ServicePrincipal(
-            id=uuid4(), name="profiles-other", api_key_hash=sha256_hex(OTHER_KEY.encode())
-        )
-        db.add(principal)
-        db.flush()
-        db.add(
-            WorkspaceMembership(
-                id=uuid4(),
-                workspace_id=other.id,
-                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
-                service_principal_id=principal.id,
-            )
-        )
-        db.commit()
-        return other.id
 
 
 def test_another_workspaces_profile_is_not_found_on_every_route(
@@ -72,7 +49,7 @@ def test_another_workspaces_profile_is_not_found_on_every_route(
     revision = _profile(client, owner, profile_id)["revisions"][0]["id"]
     before = [_profile(client, owner, pid) for pid in (approved_profile, profile_id)]
 
-    _other_workspace()
+    other_workspace()
     monkeypatch.setenv("AUTH_MODE", "api_key")
     monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
     stranger = {"X-Api-Key": OTHER_KEY}
@@ -147,7 +124,7 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
         revision.approved_preview_digest = "b" * 64
         db.commit()
         profile_id, revision_id = profile.id, revision.id
-    other = _other_workspace()
+    other = other_workspace()
     with Session(engine) as db:
         run = Run(workspace_id=other, name="Other run", status="completed")
         db.add(run)
@@ -181,6 +158,7 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
             DataSource(
                 id=uuid4(), workspace_id=other, run_id=other_run, source_kind="timeseries",
                 source_type="csv_upload", source_profile_revision_id=revision_id,
+                channel_rules_revision_id=revision_id,
             )
         )
         db.flush()

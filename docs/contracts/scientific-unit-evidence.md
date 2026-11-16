@@ -151,9 +151,14 @@ fingerprints outside the set of current metric fingerprints.
 ## Mapping admission gate (2026-10-27)
 
 Creation evidence also records `mapping_resolution_method`, the metric mapping's
-`resolution_method` when the row was normalized. `measurement_ineligibility_reason`
-admits a measurement only when its evidence records `exact` or `mapping_confirmed: true`;
-any other measurement with creation evidence is `mapping_unconfirmed`, for every metric.
+`resolution_method` when the row was normalized, and for a `profile` mapping the source
+profile revision its channel rule came from (`source_profile_revision_id`).
+`measurement_ineligibility_reason` admits a measurement only when its evidence records
+`exact`, `profile` with a `source_profile_revision_id`, or `mapping_confirmed: true`; any
+other measurement with creation evidence is `mapping_unconfirmed`, for every metric. A
+channel rule is a reviewed binding, approved with its preview (`source-profiles.md`), so
+it needs no confirmation per source; `channel_ineligibility_reason` admits it the same
+way.
 The check reads the pinned evidence, never the current mapping: confirming a mapping
 changes no observation until its source is reprocessed. The reason ranks after the
 metric and unit lineage reasons and before every unit reason, and no historical review
@@ -175,8 +180,9 @@ Assay results have no metric mapping, so the gate does not apply to them.
 ## Unit origin, pH and absorbance (2026-10-27)
 
 Normalization creation evidence records `unit_origin`, where the row's unit came from:
-`header` when the column header's symbol resolves to the reported unit, `mapping` when
-the reported unit was declared on the column mapping instead, `metric_default` when the
+`profile` when a channel rule stated the reported unit, `header` when the column header's
+symbol resolves to the reported unit, `mapping` when the reported unit was declared on
+the column mapping instead, `metric_default` when the
 source gave no unit and the metric's canonical unit was adopted, and null when no unit
 applies (no unit and no canonical unit, or an unresolved symbol). With `metric_default`
 the reported `source_unit_id` stays null, so evidence never claims a unit the source did

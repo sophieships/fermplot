@@ -1,0 +1,216 @@
+"""Inspecting a staged file without writing: its table, a draft profile and metric suggestions."""
+
+from collections import defaultdict
+from collections.abc import Mapping
+from pathlib import Path
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, WORKBOOK_EXTENSIONS
+from app.core.layout_profile.grammar import WorkbookContainer
+from app.core.layout_profile.proposal import Proposal
+from app.core.layout_profile.proposer import propose_sheet
+from app.core.layout_profile.refusal import (
+    LAYOUT_CONTAINER_MISMATCH,
+    LAYOUT_HEADER_ROW_OUT_OF_RANGE,
+    LAYOUT_SHEET_NOT_FOUND,
+    LayoutRefusal,
+    echo,
+)
+from app.core.layout_profile.sniff import Sheet, read_sheet
+from app.core.layout_profile.workbook_proposer import propose_workbook
+from app.core.layout_profile.workbook_survey import SheetSurvey, survey_workbook
+from app.core.layout_profile.xlsx_sheet import column_letters
+from app.models.domain import StagedSourceFile, Unit
+from app.schemas.source_files import (
+    ChannelCandidatesRead,
+    MetricCandidateRead,
+    ProposalRead,
+    SampleRowRead,
+    SheetRead,
+    SourceFileInspection,
+    TableRead,
+)
+from app.services.metric_resolver import MetricResolver
+from app.services.source_file_preview import admit_size, metric_ref, refusal_read, unit_ref
+
+SAMPLE_ROWS = 20
+CANDIDATES = 5
+CANDIDATE_CHANNELS = 256
+CHOICE_REFUSALS = frozenset({LAYOUT_SHEET_NOT_FOUND, LAYOUT_HEADER_ROW_OUT_OF_RANGE})
+_INSPECTED = (*DELIMITED_EXTENSIONS, *WORKBOOK_EXTENSIONS)
+
+
+def _sample(sheet: Sheet) -> list[SampleRowRead]:
+    rows = [(sheet.header_index, list(sheet.header))]
+    if sheet.units is not None:
+        rows.append((sheet.header_index + 1, list(sheet.units)))
+    rows.extend(sheet.rows[:SAMPLE_ROWS])
+    return [
+        SampleRowRead(row=index + 1, cells=[echo(cell) for cell in cells]) for index, cells in rows
+    ]
+
+
+def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
+    """Name each channel the draft reads or offers to read, with the column it is named in."""
+    roles: dict[int, set[str]] = defaultdict(set)
+    offered = [proposal.fields, *(o.sets for q in proposal.questions for o in q.options)]
+    for sets in offered:
+        for path, role in sets.items():
+            head, _, position = path.partition(".")
+            if head == "columns" and isinstance(role, Mapping):
+                roles[int(position)].add(role["role"])
+    long = proposal.fields.get("shape") == "long"
+    channels: dict[str, int] = {}
+    for position in sorted(roles):
+        if "value" in roles[position] and not long:
+            channels.setdefault(sheet.header[position], position)
+        if "tag" in roles[position]:
+            for _, text in sheet.cells(position):
+                if text.strip():
+                    channels.setdefault(text.strip(), position)
+    return list(channels.items())[:CANDIDATE_CHANNELS]
+
+
+def _candidates(db: Session, channels: list[tuple[str, int]]) -> list[ChannelCandidatesRead]:
+    resolver = MetricResolver(db)
+    units = {unit.id: unit for unit in db.scalars(select(Unit))}
+    return [
+        ChannelCandidatesRead(
+            channel=echo(name),
+            column_position=position,
+            candidates=[
+                MetricCandidateRead(
+                    metric=metric_ref(metric),
+                    score=score,
+                    canonical_unit=unit_ref(units.get(metric.default_unit_id)),
+                )
+                for metric, score in resolver.ranked(name, CANDIDATES)
+            ],
+        )
+        for name, position in channels
+    ]
+
+
+def _sheet_read(sheet: SheetSurvey) -> SheetRead:
+    refusal = sheet.refusal
+    return SheetRead(
+        name=sheet.name,
+        kind=sheet.kind,
+        hidden=sheet.hidden,
+        rows=sheet.rows,
+        columns=sheet.columns,
+        unlikely=sheet.unlikely,
+        tables=[
+            TableRead(
+                header_row=table.header_row + 1,
+                header_rows=table.header_rows,
+                units_row=table.units,
+                last_row=table.last_row + 1,
+                first_column=column_letters(table.left),
+                last_column=column_letters(table.right),
+                timed=table.timed,
+            )
+            for table in sheet.candidates
+        ],
+        refusal=None
+        if refusal is None
+        else refusal_read(refusal.code, str(refusal), refusal.context),
+    )
+
+
+class _Inspected:
+    """What an inspection found: the sheets a workbook has, and the draft or the refusal."""
+
+    def __init__(self, row: StagedSourceFile) -> None:
+        self.row = row
+        self.sheets: list[SheetRead] = []
+        self.groups: list[list[str]] = []
+
+    def refused(self, exc: LayoutRefusal) -> SourceFileInspection:
+        return SourceFileInspection(
+            id=self.row.id,
+            sha256=self.row.sha256,
+            container=None,
+            header_row=None,
+            sheets=self.sheets,
+            groups=self.groups,
+            sample=[],
+            proposal=None,
+            channels=[],
+            refusal=refusal_read(exc.code, str(exc), exc.context),
+        )
+
+    def drafted(self, db: Session, table: Sheet, proposal: Proposal) -> SourceFileInspection:
+        container = table.container
+        rows = container.header_rows if isinstance(container, WorkbookContainer) else 1
+        return SourceFileInspection(
+            id=self.row.id,
+            sha256=self.row.sha256,
+            container=container,
+            header_row=table.header_index + 2 - rows,
+            sheets=self.sheets,
+            groups=self.groups,
+            sample=_sample(table),
+            proposal=ProposalRead.model_validate(proposal, from_attributes=True),
+            channels=_candidates(db, _channels(table, proposal)),
+            refusal=None,
+        )
+
+
+def _no_sheets(sheet: str) -> LayoutRefusal:
+    return LayoutRefusal(
+        LAYOUT_SHEET_NOT_FOUND,
+        f"A delimited file has no sheet named {echo(sheet)!r}",
+        {"sheet": echo(sheet), "sheets": [], "sheet_count": 0},
+    )
+
+
+def inspect_staged_file(
+    db: Session,
+    row: StagedSourceFile,
+    path: Path,
+    sheet: str | None = None,
+    header_row: int | None = None,
+) -> SourceFileInspection:
+    """Return a staged file's table, its draft profile and the metrics each channel resembles.
+
+    Nothing is applied: each channel's candidates are suggestions. A workbook lists its
+    sheets and their tables; ``sheet`` and the one-based ``header_row`` draft from
+    another table than the proposer's. A name no profile reads, or bytes the proposer
+    finds no table in, come back with the refusal in place of the draft.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over its container's byte
+            bound.
+        LayoutRefusal: ``layout_sheet_not_found`` when ``sheet`` names no worksheet,
+            ``layout_header_row_out_of_range`` when ``header_row`` is blank or past the
+            table's rows.
+    """
+    inspected = _Inspected(row)
+    name = row.original_name.lower()
+    try:
+        if name.endswith(WORKBOOK_EXTENSIONS):
+            admit_size(row, "workbook")
+            data = path.read_bytes()
+            survey = survey_workbook(data, sheet)
+            inspected.sheets = [_sheet_read(found) for found in survey.sheets]
+            inspected.groups = survey.groups()
+            draft = propose_workbook(data, survey, sheet, header_row)
+            return inspected.drafted(db, draft.table, draft.proposal)
+        if not name.endswith(DELIMITED_EXTENSIONS):
+            raise LayoutRefusal(
+                LAYOUT_CONTAINER_MISMATCH,
+                f"Only {', '.join(_INSPECTED)} files are inspected",
+                {"extensions": list(_INSPECTED)},
+            )
+        if sheet is not None:
+            raise _no_sheets(sheet)
+        admit_size(row, "delimited")
+        table = read_sheet(path.read_bytes(), header_row)
+        return inspected.drafted(db, table, propose_sheet(table))
+    except LayoutRefusal as exc:
+        if exc.code in CHOICE_REFUSALS:
+            raise
+        return inspected.refused(exc)

@@ -17,14 +17,40 @@ import type {
   SourceFileRefusal,
 } from '@/lib/validation/source-files.schema';
 
-type Fact = [string, SourceFileRefusal['context'][string] | undefined];
+type Context = SourceFileRefusal['context'];
+type Fact = [string, Context[string] | undefined];
 
 function shown(value: Fact[1]): string {
   if (typeof value === 'number') return formatCount(value);
   return typeof value === 'string' ? value : JSON.stringify(value);
 }
 
-/** A refusal with the cell it names, or the bound it is over. */
+function overBound(context: Context): boolean {
+  return context.bound !== undefined && context.limit !== undefined;
+}
+
+function refusalFacts(context: Context): Fact[] {
+  if (overBound(context)) {
+    return [
+      ['Bound', context.bound],
+      ['Limit', context.limit],
+      ['Found', context.found],
+    ];
+  }
+  if (context.header_row !== undefined) {
+    return [
+      ['Row', context.header_row],
+      ['Last row', context.rows],
+    ];
+  }
+  return [
+    ['Row', context.row],
+    ['Column', context.column],
+    ['Cell', context.value],
+  ];
+}
+
+/** A refusal with the cell or header row it names, or the bound it is over. */
 export function LayoutRefusalAlert({
   title,
   refusal,
@@ -32,22 +58,10 @@ export function LayoutRefusalAlert({
   title: string;
   refusal: SourceFileRefusal;
 }) {
-  const { row, column, value, bound, limit, found } = refusal.context;
-  const overBound = bound !== undefined && limit !== undefined;
-  const facts: Fact[] = overBound
-    ? [
-        ['Bound', bound],
-        ['Limit', limit],
-        ['Found', found],
-      ]
-    : [
-        ['Row', row],
-        ['Column', column],
-        ['Cell', value],
-      ];
+  const facts = refusalFacts(refusal.context);
   return (
     <Alert variant="error">
-      <AlertTitle>{overBound ? 'Too large to preview' : title}</AlertTitle>
+      <AlertTitle>{overBound(refusal.context) ? 'Too large to preview' : title}</AlertTitle>
       <AlertDescription className="block space-y-2">
         <p>{refusal.message}</p>
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-xs">

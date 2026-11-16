@@ -65,6 +65,12 @@ def _rank(style: Style) -> int:
     return KIND_RANK[style.kind]
 
 
+def style_reads(styles: list[Style]) -> list[Style]:
+    """Return, for each cell style, the style its stored numbers are checked against."""
+    zero = styles[0] if styles else GENERAL
+    return [max(style, zero, key=_rank) for style in styles]
+
+
 def column_letters(column: int) -> str:
     """Return the letters of a zero-based column, ``A`` for 0."""
     letters = ""
@@ -123,16 +129,17 @@ class SheetFacts:
 class SheetScan:
     """Expat handlers that gather one worksheet's facts, refusing as a bound passes."""
 
-    def __init__(self, sheet: str, styles: list[Style], strings: list[int]) -> None:
+    def __init__(
+        self, sheet: str, styles: list[Style], reads: list[Style], strings: list[int]
+    ) -> None:
         self.sheet = sheet
         self.styles = styles
+        self.reads = reads
         self.strings = strings
         self.shared_text = 0
         self.facts = SheetFacts()
         self.tally = Tally(sheet=sheet)
-        zero = self._style(0)
-        self.reads = [max(style, zero, key=_rank) for style in styles]
-        self.zero = zero
+        self.zero = self._style(0)
         self.column_styles = array("l", [0]) * MAX_COLUMNS
         self.open: list[str] = []
         self.sheet_data = 0

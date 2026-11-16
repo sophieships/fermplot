@@ -436,6 +436,7 @@ class RemapHandler:
             mapping.unit_id = target_unit.id
             mapping.unit_resolution = UnitResolutionState.RESOLVED.value
         mapping.resolution_method = "manual"
+        mapping.ignore_reason = None
         mapping.confidence = 100.0
         mapping.candidates_json = []
         if confirm_mapping:

@@ -54,11 +54,18 @@ def scientific_regression_tests(paths: list[str]) -> list[str]:
 
 
 def analysis_scoring_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
-    """Return the analysis scoring tests for a change to the harness or an app module it imports."""
+    """Return the analysis scoring tests for a change that can move a scored number.
+
+    That is the harness, an app module it imports, or a service one of those imports.
+    """
     scored = {
         imported for name, imports in graph.items()
         if name.split(".")[:2] == ["scripts", "analysis_scoring"]
         for imported in imports if imported.startswith("app.") and imported in graph
+    }
+    scored |= {
+        service for name in scored
+        for service in graph[name] if service.startswith("app.services.") and service in graph
     }
     for path in paths:
         if path.startswith(ANALYSIS_SCORING) or module_name(REPO_ROOT / path) in scored:

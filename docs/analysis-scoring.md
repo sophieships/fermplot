@@ -24,18 +24,19 @@ the corpus or the tolerance file, naming the file and what it could not read.
 A run's columns are read from the CSV by the groups in its truth's `series_groups`: each
 metric on its group's time column, empty cells skipped. Biomass is `Dry Cell Weight
 (g/L)`, or `Viable Cell Density (10^6 cells/mL)` in a run without it (the CHO model, whose
-truth growth rate is fitted on viable cell density). The balance reads `Vessel Volume
-(L)`, `Sampled Volume (L)`, `Glucose (g/L)`, `Ethanol (g/L)` and `Glucose Delivered (kg)`
-as grams, with online readings at most 0.5 h apart around each observation.
+truth growth rate is fitted on viable cell density). The balance rows evaluate a version 2
+spec through `scientific_balance.evaluate_balance`, with `Vessel Volume (L)` as `volume`,
+`Sampled Volume (L)` as `sampled_volume` when the run has it, `Glucose Delivered (kg)` as
+the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 
 | Quantity | Computed by | Compared with | Runs in the row |
 | --- | --- | --- | --- |
 | `growth_rate_chosen_window` | `GrowthMethod.run`, the Analysis tab's growth rate (`contracts/run-data.md`, "Growth rate window") | `signatures.mu_max_fit_1_per_h` | every run with that field |
 | `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_interval_coverage` | the 95% interval `rate_interval` derives for that same result (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h` | runs with both fields |
-| `growth_rate_on_amounts` | `reactor_balance.growth_rate_on_amounts` over the truth window | `mu_max_fit_1_per_h + D` | runs with both fields |
-| `biomass_yield_on_glucose` | `reactor_balance.species_yield`, dry cell weight formed over glucose consumed, over the whole run | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
-| `ethanol_yield_on_glucose` | `reactor_balance.species_yield`, ethanol formed over glucose consumed, over the whole run | `signatures.ethanol_yield_g_per_g` | runs with that field |
+| `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |
+| `biomass_yield_on_glucose` | `yield:v1`, dry cell weight formed over glucose consumed, over an `all` window | net biomass formed over net glucose consumed in `balance.species_ledger` (formed minus consumed, in grams) | runs with dry cell weight whose ledger has both pools in grams |
+| `ethanol_yield_on_glucose` | `yield:v1`, `Ethanol (g/L)` formed over `Glucose (g/L)` consumed, over an `all` window | `signatures.ethanol_yield_g_per_g` | runs with that field |
 | `ethanol_yield_ceiling` | the same yield | at most 2 × 46.069 / 180.156 = 0.5114 g/g (glucose to two ethanol and two CO2) | runs with an ethanol column |
 
 The biomass yield's truth is taken from the ledger and not from `truth_metrics.Yxs_net_*`,
@@ -126,8 +127,9 @@ coverage band; the test checks that each interval is centred on that run's truth
 rate and each coverage refusal carries the product's reason.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
 results, and the coverage quantity on hand-made runs. The pull-request gate runs both,
-over the selection cap or not, when a diff changes `scripts/analysis_scoring/` or an `app`
-module that package imports directly (`analysis_scoring_tests` in `scripts/test_sets.py`);
+over the selection cap or not, when a diff changes `scripts/analysis_scoring/`, an `app`
+module that package imports directly, or a service one of those modules imports
+(`analysis_scoring_tests` in `scripts/test_sets.py`);
 other `synth` tests run there only when the generator or a `synth` test changes.
 
 ## Adding a quantity

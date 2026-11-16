@@ -9,23 +9,26 @@ function rowLabel(row: number, header: number, units: number | null): string | n
 /** The file's own first rows, with the header and units rows and the time columns marked. */
 export function LayoutReviewCells({
   sample,
+  headerRow,
   unitsRow,
   timeColumns,
 }: {
   sample: SourceFileInspection['sample'];
+  headerRow: number | null;
   unitsRow: number | null;
   timeColumns: ReadonlySet<number>;
 }) {
   const header = sample[0];
   if (!header) return null;
+  const preamble = (headerRow ?? header.row) - 1;
   return (
     <div className="max-h-96 overflow-auto rounded-md border">
       <table className="w-full border-collapse font-mono text-xs">
         <tbody>
-          {header.row > 1 && (
+          {preamble > 0 && (
             <tr className="text-muted-foreground/60">
               <th scope="row" className="px-2 py-1 text-right font-normal">
-                {header.row > 2 ? `1–${header.row - 1}` : '1'}
+                {preamble > 1 ? `1–${preamble}` : '1'}
               </th>
               <td colSpan={header.cells.length} className="px-2 py-1 italic">
                 Preamble

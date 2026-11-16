@@ -113,6 +113,7 @@ def establish_scientific_read_fixture(
                 options=[
                     defer(DataSource.interpretation_options),
                     defer(DataSource.source_profile_revision_id),
+                    defer(DataSource.channel_rules_revision_id),
                 ],
             )
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
@@ -139,6 +140,7 @@ def establish_scientific_read_fixture(
                 options=[
                     defer(DataSource.interpretation_options),
                     defer(DataSource.source_profile_revision_id),
+                    defer(DataSource.channel_rules_revision_id),
                 ],
             )
             segment = ensure_source_segment(

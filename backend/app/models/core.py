@@ -31,6 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from sqlalchemy.sql import text
 
 from app.models.base import Base
+from app.models.source_profiles import CHANNEL_IGNORE_REASONS, ChannelIgnoreReason
 from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
@@ -184,6 +185,8 @@ MAPPING_UNIT_BEARING_STATES = (
     UnitResolutionState.RESOLVED.value,
     UnitResolutionState.ABSENT_DEFAULT.value,
 )
+
+_IGNORE_REASONS = ", ".join(f"'{reason}'" for reason in CHANNEL_IGNORE_REASONS)
 
 
 def mapping_unit_state_fits(unit_resolution: str, unit_id: object | None) -> bool:
@@ -1417,6 +1420,8 @@ class DataSource(Base):
         interpretation_options: Canonical JSON of a parser family's decoding options.
         interpretation_fingerprint: Database-generated hash of the interpretation.
         source_profile_revision_id: Approved source profile revision the layout came from.
+        channel_rules_revision_id: Approved revision of the same profile, with the same
+            layout, whose channel rules normalisation applies.
         origin_provenance: Coded provenance when source time stays in a relative frame.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
@@ -1439,6 +1444,10 @@ class DataSource(Base):
             "interpretation_options IS NULL "
             "OR jsonb_typeof(interpretation_options::jsonb) = 'object'",
             name="chk_data_sources_interpretation_options",
+        ),
+        CheckConstraint(
+            "(channel_rules_revision_id IS NULL) = (source_profile_revision_id IS NULL)",
+            name="chk_data_sources_channel_rules_profiled",
         ),
         Index(
             "ix_data_sources_run_checksum_interpretation",
@@ -1468,6 +1477,12 @@ class DataSource(Base):
             ["source_profile_revision_id", "workspace_id"],
             ["source_profile_revisions.id", "source_profile_revisions.workspace_id"],
             name="fk_data_sources_source_profile_revision",
+            ondelete="RESTRICT",
+        ),
+        ForeignKeyConstraint(
+            ["channel_rules_revision_id", "workspace_id"],
+            ["source_profile_revisions.id", "source_profile_revisions.workspace_id"],
+            name="fk_data_sources_channel_rules_revision",
             ondelete="RESTRICT",
         ),
     )
@@ -1517,6 +1532,9 @@ class DataSource(Base):
         nullable=False,
     )
     source_profile_revision_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    channel_rules_revision_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), nullable=True
     )
     origin_provenance: Mapped[str | None] = mapped_column(String(32), nullable=True)
@@ -1820,10 +1838,12 @@ class MetricMapping(Base):
         unit_resolution: Persisted resolution state of the unit this mapping carries.
         unit_symbol_raw: Unit text the column header supplied, as supplied.
         resolution_method: How the mapping was resolved
-            (exact, fuzzy, auto_created, manual, fallback).
+            (exact, fuzzy, auto_created, manual, fallback, profile).
         confidence: Resolution confidence score (0-100).
         candidates_json: Alternative candidates considered during resolution.
         is_confirmed: Whether a user has confirmed this mapping.
+        ignore_reason: Why a source profile's channel rule ignores the column, on a
+            ``profile`` mapping that names no metric and no unit.
         created_at: Record creation timestamp.
         updated_at: Record last-modified timestamp.
     """
@@ -1839,6 +1859,12 @@ class MetricMapping(Base):
             f"({unit_resolution_check('unit_resolution', MAPPING_UNIT_BEARING_STATES)})"
             " = (unit_id IS NOT NULL)",
             name="chk_metric_mappings_unit_resolution_unit",
+        ),
+        CheckConstraint(
+            f"ignore_reason IS NULL OR (ignore_reason IN ({_IGNORE_REASONS}) "
+            "AND resolution_method = 'profile' AND measurement_type_id IS NULL "
+            "AND unit_id IS NULL)",
+            name="chk_metric_mappings_ignore_reason",
         ),
     )
 
@@ -1870,6 +1896,7 @@ class MetricMapping(Base):
     confidence: Mapped[float] = mapped_column(Float, nullable=False, server_default="0")
     candidates_json: Mapped[Any | None] = mapped_column(JSONB, nullable=True)
     is_confirmed: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default="false")
+    ignore_reason: Mapped[ChannelIgnoreReason | None] = mapped_column(String(20), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         "created_at",
         TIMESTAMP(timezone=True),

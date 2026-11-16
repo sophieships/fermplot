@@ -168,6 +168,7 @@ from app.models.retained import (
 )
 from app.models.staged_sources import StagedSourceFile as StagedSourceFile
 from app.models.source_profiles import (
+    ChannelIgnoreReason as ChannelIgnoreReason,
     SourceProfileRevisionState as SourceProfileRevisionState,
     SourceProfile as SourceProfile,
     SourceProfileRevision as SourceProfileRevision,

@@ -396,3 +396,49 @@ def test_a_question_whose_answers_miss_the_answer_profile_is_scored_missed() -> 
 def test_an_answer_that_settles_nothing_is_refused(answers: dict[str, object], code: str) -> None:
     """An unanswered question, an unknown id or an option with no profile is refused."""
     assert _refusal(VESSELS, answers).code == code
+
+
+def test_a_header_row_drafts_a_file_the_sniffer_finds_no_header_in() -> None:
+    """A chosen header row is read as the header; a blank one is refused."""
+    data = b"Run,7\nTime (h),pH\n0,7.0\n1,7.1\n2,7.2\n3,7.1\n"
+
+    with pytest.raises(LayoutRefusal) as sniffed:
+        propose(data)
+    with pytest.raises(LayoutRefusal) as blank:
+        propose(b"Time (h),pH\n0,7.0\n\n1,7.1\n", header_row=3)
+
+    assert sniffed.value.code == "layout_not_tabular"
+    assert propose(data, header_row=2).fields["header.find"] == ["Time (h)", "pH"]
+    assert (blank.value.code, blank.value.context) == (
+        "layout_header_row_out_of_range",
+        {"header_row": 3, "rows": 4},
+    )
+
+
+def test_clock_groups_mixing_timestamps_and_hours_offer_each_frame_of_clocks() -> None:
+    """Each value column follows the clock of the chosen frame nearest before it."""
+    data = _rows(
+        "Timestamp,Time (h),pH,Timestamp,Time (h),DO (%)",
+        *(
+            f"2026-11-01T{h:02d}:00:00,{h},7.{h},2026-11-01T{h:02d}:30:00,{h}.5,4{h}"
+            for h in range(4)
+        ),
+    )
+    proposal = propose(data)
+    question = proposal.questions[0]
+
+    elapsed = execute(data, answer(proposal, {question.id: "elapsed"}), timezone="UTC")
+    stamped = execute(data, answer(proposal, {question.id: "timestamp"}), timezone="UTC")
+
+    assert (question.kind, [o.id for o in question.options]) == (
+        "time_column",
+        ["0", "1", "3", "4", "elapsed", "timestamp"],
+    )
+    assert readings(elapsed)[:2] == [
+        (1, "pH", None, 0.0, None, 7.0),
+        (1, "DO (%)", "%", 0.5, None, 40.0),
+    ]
+    assert [reading[4] for reading in readings(stamped)[:2]] == [
+        "2026-11-01T00:00:00+00:00",
+        "2026-11-01T00:30:00+00:00",
+    ]

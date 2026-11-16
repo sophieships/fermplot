@@ -12,9 +12,12 @@ import {
 } from '@/lib/validation/source-files.schema';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/layout-answers';
+import { splitLayout } from '../lib/layout-split';
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { LayoutReviewQuestion } from './layout-review-question';
+import { LayoutReviewSplit } from './layout-review-split';
+import { LayoutReviewTable } from './layout-review-table';
 
 const REASON_ID = 'layout-review-reason';
 
@@ -28,7 +31,10 @@ function boundRefusal(error: unknown): SourceFileRefusal | null {
   return { code, message, context };
 }
 
-function approveReason(draft: LayoutDraft, preview: Review['preview']): string | null {
+function approveReason(review: Review, draft: LayoutDraft): string | null {
+  const { preview } = review;
+  if (review.choosing !== null) return 'Reading the chosen table…';
+  if (!review.tableConfirmed) return 'Choose the table to read.';
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   if (preview.isError) {
@@ -108,6 +114,17 @@ export function LayoutReview({
       </div>
     );
   }
+  if (review.splitting !== null) {
+    return (
+      <LayoutReviewSplit
+        stagedId={stagedId}
+        stem={file.name.replace(/\.[^.]+$/, '')}
+        profile={review.splitting}
+        timezone={timezone || null}
+        onBack={() => review.split(null)}
+      />
+    );
+  }
   if (inspection.isPending) return <Skeleton className="mt-6 h-40 w-full" />;
   if (inspection.isError) {
     const bound = boundRefusal(inspection.error);
@@ -122,12 +139,23 @@ export function LayoutReview({
     );
   }
   const { sample, refusal } = inspection.data;
+  const table = <LayoutReviewTable review={review} inspection={inspection.data} />;
   if (proposal === null || draft === null) {
-    return refusal ? (
-      <div className="mt-6">
-        <LayoutRefusalAlert title="This file cannot be reviewed" refusal={refusal} />
+    return (
+      <div className="mt-6 space-y-5">
+        {table}
+        {refusal && (
+          <LayoutRefusalAlert
+            title={
+              inspection.data.sheets.length > 0
+                ? 'This sheet cannot be reviewed'
+                : 'This file cannot be reviewed'
+            }
+            refusal={refusal}
+          />
+        )}
       </div>
-    ) : null;
+    );
   }
 
   const current = preview.data && !preview.isPlaceholderData ? preview.data : null;
@@ -135,33 +163,40 @@ export function LayoutReview({
   const spanOf = (column: number) =>
     (current && previewSpan(current.preview.series, column, draft.fields)) ??
     sampleSpan(sample, column, draft.fields);
-  const reason = blockedReason ?? approveReason(draft, preview);
+  const settled = approveReason(review, draft);
+  const reason = blockedReason ?? settled;
+  const splitProfile = current && settled === null ? splitLayout(current.profile) : null;
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
       <h3 id="layout-review-heading" className="text-lg font-medium">
         Review the layout
       </h3>
+      {table}
       <LayoutReviewCells
         sample={sample}
+        headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         timeColumns={timeColumns(draft, proposal)}
       />
-      {proposal.questions.map((question) => (
-        <LayoutReviewQuestion
-          key={question.id}
-          question={question}
-          header={header?.cells ?? []}
-          answers={review.answers}
-          onAnswer={review.answer}
-          spanOf={spanOf}
-        />
-      ))}
+      {review.tableConfirmed &&
+        proposal.questions
+          .filter((question) => question.kind !== 'table')
+          .map((question) => (
+            <LayoutReviewQuestion
+              key={question.id}
+              question={question}
+              header={header?.cells ?? []}
+              answers={review.answers}
+              onAnswer={review.answer}
+              spanOf={spanOf}
+            />
+          ))}
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
           zone={timezone}
-          stale={current === null || preview.isFetching}
+          stale={current === null || preview.isFetching || review.choosing !== null}
         />
       )}
       {previewBound && <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />}
@@ -173,6 +208,18 @@ export function LayoutReview({
           if (current) onApprove(stagedId, current.profile);
         }}
       />
+      {splitProfile && (
+        <div className="text-center">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => review.split(splitProfile)}
+          >
+            Split into runs
+          </Button>
+        </div>
+      )}
     </section>
   );
 }

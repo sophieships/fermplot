@@ -13,11 +13,20 @@ export const StagedSourceFileReceiptSchema = z.object({
   result: z.object({ kind: z.literal('staged_source_file'), id: UuidSchema }).strict(),
 });
 
+const RefusalSchema = z.object({
+  code: z.string().min(1),
+  message: z.string(),
+  context: FieldsSchema,
+});
+
 const CellSchema = z.object({ row: RowSchema, column: CountSchema, text: z.string() });
+
+const HeaderRowsSchema = z.union([z.literal(1), z.literal(2)]);
 
 const QuestionSchema = z.object({
   id: z.string().min(1),
   kind: z.enum([
+    'table',
     'decimal',
     'time_encoding',
     'date_order',
@@ -34,6 +43,7 @@ const QuestionSchema = z.object({
       label: z.string(),
       sets: FieldsSchema,
       explains: CountSchema.nullable(),
+      table: z.object({ sheet: z.string().nullable(), header_row: RowSchema }).nullable(),
     })
   ),
   evidence: z.array(CellSchema),
@@ -45,14 +55,42 @@ const ProposalSchema = z.object({
   questions: z.array(QuestionSchema),
 });
 
-const RefusalSchema = z.object({
-  code: z.string().min(1),
-  message: z.string(),
-  context: FieldsSchema,
+const ContainerSchema = z.discriminatedUnion('kind', [
+  z.object({ kind: z.literal('delimited') }),
+  z.object({
+    kind: z.literal('workbook'),
+    sheet: z.string().min(1),
+    header_rows: HeaderRowsSchema,
+  }),
+]);
+
+const TableSchema = z.object({
+  header_row: RowSchema,
+  header_rows: HeaderRowsSchema,
+  units_row: z.boolean(),
+  last_row: RowSchema,
+  first_column: z.string().min(1),
+  last_column: z.string().min(1),
+  timed: z.boolean(),
+});
+
+const SheetSchema = z.object({
+  name: z.string(),
+  kind: z.enum(['worksheet', 'chart', 'other']),
+  hidden: z.boolean(),
+  rows: CountSchema,
+  columns: CountSchema,
+  unlikely: z.enum(['name', 'text', 'empty', 'unreadable']).nullable(),
+  tables: z.array(TableSchema),
+  refusal: RefusalSchema.nullable(),
 });
 
 export const SourceFileInspectionSchema = z.object({
   schema_version: z.literal(1),
+  container: ContainerSchema.nullable(),
+  header_row: RowSchema.nullable(),
+  sheets: z.array(SheetSchema),
+  groups: z.array(z.array(z.string())),
   sample: z.array(z.object({ row: RowSchema, cells: z.array(z.string()) })),
   proposal: ProposalSchema.nullable(),
   refusal: RefusalSchema.nullable(),
@@ -90,6 +128,16 @@ export const SourceFilePreviewSchema = z.object({
   refusal: RefusalSchema.nullable(),
 });
 
+const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
+
+export const SourceFileSeriesSchema = z.object({
+  id: UuidSchema,
+  sha256: DigestSchema,
+  profile_digest: DigestSchema,
+  series: z.array(z.object({ label: z.string().min(1), row_count: CountSchema })),
+  refusal: RefusalSchema.nullable(),
+});
+
 export const PreviewBoundRefusalSchema = z.object({
   detail: z.object({
     code: z.literal('preview_bound_exceeded'),
@@ -100,11 +148,23 @@ export const PreviewBoundRefusalSchema = z.object({
   }),
 });
 
+export const InspectionChoiceRefusalSchema = z.object({
+  detail: z
+    .object({
+      code: z.enum(['layout_sheet_not_found', 'layout_header_row_out_of_range']),
+      message: z.string(),
+    })
+    .catchall(JsonValueSchema),
+});
+
 export type LayoutFields = z.infer<typeof FieldsSchema>;
 export type LayoutQuestion = z.infer<typeof QuestionSchema>;
 export type LayoutProposal = z.infer<typeof ProposalSchema>;
 export type SourceFileRefusal = z.infer<typeof RefusalSchema>;
 export type StagedSourceFileReceipt = z.infer<typeof StagedSourceFileReceiptSchema>;
 export type SourceFileInspection = z.infer<typeof SourceFileInspectionSchema>;
+export type WorkbookSheet = z.infer<typeof SheetSchema>;
+export type WorkbookTable = z.infer<typeof TableSchema>;
 export type SourceFilePreview = z.infer<typeof SourceFilePreviewSchema>;
 export type PreviewSeries = z.infer<typeof SeriesSchema>;
+export type SourceFileSeries = z.infer<typeof SourceFileSeriesSchema>;

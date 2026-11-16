@@ -206,6 +206,47 @@ def test_noop_update_writes_no_audit_and_keeps_the_method(client, headers):
     assert len(_receipts("metric_mapping.update")) == 1
 
 
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"measurement_type_code": "glucose"}, ("manual", "glucose")),
+        ({"resolution_method": "unresolved"}, ("unresolved", None)),
+    ],
+)
+def test_an_edit_that_moves_an_ignored_channel_off_its_rule_drops_the_reason(
+    client, headers, body, expected
+):
+    mapping_id = seed_mapping(
+        measurement_type_id=None,
+        resolution_method="profile",
+        confidence=0.0,
+        candidates_json=None,
+        ignore_reason="setpoint",
+    )
+
+    response = _patch(client, headers, mapping_id, body)
+
+    assert response.status_code == 200, response.text
+    read = response.json()
+    assert (read["resolution_method"], (read["current_metric"] or {}).get("code")) == expected
+    assert (read["ignore_reason"], _row(mapping_id)["ignore_reason"]) == (None, None)
+    (audit,) = _audits(mapping_id)
+    assert (audit.before_json["ignore_reason"], audit.after_json["ignore_reason"]) == (
+        "setpoint",
+        None,
+    )
+
+
+def test_an_edit_cannot_name_the_profile_method(client, headers):
+    mapping_id = seed_mapping()
+    before = _row(mapping_id)
+
+    response = _patch(client, headers, mapping_id, {"resolution_method": "profile"})
+
+    assert response.status_code == 422, response.text
+    assert _row(mapping_id) == before
+
+
 def test_confirm_records_one_review_audit_with_its_note(client, headers):
     mapping_id = seed_mapping()
 
