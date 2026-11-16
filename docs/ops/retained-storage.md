@@ -49,6 +49,10 @@ must not be subtracted again.
 make retained-storage STORAGE_ARGS='--workspace WORKSPACE_UUID --apply /private/plan.json --expected-digest PLAN_DIGEST --actor "Operator name" --reason "Reviewed measurement"'
 ```
 
+`PLAN_DIGEST` is the digest of the parsed plan, not the file's sha256:
+`document_digest(RetainedStoragePlan.model_validate_json(text))` from
+`app.services.retained_storage_operations`. No command prints it.
+
 Apply takes the whole-volume file exclusion before any database work, then locks the
 capacity and budget rows and re-reads the reservation and blob sums. It refuses when:
 

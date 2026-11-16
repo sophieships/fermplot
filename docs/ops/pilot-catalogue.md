@@ -18,7 +18,7 @@ unit ratios and aliases. Supply a JSON plan with these fields:
   decimal-string `input_value` and independently determined decimal-string
   `expected_value`.
 
-Every approval names the metric's canonical unit. A plan carrying `dimensionless` is
+Every approval names the metric's canonical unit, the snapshot's `default_unit_id`. A plan carrying `dimensionless` is
 refused with `dimensionless_approval_removed`, naming the approval and the value. Do not
 infer molecular mass, dissolved-oxygen basis, wet/dry corrections or dilution from
 compatible dimensions.
