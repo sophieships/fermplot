@@ -4,15 +4,14 @@ from __future__ import annotations
 
 import json
 from datetime import UTC, datetime
-from fractions import Fraction
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
 from app.core.layout_profile.grammar import canonical_json
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, Unit
+from app.models.domain import DataSource
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import SAMPLE_CODE, SERIES_KEY, analyte, document, timestamp
 from tests.unit_resolution_support import (
@@ -138,14 +137,6 @@ CANONICAL_UNITS = {
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        if db.query(Unit).filter(Unit.symbol == "cells/mL").first() is None:
-            million = db.query(Unit).filter(Unit.symbol == VCD).one()
-            unit = Unit(id=uuid4(), symbol="cells/mL", name="cells/mL", unit_type="cell_density")
-            unit.base_unit_id = million.id
-            unit.set_conversion_factor(Fraction(1, 1_000_000))
-            db.add(unit)
-            db.commit()
     adopt_default_units(CANONICAL_UNITS)
     return api_key
 

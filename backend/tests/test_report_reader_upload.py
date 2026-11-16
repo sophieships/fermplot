@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import json
-from fractions import Fraction
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
 from app.core import nucleoview, vi_cell_xr
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, Unit
+from app.models.domain import DataSource
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     adopt_default_units,
@@ -42,16 +41,6 @@ MAPS = {
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        if db.query(Unit).filter(Unit.symbol == "cells/mL").first() is None:
-            millions = db.query(Unit).filter(Unit.symbol == "10^6 cells/mL").one()
-            unit = Unit(
-                id=uuid4(), symbol="cells/mL", name="cells/mL", unit_type=millions.unit_type
-            )
-            unit.base_unit_id = millions.id
-            unit.set_conversion_factor(Fraction(1, 10**6))
-            db.add(unit)
-            db.commit()
     adopt_default_units(
         {"viable_cell_density": "10^6 cells/mL", "viability_percent": "%", "cell_diameter": "um"}
     )

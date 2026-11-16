@@ -38,20 +38,17 @@ INGEST_WORKSPACE_SLUG = "ingest-tests"
 
 
 def prepare_catalog() -> None:
-    """Seed metrics, give glucose a canonical unit, and add the derived units under it."""
+    """Seed metrics, give glucose a canonical unit, and add μg/L under it."""
     with SessionLocal() as db:
         seed_metrics(db)
         grams_per_liter = db.query(Unit).filter(Unit.symbol == "g/L").one()
-        for symbol, factor in (
-            ("mg/L", Fraction(1, 1000)),
-            (f"{GREEK_MU}g/L", Fraction(1, 1_000_000)),
-        ):
-            unit = db.query(Unit).filter(Unit.symbol == symbol).first()
-            if unit is None:
-                unit = Unit(id=uuid4(), symbol=symbol, name=symbol, unit_type="concentration")
-                db.add(unit)
-            unit.base_unit_id = grams_per_liter.id
-            unit.set_conversion_factor(factor)
+        symbol = f"{GREEK_MU}g/L"
+        unit = db.query(Unit).filter(Unit.symbol == symbol).first()
+        if unit is None:
+            unit = Unit(id=uuid4(), symbol=symbol, name=symbol, unit_type="concentration")
+            db.add(unit)
+        unit.base_unit_id = grams_per_liter.id
+        unit.set_conversion_factor(Fraction(1, 1_000_000))
         glucose = db.query(MeasurementType).filter(MeasurementType.code == "glucose").one()
         glucose.default_unit_id = grams_per_liter.id
         db.commit()
