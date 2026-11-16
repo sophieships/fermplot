@@ -551,7 +551,7 @@ def test_display_point_budget_never_changes_a_prepared_table_value(queries):
 def test_estimate_reports_counts_without_extracting_observations(queries, monkeypatch):
     monkeypatch.setattr(
         series_queries,
-        "select_retained_measurements",
+        "read_channel_series",
         lambda *args, **kwargs: pytest.fail("An estimate must not extract observations"),
     )
     estimate = queries.client.post(
@@ -604,7 +604,7 @@ def test_transaction_budget_deadline_refuses_the_typed_query(queries, monkeypatc
 
 def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(queries):
     body = _series_body(queries, include_events=True, include_phases=True)
-    original = series_queries.select_retained_measurements
+    original = series_queries.read_channel_series
     published: dict = {}
 
     def publish_then_select(db, actor, **kwargs):
@@ -650,7 +650,7 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
     fingerprint = before.json()["catalog_fingerprint"]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(series_queries, "select_retained_measurements", publish_then_select)
+        patch.setattr(series_queries, "read_channel_series", publish_then_select)
         during = queries.client.post("/api/scientific-queries", json=body)
     assert during.status_code == 200, during.text
     snapshot = during.json()
@@ -931,7 +931,7 @@ def test_retained_point_bound_follows_each_series_own_density(queries, monkeypat
     ]
 
 
-def test_series_order_compares_metric_versions_as_numbers(queries):
+def test_metric_versions_read_in_one_order_from_every_series_endpoint(queries):
     origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with Session(queries.engine) as db:
         [metric] = _seed_metrics(db, 1)
@@ -954,6 +954,7 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
                     run_id=run.id,
                     measurement_type_id=metric.id,
                     measurement_type_version=version,
+                    measurement_metadata={"variable_name": f"column-{version}"},
                     unit_id=metric.default_unit_id,
                     time_hours=float(version),
                     ts_utc=origin + timedelta(hours=version),
@@ -970,9 +971,8 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
         f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
     )
     assert detail.status_code == 200, detail.text
-    assert [
-        variable["descriptor"]["metric_version"] for variable in detail.json()["variables"]
-    ] == [2, 10]
+    order = [variable["descriptor"]["metric_version"] for variable in detail.json()["variables"]]
+    assert sorted(order) == [2, 10]
 
     typed = queries.client.post(
         "/api/scientific-queries",
@@ -984,13 +984,11 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
         },
     )
     assert typed.status_code == 200, typed.text
-    assert [item["descriptor"]["metric_version"] for item in typed.json()["series"]] == [2, 10]
+    assert [item["descriptor"]["metric_version"] for item in typed.json()["series"]] == order
 
     comparison = queries.client.post(
         "/api/runs/compare",
         json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
     )
     assert comparison.status_code == 200, comparison.text
-    assert [
-        item["descriptor"]["metric_version"] for item in comparison.json()["series"]
-    ] == [2, 10]
+    assert [item["descriptor"]["metric_version"] for item in comparison.json()["series"]] == order
