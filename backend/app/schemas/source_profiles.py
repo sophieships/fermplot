@@ -15,13 +15,11 @@ from app.schemas.source_files import TIMEZONE_CHARS
 SOURCE_PROFILE_PAGE_MAX = 100
 
 
-class SourceProfileProposal(Closed):
-    """A layout and channel rules to propose, the example file to preview them on, its zone."""
+class StagedExample(Closed):
+    """The staged example file a proposal is previewed on, and the zone it is read in."""
 
     source_file_id: UUID
     timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
-    layout: dict[str, Any]
-    channels: ChannelRules = Field(default_factory=dict)
 
     @field_validator("timezone")
     @classmethod
@@ -29,6 +27,13 @@ class SourceProfileProposal(Closed):
         if value is not None:
             validate_iana_timezone(value)
         return value
+
+
+class SourceProfileProposal(StagedExample):
+    """A layout and channel rules to propose, the example file to preview them on, its zone."""
+
+    layout: dict[str, Any]
+    channels: ChannelRules = Field(default_factory=dict)
 
 
 class SourceProfileCreate(SourceProfileProposal):
