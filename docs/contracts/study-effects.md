@@ -147,9 +147,14 @@ not a number or a level that is not text raises `ValueError`.
 
 `backend/tests/test_study_effects.py` holds the analytic cases: noiseless balanced,
 unbalanced and three-factor designs that recover every planted effect, and noisy designs
-whose numbers the test derives from balanced, one-way and two-level formulas. The external
-oracle of published designs, calibration on regenerated planted-effect campaigns and the
-alpha study's measurements in #2107 are required before the model ships.
+whose numbers the test derives from balanced, one-way and two-level formulas.
+`backend/tests/test_study_effects_oracle.py` is the external oracle: it reproduces the
+printed analysis-of-variance tables of two published experiments (Montgomery's battery
+life, two factors without blocks; Box, Hunter and Hunter's penicillin yield, one factor in
+blocks) and checks an unbalanced blocked two-factor design against an independent fit in
+another coding. A published design with two factors and blocks, calibration on regenerated
+planted-effect campaigns and the alpha study's measurements in #2107 are required before
+the model ships.
 
 ## Not covered
 

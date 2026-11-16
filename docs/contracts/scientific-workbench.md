@@ -27,7 +27,8 @@ releases; an unfinished capability remains unavailable rather than appearing com
 
 Study planning includes creation/editing, roles, separate planned and recorded
 conditions, existing-run binding and preserved history, alongside the other study
-planning requirements above. Descriptive methods are the pilot assumption; the actual
+planning requirements above. Descriptive methods and the study effects model are the
+pilot assumption; the actual
 study question, representative data and human scientist review must be obtained before
 scientific activation.
 
