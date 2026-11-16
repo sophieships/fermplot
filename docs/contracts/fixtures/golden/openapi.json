@@ -305,6 +305,124 @@
         "title": "AccessRequestSubmit",
         "type": "object"
       },
+      "AccountingRead": {
+        "additionalProperties": false,
+        "description": "Where every row of the file went; a workbook's sheet facts beside them.",
+        "properties": {
+          "blank_rows": {
+            "title": "Blank Rows",
+            "type": "integer"
+          },
+          "date_epoch": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Date Epoch"
+          },
+          "header_row": {
+            "title": "Header Row",
+            "type": "integer"
+          },
+          "header_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Header Rows"
+          },
+          "hidden_columns": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden Columns"
+          },
+          "hidden_rows": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Hidden Rows"
+          },
+          "preamble_rows": {
+            "title": "Preamble Rows",
+            "type": "integer"
+          },
+          "rows_excluded": {
+            "title": "Rows Excluded",
+            "type": "integer"
+          },
+          "rows_read": {
+            "title": "Rows Read",
+            "type": "integer"
+          },
+          "sheet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet"
+          },
+          "sheet_hidden": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Sheet Hidden"
+          },
+          "total_rows": {
+            "title": "Total Rows",
+            "type": "integer"
+          },
+          "units_row": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Units Row"
+          }
+        },
+        "required": [
+          "total_rows",
+          "preamble_rows",
+          "header_row",
+          "units_row",
+          "rows_read",
+          "rows_excluded",
+          "blank_rows"
+        ],
+        "title": "AccountingRead",
+        "type": "object"
+      },
       "AcquisitionRead": {
         "additionalProperties": false,
         "description": "Recorded acquisition evidence; identity does not assert unit eligibility.",
@@ -4102,6 +4220,96 @@
         "title": "CatalogueStatus",
         "type": "object"
       },
+      "ChannelBindingRead": {
+        "additionalProperties": false,
+        "description": "The metric and unit normalisation binds a channel to.",
+        "properties": {
+          "candidates": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Candidates"
+          },
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "method": {
+            "title": "Method",
+            "type": "string"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MetricRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "unit_resolution": {
+            "title": "Unit Resolution",
+            "type": "string"
+          }
+        },
+        "required": [
+          "metric",
+          "method",
+          "confidence",
+          "candidates",
+          "unit_resolution",
+          "unit"
+        ],
+        "title": "ChannelBindingRead",
+        "type": "object"
+      },
+      "ChannelCandidatesRead": {
+        "additionalProperties": false,
+        "description": "The metrics a channel's name resembles, best first; none is applied.\n\n``column_position`` is the column the name is read from: a value column's header, or\na long table's tag column.",
+        "properties": {
+          "candidates": {
+            "items": {
+              "$ref": "#/components/schemas/MetricCandidateRead"
+            },
+            "title": "Candidates",
+            "type": "array"
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "column_position": {
+            "title": "Column Position",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "channel",
+          "column_position",
+          "candidates"
+        ],
+        "title": "ChannelCandidatesRead",
+        "type": "object"
+      },
       "CitationNode": {
         "additionalProperties": false,
         "description": "A citation to one frozen materialization the author wrote this text against.",
@@ -6169,6 +6377,44 @@
           "expires_at"
         ],
         "title": "DelegatedGrant",
+        "type": "object"
+      },
+      "DelimitedContainer": {
+        "additionalProperties": false,
+        "description": "How the bytes become rows: a delimited text file in one declared encoding.",
+        "properties": {
+          "delimiter": {
+            "enum": [
+              "comma",
+              "semicolon",
+              "tab",
+              "pipe"
+            ],
+            "title": "Delimiter",
+            "type": "string"
+          },
+          "encoding": {
+            "enum": [
+              "utf-8",
+              "utf-16",
+              "cp1252",
+              "latin-1"
+            ],
+            "title": "Encoding",
+            "type": "string"
+          },
+          "kind": {
+            "const": "delimited",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "encoding",
+          "delimiter"
+        ],
+        "title": "DelimitedContainer",
         "type": "object"
       },
       "DemoAvailability": {
@@ -10400,6 +10646,36 @@
         "title": "MembershipAssignRequest",
         "type": "object"
       },
+      "MetricCandidateRead": {
+        "additionalProperties": false,
+        "description": "A metric a channel's name resembles, with its score and canonical unit.",
+        "properties": {
+          "canonical_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/UnitRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "metric": {
+            "$ref": "#/components/schemas/MetricRef"
+          },
+          "score": {
+            "title": "Score",
+            "type": "number"
+          }
+        },
+        "required": [
+          "metric",
+          "score",
+          "canonical_unit"
+        ],
+        "title": "MetricCandidateRead",
+        "type": "object"
+      },
       "MetricCreate": {
         "description": "Schema for creating a new metric. Code is auto-generated from display_name.",
         "properties": {
@@ -11378,6 +11654,32 @@
         "title": "MetricMappingUpdate",
         "type": "object"
       },
+      "MetricRef": {
+        "additionalProperties": false,
+        "description": "A catalogue metric by identity, code and name.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ],
+        "title": "MetricRef",
+        "type": "object"
+      },
       "MetricRemapRequest": {
         "description": "Request body for remapping one persisted metric mapping.",
         "properties": {
@@ -12254,6 +12556,44 @@
           "measurements"
         ],
         "title": "NormalizedMeasurementsResponse",
+        "type": "object"
+      },
+      "OptionRead": {
+        "additionalProperties": false,
+        "description": "One answer to a question and the profile fields, by path, it sets.",
+        "properties": {
+          "explains": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Explains"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "sets": {
+            "additionalProperties": true,
+            "title": "Sets",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "sets",
+          "explains"
+        ],
+        "title": "OptionRead",
         "type": "object"
       },
       "Outcome": {
@@ -14711,6 +15051,41 @@
         "title": "ProcessPhaseUpdate",
         "type": "object"
       },
+      "ProposalRead": {
+        "additionalProperties": false,
+        "description": "The draft profile's settled fields by path, its questions and the cells behind it.",
+        "properties": {
+          "evidence": {
+            "additionalProperties": {
+              "items": {
+                "$ref": "#/components/schemas/SourceCellRead"
+              },
+              "type": "array"
+            },
+            "title": "Evidence",
+            "type": "object"
+          },
+          "fields": {
+            "additionalProperties": true,
+            "title": "Fields",
+            "type": "object"
+          },
+          "questions": {
+            "items": {
+              "$ref": "#/components/schemas/QuestionRead"
+            },
+            "title": "Questions",
+            "type": "array"
+          }
+        },
+        "required": [
+          "fields",
+          "questions",
+          "evidence"
+        ],
+        "title": "ProposalRead",
+        "type": "object"
+      },
       "PublicationAcknowledgements": {
         "additionalProperties": false,
         "description": "Explicit human review of what the edition will freeze; every field must be true.",
@@ -15507,6 +15882,65 @@
         "title": "QuerySeries",
         "type": "object"
       },
+      "QuestionRead": {
+        "additionalProperties": false,
+        "description": "A fact the file leaves open, its answers and the cells that show why.",
+        "properties": {
+          "columns": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Columns",
+            "type": "array"
+          },
+          "evidence": {
+            "items": {
+              "$ref": "#/components/schemas/SourceCellRead"
+            },
+            "title": "Evidence",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "decimal",
+              "time_encoding",
+              "date_order",
+              "elapsed_unit",
+              "time_column",
+              "identifier",
+              "series",
+              "shape"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "options": {
+            "items": {
+              "$ref": "#/components/schemas/OptionRead"
+            },
+            "title": "Options",
+            "type": "array"
+          },
+          "per_column": {
+            "title": "Per Column",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "columns",
+          "options",
+          "evidence",
+          "per_column"
+        ],
+        "title": "QuestionRead",
+        "type": "object"
+      },
       "RangeCounts": {
         "additionalProperties": false,
         "description": "Inclusive range accounting over eligible current values.",
@@ -15694,6 +16128,49 @@
           "numerator_unit_id"
         ],
         "title": "RateUnitPin",
+        "type": "object"
+      },
+      "ReadingRead": {
+        "additionalProperties": false,
+        "description": "One reading: its one-based row, its time on the file's own axis and its value.",
+        "properties": {
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts Utc"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          },
+          "value_raw": {
+            "title": "Value Raw",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "time_hours",
+          "ts_utc",
+          "value",
+          "value_raw"
+        ],
+        "title": "ReadingRead",
         "type": "object"
       },
       "ReasonCode": {
@@ -22592,6 +23069,29 @@
         "title": "SampleRead",
         "type": "object"
       },
+      "SampleRowRead": {
+        "additionalProperties": false,
+        "description": "One row of the file: its one-based physical line and its cells in column order.",
+        "properties": {
+          "cells": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "row",
+          "cells"
+        ],
+        "title": "SampleRowRead",
+        "type": "object"
+      },
       "ScalarSnapshotContext": {
         "additionalProperties": false,
         "description": "Detached scientific identities, interpretation and result from one input snapshot.",
@@ -23640,6 +24140,62 @@
         "title": "SeriesQueryResult",
         "type": "object"
       },
+      "SeriesRead": {
+        "additionalProperties": false,
+        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are\nits earliest and latest readings.",
+        "properties": {
+          "binding": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ChannelBindingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "channel": {
+            "title": "Channel",
+            "type": "string"
+          },
+          "column_position": {
+            "title": "Column Position",
+            "type": "integer"
+          },
+          "first": {
+            "$ref": "#/components/schemas/ReadingRead"
+          },
+          "last": {
+            "$ref": "#/components/schemas/ReadingRead"
+          },
+          "record_count": {
+            "title": "Record Count",
+            "type": "integer"
+          },
+          "unit_symbol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Symbol"
+          }
+        },
+        "required": [
+          "channel",
+          "column_position",
+          "unit_symbol",
+          "record_count",
+          "first",
+          "last",
+          "binding"
+        ],
+        "title": "SeriesRead",
+        "type": "object"
+      },
       "SeriesView": {
         "additionalProperties": false,
         "description": "The exact coordinate transform consumed by a returned series.",
@@ -23913,6 +24469,108 @@
         "title": "SourceCellOrigin",
         "type": "object"
       },
+      "SourceCellRead": {
+        "additionalProperties": false,
+        "description": "A cell of the file: its one-based row, zero-based column and text.",
+        "properties": {
+          "column": {
+            "title": "Column",
+            "type": "integer"
+          },
+          "row": {
+            "title": "Row",
+            "type": "integer"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "row",
+          "column",
+          "text"
+        ],
+        "title": "SourceCellRead",
+        "type": "object"
+      },
+      "SourceFileInspection": {
+        "additionalProperties": false,
+        "description": "A staged delimited file's table, its draft layout profile and catalogue suggestions.",
+        "properties": {
+          "channels": {
+            "items": {
+              "$ref": "#/components/schemas/ChannelCandidatesRead"
+            },
+            "title": "Channels",
+            "type": "array"
+          },
+          "container": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DelimitedContainer"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "proposal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ProposalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFileRefusalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "sample": {
+            "items": {
+              "$ref": "#/components/schemas/SampleRowRead"
+            },
+            "title": "Sample",
+            "type": "array"
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "container",
+          "sample",
+          "proposal",
+          "channels",
+          "refusal"
+        ],
+        "title": "SourceFileInspection",
+        "type": "object"
+      },
       "SourceFilePage": {
         "additionalProperties": false,
         "description": "One page of staged source files with a stable scoped cursor.",
@@ -23947,6 +24605,105 @@
           "next_cursor"
         ],
         "title": "SourceFilePage",
+        "type": "object"
+      },
+      "SourceFilePreview": {
+        "additionalProperties": false,
+        "description": "A staged file read in full under a layout profile, with no scientific write.\n\n``preview_digest`` names what the preview shows: the file, the profile, the reader's\nversion, the zone and each channel's binding with its catalogue fingerprints.",
+        "properties": {
+          "accounting": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountingRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "preview_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Preview Digest",
+            "type": "string"
+          },
+          "profile_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Profile Digest",
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceFileRefusalRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "schema_version": {
+            "const": 1,
+            "default": 1,
+            "title": "Schema Version",
+            "type": "integer"
+          },
+          "series": {
+            "items": {
+              "$ref": "#/components/schemas/SeriesRead"
+            },
+            "title": "Series",
+            "type": "array"
+          },
+          "sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Sha256",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "sha256",
+          "profile_digest",
+          "preview_digest",
+          "series",
+          "accounting",
+          "refusal"
+        ],
+        "title": "SourceFilePreview",
+        "type": "object"
+      },
+      "SourceFilePreviewRequest": {
+        "additionalProperties": false,
+        "description": "The layout profile to read a staged file under, and the zone of its naive times.",
+        "properties": {
+          "layout_profile": {
+            "additionalProperties": true,
+            "title": "Layout Profile",
+            "type": "object"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "layout_profile"
+        ],
+        "title": "SourceFilePreviewRequest",
         "type": "object"
       },
       "SourceFileRead": {
@@ -24042,6 +24799,32 @@
           "result"
         ],
         "title": "SourceFileReceiptRead",
+        "type": "object"
+      },
+      "SourceFileRefusalRead": {
+        "additionalProperties": false,
+        "description": "Why the file was refused: the code, the message and the cell or bound it names.",
+        "properties": {
+          "code": {
+            "title": "Code",
+            "type": "string"
+          },
+          "context": {
+            "additionalProperties": true,
+            "title": "Context",
+            "type": "object"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "context"
+        ],
+        "title": "SourceFileRefusalRead",
         "type": "object"
       },
       "SourceFileResultRead": {
@@ -25961,6 +26744,27 @@
           "offset"
         ],
         "title": "UnitListResponse",
+        "type": "object"
+      },
+      "UnitRef": {
+        "additionalProperties": false,
+        "description": "A catalogue unit by identity and symbol.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "symbol": {
+            "title": "Symbol",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "symbol"
+        ],
+        "title": "UnitRef",
         "type": "object"
       },
       "UnitResolutionState": {
@@ -45655,6 +46459,393 @@
           }
         },
         "summary": "Get Source File",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
+    "/api/source-files/{source_file_id}/inspection": {
+      "get": {
+        "description": "Read a staged delimited file's table, its draft layout profile and metric suggestions.",
+        "operationId": "inspect_source_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFileInspection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Inspect Source File",
+        "tags": [
+          "upload"
+        ]
+      }
+    },
+    "/api/source-files/{source_file_id}/preview": {
+      "post": {
+        "description": "Read a staged file in full under a layout profile, writing nothing.\n\nThe response shows each series as ingestion would bind it, or the refusal ingestion\nwould record, and the digest of what it shows. A refused file is still a 200.",
+        "operationId": "preview_source_file",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "source_file_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Source File Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceFilePreviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceFilePreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No staged source file in the active workspace has this id"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "source_file_preview_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The request body is over its bound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_source_file_request",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_profile_invalid",
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "layout_container_mismatch",
+                              "type": "string"
+                            },
+                            "container": {
+                              "type": "string"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "container"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Preview Source File",
         "tags": [
           "upload"
         ]
