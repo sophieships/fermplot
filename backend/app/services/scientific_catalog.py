@@ -126,6 +126,13 @@ def unit_tree_fingerprints(db: Session) -> dict[str, str]:
     }
 
 
+def metric_row_fingerprints(db: Session) -> dict[str, str]:
+    """Hash each metric's row as stored, every column of it."""
+    table = MeasurementType.__table__
+    rows = db.execute(select(table).order_by(table.c.id)).mappings()
+    return {str(row["id"]): canonical_digest(dict(row), ASCII_COMPACT_STR) for row in rows}
+
+
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     """Hash value and unit semantics for each metric and its default conversion tree.
 

@@ -53,7 +53,11 @@ from app.services.empty_ingestion import (
 )
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
-from app.services.scientific_catalog import unit_evidence_fingerprints, unit_tree_fingerprints
+from app.services.scientific_catalog import (
+    metric_row_fingerprints,
+    unit_evidence_fingerprints,
+    unit_tree_fingerprints,
+)
 from app.services.unit_resolution import load_unit_resolver
 
 SAMPLE_ROWS = 20
@@ -241,9 +245,11 @@ def _preview_digest(
 ) -> str:
     """Return the digest of what a preview shows.
 
-    It covers the file, the profile, the reader, the zone, each channel's binding and the
-    catalogue fingerprints of every metric and unit a channel binds to, and nothing else.
+    It covers the file, the profile, the reader, the zone, each channel's binding, and for
+    every metric and unit a channel binds to its row as stored and its catalogue
+    fingerprints, and nothing else.
     """
+    rows = metric_row_fingerprints(db)
     metrics = unit_evidence_fingerprints(db)
     trees = unit_tree_fingerprints(db)
     channels = {
@@ -266,7 +272,11 @@ def _preview_digest(
         "timestamp_policy": TIMESTAMP_POLICY,
         "timezone": timezone,
         "channels": channels,
-        "metrics": {b["metric"]: metrics[b["metric"]] for b in pinned if b["metric"]},
+        "metrics": {
+            b["metric"]: {"row": rows[b["metric"]], "unit_evidence": metrics[b["metric"]]}
+            for b in pinned
+            if b["metric"]
+        },
         "units": {b["unit"]: trees[b["unit"]] for b in pinned if b["unit"]},
     }, ARTIFACT_V1)
 

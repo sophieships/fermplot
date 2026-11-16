@@ -313,7 +313,7 @@ runs as a worker job after #1993.
 `preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
 `layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
 producer's parser version and timestamp policy, the timezone, each channel's binding
-(metric id, unit id, unit resolution and method), and for each metric and unit a binding
-names, the metric's unit-evidence fingerprint and the unit's conversion-tree
-fingerprint (`services/scientific_catalog.py`). A change to any other metric or unit
-leaves it as it was. The digest is only returned; no approval binds to it yet.
+(metric id, unit id, unit resolution and method), for each metric a binding names its
+row as stored, every column of it, and its unit-evidence fingerprint, and for each unit a
+binding names its conversion-tree fingerprint (`services/scientific_catalog.py`). A
+change to any other metric or unit leaves it as it was. The digest is only returned; no approval binds to it yet.
