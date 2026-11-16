@@ -26,24 +26,40 @@ def demo_study(
     phases=("batch", "production"),
     status="active",
     kind="planned",
+    blocks=0,
 ):
     """Declare one study: its run count, distinct treatments, responses and run markers."""
     return dict(
-        name=name, runs=runs, levels=levels, responses=responses, events=events,
-        phases=phases, status=status, kind=kind,
+        name=name,
+        runs=runs,
+        levels=levels,
+        responses=responses,
+        events=events,
+        phases=phases,
+        status=status,
+        kind=kind,
+        blocks=blocks,
     )
 
 
 class FakeDemoApi:
     """Answer the author's reads from declared studies and keep what its commands create."""
 
-    def __init__(self, studies, metrics=("product_concentration", "dry_cell_weight", "glucose", "acetate_conc", "our")):
+    def __init__(
+        self,
+        studies,
+        metrics=("product_concentration", "dry_cell_weight", "glucose", "acetate_conc", "our"),
+    ):
         self.base_url = "http://fake"
         self.workspace_id = "ws"
         self.principal_id = "me"
         self.studies = {demo_uuid(f"study:{s['name']}"): s for s in studies}
         self.metrics = [
-            {"id": demo_uuid(f"metric:{code}"), "code": code, "display_name": code.replace("_", " ").capitalize()}
+            {
+                "id": demo_uuid(f"metric:{code}"),
+                "code": code,
+                "display_name": code.replace("_", " ").capitalize(),
+            }
             for code in metrics
         ]
         self.run_study = {
@@ -78,7 +94,9 @@ class FakeDemoApi:
                 "kind": kind,
                 "title": title,
                 "created_at": (ORIGIN + timedelta(seconds=len(self.artifacts))).isoformat(),
-                "head_materialization_id": demo_uuid(f"evidence:{artifact_id}") if rendered else None,
+                "head_materialization_id": demo_uuid(f"evidence:{artifact_id}")
+                if rendered
+                else None,
                 "scope": {"run_count": None},
             }
         )
@@ -171,6 +189,7 @@ class FakeDemoApi:
                 "current_run_id": demo_uuid(f"run:{name}:{i}"),
                 "position": i + 1,
                 "retired_at": None,
+                "block_label": str(i % study["blocks"] + 1) if study["blocks"] else None,
             }
             for i in range(study["runs"])
         ]
@@ -179,7 +198,12 @@ class FakeDemoApi:
         if parts[4] == "factors":
             return {
                 "factors": [
-                    {"id": demo_uuid(f"factor:{name}"), "name": "Setpoint", "position": 1, "retired_at": None}
+                    {
+                        "id": demo_uuid(f"factor:{name}"),
+                        "name": "Setpoint",
+                        "position": 1,
+                        "retired_at": None,
+                    }
                 ]
                 if study["kind"]
                 else []

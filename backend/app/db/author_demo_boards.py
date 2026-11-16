@@ -55,7 +55,12 @@ def apply_plan(
     boards = {}
     for board in plan["boards"]:
         receipt = _command(
-            api, journal, "board", board["slug"], "/api/boards", _board_body(board, heads),
+            api,
+            journal,
+            "board",
+            board["slug"],
+            "/api/boards",
+            _board_body(board, heads),
             interval_s,
         )
         boards[board["slug"]] = receipt["result"]["id"]
@@ -221,9 +226,7 @@ def _spec_of(plan: dict, slug: str) -> dict:
 
 def _oldest_overlay(artifacts: list[dict]) -> dict | None:
     overlays = [row for row in artifacts if row["kind"] == "timeseries:v1"]
-    return min(
-        overlays, key=lambda row: datetime.fromisoformat(row["created_at"]), default=None
-    )
+    return min(overlays, key=lambda row: datetime.fromisoformat(row["created_at"]), default=None)
 
 
 def _refuse_older_overlay(api: StudyApi, plan: dict) -> None:

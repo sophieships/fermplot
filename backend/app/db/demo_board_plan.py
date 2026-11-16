@@ -9,8 +9,10 @@ one study: among those with six to twelve bound runs and at least two distinct t
 then the first name. Its metrics are the metrics of that study's responses, primary
 first, as many as four and as the 48-series ceiling admits. A second overlay anchors the
 same runs on an event they all record, else filters to a phase they all have. The review
-study is the one with the most bound runs; the comparison study is the runner-up for the
-lead.
+table shows the study with the most bound runs; the review template takes the study with
+the most bound runs among those without blocks; the comparison study is the runner-up for
+the lead. A blocked study neither leads nor takes the template: a KPI reads one block, and
+neither the lead's KPIs nor the template's name one.
 """
 
 from app.db.study_api import StudyApi
@@ -37,9 +39,7 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
         ValueError: If no study has a run count inside ``lead_bounds`` or a study's
             response names a metric outside the active catalogue.
     """
-    metrics = {
-        row["id"]: row for row in api.page("/api/metrics?include_inactive=false", "metrics")
-    }
+    metrics = {row["id"]: row for row in api.page("/api/metrics?include_inactive=false", "metrics")}
     studies = [
         study
         for row in api.page("/api/experiments", "experiments")
@@ -53,7 +53,8 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
             f"No study has {lead_bounds[0]} to {lead_bounds[1]} bound runs for the lead overlay"
         )
     lead = candidates[0]
-    review = min(studies, key=lambda study: (-len(study["run_ids"]), study["name"]))
+    review = min(studies, key=_most_runs)
+    unblocked = [study for study in studies if not study["blocked"]]
     lead_metrics = _response_metrics(lead, metrics)[
         : min(LEAD_METRICS, SERIES_CEILING // len(lead["run_ids"]))
     ]
@@ -61,7 +62,9 @@ def plan_workspace(api: StudyApi, lead_bounds: tuple[int, int] = LEAD_RUN_BOUNDS
     artifacts = _lead_artifacts(lead, lead_metrics, alignment)
     if review is not lead:
         artifacts.insert(-1, _table_artifact("review-responses", review))
-    templates = [_review_template(api, review)]
+    templates = []
+    if unblocked:
+        templates.append(_review_template(api, min(unblocked, key=_most_runs)))
     if len(candidates) > 1:
         templates.append(_comparison_template(api, candidates[1], metrics))
     return {
@@ -130,14 +133,19 @@ def _read_study(api: StudyApi, row: dict) -> dict:
         "treatments": len({tuple(sorted(values, key=repr)) for values in treatments.values()}),
         "factors": [factor["name"] for factor in factors],
         "responses": responses,
+        "blocked": any(unit["block_label"] is not None for unit in units),
     }
+
+
+def _most_runs(study: dict) -> tuple:
+    return (-len(study["run_ids"]), study["name"])
 
 
 def _lead_candidates(studies: list[dict], bounds: tuple[int, int]) -> list[dict]:
     sized = [
         study
         for study in studies
-        if bounds[0] <= len(study["run_ids"]) <= bounds[1]
+        if bounds[0] <= len(study["run_ids"]) <= bounds[1] and not study["blocked"]
     ]
     varied = [study for study in sized if study["treatments"] >= 2]
     return sorted(

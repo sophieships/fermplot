@@ -102,6 +102,21 @@ def test_the_plan_covers_every_artifact_kind_and_three_boards():
     ]
 
 
+def test_a_blocked_study_gets_the_review_table_but_never_a_kpi():
+    blocked = demo_study("FP-101 induction DoE", 28, levels=18, blocks=2)
+    blocked_lead = demo_study("FP-505 blocked setpoint screen", 12, levels=6, blocks=2)
+    campaign = demo_study("FP-411 manufacturing campaign", 24, kind=None)
+    plan = plan_workspace(FakeDemoApi([blocked, blocked_lead, campaign, FEED, SETPOINT]))
+
+    assert plan["lead"]["study"] == SETPOINT["name"]
+    assert _spec(plan, "review-responses")["query"]["experiment_id"] == demo_uuid(
+        f"study:{blocked['name']}"
+    )
+    review, comparison = plan["templates"]
+    assert review["bindings"]["experiment_id"] == demo_uuid(f"study:{campaign['name']}")
+    assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
+
+
 @pytest.mark.parametrize(
     ("events", "phases", "expected"),
     [

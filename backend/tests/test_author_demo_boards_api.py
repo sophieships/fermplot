@@ -80,7 +80,11 @@ def test_a_designed_study_gets_a_grouped_table_and_an_anchored_overlay(
         client,
         experiment_id,
         "factors",
-        {"factors": [{"name": "Medium", "kind": "categorical", "position": 1, "levels": ["A", "B"]}]},
+        {
+            "factors": [
+                {"name": "Medium", "kind": "categorical", "position": 1, "levels": ["A", "B"]}
+            ]
+        },
     )
     assert factors.status_code == 200, factors.text
     factor_id = client.get(path + "/factors").json()["factors"][0]["id"]
