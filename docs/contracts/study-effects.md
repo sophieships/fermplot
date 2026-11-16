@@ -16,8 +16,9 @@ the [scientific workbench](scientific-workbench.md) accepts.
   declared its replicate structure. The [study read](#the-study-read) groups runs into
   units.
 - **Factors.** The declared factor names, in the order results report them.
-- **Scale.** `raw` or `log` (natural logarithm), declared on the response before its first
-  fit and reported with every result. It is never chosen from a fit.
+- **Scale.** `raw` or `log` (natural logarithm), declared on the response when it is
+  created (see [the study read](#the-study-read)) and reported with every result. It is
+  never chosen from a fit.
 
 The designed blocks and levels are those of every unit given, including units left out.
 A factor's levels are ordered by value when every level reads as a finite decimal, and as
@@ -153,13 +154,21 @@ not a number or a level that is not text raises `ValueError`.
 ## The study read
 
 `GET /api/experiments/{experiment_id}/effects` fits the model to every active response of
-the study, or to the `response_ids` given, on the raw scale. It is a workspace viewer read
-of one snapshot, answered `no-store`; a study or response outside the active workspace is
-a `404`. A cohort that cannot be read whole is a `409` and a result over the prepared
+the study, or to the `response_ids` given, each on its declared scale. It is a workspace
+viewer read of one snapshot, answered `no-store`; a study or response outside the active
+workspace is a `404`. A cohort that cannot be read whole is a `409` and a result over the prepared
 payload bound a `413`, as for the summary. The result carries the study's
 `record_revision` and `context_revision`, the model version, the number of active
 responses and one entry per fitted response: `fitted` with the fit, `refused` with the
 refusal, or `withheld` with its reason.
+
+**The scale.** Each response's `analysis_scale` on `experiment_response_definitions` is
+`raw` unless the response upsert that creates it declares `log`. It cannot change
+afterwards: an upsert that sends a different scale for an existing response is refused
+whole as `422 design_validation_failed` with the error code `response_scale_immutable` at
+`/responses/{index}/analysis_scale`. The scale is not part of the scientific spec, so
+declaring it creates no spec version and stales no retained result. The response list
+returns it, and the read fits, reports and digests each response on it.
 
 **Factors.** The study's factors that are not retired, in position order, under their
 current names. A unit's level is its planned value; a numeric value is written in its
