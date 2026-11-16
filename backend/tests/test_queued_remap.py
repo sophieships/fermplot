@@ -26,7 +26,7 @@ from app.services.ingestion_pipeline import IngestionPipeline
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
-pytestmark = pytest.mark.integration
+pytestmark = [pytest.mark.integration, pytest.mark.core]
 
 REMAP = {"column_name": "pH", "measurement_type_code": "temperature", "reason": "Probe identity"}
 
