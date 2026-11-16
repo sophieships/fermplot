@@ -1,0 +1,135 @@
+"""Signed-in HTTP session and restart journal for the study adapter's authored commands."""
+
+import json
+import os
+import time
+from pathlib import Path
+
+import requests
+from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.db.seed_demo_corpus import select_workspace
+
+
+class StudyApi:
+    """Use one signed-in operator session and the server's workspace authorization boundary."""
+
+    def __init__(self, base_url: str, credentials: dict, workspace_slug: str):
+        self.base_url = base_url.rstrip("/")
+        self.pending_jobs = False
+        self.session = requests.Session()
+        self.session.headers.update(
+            {
+                "User-Agent": "fermplot-alpha-study-adapter/1",
+                "Origin": self.base_url,
+                "Accept": "application/json",
+            }
+        )
+        principal = self.request("POST", "/api/auth/login", body=credentials)
+        self.principal_id = principal["id"]
+        self.workspace_id = select_workspace(principal["workspaces"], workspace_slug)
+        self.session.headers["X-Workspace-ID"] = self.workspace_id
+
+    def request(self, method: str, path: str, *, body=None, headers=None):
+        """Return a successful JSON response or refuse with the server's bounded diagnostic."""
+        response = self.session.request(
+            method,
+            self.base_url + path,
+            json=body,
+            headers=headers,
+            timeout=60,
+        )
+        if not response.ok:
+            raise RuntimeError(
+                f"{method} {path}: HTTP {response.status_code}: {response.text[:2000]}"
+            )
+        return response.json() if response.content else None
+
+    def page(self, path: str, key: str) -> list[dict]:
+        """Read every bounded metadata page without fetching measurement observations."""
+        rows = []
+        joiner = "&" if "?" in path else "?"
+        while True:
+            page = self.request("GET", f"{path}{joiner}limit=200&offset={len(rows)}")
+            rows.extend(page[key])
+            if len(rows) >= page["total"]:
+                return rows
+            if not page[key]:
+                raise RuntimeError(f"Incomplete pagination for {path}")
+
+    def close(self) -> None:
+        """Revoke the temporary operator session and release its local cookie jar."""
+        try:
+            # A durable job retains this session family; revoking it before terminal
+            # publication would invalidate its initiating authority.
+            if not self.pending_jobs:
+                self.request("POST", "/api/auth/logout")
+        finally:
+            self.session.close()
+
+    def wait_batch(self, experiment_id: str, batch_id: str, expected: int) -> list[dict]:
+        """Await one bounded batch before revoking its session or admitting another batch."""
+        deadline = time.monotonic() + 600
+        delay = 2
+        while True:
+            jobs = self.page(
+                f"/api/experiments/{experiment_id}/response-jobs?batch_id={batch_id}", "jobs"
+            )
+            if len(jobs) != expected:
+                raise RuntimeError("Response batch cardinality differs from the admitted selection")
+            if all(job["state"] in {"succeeded", "failed", "cancelled"} for job in jobs):
+                self.pending_jobs = False
+                return jobs
+            if time.monotonic() >= deadline:
+                raise RuntimeError("Response batch still active after 600s; session retained")
+            time.sleep(delay)
+            delay = min(delay * 2, 15)
+
+
+class Journal:
+    """Retain exact command bodies and preconditions so an interrupted invocation can replay."""
+
+    def __init__(self, path: Path, identity: dict):
+        self.path = path
+        self.data = (
+            json.loads(path.read_text()) if path.exists() else {"identity": identity, "steps": {}}
+        )
+        if self.data["identity"] != identity:
+            raise ValueError("Journal belongs to a different deployment, workspace or plan")
+
+    def save(self) -> None:
+        """Atomically persist non-secret command receipts before advancing to the next step."""
+        temporary = self.path.with_suffix(".tmp")
+        fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            json.dump(self.data, handle, indent=2)
+        temporary.replace(self.path)
+
+    def command(
+        self,
+        api: StudyApi,
+        step: str,
+        method: str,
+        path: str,
+        body: dict,
+        experiment_id: str | None = None,
+        idempotency_key: str | None = None,
+    ) -> dict:
+        """Send or replay one unchanged authored command, preserving its original If-Match."""
+        saved: dict | None = self.data["steps"].get(step)
+        if saved is None:
+            headers = {
+                "Idempotency-Key": idempotency_key
+                or "alpha-study-" + canonical_digest([self.data["identity"], step], ASCII_COMPACT)
+            }
+            if experiment_id is not None:
+                detail = api.request("GET", f"/api/experiments/{experiment_id}")
+                headers["If-Match"] = f'"experiment:{experiment_id}:{detail["record_revision"]}"'
+            saved = {"method": method, "path": path, "body": body, "headers": headers}
+            self.data["steps"][step] = saved
+            self.save()
+        if (saved["method"], saved["path"], saved["body"]) != (method, path, body):
+            raise ValueError(f"Command changed on resume: {step}")
+        if "receipt" not in saved:
+            saved["receipt"] = api.request(method, path, body=body, headers=saved["headers"])
+            self.save()
+        return saved["receipt"]
