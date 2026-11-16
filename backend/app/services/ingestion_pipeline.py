@@ -88,6 +88,7 @@ from app.services.audit import log_event
 from app.services.attempt_lease import AttemptProgress
 from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
+from app.services.column_resolution import resolve_column
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
 from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
@@ -1040,67 +1041,23 @@ class IngestionPipeline:
                 mapping_cache[col_name] = existing
                 continue
 
-            var_name, status, candidates = producer.resolve_variable(col_name)
-
-            method_map = {
-                "resolved": "exact",
-                "fuzzy": "fuzzy",
-                "auto_created": "auto_created",
-                "ambiguous": "fuzzy",
-                "fallback": "fallback",
-                "unresolved": "unresolved",
-            }
-            resolution_method = method_map.get(status, "fallback")
-
-            # Only the resolver may bind a private header to a global metric.
-            # A standardized review slug can collide with a global code.
-            mt = None
-            if status in ("resolved", "fuzzy"):
-                mt = (
-                    self._db.query(MeasurementType)
-                    .filter(MeasurementType.code == var_name)
-                    .first()
-                )
-                if mt is None:
-                    logger.warning(
-                        "No metric type found for resolved code %s (column %s)",
-                        var_name,
-                        col_name,
-                    )
-                    continue
-
             unit_raw = column_units[col_name]
-            resolution = unit_resolver.resolve(unit_raw)
-            unit_state = resolution.state
-            unit_id = resolution.unit.id if resolution.unit is not None else None
-            # A default is adopted only when the header supplied no unit at all; an
-            # unresolved symbol never inherits one (#634).
-            if (
-                unit_state is UnitResolutionState.ABSENT
-                and mt is not None
-                and mt.default_unit_id is not None
-            ):
-                unit_id = mt.default_unit_id
-                unit_state = UnitResolutionState.ABSENT_DEFAULT
-
-            resolve_result = resolver.resolve(producer.column_label(col_name))
-            confidence = resolve_result.confidence
-
-            candidates_json = None
-            if candidates:
-                candidates_json = candidates
-
+            resolved = resolve_column(
+                self._db, producer, resolver, unit_resolver, col_name, unit_raw
+            )
+            if resolved is None:
+                continue
             mapping = MetricMapping(
                 id=uuid4(),
                 data_source_id=data_source_id,
                 column_name=col_name,
-                measurement_type_id=mt.id if mt is not None else None,
-                unit_id=unit_id,
-                unit_resolution=unit_state.value,
+                measurement_type_id=resolved.metric.id if resolved.metric is not None else None,
+                unit_id=resolved.unit_id,
+                unit_resolution=resolved.unit_state.value,
                 unit_symbol_raw=unit_raw,
-                resolution_method=resolution_method,
-                confidence=confidence,
-                candidates_json=candidates_json,
+                resolution_method=resolved.method,
+                confidence=resolved.confidence,
+                candidates_json=resolved.candidates,
                 is_confirmed=False,
             )
             self._db.add(mapping)
