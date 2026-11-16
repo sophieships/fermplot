@@ -43,7 +43,7 @@ function response(overrides: Partial<RunComparisonResponse> = {}): RunComparison
     catalog_fingerprint: 'a'.repeat(64),
     input_revisions: [{ run_id: RUN_A, data_revision: '0' }],
     request: { run_ids: [RUN_A], alignment: 'relative', max_points_per_series: 2000 },
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [],
     metrics: [],
     series: [],
@@ -67,7 +67,7 @@ function listRevisions(revisionOf: (runId: string) => string) {
 
 function unplottableClockResponse(): RunComparisonResponse {
   return response({
-    alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
     series: [
       {
         acquisition_id: FIXTURE_ACQUISITION_ID,
@@ -77,16 +77,11 @@ function unplottableClockResponse(): RunComparisonResponse {
         variable_name: 'ph',
         variable_display_name: 'Acidity',
         unit: null,
-        points: [
-          {
-            observation_origin: fixtureOrigin(),
-            time_hours: 0,
-            ts_utc: null,
-            value: 7,
-            quality: 'good',
-          },
-        ],
-        point_count: 1,
+        observation_origins: [fixtureOrigin()],
+        times: [0],
+        timestamps: [null],
+        values: [7],
+        qualities: ['good'],
         original_point_count: 1,
         downsampled: false,
       },
@@ -97,7 +92,7 @@ function unplottableClockResponse(): RunComparisonResponse {
 /** A clock response with one pH series per run, each point a UTC timestamp. */
 function clockResponse(pointsByRun: Record<string, readonly string[]>): RunComparisonResponse {
   return response({
-    alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
     series: Object.entries(pointsByRun).map(([runId, stamps]) => ({
       acquisition_id: FIXTURE_ACQUISITION_ID,
       descriptor: fixtureDescriptor(runId, { unit_symbol: null }),
@@ -106,14 +101,11 @@ function clockResponse(pointsByRun: Record<string, readonly string[]>): RunCompa
       variable_name: 'ph',
       variable_display_name: 'Acidity',
       unit: null,
-      points: stamps.map((ts_utc, index) => ({
-        observation_origin: fixtureOrigin(),
-        time_hours: index,
-        ts_utc,
-        value: 7,
-        quality: 'good',
-      })),
-      point_count: stamps.length,
+      observation_origins: stamps.map(() => fixtureOrigin()),
+      times: stamps.map((_, index) => index),
+      timestamps: [...stamps],
+      values: stamps.map(() => 7),
+      qualities: stamps.map(() => 'good'),
       original_point_count: stamps.length,
       downsampled: false,
     })) as RunComparisonResponse['series'],
@@ -378,7 +370,7 @@ describe('the clock-time fallback', () => {
     const onFallback = vi.fn();
     vi.mocked(runsAPI.compare).mockResolvedValue(
       response({
-        alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+        alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
         series: [
           {
             acquisition_id: FIXTURE_ACQUISITION_ID,
@@ -388,16 +380,11 @@ describe('the clock-time fallback', () => {
             variable_name: 'ph',
             variable_display_name: 'Acidity',
             unit: null,
-            points: [
-              {
-                observation_origin: fixtureOrigin(),
-                time_hours: 0,
-                ts_utc: '2026-08-18T00:00:00Z',
-                value: 7,
-                quality: 'good',
-              },
-            ],
-            point_count: 1,
+            observation_origins: [fixtureOrigin()],
+            times: [0],
+            timestamps: ['2026-08-18T00:00:00Z'],
+            values: [7],
+            qualities: ['good'],
             original_point_count: 1,
             downsampled: false,
           },
@@ -485,7 +472,7 @@ describe('shouldFallbackToRelativeAlignment', () => {
     expect(
       shouldFallbackToRelativeAlignment(
         response({
-          alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+          alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
           series: [],
         })
       )

@@ -231,12 +231,12 @@ export const RunComparisonRequestSchema = z.object({
 const RunComparisonAlignmentSchema = z
   .object({
     mode: RunComparisonAlignmentModeSchema,
-    x_field: z.enum(['time_hours', 'ts_utc']),
+    x_field: z.enum(['times', 'timestamps']),
     sparse: z.literal(true),
     interpolation: z.literal('none'),
   })
   .superRefine((alignment, ctx) => {
-    const expectedXField = alignment.mode === 'absolute' ? 'ts_utc' : 'time_hours';
+    const expectedXField = alignment.mode === 'absolute' ? 'timestamps' : 'times';
     if (alignment.x_field !== expectedXField) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
@@ -246,13 +246,42 @@ const RunComparisonAlignmentSchema = z
     }
   });
 
-const RunComparisonPointSchema = z.object({
-  observation_origin: ObservationOriginSchema,
-  time_hours: z.number(),
-  ts_utc: z.string().datetime().nullable().optional(),
-  value: z.number(),
-  quality: QualitySchema,
-});
+interface SeriesColumns {
+  times: readonly number[];
+  observation_origins: readonly unknown[];
+  values: readonly (number | null)[];
+  qualities: readonly unknown[];
+  gap_after: readonly boolean[];
+}
+
+function refineSeriesColumns(series: SeriesColumns, ctx: z.RefinementCtx): void {
+  if (series.times.length !== series.observation_origins.length) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['observation_origins'],
+      message: 'Every returned point requires its observation origin.',
+    });
+  }
+  for (const column of ['values', 'qualities', 'gap_after'] as const) {
+    if (series.times.length !== series[column].length) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: [column],
+        message: `Length (${series[column].length}) must match times length (${series.times.length})`,
+      });
+    }
+  }
+  series.times.forEach((time, idx) => {
+    const previousTime = series.times[idx - 1];
+    if (previousTime !== undefined && time < previousTime) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['times', idx],
+        message: 'Times must be sorted in ascending order',
+      });
+    }
+  });
+}
 
 const RunComparisonSeriesSchema = z
   .object({
@@ -263,12 +292,14 @@ const RunComparisonSeriesSchema = z
     variable_name: z.string().min(1),
     variable_display_name: z.string().min(1),
     unit: z.string().min(1).nullable().optional(),
-    points: z.array(RunComparisonPointSchema),
+    observation_origins: z.array(ObservationOriginSchema),
+    times: z.array(z.number()),
+    timestamps: z.array(z.string().datetime().nullable()),
+    values: z.array(z.number()),
+    qualities: z.array(QualitySchema),
     median_interval_hours: z.number().finite().positive().nullable(),
     gap_after: z.array(z.boolean()),
-    point_count: CountSchema,
-    // Optional: servers predating per-variable downsampling send none.
-    original_point_count: CountSchema.optional(),
+    original_point_count: CountSchema,
     downsampled: z.boolean(),
     frame: RunComparisonSeriesFrameSchema,
     anchor_event_type: z.string().min(1).nullable().optional(),
@@ -301,31 +332,14 @@ const RunComparisonSeriesSchema = z
         message: 'anchor_event_type is set when and only when frame is anchor_relative',
       });
     }
-    if (series.point_count !== series.points.length) {
+    refineSeriesColumns(series, ctx);
+    if (series.timestamps.length !== series.times.length) {
       ctx.addIssue({
         code: z.ZodIssueCode.custom,
-        path: ['point_count'],
-        message: `point_count (${series.point_count}) must match points length (${series.points.length})`,
+        path: ['timestamps'],
+        message: `Length (${series.timestamps.length}) must match times length (${series.times.length})`,
       });
     }
-    if (series.gap_after.length !== series.points.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['gap_after'],
-        message: `Length (${series.gap_after.length}) must match points length (${series.points.length})`,
-      });
-    }
-
-    series.points.forEach((point, idx) => {
-      const previousPoint = series.points[idx - 1];
-      if (previousPoint !== undefined && point.time_hours < previousPoint.time_hours) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['points', idx, 'time_hours'],
-          message: 'Points must be sorted by time_hours',
-        });
-      }
-    });
   });
 
 const RunComparisonMetricSchema = z.object({
@@ -559,7 +573,7 @@ const RunDataVariableSchema = z
     // Optional: a body cached under its immutable revision before the reasons existed lacks them.
     gap_reasons: z.array(z.enum(['cadence', 'source_unavailable']).nullable()).optional(),
     terminal_gap_reason: z.literal('source_unavailable').nullable().optional(),
-    // Optional for the same reason as `RunComparisonSeriesSchema.original_point_count`.
+    // Optional: servers predating per-variable downsampling send none.
     original_point_count: CountSchema.optional(),
     downsampled: z.boolean().optional(),
   })
@@ -571,34 +585,7 @@ const RunDataVariableSchema = z
         message: 'acquisition_id must match its descriptor.',
       });
     }
-    if (variable.times.length !== variable.observation_origins.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['observation_origins'],
-        message: 'Every returned point requires its observation origin.',
-      });
-    }
-    if (variable.times.length !== variable.values.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['values'],
-        message: `Length (${variable.values.length}) must match times length (${variable.times.length})`,
-      });
-    }
-    if (variable.times.length !== variable.qualities.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['qualities'],
-        message: `Length (${variable.qualities.length}) must match times length (${variable.times.length})`,
-      });
-    }
-    if (variable.times.length !== variable.gap_after.length) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['gap_after'],
-        message: `Length (${variable.gap_after.length}) must match times length (${variable.times.length})`,
-      });
-    }
+    refineSeriesColumns(variable, ctx);
     if (
       variable.gap_reasons !== undefined &&
       variable.gap_reasons.some((reason, idx) => (reason !== null) !== variable.gap_after[idx])
@@ -609,16 +596,6 @@ const RunDataVariableSchema = z
         message: 'gap_reasons must name a reason exactly where gap_after is true',
       });
     }
-    variable.times.forEach((time, idx) => {
-      const previousTime = variable.times[idx - 1];
-      if (previousTime !== undefined && time < previousTime) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: ['times', idx],
-          message: 'Times must be sorted in ascending order',
-        });
-      }
-    });
   });
 
 const RunDataDuplicateTimeSchema = z.object({

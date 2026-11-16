@@ -165,6 +165,6 @@ def test_compare_runs_prunes_by_the_requested_metrics(
     assert len(payload["series"]) == 1
     series = payload["series"][0]
     assert series["variable_name"] == requested_code
-    assert series["point_count"] == series["original_point_count"] == requested_count
-    assert [point["value"] for point in series["points"]] == [10.0, 11.0, 12.0]
+    assert len(series["times"]) == series["original_point_count"] == requested_count
+    assert series["values"] == [10.0, 11.0, 12.0]
     assert excluded_code not in response.text

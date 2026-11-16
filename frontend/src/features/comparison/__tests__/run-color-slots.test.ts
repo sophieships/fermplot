@@ -70,24 +70,14 @@ function series(runId: string, variableName: string) {
     variable_name: variableName,
     variable_display_name: variableName,
     unit: 'AU',
-    point_count: 2,
     downsampled: false,
     median_interval_hours: 1,
     gap_after: [false, false],
-    points: [
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 0,
-        value: 0.5,
-        quality: 'good',
-      },
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 1,
-        value: 0.7,
-        quality: 'good',
-      },
-    ],
+    observation_origins: [fixtureOrigin(), fixtureOrigin()],
+    times: [0, 1],
+    timestamps: [null, null],
+    values: [0.5, 0.7],
+    qualities: ['good', 'good'],
   };
 }
 
@@ -100,7 +90,7 @@ const COMPARISON = {
   ],
   metrics: [{ variable_name: 'OD600', variable_display_name: 'OD600', units: ['AU'] }],
   series: [series(RUN_A, 'OD600'), series(RUN_B, 'OD600')],
-  alignment: { mode: 'relative', x_field: 'time_hours', sparse: false, interpolation: 'none' },
+  alignment: { mode: 'relative', x_field: 'times', sparse: false, interpolation: 'none' },
   missing_series: [],
   warnings: [],
 } as unknown as RunComparisonResponse;

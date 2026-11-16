@@ -147,23 +147,23 @@ def _compare(client: TestClient, run_ids: list[str], **overrides):
 
 
 def _curves(payload: dict) -> str:
-    """Series JSON with `run_id` and each point's `ts_utc` dropped."""
-    curves = []
-    for series in payload["series"]:
-        curve = {
+    """Series JSON without the run, its identifiers, timestamps or observation origins."""
+    curves = [
+        {
             key: value
             for key, value in series.items()
-            if key not in {"run_id", "series_id", "acquisition_id", "descriptor"}
-        }
-        curve["points"] = [
-            {
-                key: value
-                for key, value in point.items()
-                if key not in {"ts_utc", "observation_origin"}
+            if key
+            not in {
+                "run_id",
+                "series_id",
+                "acquisition_id",
+                "descriptor",
+                "timestamps",
+                "observation_origins",
             }
-            for point in series["points"]
-        ]
-        curves.append(curve)
+        }
+        for series in payload["series"]
+    ]
     return json.dumps(curves, sort_keys=True)
 
 
@@ -285,7 +285,7 @@ def test_projected_rows_align_and_a_null_timestamp_excludes_the_series(
     assert series["anchor_event_type"] == ANCHOR
     # Both rows carry a persisted ts_utc, the second written when the declared origin
     # projected the run's relative-frame rows at ingestion; the anchor is one hour in.
-    assert [point["time_hours"] for point in series["points"]] == [1.0, 5.0]
+    assert series["times"] == [1.0, 5.0]
     assert _missing(body) == [(cohort.declared_partial, "missing_absolute_timestamps")]
 
 
@@ -345,7 +345,7 @@ def test_the_anchor_is_the_earliest_timed_event_of_any_case(guarded_database, co
     assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
         2026, 5, 1, 14, tzinfo=timezone.utc
     )
-    assert [point["time_hours"] for point in series["points"]] == [0.0, 3.0]
+    assert series["times"] == [0.0, 3.0]
 
 
 @pytest.mark.integration
@@ -364,4 +364,4 @@ def test_an_anchor_stored_with_padding_still_anchors_the_run(
     assert datetime.fromisoformat(view["anchor_ts_utc"]) == datetime(
         2026, 5, 1, 15, tzinfo=timezone.utc
     )
-    assert [point["time_hours"] for point in series["points"]] == [0.0, 4.0]
+    assert series["times"] == [0.0, 4.0]

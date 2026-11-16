@@ -86,23 +86,11 @@ function series(runId: string, overrides: Record<string, unknown> = {}) {
     variable_name: 'product_concentration',
     variable_display_name: 'Product Concentration (g/L)',
     unit: 'g/L',
-    points: [
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 0,
-        ts_utc: '2026-08-18T00:00:00Z',
-        value: 1,
-        quality: 'good',
-      },
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 24,
-        ts_utc: '2026-08-19T00:00:00Z',
-        value: 4,
-        quality: 'good',
-      },
-    ],
-    point_count: 2,
+    observation_origins: [fixtureOrigin(), fixtureOrigin()],
+    times: [0, 24],
+    timestamps: ['2026-08-18T00:00:00Z', '2026-08-19T00:00:00Z'],
+    values: [1, 4],
+    qualities: ['good', 'good'],
     original_point_count: 2,
     downsampled: false,
     median_interval_hours: 24,
@@ -119,7 +107,7 @@ function comparison(entries: ReturnType<typeof series>[], runIds: string[] = [RU
     catalog_fingerprint: 'a'.repeat(64),
     fingerprint: 'b'.repeat(64),
     request: { run_ids: runIds, alignment: 'relative', max_points_per_series: 2000 },
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: runIds.map((id) => runSummary(id, `run_${id[0]}`)),
     metrics: [
       {
@@ -434,10 +422,9 @@ describe('CompareView', () => {
             series(runId, {
               frame: 'anchor_relative',
               anchor_event_type: body.event_anchor,
-              points: series(runId).points.map((point) => ({
-                ...point,
-                time_hours: point.time_hours - (body.event_anchor === 'induction' ? 6 : 0),
-              })),
+              times: series(runId).times.map(
+                (hours) => hours - (body.event_anchor === 'induction' ? 6 : 0)
+              ),
             })
           )
         ) as never
@@ -470,24 +457,7 @@ describe('CompareView', () => {
     vi.mocked(runsAPI.compare).mockResolvedValue(
       comparison([
         series(RUN_A),
-        series(RUN_B, {
-          points: [
-            {
-              observation_origin: fixtureOrigin(),
-              time_hours: 0,
-              ts_utc: '2026-08-18T00:00:00Z',
-              value: 1,
-              quality: 'good',
-            },
-            {
-              observation_origin: fixtureOrigin(),
-              time_hours: 24,
-              ts_utc: '2026-08-19T00:00:00Z',
-              value: 9,
-              quality: 'good',
-            },
-          ],
-        }),
+        series(RUN_B, { values: [1, 9] }),
       ]) as never
     );
     renderView(<CompareView />);
@@ -534,19 +504,15 @@ describe('CompareView', () => {
   });
 
   it('prints a summary column at one precision and drops the columns every run shares', async () => {
-    const lastAt = (value: number) => [
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 48,
-        ts_utc: '2026-08-20T00:00:00Z',
-        value,
-        quality: 'good',
-      },
-    ];
-    const base = comparison([
-      series(RUN_A, { points: lastAt(28.8), point_count: 1, gap_after: [false] }),
-      series(RUN_B, { points: lastAt(29.97), point_count: 1, gap_after: [false] }),
-    ]);
+    const lastAt = (value: number) => ({
+      observation_origins: [fixtureOrigin()],
+      times: [48],
+      timestamps: ['2026-08-20T00:00:00Z'],
+      values: [value],
+      qualities: ['good'],
+      gap_after: [false],
+    });
+    const base = comparison([series(RUN_A, lastAt(28.8)), series(RUN_B, lastAt(29.97))]);
     vi.mocked(runsAPI.compare).mockResolvedValue({
       ...base,
       runs: [

@@ -210,7 +210,7 @@ it('counts an eligible acquisition even when all its points are quality-excluded
     },
     input_revisions: [{ run_id: RUN_A_ID, data_revision: '1' }],
     events: {},
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [
       {
         id: RUN_A_ID,
@@ -238,8 +238,12 @@ it('counts an eligible acquisition even when all its points are quality-excluded
         variable_name: 'titer',
         variable_display_name: 'Titer',
         unit: 'g/L',
-        points: [{ observation_origin: originA0, time_hours: 0, value: 1, quality: 'good' }],
-        point_count: 1,
+        observation_origins: [originA0],
+        times: [0],
+        timestamps: [null],
+        values: [1],
+        qualities: ['good'],
+        original_point_count: 1,
         downsampled: false,
         median_interval_hours: null,
         gap_after: [false],

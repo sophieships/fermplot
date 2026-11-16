@@ -16,8 +16,8 @@ This contract covers `POST /api/runs/compare`, the backend
   safely. When omitted, all returned numeric metrics are included.
 - `quality` is optional and uses the locked `good`, `suspect`, `bad` vocabulary.
 - `event_anchor` is optional. Under `alignment=relative` it resolves matching
-  `event_anchors` for each run and returns `time_hours` measured from that anchor;
-  under `alignment=absolute` the x-axis is `ts_utc`, so the anchor rewrites nothing
+  `event_anchors` for each run and returns `times` measured from that anchor;
+  under `alignment=absolute` the x-axis is `timestamps`, so the anchor rewrites nothing
   and the rules below do not apply, though a run missing it still warns.
   A series is returned only when every one of its points carries a persisted
   `ts_utc`; any other series is excluded from `series` and listed in
@@ -33,15 +33,17 @@ This contract covers `POST /api/runs/compare`, the backend
   unhandled requested units emit `unsafe_conversion` warnings.
 - `compatibility_mode` defaults to `warn`. `strict` returns HTTP 422 when comparison
   compatibility warnings would otherwise be emitted.
-- Returned `series` entries are sparse per run and metric. Pair each point's
-  `time_hours`, `ts_utc`, and `value` from the same object.
+- Returned `series` entries are sparse per run and metric. Each series carries its
+  points as equal-length columns named as on `RunDataVariable`: `observation_origins`,
+  `times`, `values`, `qualities` and `gap_after`, plus `timestamps`, the persisted
+  `ts_utc` of each point or null. Index `i` of every column is the same point.
 - Each series names the one coordinate frame all of its points are in: `frame` is
   `anchor_relative`, `run_relative`, or `absolute`, and `anchor_event_type` names the
-  event `time_hours` is measured from whenever an anchor was applied.
-- `alignment=relative` sets `alignment.x_field` to `time_hours`.
-- `alignment=absolute` sets `alignment.x_field` to `ts_utc`. The backend does not
+  event `times` is measured from whenever an anchor was applied.
+- `alignment.x_field` names the column a client plots on x: `times` for
+  `alignment=relative`, `timestamps` for `alignment=absolute`. The backend does not
   synthesize timestamps from run starts; points with no persisted `ts_utc` are retained
-  with `ts_utc: null` and a `missing_absolute_timestamps` warning.
+  with a null `timestamps` entry and a `missing_absolute_timestamps` warning.
 - `max_points_per_series` applies independently to each run/metric series. Downsampled
   series include `downsampled: true` and a warning.
 - `missing_series` lists requested or discovered run/metric pairs the response does not
@@ -81,7 +83,28 @@ This contract covers `POST /api/runs/compare`, the backend
 ## Response Shape
 
 The response echoes the normalized request, includes ordered run summaries, lists
-available metrics, and returns sparse `series` plus non-fatal `warnings`.
+available metrics, and returns sparse `series` plus non-fatal `warnings`. One series,
+without its descriptor and identifiers:
+
+```json
+{
+  "run_id": "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa",
+  "variable_name": "od_600",
+  "variable_display_name": "OD600",
+  "unit": "OD",
+  "observation_origins": [{"...": "..."}, {"...": "..."}],
+  "times": [0.0, 0.5],
+  "timestamps": ["2025-11-02T08:00:00Z", null],
+  "values": [0.12, 0.15],
+  "qualities": ["good", "suspect"],
+  "median_interval_hours": 0.5,
+  "gap_after": [false, false],
+  "original_point_count": 2,
+  "downsampled": false,
+  "frame": "run_relative",
+  "anchor_event_type": null
+}
+```
 
 The visual artifact in
 [`fixtures/run-comparison-ui-screenshot.png`](fixtures/run-comparison-ui-screenshot.png)
@@ -197,13 +220,13 @@ The 2026-08-30 rules ship in these fields, and this section states the transform
 they are computed with.
 
 - `RunComparisonSeries.frame` is a closed value: `anchor_relative` when
-  `time_hours` is measured from a requested event anchor, `run_relative` when it is
+  `times` is measured from a requested event anchor, `run_relative` when it is
   the persisted run-relative value, `absolute` when `alignment=absolute` positions
-  the series on `ts_utc`. `anchor_event_type` names the anchor event when and only
+  the series on `timestamps`. `anchor_event_type` names the anchor event when and only
   when the frame is `anchor_relative`, so the two fields can never disagree. Both are
   additive.
 - Under `event_anchor`, every point transforms from its own persisted instant:
-  `time_hours = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
+  `times[i] = (ts_utc - anchor_ts_utc) / 3600`. A point with no `ts_utc` is not
   placed on that axis by any other route, and the series holding it is excluded
   whole. The comparison derives no instant of its own: a run origin is persisted
   state, and the rows it can place are placed by the pipeline, not here. The
@@ -221,7 +244,7 @@ they are computed with.
   `missing_anchor`, `missing_phase`, and `unsafe_conversion`.
 - `alignment=absolute` and `alignment=relative` without an anchor keep the semantics
   stated in the Contract Summary. An absolute point with no `ts_utc` is still
-  retained with `ts_utc: null` and still warns: it is absent from that axis rather
+  retained with a null `timestamps` entry and still warns: it is absent from that axis rather
   than re-expressed in a second frame, so the single-frame rule does not reach it.
   What changed for absolute alignment is only that its warning now rejects in strict
   mode.
@@ -273,7 +296,7 @@ adapter described in `run-data.md`.
 Each returned series is keyed by its full acquisition descriptor: acquisition,
 stable metric and version, effective unit, method, basis, native acquisition
 origin, catalog fingerprint, and selected view. Every point carries its stable
-`observation_origin`. Coincident points in separate acquisitions cannot collapse
+observation origin in `observation_origins`. Coincident points in separate acquisitions cannot collapse
 into one curve. Quality exclusions carry the same descriptor; identity and
 source-unit exclusions are counted separately before quality or numeric
 selection. `missing_series` may contain several descriptors for a run/metric,
@@ -309,9 +332,9 @@ now anchored at that event. The earliest timed match per run remains the anchor.
 
 The compare page's cohort summary table reduces each returned series in the browser. Its
 "at t" column takes the reading with a value nearest `t` hours on the series' own
-`time_hours`: hours from the anchor event under an event-anchored alignment, and hours
+`times`: hours from the anchor event under an event-anchored alignment, and hours
 from the persisted run origin under `alignment=absolute`. It never measures `t` on the
-`ts_utc` clock axis, and it never interpolates. Two or more readings equally near `t`
+`timestamps` clock axis, and it never interpolates. Two or more readings equally near `t`
 are a tie, decided the way `event_value:v1` decides a nearest tie
 (`docs/contracts/scientific-specifications.md`): the cell shows no value and reads
 "N tied", as the final-value column does for a final-time tie.

@@ -6,7 +6,7 @@
           "interpolation": "none",
           "mode": "relative",
           "sparse": true,
-          "x_field": "time_hours"
+          "x_field": "times"
         },
         "input_revisions": [
           {
@@ -104,42 +104,37 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
-            "point_count": 5,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.0,
-                "ts_utc": null,
-                "value": 0.001
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": -2.5
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": 7.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 1.25,
-                "ts_utc": null,
-                "value": 123456.789012
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.0,
-                "ts_utc": null,
-                "value": 0.1
-              }
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
             "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"glucose\",\"g/L\",\"run_relative\",null]",
+            "times": [
+              0.0,
+              0.5,
+              0.5,
+              1.25,
+              2.0
+            ],
+            "timestamps": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
             "unit": "g/L",
+            "values": [
+              0.001,
+              -2.5,
+              7.0,
+              123456.789012,
+              0.1
+            ],
             "variable_display_name": "Glucose (g/L)",
             "variable_name": "glucose"
           },
@@ -156,42 +151,37 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
-            "point_count": 5,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.0,
-                "ts_utc": null,
-                "value": 0.1
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": 0.001
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": 0.25
-              },
-              {
-                "quality": "good",
-                "time_hours": 1.25,
-                "ts_utc": null,
-                "value": -2.5
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.0,
-                "ts_utc": null,
-                "value": 123456.789012
-              }
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
             "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"od_600\",null,\"run_relative\",null]",
+            "times": [
+              0.0,
+              0.5,
+              0.5,
+              1.25,
+              2.0
+            ],
+            "timestamps": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
             "unit": null,
+            "values": [
+              0.1,
+              0.001,
+              0.25,
+              -2.5,
+              123456.789012
+            ],
             "variable_display_name": "OD 600",
             "variable_name": "od_600"
           },
@@ -208,42 +198,37 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 5,
-            "point_count": 5,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.0,
-                "ts_utc": null,
-                "value": 0.0
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": 100.0
-              },
-              {
-                "quality": "suspect",
-                "time_hours": 0.5,
-                "ts_utc": null,
-                "value": 100.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 1.25,
-                "ts_utc": null,
-                "value": -40.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.0,
-                "ts_utc": null,
-                "value": 0.0
-              }
+            "qualities": [
+              "good",
+              "suspect",
+              "suspect",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000002",
             "series_id": "[\"68600000-0000-4000-8000-000000000002\",\"temperature\",\"C\",\"run_relative\",null]",
+            "times": [
+              0.0,
+              0.5,
+              0.5,
+              1.25,
+              2.0
+            ],
+            "timestamps": [
+              null,
+              null,
+              null,
+              null,
+              null
+            ],
             "unit": "C",
+            "values": [
+              0.0,
+              100.0,
+              100.0,
+              -40.0,
+              0.0
+            ],
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
           }
@@ -828,7 +813,7 @@
           "interpolation": "none",
           "mode": "relative",
           "sparse": true,
-          "x_field": "time_hours"
+          "x_field": "times"
         },
         "input_revisions": [
           {
@@ -933,24 +918,25 @@
             ],
             "median_interval_hours": 1.75,
             "original_point_count": 2,
-            "point_count": 2,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.5,
-                "ts_utc": "2025-11-02T07:45:00Z",
-                "value": 0.001
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.25,
-                "ts_utc": "2025-11-02T09:30:00Z",
-                "value": -2.5
-              }
+            "qualities": [
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
             "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"glucose\",\"g/L\",\"run_relative\",null]",
+            "times": [
+              0.5,
+              2.25
+            ],
+            "timestamps": [
+              "2025-11-02T07:45:00Z",
+              "2025-11-02T09:30:00Z"
+            ],
             "unit": "g/L",
+            "values": [
+              0.001,
+              -2.5
+            ],
             "variable_display_name": "Glucose (g/L)",
             "variable_name": "glucose"
           },
@@ -966,36 +952,33 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 4,
-            "point_count": 4,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.25,
-                "ts_utc": "2025-11-02T07:30:00Z",
-                "value": 0.1
-              },
-              {
-                "quality": "good",
-                "time_hours": 0.5,
-                "ts_utc": "2025-11-02T07:45:00Z",
-                "value": 0.1
-              },
-              {
-                "quality": "good",
-                "time_hours": 1.25,
-                "ts_utc": "2025-11-02T08:30:00Z",
-                "value": -2.5
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.25,
-                "ts_utc": "2025-11-02T09:30:00Z",
-                "value": 123456.789012
-              }
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
             "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"od_600\",null,\"run_relative\",null]",
+            "times": [
+              0.25,
+              0.5,
+              1.25,
+              2.25
+            ],
+            "timestamps": [
+              "2025-11-02T07:30:00Z",
+              "2025-11-02T07:45:00Z",
+              "2025-11-02T08:30:00Z",
+              "2025-11-02T09:30:00Z"
+            ],
             "unit": null,
+            "values": [
+              0.1,
+              0.1,
+              -2.5,
+              123456.789012
+            ],
             "variable_display_name": "OD 600",
             "variable_name": "od_600"
           },
@@ -1011,36 +994,33 @@
             ],
             "median_interval_hours": 1.0,
             "original_point_count": 4,
-            "point_count": 4,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.0,
-                "ts_utc": "2025-11-02T07:15:00Z",
-                "value": 0.1
-              },
-              {
-                "quality": "good",
-                "time_hours": 3.0,
-                "ts_utc": "2025-11-02T10:15:00Z",
-                "value": 0.001
-              },
-              {
-                "quality": "good",
-                "time_hours": 4.0,
-                "ts_utc": "2025-11-02T11:15:00Z",
-                "value": 123456.789012
-              },
-              {
-                "quality": "good",
-                "time_hours": 5.0,
-                "ts_utc": "2025-11-02T12:15:00Z",
-                "value": -2.5
-              }
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
             "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"product\",\"kg\",\"run_relative\",null]",
+            "times": [
+              0.0,
+              3.0,
+              4.0,
+              5.0
+            ],
+            "timestamps": [
+              "2025-11-02T07:15:00Z",
+              "2025-11-02T10:15:00Z",
+              "2025-11-02T11:15:00Z",
+              "2025-11-02T12:15:00Z"
+            ],
             "unit": "kg",
+            "values": [
+              0.1,
+              0.001,
+              123456.789012,
+              -2.5
+            ],
             "variable_display_name": "Product (kg)",
             "variable_name": "product"
           },
@@ -1056,36 +1036,33 @@
             ],
             "median_interval_hours": 0.75,
             "original_point_count": 4,
-            "point_count": 4,
-            "points": [
-              {
-                "quality": "good",
-                "time_hours": 0.25,
-                "ts_utc": "2025-11-02T07:30:00Z",
-                "value": 0.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 0.5,
-                "ts_utc": "2025-11-02T07:45:00Z",
-                "value": 0.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 1.25,
-                "ts_utc": "2025-11-02T08:30:00Z",
-                "value": -40.0
-              },
-              {
-                "quality": "good",
-                "time_hours": 2.25,
-                "ts_utc": "2025-11-02T09:30:00Z",
-                "value": 37.0
-              }
+            "qualities": [
+              "good",
+              "good",
+              "good",
+              "good"
             ],
             "run_id": "68600000-0000-4000-8000-000000000001",
             "series_id": "[\"68600000-0000-4000-8000-000000000001\",\"temperature\",\"C\",\"run_relative\",null]",
+            "times": [
+              0.25,
+              0.5,
+              1.25,
+              2.25
+            ],
+            "timestamps": [
+              "2025-11-02T07:30:00Z",
+              "2025-11-02T07:45:00Z",
+              "2025-11-02T08:30:00Z",
+              "2025-11-02T09:30:00Z"
+            ],
             "unit": "C",
+            "values": [
+              0.0,
+              0.0,
+              -40.0,
+              37.0
+            ],
             "variable_display_name": "Temperature (°F)",
             "variable_name": "temperature"
           }

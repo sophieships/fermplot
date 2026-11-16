@@ -23,7 +23,7 @@ export interface CompareColumn {
 
 export interface CompareSample {
   hours: number;
-  /** The reading's own `time_hours`: clock-mode `hours` count from the epoch, so `last` and `at t` use this. */
+  /** The reading's own `times` entry: clock-mode `hours` count from the epoch, so `last` and `at t` use this. */
   timeHours: number;
   value: number | null;
   quality: Quality;

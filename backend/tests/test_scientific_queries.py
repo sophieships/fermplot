@@ -106,15 +106,13 @@ def test_series_query_and_legacy_comparison_agree_on_one_fixture(queries):
     for series_id, typed_item in typed_series.items():
         legacy_item = legacy_series[series_id]
         assert typed_item["descriptor"] == legacy_item["descriptor"]
-        assert typed_item["values"] == [point["value"] for point in legacy_item["points"]]
-        assert typed_item["times"] == [point["time_hours"] for point in legacy_item["points"]]
-        assert typed_item["qualities"] == [point["quality"] for point in legacy_item["points"]]
-        assert typed_item["gap_after"] == legacy_item["gap_after"]
-        assert typed_item["retained_point_count"] == legacy_item["point_count"]
+        for column in ("values", "times", "qualities", "gap_after"):
+            assert typed_item[column] == legacy_item[column]
+        assert typed_item["retained_point_count"] == len(legacy_item["times"])
         assert typed_item["original_point_count"] == legacy_item["original_point_count"]
         assert typed_item["excluded_point_count"] == 0
     assert typed_body["retained_point_count"] == sum(
-        item["point_count"] for item in legacy_body["series"]
+        len(item["times"]) for item in legacy_body["series"]
     )
     assert [
         (item["run_id"], item["variable_name"], item["reason"])

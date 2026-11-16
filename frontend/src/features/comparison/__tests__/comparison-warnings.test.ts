@@ -16,7 +16,7 @@ function buildComparison(
       compatibility_mode: 'warn',
       max_points_per_series: maxPointsPerSeries,
     },
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [
       { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
       { id: runBId, name: 'Run B', status: 'completed', created_at: '2026-01-01T00:00:00Z' },

@@ -1,3 +1,4 @@
+import type { Quality } from '../common.schema';
 import type { ObservationOrigin, SeriesDescriptor } from '../series.schema';
 
 const FIXTURE_RUN_ID = '123e4567-e89b-42d3-a456-426614174000';
@@ -12,6 +13,25 @@ export function fixtureOrigin(rowIndex = 0): ObservationOrigin {
     data_source_id: FIXTURE_SOURCE_ID,
     row_index: rowIndex,
     column_name: 'value',
+  };
+}
+
+export interface FixtureReading {
+  time_hours: number;
+  value: number;
+  ts_utc?: string | null;
+  quality?: Quality;
+  observation_origin?: ObservationOrigin;
+}
+
+/** The columns of a comparison series holding `readings`, in order. */
+export function fixtureSeriesColumns(readings: readonly FixtureReading[]) {
+  return {
+    observation_origins: readings.map((reading) => reading.observation_origin ?? fixtureOrigin()),
+    times: readings.map((reading) => reading.time_hours),
+    timestamps: readings.map((reading) => reading.ts_utc ?? null),
+    values: readings.map((reading) => reading.value),
+    qualities: readings.map((reading) => reading.quality ?? ('good' as const)),
   };
 }
 

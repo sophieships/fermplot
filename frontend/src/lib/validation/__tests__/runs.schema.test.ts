@@ -73,7 +73,7 @@ const baseComparisonResponse = {
   },
   alignment: {
     mode: 'relative',
-    x_field: 'time_hours',
+    x_field: 'times',
     sparse: true,
     interpolation: 'none',
   },
@@ -134,23 +134,12 @@ const baseComparisonResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
-      points: [
-        {
-          observation_origin: fixtureOrigin(),
-          time_hours: 0,
-          ts_utc: '2026-05-01T00:00:00Z',
-          value: 0.5,
-          quality: 'good',
-        },
-        {
-          observation_origin: fixtureOrigin(1),
-          time_hours: 2,
-          ts_utc: '2026-05-01T02:00:00Z',
-          value: 1.1,
-          quality: 'good',
-        },
-      ],
-      point_count: 2,
+      observation_origins: [fixtureOrigin(), fixtureOrigin(1)],
+      times: [0, 2],
+      timestamps: ['2026-05-01T00:00:00Z', '2026-05-01T02:00:00Z'],
+      values: [0.5, 1.1],
+      qualities: ['good', 'good'],
+      original_point_count: 2,
       downsampled: false,
       median_interval_hours: 2,
       gap_after: [false, false],
@@ -167,16 +156,12 @@ const baseComparisonResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
-      points: [
-        {
-          observation_origin: { ...fixtureOrigin(), data_source_id: runBSourceId },
-          time_hours: 1,
-          ts_utc: '2026-05-02T01:00:00Z',
-          value: 0.8,
-          quality: 'suspect',
-        },
-      ],
-      point_count: 1,
+      observation_origins: [{ ...fixtureOrigin(), data_source_id: runBSourceId }],
+      times: [1],
+      timestamps: ['2026-05-02T01:00:00Z'],
+      values: [0.8],
+      qualities: ['suspect'],
+      original_point_count: 1,
       downsampled: false,
       median_interval_hours: null,
       gap_after: [false],
@@ -605,10 +590,10 @@ describe('RunComparisonResponseSchema', () => {
         ...baseComparisonResponse,
         alignment: {
           ...baseComparisonResponse.alignment,
-          x_field: 'ts_utc',
+          x_field: 'timestamps',
         },
       })
-    ).toThrow(/x_field must be time_hours/);
+    ).toThrow(/x_field must be times when/);
 
     expect(() =>
       RunComparisonResponseSchema.parse({
@@ -619,7 +604,7 @@ describe('RunComparisonResponseSchema', () => {
         },
         alignment: {
           mode: 'absolute',
-          x_field: 'ts_utc',
+          x_field: 'timestamps',
           sparse: true,
           interpolation: 'none',
         },
@@ -627,18 +612,20 @@ describe('RunComparisonResponseSchema', () => {
     ).toThrow(/must match request.alignment/);
   });
 
-  it('rejects unpaired or unsorted series point metadata', () => {
-    expect(() =>
-      RunComparisonResponseSchema.parse({
-        ...baseComparisonResponse,
-        series: [
-          {
-            ...baseComparisonResponse.series[0],
-            point_count: 99,
-          },
-        ],
-      })
-    ).toThrow(/point_count/);
+  it('rejects unpaired or unsorted series columns', () => {
+    for (const column of ['values', 'qualities', 'timestamps', 'gap_after'] as const) {
+      expect(() =>
+        RunComparisonResponseSchema.parse({
+          ...baseComparisonResponse,
+          series: [
+            {
+              ...baseComparisonResponse.series[0],
+              [column]: baseComparisonResponse.series[0][column].slice(1),
+            },
+          ],
+        })
+      ).toThrow(/must match times length/);
+    }
 
     expect(() =>
       RunComparisonResponseSchema.parse({
@@ -646,11 +633,11 @@ describe('RunComparisonResponseSchema', () => {
         series: [
           {
             ...baseComparisonResponse.series[0],
-            points: [...baseComparisonResponse.series[0].points].reverse(),
+            times: [...baseComparisonResponse.series[0].times].reverse(),
           },
         ],
       })
-    ).toThrow(/sorted by time_hours/);
+    ).toThrow(/sorted in ascending order/);
   });
 
   it('rejects a series whose frame and anchor event disagree', () => {

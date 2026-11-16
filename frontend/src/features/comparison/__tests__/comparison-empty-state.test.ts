@@ -14,7 +14,7 @@ function buildComparison(overrides: Partial<RunComparisonResponse> = {}): RunCom
   return {
     eligibility_exclusions: [],
     request: { run_ids: [runAId, runBId], compatibility_mode: 'warn' },
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     runs: [
       { id: runAId, name: 'Run A', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
       { id: runBId, name: 'Run B', status: 'completed', created_at: '2026-01-01T00:00:00Z' },
@@ -46,16 +46,11 @@ describe('comparisonEmptyState', () => {
           variable_name: 'od_600',
           variable_display_name: 'OD 600',
           unit: null,
-          points: [
-            {
-              observation_origin: fixtureOrigin(),
-              time_hours: 0,
-              ts_utc: null,
-              value: 1,
-              quality: 'good',
-            },
-          ],
-          point_count: 1,
+          observation_origins: [fixtureOrigin()],
+          times: [0],
+          timestamps: [null],
+          values: [1],
+          qualities: ['good'],
           downsampled: false,
         },
       ],
@@ -101,7 +96,7 @@ describe('comparisonEmptyState', () => {
     const comparison = buildComparison({
       alignment: {
         mode: 'absolute',
-        x_field: 'ts_utc',
+        x_field: 'timestamps',
         sparse: true,
         interpolation: 'none',
       },
@@ -117,7 +112,7 @@ describe('comparisonEmptyState', () => {
 
   it('offers no anchor hint on an absolute read, where the anchor drops nothing', () => {
     const comparison = buildComparison({
-      alignment: { mode: 'absolute', x_field: 'ts_utc', sparse: true, interpolation: 'none' },
+      alignment: { mode: 'absolute', x_field: 'timestamps', sparse: true, interpolation: 'none' },
       warnings: [warning('missing_anchor', { run_id: runAId, event_anchor: 'inoculation' })],
     } as unknown as Partial<RunComparisonResponse>);
 

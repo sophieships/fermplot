@@ -49,7 +49,7 @@ const comparisonResponse = {
   },
   alignment: {
     mode: 'relative',
-    x_field: 'time_hours',
+    x_field: 'times',
     sparse: true,
     interpolation: 'none',
   },
@@ -96,15 +96,12 @@ const comparisonResponse = {
       variable_name: 'OD600',
       variable_display_name: 'OD600',
       unit: 'AU',
-      points: [
-        {
-          observation_origin: fixtureOrigin(),
-          time_hours: 0,
-          value: 0.5,
-          quality: 'good',
-        },
-      ],
-      point_count: 1,
+      observation_origins: [fixtureOrigin()],
+      times: [0],
+      timestamps: [null],
+      values: [0.5],
+      qualities: ['good'],
+      original_point_count: 1,
       downsampled: false,
       median_interval_hours: null,
       gap_after: [false],
@@ -324,7 +321,7 @@ describe('runsAPI.compare', () => {
       ...request,
       compatibility_mode: 'warn',
     });
-    expect(result.series[0].points[0].value).toBe(0.5);
+    expect(result.series[0].values[0]).toBe(0.5);
   });
 
   it('validates requests before sending them', async () => {
@@ -339,7 +336,7 @@ describe('runsAPI.compare', () => {
         series: [
           {
             ...comparisonResponse.series[0],
-            point_count: 99,
+            values: [0.5, 0.6],
           },
         ],
       })

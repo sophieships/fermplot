@@ -278,7 +278,7 @@ and stay readable through detail, data, export and comparison; restore one with
 state changes.
 
 `POST /api/runs/compare` takes `run_ids` (at most 12), optional `metrics`, `alignment`
-(`relative` on `time_hours`, `absolute` on `ts_utc` with warnings for points that only
+(`relative` on `times`, `absolute` on `timestamps` with warnings for points that only
 have relative time), `max_points_per_series`, `quality`, `event_anchor`, `phase_filter`,
 `requested_unit` and `compatibility_mode`. It does not interpolate, convert units or
 synthesise missing points.

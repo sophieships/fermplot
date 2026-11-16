@@ -224,7 +224,7 @@ def test_empty_catalog_fails_ingestion_and_reprocess_recovers_compare(
     assert body["series"]
     assert [warning["code"] for warning in body["warnings"]] != ["no_curated_measurements"]
     assert {series["run_id"] for series in body["series"]} == set(run_ids)
-    assert sum(series["point_count"] for series in body["series"]) > 0
+    assert sum(len(series["times"]) for series in body["series"]) > 0
 
 
 @pytest.mark.integration

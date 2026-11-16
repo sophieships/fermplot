@@ -433,7 +433,7 @@ contribute a zero interval to the median.
 A gap exists only when a positive interval is strictly greater than four times
 `median_interval_hours`. The response carries the gap on the stored point before
 that interval. `RunDataVariable.gap_after` is a boolean array aligned with `times`
-and `values`; `RunComparisonSeries.gap_after` is aligned with `points`. Both series
+and `values`, in both `RunDataVariable` and `RunComparisonSeries`. Both series
 types also carry their nullable `median_interval_hours`.
 
 The retained-row selector protects both stored neighbors of every gap in addition
@@ -566,7 +566,7 @@ present, and carries each retained point's own stored `quality`. No bucket
 aggregation is defined or needed: quality is filtered before bucketing, so every
 row that competes for a bucket's extrema already passes the filter and a
 "worst quality in the bucket" rule would describe nothing.
-`RunComparisonPoint.quality` keeps its existing per-point shape.
+`RunComparisonSeries.qualities` is the same array under the same name.
 
 ### Filtering before reduction is enforced
 

@@ -118,12 +118,7 @@ def _run_data_response(**fields) -> RunDataResponse:
 
 
 def _run_comparison_series(**fields) -> RunComparisonSeries:
-    points = fields.get("points", [])
-    for index, point in enumerate(points):
-        point.setdefault(
-            "observation_origin",
-            {"kind": "manual_entry", "entry_id": uuid5(NAMESPACE_URL, str(index))},
-        )
+    times = fields.pop("times", [])
     return RunComparisonSeries(
         descriptor=_test_descriptor(
             run_id=fields.get("run_id", "run-1"),
@@ -131,8 +126,16 @@ def _run_comparison_series(**fields) -> RunComparisonSeries:
             frame=fields.get("frame", "run_relative"),
             unit=fields.get("unit"),
         ),
+        observation_origins=[
+            {"kind": "manual_entry", "entry_id": uuid5(NAMESPACE_URL, str(index))}
+            for index in range(len(times))
+        ],
+        times=times,
+        timestamps=[None] * len(times),
+        values=fields.pop("values", [0.5] * len(times)),
+        qualities=["good"] * len(times),
         median_interval_hours=None,
-        gap_after=[False] * len(points),
+        gap_after=[False] * len(times),
         frame=fields.pop("frame", "run_relative"),
         **fields,
     )
@@ -515,23 +518,17 @@ class TestRunSchemas:
 
     def test_run_comparison_alignment_rejects_inconsistent_x_field(self):
         with pytest.raises(ValidationError, match="x_field"):
-            RunComparisonAlignment(mode="relative", x_field="ts_utc")
+            RunComparisonAlignment(mode="relative", x_field="timestamps")
 
-    def test_run_comparison_series_validates_point_count_and_sorting(self):
-        with pytest.raises(ValidationError, match="point_count"):
+    def test_run_comparison_series_validates_column_lengths_and_sorting(self):
+        with pytest.raises(ValidationError, match="times and values must have the same length"):
             _run_comparison_series(
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",
-                points=[
-                    {
-                        "time_hours": 0.0,
-                        "value": 0.5,
-                        "quality": "good",
-                    }
-                ],
-                point_count=2,
-                original_point_count=2,
+                times=[0.0],
+                values=[0.5, 0.6],
+                original_point_count=1,
             )
 
         with pytest.raises(ValidationError, match="sorted"):
@@ -539,19 +536,7 @@ class TestRunSchemas:
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",
-                points=[
-                    {
-                        "time_hours": 1.0,
-                        "value": 0.8,
-                        "quality": "good",
-                    },
-                    {
-                        "time_hours": 0.0,
-                        "value": 0.5,
-                        "quality": "good",
-                    },
-                ],
-                point_count=2,
+                times=[1.0, 0.0],
                 original_point_count=2,
             )
 
@@ -560,13 +545,11 @@ class TestRunSchemas:
             run_id=RUN_A_ID,
             variable_name="OD600",
             variable_display_name="OD600",
-            points=[{"time_hours": 0.0, "value": 0.5, "quality": "good"}],
-            point_count=1,
+            times=[0.0],
             original_point_count=900,
             downsampled=True,
         )
 
-        assert series.point_count == len(series.points)
         assert series.original_point_count == 900
 
         with pytest.raises(ValidationError, match="original_point_count cannot be smaller"):
@@ -574,8 +557,7 @@ class TestRunSchemas:
                 run_id=RUN_A_ID,
                 variable_name="OD600",
                 variable_display_name="OD600",
-                points=[{"time_hours": 0.0, "value": 0.5, "quality": "good"}],
-                point_count=1,
+                times=[0.0],
                 original_point_count=0,
             )
 
@@ -1389,7 +1371,7 @@ class TestRunEndpointsWithMocks:
         ]
         assert [run.data_revision for run in result.runs] == [7, 11]
         assert result.alignment.mode == "relative"
-        assert result.alignment.x_field == "time_hours"
+        assert result.alignment.x_field == "times"
         assert result.alignment.interpolation == "none"
         assert [(item.run_id, item.variable_name) for item in result.series] == [
             (RUN_A_ID, "OD600"),
@@ -1399,8 +1381,8 @@ class TestRunEndpointsWithMocks:
 
         run_a_od = result.series[0]
         assert run_a_od.frame == "run_relative"
-        assert [point.time_hours for point in run_a_od.points] == [0.0, 2.0]
-        assert [point.value for point in run_a_od.points] == [0.5, 1.1]
+        assert run_a_od.times == [0.0, 2.0]
+        assert run_a_od.values == [0.5, 1.1]
         assert [item.model_dump(exclude={"descriptor"}) for item in result.missing_series] == [
             {
                 "run_id": RUN_B_ID,
@@ -1447,7 +1429,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert result.alignment.x_field == "ts_utc"
+        assert result.alignment.x_field == "timestamps"
         assert result.series == []
         assert result.missing_series[0].reason == "missing_absolute_timestamps"
         assert result.missing_series[0].descriptor.view.frame == "absolute"
@@ -1493,10 +1475,10 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert result.series[0].point_count == 10
+        assert len(result.series[0].times) == 10
         assert result.series[0].original_point_count == 25
         assert result.series[0].downsampled is True
-        assert [point.time_hours for point in result.series[0].points] == [
+        assert result.series[0].times == [
             0.0,
             1.0,
             5.0,
@@ -1843,11 +1825,11 @@ class TestRunEndpointsWithMocks:
                     "origin_kind": "derived",
                 },
                 "relative",
-                "time_hours",
+                "times",
                 "anchor_relative",
                 id="derived-origin",
             ),
-            pytest.param({}, "absolute", "ts_utc", "absolute", id="absolute-request"),
+            pytest.param({}, "absolute", "timestamps", "absolute", id="absolute-request"),
         ],
     )
     def test_compare_runs_excludes_a_series_with_a_missing_timestamp(
@@ -1945,7 +1927,7 @@ class TestRunEndpointsWithMocks:
             db=mock_db,
         )
 
-        assert [point.time_hours for point in result.series[0].points] == [1.5]
+        assert result.series[0].times == [1.5]
         assert result.warnings == []
 
     def test_compare_runs_route_rejects_low_max_points(self, api_client, principal_factory):
