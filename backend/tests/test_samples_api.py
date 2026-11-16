@@ -1,6 +1,5 @@
 """Persisted sample and assay reads, writes, scoping, and pagination."""
 
-from fractions import Fraction
 from uuid import uuid4
 
 import pytest
@@ -49,18 +48,10 @@ def samples(guarded_database, api_client, principal_factory):
             ]
             db.add_all(rows)
             db.flush()
-            grams = db.scalar(select(Unit).where(Unit.symbol == "g/L"))
-            milligrams = Unit(
-                id=uuid4(),
-                symbol="mg/L",
-                name="Milligrams per litre",
-                unit_type=grams.unit_type,
-                base_unit_id=grams.id,
-            )
-            milligrams.set_conversion_factor(Fraction(1, 1000))
-            db.add(milligrams)
-            db.flush()
-            units = {unit.symbol: unit for unit in (grams, milligrams)}
+            units = {
+                unit.symbol: unit
+                for unit in db.scalars(select(Unit).where(Unit.symbol.in_(("g/L", "mg/L"))))
+            }
             metrics = [
                 MeasurementType(
                     id=uuid4(),
