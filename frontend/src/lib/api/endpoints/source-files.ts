@@ -10,6 +10,12 @@ import {
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
 
+/** The table to draft from: a workbook's sheet and a one-based header row, null for the proposer's. */
+export interface TableChoice {
+  sheet: string | null;
+  headerRow: number | null;
+}
+
 function path(id: string, action: string): string {
   return `/source-files/${encodeURIComponent(id)}/${action}`;
 }
@@ -28,9 +34,10 @@ export const sourceFilesAPI = {
     });
   },
 
-  inspect: (id: string, config: RequestConfig = {}) =>
+  inspect: (id: string, choice: TableChoice, config: RequestConfig = {}) =>
     apiClient.get<SourceFileInspection>(path(id, 'inspection'), {
       ...config,
+      params: { sheet: choice.sheet ?? undefined, header_row: choice.headerRow ?? undefined },
       schema: SourceFileInspectionSchema,
     }),
 

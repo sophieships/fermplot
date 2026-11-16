@@ -21,8 +21,16 @@ vi.mock('@/providers/auth-provider', () => ({
 const STAGED = '11111111-1111-4111-8111-111111111111';
 const DAY_FIRST = { role: 'time', time: { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' } };
 
-const semicolon = {
+const delimited = {
   schema_version: 1,
+  container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'semicolon' },
+  sheets: [],
+  groups: [],
+};
+
+const semicolon = {
+  ...delimited,
+  header_row: 3,
   sample: [
     { row: 3, cells: ['Timestamp', 'pH'] },
     { row: 4, cells: ['01.11.2026 13:00:00', '7,01'] },
@@ -210,17 +218,23 @@ it('names the bound a file is over when its inspection is refused as too large',
   expect(within(alert).getByText('250,000')).toBeVisible();
 });
 
-it('shows why a workbook cannot be reviewed', async () => {
+it('shows why a file cannot be reviewed', async () => {
   openReview({
-    schema_version: 1,
+    ...delimited,
+    container: null,
+    header_row: null,
     sample: [],
     proposal: null,
-    refusal: { code: 'layout_container_mismatch', message: 'Choose a sheet.', context: {} },
+    refusal: {
+      code: 'layout_not_tabular',
+      message: 'No delimiter splits the rows.',
+      context: { reason: 'no_delimiter' },
+    },
   });
 
   const alert = await screen.findByRole('alert');
   expect(within(alert).getByText('This file cannot be reviewed')).toBeVisible();
-  expect(within(alert).getByText('Choose a sheet.')).toBeVisible();
+  expect(within(alert).getByText('No delimiter splits the rows.')).toBeVisible();
 });
 
 it('holds Approve until one of several series is chosen', async () => {
@@ -261,7 +275,8 @@ it('reads the sampled elapsed column as a run length under each unit', async () 
     explains: null,
   });
   openReview({
-    schema_version: 1,
+    ...delimited,
+    header_row: 1,
     sample: [
       { row: 1, cells: ['Elapsed', 'OD'] },
       { row: 2, cells: ['0', '0,10'] },
