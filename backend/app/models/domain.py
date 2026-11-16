@@ -167,6 +167,11 @@ from app.models.retained import (
     ScientificManifestSource as ScientificManifestSource,
 )
 from app.models.staged_sources import StagedSourceFile as StagedSourceFile
+from app.models.source_profiles import (
+    SourceProfileRevisionState as SourceProfileRevisionState,
+    SourceProfile as SourceProfile,
+    SourceProfileRevision as SourceProfileRevision,
+)
 from app.models.artifacts import (
     ArtifactKind as ArtifactKind,
     ArtifactManifestKind as ArtifactManifestKind,

@@ -96,6 +96,7 @@ class TargetType(StrEnum):
     RUN_EVENT = "run_event"
     SAMPLE = "sample"
     SCIENTIFIC_RATE_UNIT = "scientific_rate_unit"
+    SOURCE_PROFILE = "source_profile"
     SYSTEM_SETTING = "system_setting"
     UNIT = "unit"
     UPLOAD = "upload"
@@ -1415,6 +1416,7 @@ class DataSource(Base):
         parser_version: Parser implementation identifier.
         interpretation_options: Canonical JSON of a parser family's decoding options.
         interpretation_fingerprint: Database-generated hash of the interpretation.
+        source_profile_revision_id: Approved source profile revision the layout came from.
         origin_provenance: Coded provenance when source time stays in a relative frame.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
@@ -1462,6 +1464,12 @@ class DataSource(Base):
             name="data_sources_uploaded_file_id_fkey",
             ondelete="SET NULL (uploaded_file_id)",
         ),
+        ForeignKeyConstraint(
+            ["source_profile_revision_id", "workspace_id"],
+            ["source_profile_revisions.id", "source_profile_revisions.workspace_id"],
+            name="fk_data_sources_source_profile_revision",
+            ondelete="RESTRICT",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -1507,6 +1515,9 @@ class DataSource(Base):
             persisted=True,
         ),
         nullable=False,
+    )
+    source_profile_revision_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
     )
     origin_provenance: Mapped[str | None] = mapped_column(String(32), nullable=True)
     source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
