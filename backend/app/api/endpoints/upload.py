@@ -1,7 +1,6 @@
 """Endpoint for CSV uploads and ingestion into the database."""
 
 import logging
-import tempfile
 import uuid
 from collections.abc import Iterator
 from pathlib import Path
@@ -36,11 +35,9 @@ from app.api.upload_options import (
 )
 from app.api.upload_files import (
     StagedUpload,
-    cleanup_upload_file,
-    finish_upload_accounting,
-    stream_upload_to_disk,
-    sync_staged_upload,
-    upload_file_exclusion,
+    StreamedUpload,
+    open_staged_source,
+    promote_upload,
     validate_mime_type,
     validate_zip_upload,
 )
@@ -71,7 +68,6 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.kernel.refusals import NotVisible, Refusal
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
@@ -79,11 +75,6 @@ from app.schemas.upload_destination import UploadDestination, UploadDestinationA
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
 from app.services.audit import resolve_audit_actor_name
 from app.services.file_kind_inference import infer_file_kind
-from app.services.retained_storage import (
-    RetainedStorageError,
-    reserve_retained_upload,
-    abandon_retained_upload,
-)
 from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
 from app.services.upload_storage import (
@@ -235,12 +226,8 @@ def _upload_source(
     if file is not None or staged_file_id is None:
         raise HTTPException(422, detail={"code": "upload_source_invalid"})
     staged = staged_bytes(db, active_workspace(actor).id, staged_file_id)
-    try:
-        handle = (UPLOAD_STORAGE_DIR / staged.file_path).open("rb")
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
-    with handle:
-        yield _UploadSource(UploadFile(handle, size=staged.size, filename=staged.name), staged)
+    with open_staged_source(UPLOAD_STORAGE_DIR, staged) as handle:
+        yield _UploadSource(handle, staged)
 
 
 @router.post(
@@ -308,6 +295,7 @@ def upload_file(
     key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
+    safe_name = Path(file.filename).name
     profile = layout.profile
     if profile is not None and _PROFILE_FILE_KINDS[profile.target] != file_kind:
         raise coded_refusal(
@@ -372,10 +360,6 @@ def upload_file(
         ) from exc
     workspace_id = active_workspace(actor).id
     file_id = str(uuid.uuid4() if staged_source is None else staged_source.id)
-    temp_file_path: Path | None = None
-    published = False
-    created_paths: list[Path] = []
-    reservation_id = None
     existing_run = get_run_or_404(db, run_id) if run_id else None
     if existing_run is not None and existing_run.workspace_id != workspace_id:
         raise workspace_not_found()
@@ -383,117 +367,65 @@ def upload_file(
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
 
-    with upload_file_exclusion(UPLOAD_STORAGE_DIR):
-        try:
-            if staged_source is None:
-                reservation_id = reserve_retained_upload(
-                    db.get_bind(),
-                    workspace_id=workspace_id,
-                    request_id=uuid.UUID(file_id),
-                    max_bytes=file.size if file.size is not None else MAX_FILE_SIZE,
-                    storage_root=UPLOAD_STORAGE_DIR,
-                )
-            else:
-                reservation_id = staged_source.reservation_id
-            with tempfile.NamedTemporaryFile(
-                dir=UPLOAD_STORAGE_DIR,
-                prefix=f"{file_id}_",
-                suffix=".csv.tmp",
-                delete=False,
-            ) as buffer:
-                temp_file_path = Path(buffer.name)
-                created_paths.append(temp_file_path)
-                checksum = stream_upload_to_disk(file, buffer, max_bytes=MAX_FILE_SIZE)
-            sync_staged_upload(temp_file_path)
-
-            effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-            if ambr_request is not None:
-                interpretation = ambr_interpretation(
-                    temp_file_path, effective_timezone, ambr_request
-                )
-            elif profile is not None and profile.target == "samples":
-                interpretation = samples_interpretation(profile, effective_timezone)
-            elif profile is not None:
-                interpretation = profiled_interpretation(profile, effective_timezone)
-            elif reader is not None:
-                interpretation = reader.interpretation(effective_timezone)
-            else:
-                interpretation = current_interpretation(file_kind, effective_timezone)
-            staged = StagedUpload(
-                file_id=file_id,
-                safe_name=Path(file.filename).name,
-                path=temp_file_path,
-                checksum=checksum,
-                interpretation=interpretation,
-                file_kind=file_kind,
-                source_kind=source_kind,
-                storage_root=UPLOAD_STORAGE_DIR,
-                created_paths=created_paths,
-                staged_file_id=None if staged_source is None else staged_source.id,
-                source_profile_revision_id=layout.revision_id,
+    def queue(streamed: StreamedUpload):
+        effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
+        if ambr_request is not None:
+            interpretation = ambr_interpretation(streamed.path, effective_timezone, ambr_request)
+        elif profile is not None and profile.target == "samples":
+            interpretation = samples_interpretation(profile, effective_timezone)
+        elif profile is not None:
+            interpretation = profiled_interpretation(profile, effective_timezone)
+        elif reader is not None:
+            interpretation = reader.interpretation(effective_timezone)
+        else:
+            interpretation = current_interpretation(file_kind, effective_timezone)
+        staged = StagedUpload(
+            file_id=file_id,
+            safe_name=safe_name,
+            path=streamed.path,
+            checksum=streamed.checksum,
+            interpretation=interpretation,
+            file_kind=file_kind,
+            source_kind=source_kind,
+            storage_root=UPLOAD_STORAGE_DIR,
+            created_paths=streamed.created_paths,
+            staged_file_id=None if staged_source is None else staged_source.id,
+            source_profile_revision_id=layout.revision_id,
+        )
+        if destination is not None:
+            return queue_destination_upload(
+                request=request,
+                response=response,
+                db=db,
+                actor=actor,
+                destination=destination,
+                idempotency_key=key,
+                if_match=if_match,
+                staged=staged,
+                enqueue=enqueue,
             )
+        return queue_plain_upload(
+            request=request,
+            response=response,
+            db=db,
+            actor=actor,
+            actor_name=actor_name,
+            idempotency_key=key,
+            run_id=existing_run.id if existing_run is not None else None,
+            staged=staged,
+            timezone=effective_timezone,
+            force_reprocess=force_reprocess,
+            enqueue=enqueue,
+            enqueue_reprocess=enqueue_reprocess_job,
+        )
 
-            if destination is not None:
-                payload, stored_file_path = queue_destination_upload(
-                    request=request,
-                    response=response,
-                    db=db,
-                    actor=actor,
-                    destination=destination,
-                    idempotency_key=key,
-                    if_match=if_match,
-                    staged=staged,
-                    enqueue=enqueue,
-                )
-            else:
-                payload, stored_file_path = queue_plain_upload(
-                    request=request,
-                    response=response,
-                    db=db,
-                    actor=actor,
-                    actor_name=actor_name,
-                    idempotency_key=key,
-                    run_id=existing_run.id if existing_run is not None else None,
-                    staged=staged,
-                    timezone=effective_timezone,
-                    force_reprocess=force_reprocess,
-                    enqueue=enqueue,
-                    enqueue_reprocess=enqueue_reprocess_job,
-                )
-            published = stored_file_path is not None
-            if published:
-                if staged_source is not None:
-                    cleanup_upload_file(
-                        UPLOAD_STORAGE_DIR / staged_source.file_path,
-                        workspace_id,
-                        file_id,
-                        UPLOAD_STORAGE_DIR,
-                    )
-                finish_upload_accounting(db, reservation_id, stored_file_path, UPLOAD_STORAGE_DIR)
-            return payload
-        except RetainedStorageError as exc:
-            db.rollback()
-            raise HTTPException(409, detail={"code": exc.code}) from exc
-        except (HTTPException, Refusal):
-            db.rollback()
-            raise
-        except Exception as exc:
-            db.rollback()
-            logger.exception("Upload failed for file %s", file.filename)
-            raise HTTPException(500, "Upload failed") from exc
-        finally:
-            cleanup_upload_file(temp_file_path, workspace_id, file_id, UPLOAD_STORAGE_DIR)
-            if not published and staged_source is None:
-                try:
-                    abandon_retained_upload(
-                        db.get_bind(),
-                        reservation_id,
-                        cleaned_paths=tuple(created_paths),
-                        storage_root=UPLOAD_STORAGE_DIR,
-                    )
-                except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
-                    logger.warning(
-                        "Unpublished upload reservation %s requires reconciliation",
-                        reservation_id,
-                        exc_info=True,
-                    )
+    return promote_upload(
+        db,
+        file=file,
+        file_id=file_id,
+        workspace_id=workspace_id,
+        staged_source=staged_source,
+        storage_root=UPLOAD_STORAGE_DIR,
+        max_bytes=MAX_FILE_SIZE,
+        queue=queue,
+    )

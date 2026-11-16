@@ -77,13 +77,6 @@ def _refusal(data: bytes, layout) -> tuple[str, dict[str, object]]:
         (
             SHARED,
             SHARED_COLUMNS,
-            None,
-            {},
-            "value column 1 declares a series, but series selects none",
-        ),
-        (
-            SHARED,
-            SHARED_COLUMNS,
             "R3",
             {},
             "series selects 'R3', which no value column declares",

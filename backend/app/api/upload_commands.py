@@ -10,7 +10,12 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.api.upload_files import StagedUpload, cleanup_upload_file, publish_staged_upload
+from app.api.upload_files import (
+    StagedUpload,
+    cleanup_upload_file,
+    new_uploaded_file,
+    publish_uploaded_file,
+)
 from app.api.upload_responses import (
     accepted_upload_response,
     duplicate_upload_response,
@@ -23,22 +28,17 @@ from app.api.upload_sources import (
     find_duplicate_datasource,
     get_run_or_404,
     is_duplicate_checksum_integrity_error,
+    queue_ingestion,
     stage_upload_audits,
 )
 from app.core.authorization import active_workspace, workspace_not_found
 from app.core.commands import apply_receipt_headers
-from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run, UploadedFile
+from app.models.domain import CommandReceipt, DataSource, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.bioprocess import FileUploadAcceptedResponse, FileUploadResponse
-from app.services.command_receipts import (
-    CommandContext,
-    CommandRequest,
-    CommandResult,
-    is_command_busy_error,
-)
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
-from app.services.upload_storage import build_durable_upload_path
 
 logger = logging.getLogger(__name__)
 
@@ -185,20 +185,7 @@ def queue_plain_upload(
         try:
             if claimed is not None:
                 db.delete(claimed)
-            uploaded = UploadedFile(
-                id=uuid.UUID(staged.file_id),
-                workspace_id=workspace_id,
-                filename=safe_name,
-                file_size=staged.path.stat().st_size,
-                status="processing",
-                upload_metadata={
-                    "file_kind": staged.file_kind,
-                    "timezone": timezone,
-                    "interpretation": interpretation.as_dict(),
-                },
-            )
-            db.add(uploaded)
-            db.flush()
+            uploaded = new_uploaded_file(db, staged, workspace_id, timezone)
             if run is None:
                 run, source = create_run_and_datasource(
                     db,
@@ -245,43 +232,15 @@ def queue_plain_upload(
                 "reusing data source %s for checksum %s (actor=%s)",
             )
 
-        stored_path = build_durable_upload_path(
-            str(source.id), safe_name, storage_root=staged.storage_root
+        published.append(publish_uploaded_file(staged, uploaded))
+        job = queue_ingestion(
+            enqueue,
+            db,
+            stored_path=published[0],
+            source=source,
+            actor_name=actor_name,
+            timezone=timezone,
         )
-        staged.created_paths.append(stored_path)
-        published.append(stored_path)
-        publish_staged_upload(staged.path, stored_path, staged.storage_root)
-        uploaded.file_path = f"{source.id}/{safe_name}"
-        uploaded.file_size = stored_path.stat().st_size
-
-        try:
-            job = enqueue(
-                db,
-                file_path=str(stored_path),
-                data_source_id=str(source.id),
-                run_id=str(run.id),
-                timezone_name=timezone,
-                actor=actor_name,
-                workspace_id=workspace_id,
-            )
-        except Exception as exc:
-            if is_command_busy_error(exc):
-                raise
-            correlation_id = str(uuid.uuid4())
-            logger.exception(
-                "Ingestion queue creation failed for data source %s (correlation_id=%s)",
-                source.id,
-                correlation_id,
-            )
-            raise HTTPException(
-                500,
-                detail={
-                    "code": "ingestion_queue_creation_failed",
-                    "message": "The ingestion job could not be queued.",
-                    "correlation_id": correlation_id,
-                },
-            ) from exc
-
         stage_upload_audits(
             db,
             ctx=context.audit,

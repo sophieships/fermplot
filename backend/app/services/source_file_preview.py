@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
+from app.core.layout_profile.executor import list_series
 from app.core.layout_profile.grammar import DelimitedContainer, LayoutProfile, profile_digest
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.proposer import propose_sheet
@@ -40,10 +41,12 @@ from app.schemas.source_files import (
     ProposalRead,
     ReadingRead,
     SampleRowRead,
+    SeriesCountRead,
     SeriesRead,
     SourceFileInspection,
     SourceFilePreview,
     SourceFileRefusalRead,
+    SourceFileSeriesRead,
     UnitRef,
 )
 from app.services.column_resolution import ColumnResolution, resolve_column
@@ -148,9 +151,9 @@ def _past_bound(bound: str, limit: int, found: int) -> Refusal:
     )
 
 
-def _admit(row: StagedSourceFile, limit: int) -> None:
-    if row.size_bytes > limit:
-        raise _past_bound("bytes", limit, row.size_bytes)
+def _admit(size: int, limit: int) -> None:
+    if size > limit:
+        raise _past_bound("bytes", limit, size)
 
 
 def inspect_staged_file(db: Session, row: StagedSourceFile, path: Path) -> SourceFileInspection:
@@ -170,7 +173,7 @@ def inspect_staged_file(db: Session, row: StagedSourceFile, path: Path) -> Sourc
                 f"Only {', '.join(DELIMITED_EXTENSIONS)} files are inspected",
                 {"container": "delimited", "extensions": list(DELIMITED_EXTENSIONS)},
             )
-        _admit(row, PREVIEW_BYTES["delimited"])
+        _admit(row.size_bytes, PREVIEW_BYTES["delimited"])
         sheet = read_sheet(path.read_bytes())
         proposal = propose_sheet(sheet)
     except LayoutRefusal as exc:
@@ -436,7 +439,7 @@ def preview_staged_file(
             for its container, or yields more than ``PREVIEW_RECORDS`` records.
         ScientificReadUnavailable: When the catalogue snapshot exhausts its budget.
     """
-    _admit(row, PREVIEW_BYTES[profile.container.kind])
+    _admit(row.size_bytes, PREVIEW_BYTES[profile.container.kind])
     interpretation = profiled_interpretation(profile, timezone)
     result = ProfiledTableProducer(
         None, interpretation, max_records=PREVIEW_RECORDS
@@ -447,3 +450,42 @@ def preview_staged_file(
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(snapshot, interpretation)
         return _read_preview(snapshot, row, profile, timezone, producer, result)
+
+
+def staged_series(size: int, path: Path, profile: LayoutProfile) -> list[tuple[str, int]]:
+    """Return the series a staged file holds under a profile that selects none, in file order.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
+            for its container.
+        LayoutRefusal: When the file, or a row's identifier or series key, is refused, with
+            the code and cell ingestion would record.
+    """
+    _admit(size, PREVIEW_BYTES[profile.container.kind])
+    return list_series(path.read_bytes(), profile)
+
+
+def series_listing(
+    row: StagedSourceFile, path: Path, profile: LayoutProfile
+) -> SourceFileSeriesRead:
+    """Return a staged file's series in file order, or the refusal ingestion would record.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
+            for its container.
+    """
+    try:
+        found = staged_series(row.size_bytes, path, profile)
+    except LayoutRefusal as exc:
+        listed: list[SeriesCountRead] = []
+        refusal = _refusal(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
+    else:
+        listed = [SeriesCountRead(label=label, row_count=count) for label, count in found]
+        refusal = None
+    return SourceFileSeriesRead(
+        id=row.id,
+        sha256=row.sha256,
+        profile_digest=profile_digest(profile),
+        series=listed,
+        refusal=refusal,
+    )

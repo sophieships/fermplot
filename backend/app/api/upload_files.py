@@ -3,9 +3,10 @@
 import logging
 import os
 import shutil
+import tempfile
 import uuid
 import zipfile
-from collections.abc import Iterator
+from collections.abc import Callable, Generator, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -18,15 +19,20 @@ from sqlalchemy.orm import Session
 from app.core.digests import Sha256Stream
 from app.core.source_interpretation import SourceInterpretation
 from app.db.database import SessionLocal
-from app.models.domain import AuditAction, TargetType
+from app.kernel.refusals import NotVisible, Refusal
+from app.models.domain import AuditAction, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.retained_storage import (
     RetainedStorageError,
+    abandon_retained_upload,
     finish_retained_upload,
     fsync_directory,
+    reserve_retained_upload,
     retained_file_exclusion,
 )
+from app.services.staged_source_files import StagedBytes
+from app.services.upload_storage import build_durable_upload_path
 
 logger = logging.getLogger(__name__)
 
@@ -77,6 +83,46 @@ def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -
     os.rename(staged, destination)
     fsync_directory(destination.parent)
     fsync_directory(storage_root)
+
+
+def new_uploaded_file(
+    db: Session, staged: StagedUpload, workspace_id: uuid.UUID, timezone: str | None
+) -> UploadedFile:
+    """Insert the processing upload row that every source of a staged upload names."""
+    uploaded = UploadedFile(
+        id=uuid.UUID(staged.file_id),
+        workspace_id=workspace_id,
+        filename=staged.safe_name,
+        file_size=staged.path.stat().st_size,
+        status="processing",
+        upload_metadata={
+            "file_kind": staged.file_kind,
+            "timezone": timezone,
+            "interpretation": staged.interpretation.as_dict(),
+        },
+    )
+    db.add(uploaded)
+    db.flush()
+    return uploaded
+
+
+def publish_uploaded_file(staged: StagedUpload, uploaded: UploadedFile) -> Path:
+    """Move the staged bytes to the upload's durable path, record it, and return it.
+
+    A publication that fails removes what it moved, since the caller has no path to clean.
+    """
+    stored_path = build_durable_upload_path(
+        str(uploaded.id), staged.safe_name, storage_root=staged.storage_root
+    )
+    staged.created_paths.append(stored_path)
+    try:
+        publish_staged_upload(staged.path, stored_path, staged.storage_root)
+    except BaseException:
+        cleanup_upload_file(stored_path, uploaded.workspace_id, staged.file_id, staged.storage_root)
+        raise
+    uploaded.file_path = f"{uploaded.id}/{staged.safe_name}"
+    uploaded.file_size = stored_path.stat().st_size
+    return stored_path
 
 
 def validate_mime_type(file: UploadFile, allowed_mime_types: set[str]) -> str:
@@ -207,3 +253,109 @@ def finish_upload_accounting(
         logger.warning(
             "Committed upload reservation %s requires reconciliation", reservation_id, exc_info=True
         )
+
+
+@contextmanager
+def open_staged_source(storage_root: Path, staged: StagedBytes) -> Generator[UploadFile]:
+    """Open a staged file's bytes as the upload its promotion streams.
+
+    Raises:
+        NotVisible: When the staged bytes are gone from the volume.
+    """
+    try:
+        handle = (storage_root / staged.file_path).open("rb")
+    except FileNotFoundError as exc:
+        raise NotVisible() from exc
+    with handle:
+        yield UploadFile(handle, size=staged.size, filename=staged.name)
+
+
+@dataclass(frozen=True)
+class StreamedUpload:
+    """An upload's bytes streamed and synced beside its reservation, not yet published."""
+
+    path: Path
+    checksum: str
+    created_paths: list[Path]
+
+
+def promote_upload[Payload](
+    db: Session,
+    *,
+    file: UploadFile,
+    file_id: str,
+    workspace_id: uuid.UUID,
+    staged_source: StagedBytes | None,
+    storage_root: Path,
+    max_bytes: int,
+    queue: Callable[[StreamedUpload], tuple[Payload, Path | None]],
+) -> Payload:
+    """Stream an upload onto the volume, run its command, and settle its bytes and charge.
+
+    ``queue`` runs the command and returns its answer with the path it published, if any.
+    A new file reserves its bytes first and returns the reservation when nothing is
+    published; a staged source keeps the reservation it was staged under, and its staged
+    copy is removed once the command publishes.
+
+    Raises:
+        HTTPException: ``409`` with the volume's code, a refusal of the command, or ``500``
+            when the upload fails otherwise.
+    """
+    temp_path: Path | None = None
+    published = False
+    created_paths: list[Path] = []
+    reservation_id = None
+    with upload_file_exclusion(storage_root):
+        try:
+            if staged_source is None:
+                reservation_id = reserve_retained_upload(
+                    db.get_bind(),
+                    workspace_id=workspace_id,
+                    request_id=uuid.UUID(file_id),
+                    max_bytes=file.size if file.size is not None else max_bytes,
+                    storage_root=storage_root,
+                )
+            else:
+                reservation_id = staged_source.reservation_id
+            with tempfile.NamedTemporaryFile(
+                dir=storage_root, prefix=f"{file_id}_", suffix=".csv.tmp", delete=False
+            ) as buffer:
+                temp_path = Path(buffer.name)
+                created_paths.append(temp_path)
+                checksum = stream_upload_to_disk(file, buffer, max_bytes=max_bytes)
+            sync_staged_upload(temp_path)
+            payload, stored_path = queue(StreamedUpload(temp_path, checksum, created_paths))
+            published = stored_path is not None
+            if stored_path is not None:
+                if staged_source is not None:
+                    cleanup_upload_file(
+                        storage_root / staged_source.file_path, workspace_id, file_id, storage_root
+                    )
+                finish_upload_accounting(db, reservation_id, stored_path, storage_root)
+            return payload
+        except RetainedStorageError as exc:
+            db.rollback()
+            raise HTTPException(409, detail={"code": exc.code}) from exc
+        except (HTTPException, Refusal):
+            db.rollback()
+            raise
+        except Exception as exc:
+            db.rollback()
+            logger.exception("Upload failed for file %s", file.filename)
+            raise HTTPException(500, "Upload failed") from exc
+        finally:
+            cleanup_upload_file(temp_path, workspace_id, file_id, storage_root)
+            if not published and staged_source is None:
+                try:
+                    abandon_retained_upload(
+                        db.get_bind(),
+                        reservation_id,
+                        cleaned_paths=tuple(created_paths),
+                        storage_root=storage_root,
+                    )
+                except Exception:  # noqa: BLE001 - accounting runs after the commit and must not fail it
+                    logger.warning(
+                        "Unpublished upload reservation %s requires reconciliation",
+                        reservation_id,
+                        exc_info=True,
+                    )

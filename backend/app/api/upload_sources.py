@@ -1,6 +1,8 @@
 """The run, data source and audit rows an upload writes, and the lookups that guard them."""
 
+import logging
 import uuid
+from collections.abc import Callable
 from pathlib import Path
 
 from fastapi import HTTPException, status
@@ -16,6 +18,9 @@ from app.core.source_interpretation import SourceInterpretation
 from app.models.domain import AuditAction, DataSource, IngestionJob, Run, TargetType, UploadedFile
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
+from app.services.command_receipts import is_command_busy_error
+
+logger = logging.getLogger(__name__)
 
 
 def find_duplicate_datasource(
@@ -35,7 +40,7 @@ def find_duplicate_datasource(
     ).first()
 
 
-def _find_reinterpreted_source(
+def find_reinterpreted_source(
     db: Session,
     run_id: uuid.UUID,
     checksum: str,
@@ -76,6 +81,7 @@ def get_run_or_404(db: Session, run_id: str) -> Run:
 
 def _new_source(
     *,
+    source_id: uuid.UUID,
     run_id: uuid.UUID,
     safe_name: str,
     uploaded_file: UploadedFile,
@@ -86,7 +92,7 @@ def _new_source(
     source_profile_revision_id: uuid.UUID | None,
 ) -> DataSource:
     return DataSource(
-        id=uploaded_file.id,
+        id=source_id,
         workspace_id=workspace_id,
         run_id=run_id,
         uploaded_file_id=uploaded_file.id,
@@ -113,11 +119,17 @@ def create_run_and_datasource(
     workspace_id: uuid.UUID,
     source_kind: str,
     source_profile_revision_id: uuid.UUID | None,
+    source_id: uuid.UUID | None = None,
+    run_name: str | None = None,
 ) -> tuple[Run, DataSource]:
-    """Create a new run and attached data source for an uploaded file."""
+    """Create a new run and attached data source for an uploaded file.
+
+    The source takes the uploaded file's id and the run the file's stem unless the
+    caller names them, as a split does for each of its series.
+    """
     db_run = Run(
         workspace_id=workspace_id,
-        name=Path(safe_name).stem,
+        name=Path(safe_name).stem if run_name is None else run_name,
         status=RunStatus.DRAFT,
         timezone=interpretation.timezone,
         run_metadata={"source_file": safe_name},
@@ -126,6 +138,7 @@ def create_run_and_datasource(
     db.flush()
 
     db_data_source = _new_source(
+        source_id=uploaded_file.id if source_id is None else source_id,
         run_id=db_run.id,
         safe_name=safe_name,
         uploaded_file=uploaded_file,
@@ -151,9 +164,10 @@ def attach_to_existing_run(
     source_kind: str,
     interpretation: SourceInterpretation,
     source_profile_revision_id: uuid.UUID | None,
+    source_id: uuid.UUID | None = None,
 ) -> DataSource:
     """Create a new data source attached to an existing run the caller has locked."""
-    reinterpreted = _find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
+    reinterpreted = find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
     if reinterpreted is not None:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -167,6 +181,7 @@ def attach_to_existing_run(
             },
         )
     db_data_source = _new_source(
+        source_id=uploaded_file.id if source_id is None else source_id,
         run_id=run.id,
         safe_name=safe_name,
         uploaded_file=uploaded_file,
@@ -200,6 +215,51 @@ def active_ingestion_job(db: Session, data_source_id: uuid.UUID) -> IngestionJob
         .order_by(IngestionJob.created_at.desc(), IngestionJob.id.desc())
         .first()
     )
+
+
+def queue_ingestion(
+    enqueue: Callable[..., IngestionJob],
+    db: Session,
+    *,
+    stored_path: Path,
+    source: DataSource,
+    actor_name: str,
+    timezone: str | None,
+    destination_intent_id: uuid.UUID | None = None,
+) -> IngestionJob:
+    """Queue a new source's ingestion job, refusing with a correlation id when it cannot be.
+
+    Raises:
+        HTTPException: ``500 ingestion_queue_creation_failed`` when the job is not queued.
+    """
+    try:
+        return enqueue(
+            db,
+            file_path=str(stored_path),
+            data_source_id=str(source.id),
+            run_id=str(source.run_id),
+            timezone_name=timezone,
+            actor=actor_name,
+            workspace_id=source.workspace_id,
+            destination_intent_id=destination_intent_id,
+        )
+    except Exception as exc:
+        if is_command_busy_error(exc):
+            raise
+        correlation_id = str(uuid.uuid4())
+        logger.exception(
+            "Ingestion queue creation failed for data source %s (correlation_id=%s)",
+            source.id,
+            correlation_id,
+        )
+        raise HTTPException(
+            500,
+            detail={
+                "code": "ingestion_queue_creation_failed",
+                "message": "The ingestion job could not be queued.",
+                "correlation_id": correlation_id,
+            },
+        ) from exc
 
 
 def stage_upload_audits(

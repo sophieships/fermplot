@@ -3,7 +3,7 @@
 from sqlalchemy.orm import Session
 import pytest
 
-from app.api.endpoints import upload
+from app.api import upload_files
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import AuditLog, CommandReceipt, WorkspaceMembership
 
@@ -30,7 +30,7 @@ def _finished_upload(client, engine, run_id):
 
 
 def _revoke_after_streaming(monkeypatch, engine):
-    stream = upload.stream_upload_to_disk
+    stream = upload_files.stream_upload_to_disk
 
     def stream_then_revoke(*args, **kwargs):
         checksum = stream(*args, **kwargs)
@@ -42,7 +42,7 @@ def _revoke_after_streaming(monkeypatch, engine):
             db.commit()
         return checksum
 
-    monkeypatch.setattr(upload, "stream_upload_to_disk", stream_then_revoke)
+    monkeypatch.setattr(upload_files, "stream_upload_to_disk", stream_then_revoke)
 
 
 def _committed(engine):

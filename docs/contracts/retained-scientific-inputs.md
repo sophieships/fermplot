@@ -331,3 +331,12 @@ read-only `REPEATABLE READ` snapshot (`scientific_read_session`), so the digest 
 the catalogue the response shows; a snapshot past its budget answers
 `503 scientific_read_unavailable` with `Retry-After: 1`. The digest is only returned; no
 approval binds to it yet.
+
+Decided for #2049. `POST /api/source-files/{source_file_id}/series` lists the series a
+profile that selects none finds in a staged file. It takes `{"layout_profile": {...}}`, a `timeseries` profile with a
+`series_key` column or series labels and no `select`; any other profile is
+`422 layout_profile_invalid`. It has the preview's role, visibility, body and byte bounds,
+is denied to delegated credentials, writes nothing, and returns the file's SHA-256, the
+profile digest and each series in file order with its data rows (`layout-profiles.md`,
+"Listing series"). A row ingestion would refuse, such as one with no series key, is a
+`200` with that refusal and no series.

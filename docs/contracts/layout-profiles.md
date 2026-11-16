@@ -67,8 +67,8 @@ A profile also refuses when:
 - More than one column is a `series_key`, or `series` is set without one or a series
   label.
 - A value column declares a series label and another does not; or the profile is not
-  `wide` and `timeseries`, has a `series_key` column, sets no `series`, or selects a label
-  no value column declares. Each names a value column, or the selected label.
+  `wide` and `timeseries`, has a `series_key` column, or selects a label no value column
+  declares. Each names a value column, or the selected label.
 - A `wide` profile has no value column, has a `tag` or `unit` column, or repeats a value
   column's header text within one series. Value columns of different series labels may
   share a header text.
@@ -93,7 +93,9 @@ columns' names, spelled differently from column to column. A label profile descr
 a file: every value column declares its series label, 1 to 100 characters with no
 surrounding whitespace, and `series.select` names the label read. The label is the
 profile author's declaration and need not appear in the header text; nothing matches it
-against the header.
+against the header. A label profile without `select` is valid, so a split can list its
+series ("Listing series"); executing it over more than one distinct label refuses with
+`layout_several_series` at the first value column of the second label.
 
 The executor reads the value columns whose label is `select` and the time columns they
 name. The value columns of other series, and the time columns no selected value column
@@ -296,6 +298,16 @@ The rules below hold for both containers.
   at its value cell, naming the channel, the instant and the earlier row. A repeated
   relative time is read.
 - More than 2,000,000 records refuse.
+
+### Listing series
+
+`list_series(data, profile)` returns, for a profile with a `series_key` column or series
+labels and no `select`, each series in file order with its row count. A series key counts
+the data rows that name it; a label counts the data rows in which any of its value columns
+holds content, so every declared label is listed, with a count of 0 when its columns are
+empty. It runs the executor's container rules and its identifier and series key checks
+over every row, so it refuses as the executor would, with the same code and context, and
+reads no time or value cell.
 
 ### Records
 
