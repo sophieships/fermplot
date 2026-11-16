@@ -24,6 +24,7 @@ from app.models.domain import (
     Sample,
     UploadedFile,
     DataSource,
+    DataSourceOriginProvenance,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -35,6 +36,7 @@ from app.models.domain import (
     Run,
     RunEvent,
     ScientificStorageBudget,
+    SourceClockAlignment,
     Unit,
     UnitAlias,
     Workspace,
@@ -49,6 +51,7 @@ from app.services.run_temporal_boundaries import declare_run_origin
 from tests.scientific_regression.edge_fixtures import (
     ABSENT_RUN,
     ABSENT_ACQUISITION,
+    create_aligned_marks,
     create_manual_edges,
 )
 from tests.retained_execution_fixtures import prepare, publish
@@ -105,7 +108,7 @@ def fixture_setup(engine, root, case, monkeypatch):
             unit.set_conversion_offset(offset)
             db.add(unit)
             units[symbol] = unit
-        if case.kind == "rate":
+        if case.kind in {"rate", "aligned"}:
             inverse = Unit(id=uuid4(), symbol="fixture-1/h", name="Fixture inverse native hour",
                            unit_type="synthetic regression rate")
             db.add(inverse)
@@ -162,11 +165,13 @@ def fixture_setup(engine, root, case, monkeypatch):
                 for code, symbol in APPROVALS.items()
             ],
         )
-        if case.kind == "rate":
+        if case.kind in {"rate", "aligned"}:
             pins = {}
             rate_approvals = {}
             for response in case.responses:
                 rate = response.rate
+                if rate is None or units[response.unit].id in pins:
+                    continue
                 output, basis = units[response.unit], units[rate.input_basis_unit]
                 pin = RateUnitPin(output_unit_id=output.id,
                                   numerator_unit_id=basis.id if rate.fit == "linear" else None)
@@ -206,6 +211,10 @@ def fixture_setup(engine, root, case, monkeypatch):
         if case.kind == "edge":
             create_manual_edges(db, run, metrics["temperature"])
             db.commit()
+        if case.kind == "aligned":
+            create_aligned_marks(db, run, FIXED_CLOCK)
+            db.commit()
+            declare_alignment(engine, actor, db, run)
         elapsed = monotonic() - started
         jobs = list(db.scalars(select(IngestionJob)))
         assert jobs and all(job.status == "completed" for job in jobs)
@@ -299,14 +308,45 @@ def fixture_setup(engine, root, case, monkeypatch):
     return result
 
 
+def declare_alignment(engine, actor, db, run):
+    """Declare the run's elapsed-time source aligned through the public command."""
+    from tests.scientific_regression.readback import _client
+
+    source = db.scalars(
+        select(DataSource).where(
+            DataSource.run_id == run.id,
+            DataSource.origin_provenance == DataSourceOriginProvenance.RELATIVE_FRAME,
+        )
+    ).one()
+    with _client(SimpleNamespace(engine=engine, actor=actor)) as client:
+        response = client.put(
+            f"/api/data-sources/{source.id}/clock-alignment",
+            json={"kind": "run_zero"},
+            headers={"Idempotency-Key": str(uuid4())},
+        )
+    assert response.status_code == 200, response.text
+
+
 def ingest_csv(db, workspace, case, root):
-    artifact = next(artifact for artifact in case.artifacts if artifact.path.endswith(".csv"))
-    path = BACKEND / artifact.path
     run = Run(id=uuid4(), workspace_id=workspace.id, name=case.key, status="completed")
+    db.add(run)
+    db.flush()
+    if case.run_origin == "declared":
+        declare_run_origin(db, run, FIXED_CLOCK)
+    for artifact in case.artifacts:
+        if artifact.path.endswith(".csv"):
+            ingest_source(db, workspace, run, case, artifact, root)
+    expected_origin = None if case.run_origin == "none" else case.run_origin
+    assert run.origin_kind == expected_origin, (case.key, run.origin_kind)
+    return run
+
+
+def ingest_source(db, workspace, run, case, artifact, root):
+    path = BACKEND / artifact.path
     uploaded = UploadedFile(
         id=uuid4(), workspace_id=workspace.id, filename=path.name, file_size=path.stat().st_size
     )
-    db.add_all([run, uploaded])
+    db.add(uploaded)
     db.flush()
     source = DataSource(
         id=uuid4(),
@@ -324,7 +364,6 @@ def ingest_csv(db, workspace, case, root):
     retained.parent.mkdir()
     retained.write_bytes(path.read_bytes())
     uploaded.file_path = str(retained.relative_to(root))
-    declare_run_origin(db, run, FIXED_CLOCK)
     job = IngestionPipeline(db).run(
         file_path=str(retained),
         data_source_id=str(source.id),
@@ -336,7 +375,6 @@ def ingest_csv(db, workspace, case, root):
     assert job.status == "completed", job.error_message
     uploaded.status = "completed"
     db.commit()
-    return run
 
 
 def response_spec(fixture, response):
@@ -433,6 +471,11 @@ def identities_for(fixture, case):
             acquisition = db.get(Acquisition, assay.acquisition_id)
             if acquisition.native_origin["kind"] == "manual_entry":
                 identities.add(acquisition.id, f"acquisition:{identity}")
+        for alignment in db.scalars(select(SourceClockAlignment)):
+            stable = f"alignment:{identities.canonical(alignment.data_source_id)}"
+            identities.add(alignment.id, stable)
+            identities.add(alignment.principal_id, "principal:scientific-regression")
+            identities.add(alignment.declared_at.isoformat(), f"{stable}/declared_at")
         for model, prefix, kind in (
             (RunEvent, "event", "event_type"),
             (ProcessPhase, "phase", "phase_type"),
