@@ -30,7 +30,7 @@ export function ZoneOptions({ current }: { current: string | null }) {
   );
 }
 
-/** Fills the batch's destinations from a file-name template, and sets its study and zone. */
+/** Fills the batch's destinations from a file-name template or a CSV, and sets its study and zone. */
 export function BatchControls({
   plan,
   profileId,
@@ -74,6 +74,24 @@ export function BatchControls({
         </div>
         <p id={`${id}-format`} className={problem ? 'text-destructive text-xs' : 'text-xs'}>
           {problem ?? TEMPLATE_FORMAT}
+        </p>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-csv`}>Fill from CSV</Label>
+        <Input
+          id={`${id}-csv`}
+          type="file"
+          accept=".csv,text/csv"
+          disabled={busy}
+          aria-describedby={`${id}-columns`}
+          onChange={(event) => {
+            const file = event.target.files?.[0];
+            event.target.value = '';
+            if (file) void plan.fillFromCsv(file);
+          }}
+        />
+        <p id={`${id}-columns`} className="text-xs">
+          Columns: file name, run, study (optional)
         </p>
       </div>
       <div className="space-y-1">

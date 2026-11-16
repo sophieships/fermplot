@@ -19,6 +19,7 @@ import {
 } from '@/lib/validation/source-file-batches.schema';
 import type { SourceProfileRevision } from '@/lib/validation/source-profiles.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
+import { csvPlaces, fillRows } from '../lib/batch-fill';
 import {
   asksTimezone,
   BATCH_ROW_MESSAGES,
@@ -112,18 +113,16 @@ export function useBatchPlan(revision: SourceProfileRevision) {
     setRefused((current) => without(current, id));
   }, []);
 
-  async function fillFromTemplate(matcher: FileNameMatcher) {
+  async function fill(resolve: () => Promise<ById<SplitPlace> | string>) {
     setFilling(true);
     setFillError(null);
     try {
-      const runs = await loadRunIndex();
-      const open = rows.filter((row) => row.file.duplicate === null);
-      const filled = open.map(({ file }) => {
-        const run = matcher(file.original_name);
-        return [file.id, run === null ? NOWHERE : placeForRun(run, runs)] as const;
-      });
-      setPlaces((current) => ({ ...current, ...Object.fromEntries(filled) }));
-      setRefused({});
+      const filled = await resolve();
+      if (typeof filled === 'string') setFillError(filled);
+      else {
+        setPlaces((current) => ({ ...current, ...filled }));
+        setRefused({});
+      }
     } catch (failure) {
       logError(failure, { operation: 'fillSourceFileBatch' });
       setFillError(getApiErrorMessage(failure));
@@ -131,6 +130,29 @@ export function useBatchPlan(revision: SourceProfileRevision) {
       setFilling(false);
     }
   }
+  const open = rows.filter((row) => row.file.duplicate === null);
+  const fillFromTemplate = (matcher: FileNameMatcher) =>
+    fill(async () => {
+      const runs = await loadRunIndex();
+      return Object.fromEntries(
+        open.map(({ file }) => {
+          const run = matcher(file.original_name);
+          return [file.id, run === null ? NOWHERE : placeForRun(run, runs)];
+        })
+      );
+    });
+  const fillFromCsv = (file: Blob) =>
+    fill(async () => {
+      const parsed = fillRows(await file.text());
+      if (typeof parsed === 'string') return parsed;
+      const named = await csvPlaces(parsed);
+      return Object.fromEntries(
+        open.flatMap(({ file: staged }) => {
+          const found = named.get(staged.original_name);
+          return found ? [[staged.id, found]] : [];
+        })
+      );
+    });
 
   const submit = () => {
     const body = batchRequest(revision.id, rows, zone);
@@ -157,6 +179,7 @@ export function useBatchPlan(revision: SourceProfileRevision) {
     study,
     setStudy,
     fillFromTemplate,
+    fillFromCsv,
     filling,
     fillError,
     submit,

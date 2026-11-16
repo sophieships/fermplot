@@ -212,6 +212,28 @@ describe('BatchView planning', () => {
     );
   });
 
+  it('fills the rows a CSV names, as the template would, and leaves the rest', async () => {
+    open(['F1_a.csv', 'F2_b.csv', 'other.csv']);
+    const csv = new File(['file name,run\nF1_a.csv,F1\nF2_b.csv,Fresh run\n'], 'map.csv', {
+      type: 'text/csv',
+    });
+    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+
+    await waitFor(() => expect(destination('F1_a.csv')).toHaveValue('run'));
+    expect(destination('F2_b.csv')).toHaveValue('new');
+    expect(runName('F2_b.csv')).toHaveValue('Fresh run');
+    expect(destination('other.csv')).toHaveValue('none');
+  });
+
+  it('says why a CSV cannot fill', async () => {
+    open(['F1_a.csv']);
+    const csv = new File(['file name,run\nF1_a.csv,\n'], 'map.csv', { type: 'text/csv' });
+    fireEvent.change(await screen.findByLabelText('Fill from CSV'), { target: { files: [csv] } });
+    expect(
+      await screen.findByText('Row 2 of the CSV needs a file name and a run.')
+    ).toBeVisible();
+  });
+
   it('says why a template cannot fill', async () => {
     open(['F1_a.csv']);
     await fillTemplate('{vessel}.csv');
