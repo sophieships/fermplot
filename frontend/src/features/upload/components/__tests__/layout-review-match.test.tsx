@@ -11,6 +11,7 @@ import {
   REVISION_ID,
   answerProfileCommands,
   profileMatch,
+  sourceProfile,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
 import { LayoutReview } from '../layout-review';
 
@@ -201,6 +202,29 @@ it('reviews only the new headers of a partial match and extends its profile', as
     { preview_digest: PREVIEW_DIGEST, source_file_id: STAGED },
     expect.any(String)
   );
+});
+
+it('resends a proposal whose response was lost with the ETag it was first sent with', async () => {
+  profiles.propose.mockRejectedValueOnce(new NetworkError('connection lost'));
+  profiles.get.mockImplementation(async () => ({
+    ...sourceProfile(),
+    record_revision: profiles.propose.mock.calls.length > 0 ? 2 : 1,
+  }));
+  openReview([
+    profileMatch('partial', { added: ['DO'], layout: LAYOUT, channels: { pH: PH_RULE } }),
+  ]);
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(approve).toBeEnabled());
+
+  fireEvent.click(approve);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  await waitFor(() => expect(approve).toBeEnabled());
+  fireEvent.click(approve);
+
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, NEXT_REVISION_ID, 'timeseries'));
+  const [lost, retried] = profiles.propose.mock.calls;
+  expect(retried.slice(2)).toEqual([`"source_profile:${PROFILE_ID}:1"`, lost[3]]);
+  expect(lost[2]).toBe(retried[2]);
 });
 
 it('offers several partial matches and extends the one picked', async () => {

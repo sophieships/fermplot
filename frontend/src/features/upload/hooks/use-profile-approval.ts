@@ -42,6 +42,7 @@ export function useProfileApproval(stagedId: string | null) {
   const created = useRef<{ profileId: string; body: string } | null>(null);
   const proposed = useRef(new Map<string, Proposed>());
   const approved = useRef<string | null>(null);
+  const etags = useRef(new Map<string, string>());
 
   async function read<T>(operation: string, load: () => Promise<T>): Promise<T | null> {
     setReading(true);
@@ -83,8 +84,14 @@ export function useProfileApproval(stagedId: string | null) {
     const receipt = await command.run(
       commandSignature('source_profiles.propose_revision', [into.profileId, body]),
       async (key) => {
-        const profile = await sourceProfilesAPI.get(into.profileId);
-        return sourceProfilesAPI.propose(into.profileId, body, sourceProfileEtag(profile), key);
+        // If-Match is part of the command the key names, so a retried key resends the ETag
+        // it was first sent with, even when its own commit has since moved the profile on.
+        let etag = etags.current.get(key);
+        if (etag === undefined) {
+          etag = sourceProfileEtag(await sourceProfilesAPI.get(into.profileId));
+          etags.current.set(key, etag);
+        }
+        return sourceProfilesAPI.propose(into.profileId, body, etag, key);
       }
     );
     return receipt && { profileId: into.profileId, revisionId: receipt.result.id };
