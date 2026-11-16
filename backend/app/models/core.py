@@ -31,7 +31,11 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship, validates
 from sqlalchemy.sql import text
 
 from app.models.base import Base
-from app.models.source_profiles import CHANNEL_IGNORE_REASONS, ChannelIgnoreReason
+from app.models.source_profiles import (
+    CHANNEL_IGNORE_REASONS,
+    LAYOUT_FINGERPRINT_CHECK,
+    ChannelIgnoreReason,
+)
 from app.core.exact_ratio import ratio_from_columns, ratio_to_columns
 from app.core.attempt_policies import ingestion_attempt_ceiling
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
@@ -1423,6 +1427,9 @@ class DataSource(Base):
         channel_rules_revision_id: Approved revision of the same profile, with the same
             layout, whose channel rules normalisation applies.
         origin_provenance: Coded provenance when source time stays in a relative frame.
+        layout_signature: The decode facts, header cells, units row and group row a layout
+            profile read, set at ingestion; absent for every other parser.
+        layout_fingerprint: The versioned hash of ``layout_signature``.
         source_name: Name/identifier of the source.
         checksum: SHA256 checksum of source data.
         ingested_at: Timestamp when data was ingested.
@@ -1449,6 +1456,7 @@ class DataSource(Base):
             "(channel_rules_revision_id IS NULL) = (source_profile_revision_id IS NULL)",
             name="chk_data_sources_channel_rules_profiled",
         ),
+        CheckConstraint(LAYOUT_FINGERPRINT_CHECK, name="chk_data_sources_layout_fingerprint"),
         Index(
             "ix_data_sources_run_checksum_interpretation",
             "run_id",
@@ -1538,6 +1546,10 @@ class DataSource(Base):
         UUID(as_uuid=True), nullable=True
     )
     origin_provenance: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    layout_signature: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    layout_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)
     source_name: Mapped[str | None] = mapped_column(String(255), nullable=True)
     checksum: Mapped[str | None] = mapped_column(String(64), nullable=True)
     ingested_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

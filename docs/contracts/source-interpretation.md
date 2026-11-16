@@ -558,6 +558,18 @@ of one series refuses another series of the same file as a reinterpretation. The
 timestamps, and the rules of "Timestamp interpretation" apply to every timestamp the
 declared format reads.
 
+**Layout fingerprint.** A third key stands beside the file checksum (which bytes) and the
+interpretation fingerprint (which choices were applied): the layout fingerprint says
+which layout the table has (`layout-profiles.md`, "Layout fingerprint"). Each ingestion
+stores the signature and the fingerprint of the table the executor found on the data
+source (`layout_signature`, `layout_fingerprint`, set together). Only this adapter sets
+them; a source read by any other parser keeps both null, and so does a source not
+ingested since they were added. Two files of one layout read under one profile have two
+checksums, one interpretation fingerprint and one layout fingerprint. The layout
+fingerprint decides nothing at ingestion: the duplicate rule keys on the checksum and
+the interpretation fingerprint, and a source profile match only lists profiles for a
+person (`source-profiles.md`, "Matching a file to a profile").
+
 **Reading.** The ingestion worker parses the stored options and executes them over
 the stored bytes, and reprocess reads the same stored interpretation. Stored options
 that no longer parse as a profile are `source_interpretation_unsupported`. A

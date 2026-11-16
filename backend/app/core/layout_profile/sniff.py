@@ -61,6 +61,7 @@ class Sheet:
         rows: Each non-blank data row's zero-based line and cells.
         typed: The lines of each header position's cells a workbook stores as numbers.
         times: The time encoding of each column whose stored cell types settle it.
+        groups: A two-row header's group label over each position.
     """
 
     container: DelimitedContainer | WorkbookContainer
@@ -70,6 +71,7 @@ class Sheet:
     rows: tuple[tuple[int, list[str]], ...]
     typed: Mapping[int, frozenset[int]] = field(default_factory=dict)
     times: Mapping[int, TimeEncoding] = field(default_factory=dict)
+    groups: tuple[str, ...] | None = None
 
     def cells(self, position: int) -> list[tuple[int, str]]:
         """Return one column's line and text in every data row."""

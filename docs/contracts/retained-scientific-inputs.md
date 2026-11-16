@@ -295,6 +295,17 @@ not `.csv`, `.tsv`, `.txt` or `.xlsx` returns `layout_container_mismatch`, and b
 the proposer refuses return its refusal, in place of the draft and still with `200`; a
 workbook's refusal still lists its sheets and groups.
 
+The inspection also lists `matches`, the live source profiles whose latest approved
+revision the file matches exactly or in part, each with the profile, the revision, the
+header cells the revision reads, the new ones and the absent ones, and for a partial
+match the body that proposes the adapted revision; `matches_limited` is true when more
+profiles were left uncompared (`source-profiles.md`, "Matching a file to a profile").
+`layout_fingerprint` is the fingerprint of the table the first exact match reads, else
+of the drafted table, and null when there is neither (`layout-profiles.md`, "Layout
+fingerprint"). A refused draft still lists the profiles the bytes match exactly. Nothing
+is chosen: `sheet` and `header_row` move the draft, and the partial matches drafted from
+it, never the exact ones.
+
 `POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
 "channels": {...}, "timezone": ...}`, at most 520 KiB; `channels` is optional and holds
 channel rules as a source profile revision does (`source-profiles.md`, "Channel rules"),

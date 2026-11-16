@@ -14,6 +14,7 @@ from app.core.timezone import validate_iana_timezone
 from app.models.domain import ChannelIgnoreReason
 from app.schemas.channel_rules import ChannelRules
 from app.schemas.common import Closed, CommandReceiptRead, Digest
+from app.schemas.source_profile_matches import SourceProfileMatchRead
 
 SOURCE_FILE_PAGE_MAX = 100
 PREVIEW_BODY_BYTES = 520 * 1024
@@ -186,10 +187,13 @@ class SheetRead(Closed):
 
 
 class SourceFileInspection(Closed):
-    """A staged file's table, its draft layout profile and catalogue suggestions.
+    """A staged file's table, its draft layout profile, the profiles it matches and suggestions.
 
     A workbook lists every sheet and the sets of sheets that share one layout;
     ``header_row`` is the one-based row the drafted header starts at.
+    ``layout_fingerprint`` is the fingerprint of the table an exact match reads, else of
+    the drafted table. ``matches`` lists the live profiles whose latest approved revision
+    the file matches; ``matches_limited`` is true when more profiles were left uncompared.
     """
 
     schema_version: Literal[1] = 1
@@ -203,6 +207,9 @@ class SourceFileInspection(Closed):
     proposal: ProposalRead | None
     channels: list[ChannelCandidatesRead]
     refusal: SourceFileRefusalRead | None
+    layout_fingerprint: str | None
+    matches: list[SourceProfileMatchRead]
+    matches_limited: bool
 
 
 class SourceFilePreviewRequest(Closed):

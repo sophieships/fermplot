@@ -106,6 +106,7 @@ def queue_plain_upload(
     def queued_duplicate(source: DataSource, run: Run, job: IngestionJob) -> CommandResult:
         answers.append(
             accepted_upload_response(
+                db=db,
                 data_source=source,
                 run=run,
                 uploaded_file=uploaded_file_for_source(db, source),
@@ -254,6 +255,7 @@ def queue_plain_upload(
         )
         answers.append(
             accepted_upload_response(
+                db=db,
                 data_source=source,
                 run=run,
                 uploaded_file=uploaded,
@@ -326,6 +328,7 @@ def _replayed_answer(
             "data source %s for checksum %s (actor=%s)",
         )
     return accepted_upload_response(
+        db=db,
         data_source=source,
         run=run,
         uploaded_file=uploaded_file_for_source(db, source),

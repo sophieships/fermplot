@@ -16,6 +16,7 @@ from app.core.layout_profile.cells import (
     trailing_unit,
 )
 from app.core.layout_profile.container import Table, read_table
+from app.core.layout_profile.fingerprint import signature
 from app.core.layout_profile.grammar import (
     Elapsed,
     ElapsedHms,
@@ -147,30 +148,8 @@ class _Execution:
             else:
                 self.counts["rows_excluded"] += 1
 
-    def series(self) -> list[tuple[str, int]]:
-        """Return each series in file order with its row count, refusing a row as ``run`` does.
-
-        A series key counts the rows that name it; a label counts the rows in which any of
-        its value columns holds content.
-        """
-        labels = self.profile.labels()
-        counts = dict.fromkeys(labels.values(), 0)
-        for index, cells in self.table.rows(len(self.find)):
-            if cells is None:
-                continue
-            key = self._key(index, cells)
-            if key is not None:
-                counts[key] = counts.get(key, 0) + 1
-            filled = {
-                label
-                for position, label in labels.items()
-                if not is_missing(cell_text(cells[position]), self.missing)
-            }
-            for label in filled:
-                counts[label] += 1
-        return list(counts.items())
-
-    def _key(self, index: int, cells: Sequence[Cell]) -> str | None:
+    def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
+        """Return the row's series key, None without one, checking its identifier columns."""
         for position in self.identifier_positions:
             text = cell_text(cells[position])
             if is_missing(text, self.missing):
@@ -202,7 +181,7 @@ class _Execution:
         return text.strip()
 
     def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
-        key = self._key(index, cells)
+        key = self.series_key(index, cells)
         if key is None:
             return True
         assert self.key_position is not None
@@ -426,6 +405,9 @@ class _Execution:
             "metadata": {
                 "total_rows": self.table.total_rows,
                 "original_columns": list(self.find),
+                "layout_signature": signature(
+                    self.profile, self.table.units, self.table.header_groups()
+                ),
                 "origin_provenance": "relative_frame" if relative else None,
                 "origin_candidate_ts_utc": min(instants, default=None),
                 "origin_ts_utc": origin,
@@ -455,18 +437,6 @@ def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
     if isinstance(container, WorkbookContainer):
         return read_sheet(data, profile, container)
     return read_table(data, profile, container)
-
-
-def list_series(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
-    """Return the series a file holds under a profile that selects none, with their row counts.
-
-    The container's rules, the identifier columns and the series key are checked over every
-    row, as the executor checks them; no time or value cell is read.
-
-    Raises:
-        LayoutRefusal: When the file, or a row's identifier or series key, is refused.
-    """
-    return _Execution(profile, read_file(data, profile), None).series()
 
 
 def execute(

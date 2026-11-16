@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
-from typing import Literal, get_args
+from typing import Any, Literal, get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -17,13 +17,19 @@ from sqlalchemy import (
     Text,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import TIMESTAMP, UUID
+from sqlalchemy.dialects.postgresql import JSONB, TIMESTAMP, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
 from app.models.base import Base
 
 _HEX = "~ '^[0-9a-f]{64}$'"
+LAYOUT_FINGERPRINT_CHECK = (
+    "(layout_signature IS NULL) = (layout_fingerprint IS NULL) "
+    "AND (layout_signature IS NULL OR jsonb_typeof(layout_signature) = 'object') "
+    "AND (layout_fingerprint IS NULL "
+    "OR layout_fingerprint ~ '^layout-v[0-9]+:[0-9a-f]{64}$')"
+)
 
 
 class SourceProfileRevisionState(StrEnum):
@@ -104,6 +110,9 @@ class SourceProfileRevision(Base):
         decided_by: Audit actor name of the approver or rejecter.
         decided_at: Decision time.
         approved_preview_digest: Digest of the preview the approver saw.
+        layout_signature: The decode facts, header cells, units row and group row the
+            layout read from the example, absent when the preview could not read it.
+        layout_fingerprint: The versioned hash of ``layout_signature``.
     """
 
     __tablename__ = "source_profile_revisions"
@@ -135,6 +144,9 @@ class SourceProfileRevision(Base):
             "AND (state = 'approved') = (approved_preview_digest IS NOT NULL)",
             name="chk_source_profile_revisions_decision",
         ),
+        CheckConstraint(
+            LAYOUT_FINGERPRINT_CHECK, name="chk_source_profile_revisions_layout_fingerprint"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -164,3 +176,7 @@ class SourceProfileRevision(Base):
     decided_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
     decided_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     approved_preview_digest: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    layout_signature: Mapped[dict[str, Any] | None] = mapped_column(
+        JSONB(none_as_null=True), nullable=True
+    )
+    layout_fingerprint: Mapped[str | None] = mapped_column(Text, nullable=True)

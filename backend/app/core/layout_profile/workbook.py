@@ -339,6 +339,12 @@ class SheetTable:
         """Return the unit in the group label over one position, for ``in_header``."""
         return None if self.groups is None else trailing_unit(self.groups[self.left + position])
 
+    def header_groups(self) -> tuple[str, ...] | None:
+        """Return a two-row header's group label over each position, None for one row."""
+        if self.groups is None:
+            return None
+        return tuple(self.groups[self.left : self.left + len(self.find)])
+
     def accounting(self) -> dict[str, object]:
         """Return the sheet's own accounting: its name, epoch and what it hides."""
         right = self.left + len(self.find)

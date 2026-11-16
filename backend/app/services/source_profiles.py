@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import transaction_time
 from app.core.commands import assert_record_revision
 from app.core.digests import UTF8_COMPACT, canonical_bytes
+from app.core.layout_profile.fingerprint import fingerprint
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.listing import keyset_page
@@ -38,7 +39,7 @@ from app.schemas.source_profiles import (
 from app.services.audit import log_event
 from app.services.channel_rules import Rules, refuse_stale, revision_rules, rules_document
 from app.services.command_receipts import CommandContext, CommandResult
-from app.services.source_file_preview import admit_preview, preview_staged_file
+from app.services.source_file_preview import admit_preview, read_staged_file
 from app.services.staged_source_files import visible_staged_file
 
 PROFILE_KIND = "source_profile"
@@ -50,12 +51,17 @@ _REJECTED = SourceProfileRevisionState.REJECTED
 
 @dataclass(frozen=True)
 class Example:
-    """What a layout reads from an example file: its checksum, zone, digest and refusal."""
+    """What a layout reads from an example file: its checksum, zone, digest and refusal.
+
+    ``layout_signature`` is the signature of the table the layout found, absent when it
+    could not read the file.
+    """
 
     sha256: str
     timezone: str | None
     preview_digest: str | None
     refusal: SourceFileRefusalRead | None
+    layout_signature: dict[str, Any] | None = None
 
 
 def _body(layout: LayoutProfile, rules: Rules) -> str:
@@ -65,7 +71,8 @@ def _body(layout: LayoutProfile, rules: Rules) -> str:
     return canonical_bytes(body, UTF8_COMPACT).decode()
 
 
-def _layout(revision: SourceProfileRevision) -> LayoutProfile:
+def revision_layout(revision: SourceProfileRevision) -> LayoutProfile:
+    """Return the layout profile a revision's body holds."""
     return parse_profile(canonical_bytes(json.loads(revision.body)["layout"], UTF8_COMPACT))
 
 
@@ -159,7 +166,7 @@ def approved_layout(
     db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
 ) -> LayoutProfile:
     """Return the layout of the revision :func:`approved_revision` returns."""
-    return _layout(approved_revision(db, workspace_id, revision_id, hold=hold))
+    return revision_layout(approved_revision(db, workspace_id, revision_id, hold=hold))
 
 
 def read_example(
@@ -185,12 +192,13 @@ def read_example(
         refusal = SourceFileRefusalRead(code=exc.code, message=str(exc), context=dict(exc.context))
         return Example(row.sha256, timezone, None, refusal)
     try:
-        preview = preview_staged_file(
-            db, row, storage_root / row.file_path, layout, timezone, rules
-        )
+        read = read_staged_file(db, row, storage_root / row.file_path, layout, timezone, rules)
     except FileNotFoundError as exc:
         raise NotVisible() from exc
-    return Example(row.sha256, timezone, preview.preview_digest, preview.refusal)
+    preview = read.preview
+    return Example(
+        row.sha256, timezone, preview.preview_digest, preview.refusal, read.layout_signature
+    )
 
 
 def check_proposal(
@@ -242,7 +250,7 @@ def check_approval(
             example_sha256=revision.example_sha256,
         )
     example = read_example(
-        db, row, storage_root, _layout(revision), revision.example_timezone, rules
+        db, row, storage_root, revision_layout(revision), revision.example_timezone, rules
     )
     if example.preview_digest is not None and example.preview_digest != approval.preview_digest:
         raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")
@@ -287,6 +295,10 @@ def _propose(
         example_sha256=example.sha256,
         example_timezone=example.timezone,
         preview_digest=example.preview_digest,
+        layout_signature=example.layout_signature,
+        layout_fingerprint=(
+            None if example.layout_signature is None else fingerprint(example.layout_signature)
+        ),
     )
     db.add(revision)
     db.flush()

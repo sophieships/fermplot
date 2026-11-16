@@ -26,6 +26,7 @@ from app.core.ingestion_status import (
     IngestionActor,
     IngestionJobStatus,
 )
+from app.core.layout_profile.fingerprint import fingerprint
 from app.core.parse_refusal_codes import DUPLICATE_TIMESTAMP_CODE
 from app.core.performance import performance_timing_enabled, process_memory_bytes
 from app.core.quality import build_validation_flag
@@ -952,6 +953,10 @@ class IngestionPipeline:
         provenance = result["metadata"].get("origin_provenance")
         if provenance is not None:
             data_source.origin_provenance = DataSourceOriginProvenance(provenance)
+        layout = result["metadata"].get("layout_signature")
+        if layout is not None:
+            data_source.layout_signature = layout
+            data_source.layout_fingerprint = fingerprint(layout)
 
         variables = result["metadata"].get("variables", [])
         self._record_step(

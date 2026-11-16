@@ -1,0 +1,170 @@
+"""A file's layout fingerprint, and the reviewed layouts it matches exactly or in part."""
+
+from app.core.layout_profile.executor import execute
+from app.core.layout_profile.fingerprint import fingerprint
+from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.matching import Known, Matches, match
+from app.core.layout_profile.proposer import propose_sheet
+from app.core.layout_profile.sniff import read_sheet
+from app.core.layout_profile.workbook_proposer import propose_workbook
+from app.core.layout_profile.workbook_survey import survey_workbook
+from tests.layout_profile_fixtures import HOURS, profile, value
+from tests.workbook_fixtures import Sheet, sheet_profile, workbook
+
+UNITS_ROW = profile(
+    ["Time", "Temperature", "DO"], [HOURS, value(), value()], units="row_below_header"
+)
+FIRST = b"Run,R-101\nStart,2025-01-06\n\nTime,Temperature,DO\nh,C,%\n0,37.0,40\n1,37.1,38\n"
+SECOND = (
+    b"Run,R-207\nStart,2025-03-14\nOperator,Lee\n\n"
+    b"Time,Temperature,DO\nh,C,%\n0,30.5,55\n1,30.6,52\n2,30.4,50\n"
+)
+TIDY = profile(["Time (h)", "pH", "DO (%)"], [HOURS, value(), value()])
+TIDY_FILE = b"Time (h),pH,DO (%)\n0,7.0,40\n1,7.1,38\n2,7.0,36\n3,6.9,35\n4,6.9,33\n"
+
+
+def _fingerprint(data: bytes, layout: LayoutProfile) -> str:
+    result = execute(data, layout, timezone=None)
+    assert result["success"], result.get("error")
+    return fingerprint(result["metadata"]["layout_signature"])
+
+
+def _known(key: str, example: bytes, layout: LayoutProfile) -> Known:
+    return Known(key, layout, _fingerprint(example, layout))
+
+
+def _delimited(data: bytes, *known: Known) -> Matches:
+    draft = read_sheet(data)
+    return match(data, known, draft=draft, proposal=propose_sheet(draft))
+
+
+def _workbook(data: bytes, *known: Known) -> Matches:
+    survey = survey_workbook(data)
+    drafted = propose_workbook(data, survey, None, None)
+    return match(data, known, survey=survey, draft=drafted.table, proposal=drafted.proposal)
+
+
+def test_files_that_differ_in_values_dates_and_preamble_share_one_fingerprint() -> None:
+    assert _fingerprint(FIRST, UNITS_ROW) == _fingerprint(SECOND, UNITS_ROW)
+    assert _fingerprint(FIRST, UNITS_ROW).startswith("layout-v1:")
+
+
+def test_the_units_row_and_the_order_of_the_header_cells_are_in_the_fingerprint() -> None:
+    other_units = FIRST.replace(b"h,C,%", b"h,K,%")
+    swapped = FIRST.replace(b"Temperature,DO", b"DO,Temperature")
+    swapped_layout = profile(
+        ["Time", "DO", "Temperature"], [HOURS, value(), value()], units="row_below_header"
+    )
+
+    assert _fingerprint(other_units, UNITS_ROW) != _fingerprint(FIRST, UNITS_ROW)
+    assert _fingerprint(swapped, swapped_layout) != _fingerprint(FIRST, UNITS_ROW)
+
+
+def test_a_workbook_table_on_another_sheet_and_cell_shares_the_fingerprint() -> None:
+    rows = [["Time (h)", "pH"], [0, 7.0], [1, 7.1]]
+    first = workbook({"Run 1": Sheet(rows)})
+    second = workbook({"Notes": Sheet([["notes"]]), "Run 2": Sheet(rows, top=3, left=2)})
+
+    assert _fingerprint(
+        first, sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="Run 1")
+    ) == (_fingerprint(second, sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="Run 2")))
+
+
+def test_a_file_of_a_reviewed_layout_matches_it_exactly() -> None:
+    found = _delimited(SECOND, _known("units", FIRST, UNITS_ROW), _known("tidy", TIDY_FILE, TIDY))
+
+    assert set(found.exact) == {"units"}
+    assert found.partial == {}
+    assert fingerprint(found.exact["units"]) == _fingerprint(FIRST, UNITS_ROW)
+
+
+def test_two_reviewed_layouts_that_read_a_file_exactly_are_both_reported() -> None:
+    latin = profile(["Time (h)", "pH", "DO (%)"], [HOURS, value(), value()], encoding="latin-1")
+
+    found = _delimited(
+        TIDY_FILE, _known("utf-8", TIDY_FILE, TIDY), _known("latin", TIDY_FILE, latin)
+    )
+
+    assert set(found.exact) == {"utf-8", "latin"}
+
+
+def test_a_file_another_delimiter_splits_matches_nothing() -> None:
+    semicolons = TIDY_FILE.replace(b",", b";")
+
+    found = _delimited(semicolons, _known("tidy", TIDY_FILE, TIDY))
+
+    assert found == Matches()
+
+
+def test_a_renamed_header_is_a_partial_match_whose_one_new_header_is_the_renamed_one() -> None:
+    renamed = TIDY_FILE.replace(b"pH,", b"pH probe,")
+
+    found = _delimited(renamed, _known("tidy", TIDY_FILE, TIDY))
+
+    assert found.exact == {}
+    adapted = found.partial["tidy"]
+    assert (adapted.known, adapted.new, adapted.absent) == (
+        ("Time (h)", "DO (%)"),
+        ("pH probe",),
+        ("pH",),
+    )
+    assert adapted.layout is not None
+    assert execute(renamed, adapted.layout, timezone=None)["success"]
+
+
+def test_a_file_that_holds_none_of_a_layouts_time_headers_matches_nothing() -> None:
+    other = TIDY_FILE.replace(b"Time (h)", b"Elapsed (h)")
+
+    assert _delimited(other, _known("tidy", TIDY_FILE, TIDY)) == Matches()
+
+
+def test_a_workbook_table_on_a_sheet_of_another_name_is_a_partial_match_that_names_it() -> None:
+    rows = [["Time (h)", "pH"], *([hour, 7.0] for hour in range(6))]
+    reviewed = sheet_profile(["Time (h)", "pH"], [HOURS, value()], sheet="Run 1", units="none")
+    example = workbook({"Run 1": Sheet(rows)})
+
+    same = _workbook(workbook({"Run 1": Sheet(rows[:4])}), _known("run", example, reviewed))
+    renamed = _workbook(workbook({"Run 2": Sheet(rows)}), _known("run", example, reviewed))
+
+    assert set(same.exact) == {"run"}
+    assert renamed.exact == {}
+    adapted = renamed.partial["run"]
+    assert (adapted.new, adapted.absent) == ((), ())
+    assert adapted.layout is not None
+    assert adapted.layout.container.model_dump()["sheet"] == "Run 2"
+
+
+def test_a_two_row_header_split_at_another_row_matches_nothing_exactly() -> None:
+    joined = ["Time (h)", "Temperature (C) / Channel (K) / Probe A", "DO (%) / Probe B"]
+    reviewed = sheet_profile(
+        joined, [HOURS, value(), value()], sheet="Data", header_rows=2, units="in_header"
+    )
+    readings = [[hour, 273.15 + hour, 40 + hour] for hour in range(4)]
+    celsius = workbook(
+        {
+            "Data": Sheet(
+                [
+                    ["Time (h)", "Temperature (C)", "DO (%)"],
+                    ["", "Channel (K) / Probe A", "Probe B"],
+                    *readings,
+                ]
+            )
+        }
+    )
+    kelvin = workbook(
+        {
+            "Data": Sheet(
+                [
+                    ["Time (h)", "Temperature (C) / Channel (K)", "DO (%)"],
+                    ["", "Probe A", "Probe B"],
+                    *readings,
+                ]
+            )
+        }
+    )
+    survey = survey_workbook(kelvin)
+
+    found = match(kelvin, [_known("celsius", celsius, reviewed)], survey=survey)
+
+    assert [table.header for table in survey.sheets[0].candidates][0] == tuple(joined)
+    assert found.exact == {}
