@@ -249,7 +249,9 @@ export function LayoutReviewTable({
         <HeaderRowForm
           key={`${sheet}:${inspection.header_row}`}
           current={inspection.header_row}
-          onSubmit={(headerRow) => review.choose({ sheet, headerRow })}
+          onSubmit={(headerRow) =>
+            review.choose({ sheet: choosing ? choosing.sheet : sheet, headerRow })
+          }
         />
       )}
       {refused && <LayoutRefusalAlert title={refused.title} refusal={refused.refusal} />}

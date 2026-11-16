@@ -212,6 +212,26 @@ it('shows why a chosen sheet has no table and keeps the other sheets to choose',
   );
 });
 
+it('moves the header row on the sheet being switched to, not the one last read', async () => {
+  const switched = deferred<typeof workbookInspection>();
+  openReview();
+  await screen.findByRole('group', { name: 'Table' });
+
+  api.inspect.mockReturnValueOnce(switched.promise);
+  fireEvent.click(screen.getByRole('radio', { name: /^Vessel 2/ }));
+  await waitFor(() => expect(screen.getByRole('radio', { name: /^Vessel 2/ })).toBeChecked());
+  setHeaderRow('1');
+
+  await waitFor(() =>
+    expect(api.inspect).toHaveBeenLastCalledWith(
+      STAGED,
+      { sheet: 'Vessel 2', headerRow: 1 },
+      expect.anything()
+    )
+  );
+  switched.resolve(workbookInspection);
+});
+
 it('holds Approve while the readings shown are of another table', async () => {
   const offline = deferred<typeof offlineTableInspection>();
   const offlineReadings = deferred<typeof readings>();
