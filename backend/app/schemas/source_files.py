@@ -169,7 +169,7 @@ class ReadingRead(Closed):
     row: int
     time_hours: float
     ts_utc: datetime | None
-    value: float
+    value: float | None
     value_raw: str
 
 

@@ -16155,8 +16155,15 @@
             "title": "Ts Utc"
           },
           "value": {
-            "title": "Value",
-            "type": "number"
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
           },
           "value_raw": {
             "title": "Value Raw",

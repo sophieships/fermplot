@@ -241,11 +241,12 @@ def preview_staged_file(
     """
     producer = record_producer(db, profiled_interpretation(profile, timezone), None, None)
     result = producer.parse_to_raw(str(path))
-    fixed = {"id": row.id, "sha256": row.sha256, "profile_digest": profile_digest(profile)}
     if not result["success"]:
         code, context = result["error_code"], result.get("error_context") or {}
         return SourceFilePreview(
-            **fixed,
+            id=row.id,
+            sha256=row.sha256,
+            profile_digest=profile_digest(profile),
             preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}),
             series=[],
             accounting=None,
@@ -265,7 +266,9 @@ def preview_staged_file(
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
     metadata = result["metadata"]
     return SourceFilePreview(
-        **fixed,
+        id=row.id,
+        sha256=row.sha256,
+        profile_digest=profile_digest(profile),
         preview_digest=_preview_digest(db, row.sha256, profile, timezone, bindings),
         series=[
             SeriesRead(
