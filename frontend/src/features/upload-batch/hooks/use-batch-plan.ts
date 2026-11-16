@@ -85,7 +85,9 @@ export function useBatchPlan(revision: SourceProfileRevision) {
   const [zone, setZone] = useState<string | null>(() =>
     asksTimezone(revision.layout) ? (revision.example_timezone ?? '') : null
   );
+  const [study, setStudy] = useState<string | null>(null);
   const [places, setPlaces] = useState<ById<SplitPlace>>({});
+  const [zones, setZones] = useState<ById<string | null>>({});
   const [refused, setRefused] = useState<ById<string>>({});
   const [filling, setFilling] = useState(false);
   const [fillError, setFillError] = useState<string | null>(null);
@@ -97,11 +99,16 @@ export function useBatchPlan(revision: SourceProfileRevision) {
   const rows: BatchRow[] = (listing.data?.files ?? []).map((file) => ({
     file,
     place: places[file.id] ?? NOWHERE,
+    zone: zones[file.id] ?? null,
   }));
   const problems = rowProblems(rows);
 
   const place = useCallback((id: string, next: SplitPlace) => {
     setPlaces((current) => ({ ...current, [id]: next }));
+    setRefused((current) => without(current, id));
+  }, []);
+  const setRowZone = useCallback((id: string, next: string | null) => {
+    setZones((current) => ({ ...current, [id]: next }));
     setRefused((current) => without(current, id));
   }, []);
 
@@ -144,8 +151,11 @@ export function useBatchPlan(revision: SourceProfileRevision) {
     problems,
     refused,
     place,
+    setRowZone,
     zone,
     setZone,
+    study,
+    setStudy,
     fillFromTemplate,
     filling,
     fillError,

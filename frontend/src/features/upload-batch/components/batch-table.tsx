@@ -25,7 +25,7 @@ import type { StagedSourceFile } from '@/lib/validation/source-file-batches.sche
 import type { SourceProfileRevision } from '@/lib/validation/source-profiles.schema';
 import { BATCH_ROWS_MAX, useBatchPlan } from '../hooks/use-batch-plan';
 import { BATCH_ROW_MESSAGES, fileStem } from '../lib/batch-rows';
-import { BatchControls } from './batch-controls';
+import { BatchControls, ZoneOptions } from './batch-controls';
 
 type Picking = SplitPicking & { id: string };
 
@@ -39,16 +39,22 @@ const KINDS = [
 const FileRow = memo(function FileRow({
   file,
   place,
+  zone,
   problem,
+  asked,
   disabled,
   onPlace,
+  onZone,
   onPick,
 }: {
   file: StagedSourceFile;
   place: SplitPlace;
+  zone: string | null;
   problem: string | null;
+  asked: boolean;
   disabled: boolean;
   onPlace: (id: string, place: SplitPlace) => void;
+  onZone: (id: string, zone: string | null) => void;
   onPick: (picking: Picking) => void;
 }) {
   const name = file.original_name;
@@ -57,7 +63,7 @@ const FileRow = memo(function FileRow({
     return (
       <TableRow>
         {nameCell}
-        <TableCell colSpan={2} className="text-muted-foreground">
+        <TableCell colSpan={asked ? 3 : 2} className="text-muted-foreground">
           Skipped: {BATCH_ROW_MESSAGES[`duplicate_${file.duplicate}`]}
         </TableCell>
       </TableRow>
@@ -126,11 +132,25 @@ const FileRow = memo(function FileRow({
           chosen
         )}
       </TableCell>
+      {asked && (
+        <TableCell>
+          <select
+            aria-label={`Timezone of ${name}`}
+            className={`${designSelectClass} w-44`}
+            value={zone ?? ''}
+            disabled={disabled}
+            onChange={(event) => onZone(file.id, event.target.value || null)}
+          >
+            <option value="">Batch zone</option>
+            <ZoneOptions current={zone} />
+          </select>
+        </TableCell>
+      )}
     </TableRow>
   );
 });
 
-/** The staged files of one revision, each with its destination, and the one ingest action. */
+/** The staged files of one revision, each with its destination and zone, and one ingest action. */
 export function BatchTable({
   profileId,
   revision,
@@ -145,6 +165,7 @@ export function BatchTable({
   const { listing, rows, problems, refused, planning } = plan;
   if (listing.isPending) return <Skeleton className="h-40" />;
   if (listing.isError) return <CommandError error={getApiErrorMessage(listing.error)} />;
+  const asked = plan.zone !== null;
   const sent = rows.filter((row) => row.file.duplicate === null).length;
   const submit = async () => {
     const receipt = await plan.submit();
@@ -169,17 +190,21 @@ export function BatchTable({
             <TableHead>File</TableHead>
             <TableHead>Destination</TableHead>
             <TableHead>Run name</TableHead>
+            {asked && <TableHead>Timezone</TableHead>}
           </TableRow>
         </TableHeader>
         <TableBody>
-          {rows.map(({ file, place }) => (
+          {rows.map(({ file, place, zone }) => (
             <FileRow
               key={file.id}
               file={file}
               place={place}
+              zone={zone}
               problem={refused[file.id] ?? problems.get(file.id) ?? null}
+              asked={asked}
               disabled={planning}
               onPlace={plan.place}
+              onZone={plan.setRowZone}
               onPick={setPicking}
             />
           ))}
@@ -194,6 +219,7 @@ export function BatchTable({
       />
       <SplitPlaceDialog
         picking={picking}
+        study={plan.study}
         onClose={() => setPicking(null)}
         onChoose={(_, place) => {
           if (picking) plan.place(picking.id, place);

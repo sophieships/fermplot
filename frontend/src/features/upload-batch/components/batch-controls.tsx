@@ -5,7 +5,9 @@ import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { useExperimentList } from '@/features/experiments/hooks/use-experiment-list';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { experimentDisplayName } from '@/features/experiments/lib/experiment-utils';
 import { COMMON_TIMEZONES } from '@/features/upload/components/upload-read-options';
 import { readStored, signedInStorageKey, writeStored } from '@/lib/storage';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -14,7 +16,7 @@ import { compileTemplate } from '../lib/file-name-template';
 
 const TEMPLATE_FORMAT = '{run} is the run name and {skip} matches anything, as in {run}_{skip}.csv';
 
-function ZoneOptions({ current }: { current: string | null }) {
+export function ZoneOptions({ current }: { current: string | null }) {
   const listed = COMMON_TIMEZONES.some((zone) => zone.value === current);
   return (
     <>
@@ -28,7 +30,7 @@ function ZoneOptions({ current }: { current: string | null }) {
   );
 }
 
-/** Fills the batch's destinations from a file-name template, and sets its timezone. */
+/** Fills the batch's destinations from a file-name template, and sets its study and zone. */
 export function BatchControls({
   plan,
   profileId,
@@ -44,6 +46,7 @@ export function BatchControls({
   const [template, setTemplate] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   useEffect(() => setTemplate(readStored(key) ?? ''), [key]);
+  const studies = useExperimentList({ limit: 200, offset: 0 });
   const busy = disabled || plan.filling;
   const fill = () => {
     const matcher = compileTemplate(template.trim());
@@ -72,6 +75,23 @@ export function BatchControls({
         <p id={`${id}-format`} className={problem ? 'text-destructive text-xs' : 'text-xs'}>
           {problem ?? TEMPLATE_FORMAT}
         </p>
+      </div>
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-study`}>Study</Label>
+        <select
+          id={`${id}-study`}
+          className={designSelectClass}
+          value={plan.study ?? ''}
+          disabled={disabled}
+          onChange={(event) => plan.setStudy(event.target.value || null)}
+        >
+          <option value="">None</option>
+          {studies.data?.experiments.map((study) => (
+            <option key={study.id} value={study.id}>
+              {experimentDisplayName(study)}
+            </option>
+          ))}
+        </select>
       </div>
       {plan.zone !== null && (
         <div className="space-y-1">

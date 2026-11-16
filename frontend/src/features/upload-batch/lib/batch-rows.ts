@@ -12,6 +12,7 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 export interface BatchRow {
   file: StagedSourceFile;
   place: SplitPlace;
+  zone: string | null;
 }
 
 /** Each run of the workspace under its exact name. */
@@ -107,8 +108,8 @@ export function batchRequest(
   zone: string | null
 ): SourceFileBatchBody {
   const etags: Record<string, string> = {};
-  const sent = rows.map(({ file, place }): BatchRowBody => {
-    const row = { source_file_id: file.id, timezone: zone };
+  const sent = rows.map(({ file, place, zone: own }): BatchRowBody => {
+    const row = { source_file_id: file.id, timezone: zone && (own ?? zone) };
     if (file.duplicate !== null) return { ...row, timezone: null };
     if (place.kind === 'new') return { ...row, new_run_name: place.name.trim() };
     if (place.kind === 'run' && place.run) return { ...row, run_id: place.run.id };

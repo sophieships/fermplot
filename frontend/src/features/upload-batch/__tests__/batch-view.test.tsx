@@ -17,6 +17,8 @@ const files = vi.hoisted(() => ({
 }));
 const profiles = vi.hoisted(() => ({ get: vi.fn(), revision: vi.fn() }));
 const runs = vi.hoisted(() => ({ list: vi.fn() }));
+const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
+const design = vi.hoisted(() => ({ units: vi.fn() }));
 vi.mock(
   '@/lib/api/endpoints/source-files',
   () =>
@@ -35,6 +37,20 @@ vi.mock(
   '@/lib/api/endpoints/runs',
   () => ({ runsAPI: runs }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>
 );
+vi.mock(
+  '@/lib/api/endpoints/experiments',
+  () =>
+    ({ experimentsAPI: experiments }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiments')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/experiment-design',
+  () =>
+    ({ experimentDesignAPI: design }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/experiment-design')
+    >
+);
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
@@ -43,8 +59,19 @@ vi.mock('@/providers/auth-provider', () => ({
 const PROFILE = '22222222-2222-4222-8222-222222222222';
 const REVISION = '33333333-3333-4333-8333-333333333333';
 const BATCH = '99999999-9999-4999-8999-999999999999';
-const RUN = '44444444-4444-4444-8444-444444444444';
 const AT = '2026-11-14T09:00:00Z';
+const RUN = '44444444-4444-4444-8444-444444444444';
+const STUDY = '55555555-5555-4555-8555-555555555555';
+const UNIT = '66666666-6666-4666-8666-666666666666';
+const STUDY_TAG = `"experiment:${STUDY}:3"`;
+const RECEIPT = {
+  receipt_id: BATCH,
+  operation: 'source_files.batch',
+  idempotency_key: 'k',
+  status_code: 201,
+  committed_at: AT,
+  result: { kind: 'source_file_batch', id: BATCH },
+};
 const ELAPSED: LayoutFields = { columns: [{ role: 'time', time: { kind: 'elapsed', unit: 'h' } }] };
 const CLOCK: LayoutFields = {
   columns: [{ role: 'time', time: { kind: 'timestamp', format: 'iso8601' } }],
@@ -127,6 +154,41 @@ beforeEach(() => {
   });
   files.ingestBatch.mockResolvedValue(batchRead());
   files.readBatch.mockResolvedValue(batchRead());
+  const study = {
+    id: STUDY,
+    name: 'Feed screen',
+    status: 'planned',
+    editable: true,
+    record_revision: '3',
+    planned_unit_count: 1,
+    bound_unit_count: 0,
+  };
+  experiments.list.mockResolvedValue({ experiments: [study], total: 1, limit: 200, offset: 0 });
+  experiments.get.mockResolvedValue(study);
+  design.units.mockResolvedValue({
+    data: {
+      units: [
+        {
+          id: UNIT,
+          label: 'Vessel B',
+          position: 1,
+          sample_role: 'treatment',
+          design_role: 'factorial',
+          replicate_kind: 'biological',
+          block_label: null,
+          replicate_group: null,
+          placement: null,
+          note: null,
+          current_run_id: null,
+          retired_at: null,
+        },
+      ],
+      total: 1,
+      limit: 20,
+      offset: 0,
+    },
+    etag: STUDY_TAG,
+  });
 });
 
 describe('BatchView planning', () => {
@@ -198,20 +260,54 @@ describe('BatchView planning', () => {
     expect(ingestButton()).toBeEnabled();
   });
 
-  it('asks for a timezone only when the layout has clock times', async () => {
-    open(['a.csv'], { layout: CLOCK });
+  it('asks for a zone only when the layout has clock times, with an override per file', async () => {
+    files.planBatch.mockResolvedValue(RECEIPT);
+    open(['F1_a.csv', 'F2_b.csv'], { layout: CLOCK });
     expect(await screen.findByRole('combobox', { name: 'Timezone' })).toHaveValue('Europe/Berlin');
+    await fillTemplate('{run}_{skip}.csv');
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.change(screen.getByRole('combobox', { name: 'Timezone of F2_b.csv' }), {
+      target: { value: 'Asia/Tokyo' },
+    });
+    fireEvent.click(ingestButton());
+
+    await waitFor(() => expect(files.planBatch).toHaveBeenCalled());
+    expect(files.planBatch.mock.calls[0][0].rows).toEqual([
+      { source_file_id: fileId(0), timezone: 'Europe/Berlin', run_id: RUN },
+      { source_file_id: fileId(1), timezone: 'Asia/Tokyo', new_run_name: 'F2' },
+    ]);
+  });
+
+  it('offers the units of the batch study first and sends the tag of that study', async () => {
+    files.planBatch.mockResolvedValue(RECEIPT);
+    open(['a.csv']);
+    const studies = await screen.findByRole('combobox', { name: 'Study' });
+    await within(studies).findByRole('option', { name: 'Feed screen' });
+    fireEvent.change(studies, { target: { value: STUDY } });
+    fireEvent.change(destination('a.csv'), { target: { value: 'unit' } });
+
+    const dialog = await screen.findByRole('dialog', { name: 'Planned unit for a.csv' });
+    fireEvent.click(await within(dialog).findByRole('radio', { name: /^Vessel B/ }));
+    const use = within(dialog).getByRole('button', { name: 'Use this unit' });
+    await waitFor(() => expect(use).toBeEnabled());
+    fireEvent.click(use);
+    fireEvent.click(ingestButton());
+
+    await waitFor(() => expect(files.planBatch).toHaveBeenCalled());
+    expect(files.planBatch.mock.calls[0][0]).toMatchObject({
+      rows: [
+        {
+          source_file_id: fileId(0),
+          timezone: null,
+          destination: { experiment_id: STUDY, unit_id: UNIT },
+        },
+      ],
+      experiment_etags: { [STUDY]: STUDY_TAG },
+    });
   });
 
   it('asks no timezone for elapsed times and sends none', async () => {
-    files.planBatch.mockResolvedValue({
-      receipt_id: BATCH,
-      operation: 'source_files.batch',
-      idempotency_key: 'k',
-      status_code: 201,
-      committed_at: AT,
-      result: { kind: 'source_file_batch', id: BATCH },
-    });
+    files.planBatch.mockResolvedValue(RECEIPT);
     open(['F2_b.csv']);
     await fillTemplate('{run}_{skip}.csv');
     await waitFor(() => expect(ingestButton()).toBeEnabled());
@@ -227,17 +323,9 @@ describe('BatchView planning', () => {
 
 describe('BatchView ingest', () => {
   it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
-    const receipt = {
-      receipt_id: BATCH,
-      operation: 'source_files.batch',
-      idempotency_key: 'k',
-      status_code: 201,
-      committed_at: AT,
-      result: { kind: 'source_file_batch', id: BATCH },
-    };
     files.planBatch.mockRejectedValueOnce(new NetworkError('Response lost'));
     files.planBatch.mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}));
-    files.planBatch.mockResolvedValueOnce(receipt);
+    files.planBatch.mockResolvedValueOnce(RECEIPT);
     files.ingestBatch
       .mockResolvedValueOnce(batchRead({ pending: 1, ingesting: 1 }))
       .mockResolvedValueOnce(batchRead({ ingested: 2 }));
