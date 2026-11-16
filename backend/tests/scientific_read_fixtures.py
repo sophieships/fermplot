@@ -10,15 +10,18 @@ from sqlalchemy.orm import defer, make_transient
 
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
+    Acquisition,
     AcquisitionSourceSegment,
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
     Unit,
 )
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
+from app.services.measurement_channels import write_generation_channels
 from app.services.scientific_catalog import unit_evidence_fingerprints
 
 
@@ -52,6 +55,106 @@ def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None)
     )
 
 
+def _channels_at_head(db) -> bool:
+    tables = inspect(db.connection())
+    if not tables.has_table("measurement_channels"):
+        return False
+    present = {column["name"] for column in tables.get_columns("measurement_channels")}
+    return set(MeasurementChannel.__table__.columns.keys()) <= present
+
+
+def _rewrite_generation_channels(db, generations) -> None:
+    """Replace the channel rows of each (ingestion job, segment) with the writer's rows now.
+
+    The rows are built by ``write_generation_channels`` from every curated row of the
+    generation, so a batch appended to an earlier generation joins its channel rows.
+    Migration tests seed at revisions before the channel table matches the model, where
+    this writes nothing. A column no ingestion gives has no channel form and gets no
+    rows: one holding an infinity, which only a test that drops the curated storage
+    constraint can author, or one holding two versions of its metric, since a generation
+    normalizes a metric under one version.
+    """
+    if not generations or not _channels_at_head(db):
+        return
+    for job_id, segment_id in sorted(generations):
+        db.execute(
+            delete(MeasurementChannel)
+            .where(
+                MeasurementChannel.ingestion_job_id == job_id,
+                MeasurementChannel.acquisition_source_segment_id == segment_id,
+            )
+            .execution_options(synchronize_session=False)
+        )
+        curated = db.scalars(
+            select(Measurement).where(
+                Measurement.ingestion_job_id == job_id,
+                Measurement.acquisition_source_segment_id == segment_id,
+            )
+        ).all()
+        if len({point.measurement_type_version for point in curated}) > 1 or any(
+            point.value_numeric is not None and math.isinf(point.value_numeric)
+            for point in curated
+        ):
+            continue
+        normalized = db.scalars(
+            select(MeasurementNormalized).where(
+                MeasurementNormalized.id.in_(
+                    [point.normalized_measurement_id for point in curated]
+                )
+            )
+        ).all()
+        write_generation_channels(db, job_id, curated, normalized)
+
+
+def _column_constants(row) -> tuple:
+    metadata = row.measurement_metadata or {}
+    return (
+        row.unit_id,
+        metadata.get("variable_name"),
+        metadata.get("variable_display_name"),
+        metadata.get("unit_symbol"),
+        row.time_source,
+        row.timezone,
+    )
+
+
+def _source(db, source_id):
+    return db.get(
+        DataSource,
+        source_id,
+        options=[
+            defer(DataSource.interpretation_options),
+            defer(DataSource.source_profile_revision_id),
+            defer(DataSource.channel_rules_revision_id),
+            defer(DataSource.layout_signature),
+            defer(DataSource.layout_fingerprint),
+        ],
+    )
+
+
+def _new_column(db, source, coordinate_frame):
+    taken = set(
+        db.scalars(
+            select(AcquisitionSourceSegment.channel_key).where(
+                AcquisitionSourceSegment.data_source_id == source.id
+            )
+        )
+    )
+    name = "fixture_probe"
+    suffix = 1
+    while name in taken:
+        suffix += 1
+        name = f"fixture_probe_{suffix}"
+    segment = ensure_source_segment(
+        db,
+        source,
+        channel_key=name,
+        channel_kind="parser_column",
+        coordinate_frame=coordinate_frame,
+    )
+    return segment, name
+
+
 def establish_scientific_read_fixture(
     db, *, run_ids, new_acquisition=False, coordinate_frame="absolute_utc"
 ):
@@ -62,6 +165,10 @@ def establish_scientific_read_fixture(
     This is neither a historical evidence inference nor a product repair path: the
     fixture itself supplies the truth.
     Metricless rows are deliberately left unresolved so metadata never proves identity.
+    The rows of one metric on one run share a source and an ingestion job, with one
+    column per unit, variable label and time basis, as ingestion gives
+    them; an appended row joins the earlier column it agrees with. Every declared row is
+    also written to channel rows, with its unit review.
     """
     unevidenced = (
         Measurement.run_id.in_(run_ids),
@@ -104,21 +211,18 @@ def establish_scientific_read_fixture(
                 .options(*load)
             ).all()
         )
+        known = {}
         if previous:
-            assert len({row.acquisition_id for row in previous}) == 1
-            segment = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
-            source = db.get(
-                DataSource,
-                segment.data_source_id,
-                options=[
-                    defer(DataSource.interpretation_options),
-                    defer(DataSource.source_profile_revision_id),
-                    defer(DataSource.channel_rules_revision_id),
-                    defer(DataSource.layout_signature),
-                    defer(DataSource.layout_fingerprint),
-                ],
-            )
+            assert len({row.ingestion_job_id for row in previous}) == 1
+            first = db.get(AcquisitionSourceSegment, previous[0].acquisition_source_segment_id)
+            source = _source(db, first.data_source_id)
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
+            frame = db.get(Acquisition, first.acquisition_id).native_origin["kind"]
+            for row in previous:
+                known.setdefault(
+                    _column_constants(row),
+                    (row.acquisition_source_segment_id, row.observation_origin["column_name"]),
+                )
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
         else:
             # A Core insert names only these columns and the load defers the later ones, so the
@@ -136,24 +240,8 @@ def establish_scientific_read_fixture(
                     else None,
                 )
             )
-            source = db.get(
-                DataSource,
-                source_id,
-                options=[
-                    defer(DataSource.interpretation_options),
-                    defer(DataSource.source_profile_revision_id),
-                    defer(DataSource.channel_rules_revision_id),
-                    defer(DataSource.layout_signature),
-                    defer(DataSource.layout_fingerprint),
-                ],
-            )
-            segment = ensure_source_segment(
-                db,
-                source,
-                channel_key="fixture_probe",
-                channel_kind="parser_column",
-                coordinate_frame=coordinate_frame,
-            )
+            source = _source(db, source_id)
+            frame = coordinate_frame
             job = IngestionJob(
                 id=uuid4(),
                 data_source_id=source.id,
@@ -163,32 +251,43 @@ def establish_scientific_read_fixture(
             db.add(job)
             db.flush()
             origin_offset = 0
+        by_column = defaultdict(list)
+        for row in observations:
+            by_column[_column_constants(row)].append(row)
         lineage = []
         raws = []
-        for ordinal, row in enumerate(observations, start=origin_offset):
-            raw_id, normalized_id = uuid4(), uuid4()
-            raws.append(
-                MeasurementRaw(
-                    id=raw_id,
-                    job_id=job.id,
-                    data_source_id=source.id,
-                    acquisition_id=segment.acquisition_id,
-                    acquisition_source_segment_id=segment.id,
-                    row_index=ordinal,
-                    column_name="fixture_probe",
-                    time_hours=row.time_hours,
-                    ts_utc=row.ts_utc,
-                    value_numeric=row.value_numeric
-                    if row.value_numeric is None or math.isfinite(row.value_numeric)
-                    else None,
-                    value_condition=unavailable_condition(row.value_numeric, row.value_text),
-                    value_raw=row.value_text,
+        ordinal = origin_offset
+        for constants, column_rows in by_column.items():
+            if constants in known:
+                segment_id, column_name = known[constants]
+                segment = db.get(AcquisitionSourceSegment, segment_id)
+            else:
+                segment, column_name = _new_column(db, source, frame)
+            for row in column_rows:
+                raw_id, normalized_id = uuid4(), uuid4()
+                raws.append(
+                    MeasurementRaw(
+                        id=raw_id,
+                        job_id=job.id,
+                        data_source_id=source.id,
+                        acquisition_id=segment.acquisition_id,
+                        acquisition_source_segment_id=segment.id,
+                        row_index=ordinal,
+                        column_name=column_name,
+                        time_hours=row.time_hours,
+                        ts_utc=row.ts_utc,
+                        value_numeric=row.value_numeric
+                        if row.value_numeric is None or math.isfinite(row.value_numeric)
+                        else None,
+                        value_condition=unavailable_condition(row.value_numeric, row.value_text),
+                        value_raw=row.value_text,
+                    )
                 )
-            )
-            lineage.append((row, ordinal, raw_id, normalized_id))
+                lineage.append((row, ordinal, segment, column_name, raw_id, normalized_id))
+                ordinal += 1
         insert_models_in_batches(db, raws)
         normalized = []
-        for row, _ordinal, raw_id, normalized_id in lineage:
+        for row, _ordinal, segment, _column_name, raw_id, normalized_id in lineage:
             normalized.append(
                 MeasurementNormalized(
                     id=normalized_id,
@@ -213,12 +312,12 @@ def establish_scientific_read_fixture(
                 )
             )
         insert_models_in_batches(db, normalized)
-        for row, ordinal, _raw_id, normalized_id in lineage:
+        for row, ordinal, segment, column_name, _raw_id, normalized_id in lineage:
             row.normalized_measurement_id = normalized_id
             row.ingestion_job_id = job.id
             row.acquisition_id = segment.acquisition_id
             row.acquisition_source_segment_id = segment.id
-            row.observation_origin = source_cell_origin(source.id, ordinal, "fixture_probe")
+            row.observation_origin = source_cell_origin(source.id, ordinal, column_name)
             row.measurement_metadata = {
                 **(row.measurement_metadata or {}),
                 "scientific_unit_review": {
@@ -233,3 +332,6 @@ def establish_scientific_read_fixture(
                 },
             }
     insert_models_in_batches(db, rows)
+    _rewrite_generation_channels(
+        db, {(row.ingestion_job_id, row.acquisition_source_segment_id) for row in rows}
+    )
