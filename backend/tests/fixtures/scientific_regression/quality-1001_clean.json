@@ -315,6 +315,7 @@
           "normalize": {
             "rows_skipped": 0,
             "columns_matched": 17,
+            "ignored_columns": {},
             "rows_normalized": 2021,
             "columns_resolved": 17,
             "unresolved_units": {
