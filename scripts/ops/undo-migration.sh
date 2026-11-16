@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Undo the newest migration on the box (docs/ops/deploy-production.md (h)): put back the
+# Undo the newest migration on the box (docs/ops/migration-release.md): put back the
 # database copy that deploy.sh took before it migrated, and the tag that copy ran.
 #   undo-migration.sh [--yes]
 # Without --yes it prints what it would do and changes nothing. The migrated database is
