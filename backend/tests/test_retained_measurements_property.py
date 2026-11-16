@@ -6,6 +6,7 @@ Set ``FERMPLOT_RETAINED_PROPERTY_MAX_EXAMPLES`` to override the deterministic
 
 from __future__ import annotations
 
+import json
 import os
 from dataclasses import dataclass
 from uuid import UUID, uuid4
@@ -15,7 +16,7 @@ from tests.scientific_read_fixtures import establish_scientific_read_fixture
 import pytest
 from fastapi.testclient import TestClient
 from hypothesis import HealthCheck, given, settings, strategies as st
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, select
 from sqlalchemy.orm import Session
 
 from app.core.quality import DEFAULT_QUALITY_FILTER
@@ -25,7 +26,8 @@ from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import Measurement, MeasurementType, Run
 from app.schemas.auth import Principal, WorkspaceAccess
-from app.services.retained_measurements import select_retained_measurements
+from app.services.channel_decimation import decimate_series
+from app.services.channel_series import read_channel_series
 from tests.downsample_reference import downsample_series, gap_after_flags
 
 
@@ -198,16 +200,30 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
     expected_ids = [time.measurement_id for time in retained_times]
 
     establish_scientific_read_fixture(db, run_ids=[run.id])
-    result = select_retained_measurements(
-        db,
-        _actor(),
-        run_ids=[run.id],
-        max_points=max_points,
-    )
-    retained_ids = [row.measurement_id for row in result.rows]
-    retained_gap_after = [row.gap_after for row in result.rows]
-    retained_hours = [row.time_hours for row in result.rows]
-    retained_sql_values = [row.value_numeric for row in result.rows]
+    ids = {
+        json.dumps(origin, sort_keys=True): measurement_id
+        for origin, measurement_id in db.execute(
+            select(Measurement.observation_origin, Measurement.id).where(
+                Measurement.run_id == run.id
+            )
+        )
+    }
+    retained_ids: list[UUID] = []
+    retained_gap_after: list[bool] = []
+    retained_hours: list[float] = []
+    retained_values: list[float] = []
+    for stored in read_channel_series(db, _actor(), run_ids=[run.id]).series:
+        points = stored.points
+        decimated = decimate_series(
+            points.time_hours, points.value, max_points, unavailable=points.unavailable
+        )
+        retained_ids = [
+            ids[json.dumps(points.point(index).observation_origin, sort_keys=True)]
+            for index in decimated.indices
+        ]
+        retained_gap_after = decimated.gap_after.tolist()
+        retained_hours = points.time_hours[decimated.indices].tolist()
+        retained_values = points.value[decimated.indices].tolist()
     input_ids = set(measurement_ids)
 
     index_by_id = {
@@ -228,8 +244,8 @@ def test_postgresql_selector_matches_python_oracle_for_generated_series(
     if source_rows:
         assert retained_ids[0] == source_rows[0][0]
         assert retained_ids[-1] == source_rows[-1][0]
-        assert min(source_values) in retained_sql_values
-        assert max(source_values) in retained_sql_values
+        assert min(source_values) in retained_values
+        assert max(source_values) in retained_values
 
 
 _BAD_PROPERTY_MAX_EXAMPLES = 25

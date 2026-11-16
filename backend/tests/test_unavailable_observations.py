@@ -12,6 +12,7 @@ import io
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
@@ -176,11 +177,18 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
 def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypatch, nan_producer):
     accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
     with SessionLocal() as db:
-        db.query(Measurement).filter(
-            Measurement.run_id == UUID(accepted["run_id"]),
-            Measurement.time_hours != 1,
-        ).update({Measurement.quality: "suspect"})
-        db.commit()
+        finite = db.scalars(
+            select(Measurement.id).where(
+                Measurement.run_id == UUID(accepted["run_id"]),
+                Measurement.time_hours != 1,
+            )
+        ).all()
+    marked = client.post(
+        "/api/curation/measurements/mark-suspect",
+        json={"measurement_ids": [str(item) for item in finite], "reason": "Probe review"},
+        headers=keyed({"X-Api-Key": API_KEY}),
+    )
+    assert marked.status_code == 200, marked.text
 
     variable = _variable(client, accepted["run_id"], quality="suspect")
 

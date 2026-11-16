@@ -551,7 +551,7 @@ def test_display_point_budget_never_changes_a_prepared_table_value(queries):
 def test_estimate_reports_counts_without_extracting_observations(queries, monkeypatch):
     monkeypatch.setattr(
         series_queries,
-        "select_retained_measurements",
+        "read_channel_series",
         lambda *args, **kwargs: pytest.fail("An estimate must not extract observations"),
     )
     estimate = queries.client.post(
@@ -604,7 +604,7 @@ def test_transaction_budget_deadline_refuses_the_typed_query(queries, monkeypatc
 
 def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(queries):
     body = _series_body(queries, include_events=True, include_phases=True)
-    original = series_queries.select_retained_measurements
+    original = series_queries.read_channel_series
     published: dict = {}
 
     def publish_then_select(db, actor, **kwargs):
@@ -650,7 +650,7 @@ def test_series_query_reads_data_definitions_and_overlays_in_one_snapshot(querie
     fingerprint = before.json()["catalog_fingerprint"]
 
     with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(series_queries, "select_retained_measurements", publish_then_select)
+        patch.setattr(series_queries, "read_channel_series", publish_then_select)
         during = queries.client.post("/api/scientific-queries", json=body)
     assert during.status_code == 200, during.text
     snapshot = during.json()
@@ -954,6 +954,7 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
                     run_id=run.id,
                     measurement_type_id=metric.id,
                     measurement_type_version=version,
+                    measurement_metadata={"variable_name": f"column-{version}"},
                     unit_id=metric.default_unit_id,
                     time_hours=float(version),
                     ts_utc=origin + timedelta(hours=version),
@@ -962,7 +963,7 @@ def test_series_order_compares_metric_versions_as_numbers(queries):
                 )
             )
         db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id])
+        establish_scientific_read_fixture(db, run_ids=[run.id], one_acquisition=True)
         run_id, metric_id = str(run.id), str(metric.id)
         db.commit()
 

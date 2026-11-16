@@ -4,11 +4,12 @@ import inspect
 import os
 import hashlib
 import math
+import numpy as np
 import pytest
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from uuid import uuid5, NAMESPACE_URL, uuid4
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from fastapi import HTTPException, Response
 from fastapi.routing import APIRoute
 from pydantic import ValidationError
@@ -34,15 +35,18 @@ from app.schemas.runs import (
 from app.api.endpoints.runs import get_run
 from app.services.run_bounds import InvalidRunFilter
 from app.services.run_data_revisions import parse_data_revision_wire
-from app.services.retained_measurements import (
-    RetainedMeasurementResult,
-    RetainedMeasurementRow,
-    RetainedSeriesMetadata,
+from app.models.domain import CHANNEL_QUALITY_CODES
+from app.services.channel_fetch import NO_INSTANT
+from app.services.channel_series import (
+    ChannelPoints,
+    ChannelSeries,
+    ChannelSeriesIdentity,
+    ChannelSeriesRead,
+    ChannelSource,
 )
 
 
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from tests.downsample_reference import downsample_series
 from tests.db_doubles import FakeQuery
 
 
@@ -604,130 +608,100 @@ class TestRunEndpointsWithMocks:
             },
         )
 
-        def select_for_test(db, _actor, *, run_ids, max_points, **_kwargs):
+        def read_for_test(db, _actor, *, run_ids, **_kwargs):
             # Existing query side effects put the old measurement query next in line.
             # Consume that test double so later aggregate-warning doubles keep their order.
             db.query()
-            grouped: dict[tuple[str, str], list[tuple]] = {}
-            metadata: dict[tuple[str, str], dict] = {}
-            metadata_incomplete: dict[str, int] = {}
+            grouped: dict[tuple, dict] = {}
             for measurement, metric in self._retained_source_rows:
                 run_id = str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
-                row_metadata = measurement.measurement_metadata or {}
-                metric_code = getattr(metric, "code", None) if metric is not None else None
-                variable_name = metric_code or row_metadata.get("variable_name")
-                if not isinstance(variable_name, str) or not variable_name:
-                    metadata_incomplete[run_id] = metadata_incomplete.get(run_id, 0) + 1
+                identity = measurement_metric_identity((measurement, metric))
+                if not isinstance(identity.variable_name, str) or measurement.time_hours is None:
                     continue
-                key = (run_id, variable_name)
-                facts = metadata.setdefault(
-                    key,
+                method = getattr(metric, "method", None) if metric is not None else None
+                basis = getattr(metric, "basis", None) if metric is not None else None
+                facts = grouped.setdefault(
+                    (run_id, identity.variable_name, identity.unit or ""),
                     {
-                        "units": set(),
-                        "methods": set(),
-                        "bases": set(),
-                        "legacy": 0,
-                        "missing_time": 0,
+                        "display_name": identity.variable_display_name,
+                        "method": method if isinstance(method, str) and method else None,
+                        "basis": basis if isinstance(basis, str) and basis else None,
+                        "rows": [],
                         "non_numeric": 0,
-                        "plottable": 0,
                     },
                 )
-                if not metric_code:
-                    facts["legacy"] += 1
-                if measurement.time_hours is None:
-                    facts["missing_time"] += 1
-                    continue
                 value = measurement.value_numeric
                 if value is None or (isinstance(value, float) and math.isnan(value)):
                     facts["non_numeric"] += 1
                     continue
-                facts["plottable"] += 1
-                unit = row_metadata.get("unit_symbol")
-                if isinstance(unit, str) and unit:
-                    facts["units"].add(unit)
-                method = getattr(metric, "method", None) if metric is not None else None
-                if isinstance(method, str) and method:
-                    facts["methods"].add(method)
-                basis = getattr(metric, "basis", None) if metric is not None else None
-                if isinstance(basis, str) and basis:
-                    facts["bases"].add(basis)
-                grouped.setdefault(key, []).append((measurement, metric))
+                facts["rows"].append(measurement)
 
-            retained_rows: list[RetainedMeasurementRow] = []
-            for key, rows in sorted(grouped.items()):
-                rows.sort(
-                    key=lambda row: (
-                        row[0].time_hours,
-                        str(getattr(row[0], "id", "")),
-                    )
+            epoch = datetime(2000, 1, 1, tzinfo=timezone.utc)
+            series = []
+            for (run_id, variable_name, unit), facts in sorted(grouped.items()):
+                rows = sorted(
+                    facts["rows"], key=lambda row: (row.time_hours, str(getattr(row, "id", "")))
                 )
-                positions = [float(index) for index in range(len(rows))]
-                values = [row[0].value_numeric for row in rows]
-                kept_positions, _, original_count = downsample_series(positions, values, max_points)
-                for position in kept_positions:
-                    measurement, metric = rows[int(position)]
-                    identity = measurement_metric_identity((measurement, metric))
-                    retained_rows.append(
-                        RetainedMeasurementRow(
-                            acquisition=_test_acquisition(key[0]),
-                            measurement_type_id=uuid5(NAMESPACE_URL, key[1]),
+                stamps = [getattr(row, "ts_utc", None) for row in rows]
+                series.append(
+                    ChannelSeries(
+                        identity=ChannelSeriesIdentity(
+                            run_id=run_id,
+                            variable_name=variable_name,
+                            acquisition=_test_acquisition(run_id),
+                            measurement_type_id=uuid5(NAMESPACE_URL, variable_name),
                             measurement_type_version=1,
                             unit_id=None,
-                            method=None,
-                            basis=None,
-                            ineligibility_reason=None,
-                            observation_origin={
-                                "kind": "manual_entry",
-                                "entry_id": getattr(
-                                    measurement,
-                                    "id",
-                                    uuid5(NAMESPACE_URL, str(measurement.time_hours)),
+                            unit=unit or None,
+                            method=facts["method"],
+                            basis=facts["basis"],
+                        ),
+                        variable_display_name=facts["display_name"] or variable_name,
+                        points=ChannelPoints(
+                            sources=(
+                                ChannelSource(
+                                    ingestion_job_id=uuid5(NAMESPACE_URL, "job:" + run_id),
+                                    data_source_id=uuid5(NAMESPACE_URL, "source:" + run_id),
+                                    column_name=variable_name,
                                 ),
-                            },
-                            missing_absolute_count=sum(item.ts_utc is None for item, _ in rows),
-                            measurement_id=getattr(measurement, "id", None),
-                            run_id=key[0],
-                            variable_name=key[1],
-                            variable_display_name=(identity.variable_display_name or key[1]),
-                            unit=identity.unit,
-                            time_hours=measurement.time_hours,
-                            ts_utc=getattr(measurement, "ts_utc", None),
-                            value_numeric=measurement.value_numeric,
-                            quality=getattr(measurement, "quality", None),
-                            original_point_count=original_count,
-                        )
+                            ),
+                            source=np.zeros(len(rows), dtype=np.intp),
+                            row_index=np.arange(len(rows), dtype=np.int64),
+                            time_hours=np.array(
+                                [row.time_hours for row in rows], dtype=np.float64
+                            ),
+                            value=np.array([row.value_numeric for row in rows], dtype=np.float64),
+                            quality=np.array(
+                                [
+                                    CHANNEL_QUALITY_CODES.index(
+                                        getattr(row, "quality", None) or "good"
+                                    )
+                                    for row in rows
+                                ],
+                                dtype=np.int16,
+                            ),
+                            unavailable=np.zeros(len(rows), dtype=np.bool_),
+                            instants=np.array(
+                                [
+                                    NO_INSTANT
+                                    if stamp is None
+                                    else (stamp - epoch) // timedelta(microseconds=1)
+                                    for stamp in stamps
+                                ],
+                                dtype=np.int64,
+                            ),
+                        ),
+                        selected_count=len(rows) + facts["non_numeric"],
+                        eligible=True,
+                        non_numeric_count=facts["non_numeric"],
+                        plottable_count=len(rows),
                     )
-
-            series_metadata = tuple(
-                RetainedSeriesMetadata(
-                    run_id=run_id,
-                    variable_name=variable_name,
-                    acquisition=_test_acquisition(run_id),
-                    measurement_type_id=uuid5(NAMESPACE_URL, variable_name),
-                    measurement_type_version=1,
-                    unit_id=None,
-                    ineligibility_reason=None,
-                    unit=next(iter(facts["units"]), None),
-                    method=next(iter(facts["methods"]), None),
-                    basis=next(iter(facts["bases"]), None),
-                    missing_absolute_count=0,
-                    legacy_identity_count=facts["legacy"],
-                    missing_time_count=facts["missing_time"],
-                    non_numeric_count=facts["non_numeric"],
-                    plottable_count=facts["plottable"],
                 )
-                for (run_id, variable_name), facts in sorted(metadata.items())
-            )
-            return RetainedMeasurementResult(
-                rows=tuple(retained_rows),
-                series_metadata=series_metadata,
-                metadata_incomplete_counts=metadata_incomplete,
+            return ChannelSeriesRead(
+                series=tuple(series), quality_exclusions=(), eligibility_exclusions=()
             )
 
-        monkeypatch.setattr(
-            "app.services.series_queries.select_retained_measurements",
-            select_for_test,
-        )
+        monkeypatch.setattr("app.services.series_queries.read_channel_series", read_for_test)
 
     def _create_mock_run(self, **overrides):
         run = MagicMock()
@@ -1171,7 +1145,7 @@ class TestRunEndpointsWithMocks:
         run_query.filter.return_value.filter.return_value.first.return_value = mock_run
         mock_db.query.return_value = run_query
         selector = MagicMock()
-        monkeypatch.setattr("app.services.series_queries.select_retained_measurements", selector)
+        monkeypatch.setattr("app.services.series_queries.read_channel_series", selector)
 
         with pytest.raises(HTTPException) as exc:
             get_run_data(
@@ -1225,7 +1199,7 @@ class TestRunEndpointsWithMocks:
             raise RuntimeError("retained selector failed")
 
         monkeypatch.setattr(
-            "app.services.series_queries.select_retained_measurements",
+            "app.services.series_queries.read_channel_series",
             fail_selector,
         )
         mock_db = MagicMock()
@@ -1623,12 +1597,6 @@ class TestRunEndpointsWithMocks:
                     "unit_symbol": "AU",
                 },
             ),
-            self._create_mock_measurement(
-                run_id=RUN_A_ID,
-                time_hours=1.0,
-                value_numeric=1.0,
-                measurement_metadata={"unit_symbol": "AU"},
-            ),
         ]
 
         measurement_query = self._measurement_rows_query(measurements)
@@ -1644,7 +1612,6 @@ class TestRunEndpointsWithMocks:
         )
 
         assert [warning.code for warning in result.warnings] == [
-            "metadata_incomplete",
             "non_numeric_skipped",
             "unit_mismatch",
         ]
@@ -1816,43 +1783,6 @@ class TestRunEndpointsWithMocks:
         assert warning.detail["run_id"] == RUN_A_ID
         assert warning.detail["unresolved_mapping_count"] == 17
         assert "no curated measurements" in warning.message
-
-    def test_compare_runs_warns_for_legacy_metric_identity_fallback(self):
-        from app.api.endpoints.runs import compare_runs
-
-        mock_db = MagicMock()
-        run = self._create_mock_run(id=RUN_A_ID, name="Run A")
-        run_query = MagicMock()
-        run_query.filter.return_value.filter.return_value.all.return_value = [run]
-        measurement = self._create_mock_measurement(
-            run_id=RUN_A_ID,
-            time_hours=0.0,
-            value_numeric=0.5,
-            measurement_metadata={
-                "variable_name": "legacy_od600",
-                "variable_display_name": "Legacy OD600",
-                "unit_symbol": "AU",
-            },
-        )
-
-        measurement_query = self._measurement_rows_query([(measurement, None)])
-        mock_db.query.side_effect = [run_query, measurement_query]
-
-        result = compare_runs(
-            request=make_mock_request(),
-            comparison=RunComparisonRequest(
-                series_representation="acquisition-v1", run_ids=[RUN_A_ID]
-            ),
-            actor=self.actor,
-            db=mock_db,
-        )
-
-        assert result.series[0].variable_name == "legacy_od600"
-        assert [
-            (warning.code, warning.detail.get("variable_name")) for warning in result.warnings
-        ] == [
-            ("legacy_metric_identity", "legacy_od600")
-        ]
 
     def _partial_timestamp_anchor_result(
         self,

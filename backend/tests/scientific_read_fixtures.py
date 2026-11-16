@@ -132,7 +132,7 @@ def _source(db, source_id):
     )
 
 
-def _new_column(db, source, coordinate_frame):
+def _new_column(db, source, coordinate_frame, acquisition=None):
     taken = set(
         db.scalars(
             select(AcquisitionSourceSegment.channel_key).where(
@@ -151,12 +151,14 @@ def _new_column(db, source, coordinate_frame):
         channel_key=name,
         channel_kind="parser_column",
         coordinate_frame=coordinate_frame,
+        acquisition_id=acquisition.id if acquisition is not None else None,
+        declared_native_origin=acquisition.native_origin if acquisition is not None else None,
     )
     return segment, name
 
 
 def establish_scientific_read_fixture(
-    db, *, run_ids, new_acquisition=False, coordinate_frame="absolute_utc"
+    db, *, run_ids, new_acquisition=False, coordinate_frame="absolute_utc", one_acquisition=False
 ):
     """Declare synthetic fixture streams and their units.
 
@@ -168,7 +170,8 @@ def establish_scientific_read_fixture(
     The rows of one metric on one run share a source and an ingestion job, with one
     column per unit, variable label and time basis, as ingestion gives
     them; an appended row joins the earlier column it agrees with. Every declared row is
-    also written to channel rows, with its unit review.
+    also written to channel rows, with its unit review. ``one_acquisition`` attaches every
+    new column of a metric to the acquisition of the first one.
     """
     unevidenced = (
         Measurement.run_id.in_(run_ids),
@@ -257,12 +260,15 @@ def establish_scientific_read_fixture(
         lineage = []
         raws = []
         ordinal = origin_offset
+        shared = None
         for constants, column_rows in by_column.items():
             if constants in known:
                 segment_id, column_name = known[constants]
                 segment = db.get(AcquisitionSourceSegment, segment_id)
             else:
-                segment, column_name = _new_column(db, source, frame)
+                segment, column_name = _new_column(db, source, frame, shared)
+                if one_acquisition and shared is None:
+                    shared = db.get(Acquisition, segment.acquisition_id)
             for row in column_rows:
                 raw_id, normalized_id = uuid4(), uuid4()
                 raws.append(

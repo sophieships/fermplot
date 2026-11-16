@@ -1,0 +1,327 @@
+"""Stored channel rows of selected runs, decoded from binary arrays with overrides applied."""
+
+from __future__ import annotations
+
+import struct
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+import numpy as np
+from numpy.typing import NDArray
+from sqlalchemy import LargeBinary, func, select
+from sqlalchemy.orm import Session, load_only
+
+from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    CHANNEL_VALUE_CONDITION_CODES,
+    Acquisition,
+    CurationAction,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    MeasurementType,
+    Run,
+    Unit,
+    ValueCondition,
+)
+
+NO_INSTANT = np.iinfo(np.int64).min
+EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
+MICROSECOND = timedelta(microseconds=1)
+_MICROSECONDS_PER_HOUR = 3_600_000_000
+_FINITE = CHANNEL_VALUE_CONDITION_CODES.index(ValueCondition.FINITE)
+_CONSTANTS = (
+    MeasurementChannel.id,
+    MeasurementChannel.run_id,
+    MeasurementChannel.data_source_id,
+    MeasurementChannel.ingestion_job_id,
+    MeasurementChannel.acquisition_id,
+    MeasurementChannel.column_name,
+    MeasurementChannel.time_source,
+    MeasurementChannel.measurement_type_id,
+    MeasurementChannel.measurement_type_version,
+    MeasurementChannel.variable_display_name,
+    MeasurementChannel.unit_symbol,
+    MeasurementChannel.unit_id,
+    MeasurementChannel.source_unit_id,
+    MeasurementChannel.unit_resolution,
+    MeasurementChannel.unit_evidence,
+    MeasurementChannel.unit_review,
+)
+_ARRAYS = {
+    "time_hours": np.dtype(">f8"),
+    "value": np.dtype(">f8"),
+    "row_index": np.dtype(">i4"),
+    "ts_utc": np.dtype(">i8"),
+    "quality": np.dtype(">i2"),
+    "value_condition": np.dtype(">i2"),
+}
+
+
+@dataclass(frozen=True, eq=False)
+class StoredChannel:
+    """One channel row and its points as ingestion stored them, after point overrides.
+
+    Attributes:
+        channel: The row's constants; its point arrays are not loaded.
+        acquisition: Observation stream the channel belongs to.
+        metric_code: Code of the channel's metric.
+        metric_code_rank: Place of the code among the fetched codes in database order.
+        metric_name: Display name of the metric.
+        method: Method of the metric.
+        basis: Reporting basis of the metric.
+        unit: Symbol of the canonical unit, or the symbol the source gave.
+        time_hours: Elapsed hours of every point.
+        value: Value of every point, NaN where there is no number.
+        row_index: Source row of every point.
+        instants: Microseconds since 2000-01-01 UTC, ``NO_INSTANT`` where there is none.
+        quality: Index of every point's quality in ``CHANNEL_QUALITY_CODES``.
+        unavailable: Which points the source reported without a finite value.
+    """
+
+    channel: MeasurementChannel
+    acquisition: Acquisition
+    metric_code: str
+    metric_code_rank: int
+    metric_name: str | None
+    method: str | None
+    basis: str | None
+    unit: str | None
+    time_hours: NDArray[np.float64]
+    value: NDArray[np.float64]
+    row_index: NDArray[np.int64]
+    instants: NDArray[np.int64]
+    quality: NDArray[np.int16]
+    unavailable: NDArray[np.bool_]
+
+
+def _decoded(data: bytes, wire: np.dtype, native: type, null: float) -> NDArray:
+    """Return a one-dimensional array from PostgreSQL's binary array form, as ``array_send``."""
+    dimensions, has_null, _element_type = struct.unpack_from(">iii", data)
+    if not dimensions:
+        return np.empty(0, dtype=native)
+    count = struct.unpack_from(">i", data, 12)[0]
+    width = 4 + wire.itemsize
+    if not has_null:
+        cells = np.frombuffer(data, dtype=np.uint8, count=count * width, offset=20)
+        elements = np.ascontiguousarray(cells.reshape(count, width)[:, 4:])
+        return elements.view(wire).reshape(count).astype(native)
+    decoded = np.full(count, null, dtype=native)
+    offset = 20
+    for position in range(count):
+        if struct.unpack_from(">i", data, offset)[0] >= 0:
+            decoded[position] = np.frombuffer(data, dtype=wire, count=1, offset=offset + 4)[0]
+            offset += wire.itemsize
+        offset += 4
+    return decoded
+
+
+def _overrides(
+    db: Session, workspace_id: UUID, columns: set[tuple[UUID, str]]
+) -> dict[tuple[UUID, str], list[tuple[int, str | None, float | None]]]:
+    by_column: dict[tuple[UUID, str], list[tuple[int, str | None, float | None]]] = {}
+    if not columns:
+        return by_column
+    for source_id, column_name, row_index, quality, value in db.execute(
+        select(
+            MeasurementPointOverride.data_source_id,
+            MeasurementPointOverride.column_name,
+            MeasurementPointOverride.row_index,
+            MeasurementPointOverride.quality,
+            MeasurementPointOverride.value,
+        )
+        .join(CurationAction, CurationAction.id == MeasurementPointOverride.curation_action_id)
+        .where(
+            MeasurementPointOverride.workspace_id == workspace_id,
+            MeasurementPointOverride.data_source_id.in_(sorted({source for source, _ in columns})),
+            MeasurementPointOverride.column_name.in_(sorted({name for _, name in columns})),
+            CurationAction.status == "applied",
+        )
+        .order_by(CurationAction.created_at, CurationAction.id)
+    ):
+        if (source_id, column_name) in columns:
+            by_column.setdefault((source_id, column_name), []).append((row_index, quality, value))
+    return by_column
+
+
+def _apply_overrides(
+    overrides: list[tuple[int, str | None, float | None]],
+    row_index: NDArray[np.int64],
+    quality: NDArray[np.int16],
+    values: NDArray[np.float64],
+) -> None:
+    """Lay the overrides over one chunk in action order, so the latest one wins a field."""
+    if not overrides or not row_index.size:
+        return
+    order = np.argsort(row_index, kind="stable")
+    ordered_rows = row_index[order]
+    rows = np.fromiter((row for row, _, _ in overrides), dtype=np.int64, count=len(overrides))
+    slots = np.minimum(np.searchsorted(ordered_rows, rows), ordered_rows.size - 1)
+    held = ordered_rows[slots] == rows
+    for (_, set_quality, set_value), slot in zip(
+        (override for override, here in zip(overrides, held, strict=True) if here),
+        slots[held],
+        strict=True,
+    ):
+        position = order[slot]
+        if set_quality is not None:
+            quality[position] = CHANNEL_QUALITY_CODES.index(set_quality)
+        if set_value is not None:
+            values[position] = set_value
+
+
+def _projected_instants(times: NDArray[np.float64], origin: datetime) -> NDArray[np.int64]:
+    """Place elapsed hours on the run origin exactly as ``project_instant`` does."""
+    return (origin - EPOCH) // MICROSECOND + np.rint(times * _MICROSECONDS_PER_HOUR).astype(
+        np.int64
+    )
+
+
+def stored_channel_statement(
+    workspace_id: UUID,
+    *,
+    run_ids: Sequence[str | UUID],
+    metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+):
+    """Build the one statement that fetches the channel rows of a selection.
+
+    Every point array is selected through ``array_send``, so it crosses the wire in
+    PostgreSQL's binary array form.
+    """
+    filters = [
+        MeasurementChannel.run_id.in_(run_ids),
+        MeasurementChannel.workspace_id == workspace_id,
+    ]
+    if acquisition_ids is not None:
+        filters.append(MeasurementChannel.acquisition_id.in_(acquisition_ids))
+    if metric_codes is not None:
+        filters.append(
+            MeasurementType.code.in_([code for code in metric_codes if "\x00" not in code])
+        )
+    if start_hours is not None:
+        filters.append(MeasurementChannel.last_time_hours >= start_hours)
+    if end_hours is not None:
+        filters.append(MeasurementChannel.first_time_hours <= end_hours)
+    return (
+        select(
+            MeasurementChannel,
+            Acquisition,
+            Run.origin_ts_utc,
+            MeasurementType.code,
+            func.dense_rank().over(order_by=MeasurementType.code),
+            MeasurementType.name,
+            MeasurementType.method,
+            MeasurementType.basis,
+            func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol),
+            *(
+                func.array_send(getattr(MeasurementChannel, name), type_=LargeBinary)
+                for name in _ARRAYS
+            ),
+        )
+        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .join(Acquisition, Acquisition.id == MeasurementChannel.acquisition_id)
+        .join(Run, Run.id == MeasurementChannel.run_id)
+        .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
+        .where(*filters)
+        .options(load_only(*_CONSTANTS, raiseload=True))
+        .order_by(
+            MeasurementChannel.ingestion_job_id,
+            MeasurementChannel.acquisition_source_segment_id,
+            MeasurementChannel.chunk_no,
+        )
+    )
+
+
+def fetch_stored_channels(
+    db: Session,
+    workspace_id: UUID,
+    *,
+    run_ids: Sequence[str | UUID],
+    metric_codes: Sequence[str] | None = None,
+    acquisition_ids: Sequence[UUID] | None = None,
+    start_hours: float | None = None,
+    end_hours: float | None = None,
+) -> list[StoredChannel]:
+    """Fetch every channel row of the runs that can hold a point of the selection.
+
+    The arrays are decoded without a per-element parse. A channel whose time is projected
+    stores no instants, so each is the run origin plus the point's elapsed hours, as the
+    curated row holds it (``docs/contracts/source-interpretation.md``). Each point's quality
+    and value are
+    the ones the latest applied curation action that set them left
+    (``docs/contracts/measurement-rw.md``, "Point overrides"). The hour window only leaves
+    out rows wholly outside it.
+
+    Args:
+        db: Session of the snapshot to read.
+        workspace_id: Workspace that owns the runs.
+        run_ids: Runs to read.
+        metric_codes: Metric codes to keep; None keeps every metric.
+        acquisition_ids: Acquisitions to keep; None keeps every acquisition.
+        start_hours: Earliest elapsed hour the selection can hold.
+        end_hours: Latest elapsed hour the selection can hold.
+    """
+    rows = db.execute(
+        stored_channel_statement(
+            workspace_id,
+            run_ids=run_ids,
+            metric_codes=metric_codes,
+            acquisition_ids=acquisition_ids,
+            start_hours=start_hours,
+            end_hours=end_hours,
+        )
+    ).all()
+    overrides = _overrides(
+        db, workspace_id, {(row[0].data_source_id, row[0].column_name) for row in rows}
+    )
+    stored = []
+    for channel, acquisition, origin, code, rank, name, method, basis, unit, *arrays in rows:
+        times = _decoded(arrays[0], _ARRAYS["time_hours"], np.float64, np.nan)
+        values = _decoded(arrays[1], _ARRAYS["value"], np.float64, np.nan)
+        row_index = _decoded(arrays[2], _ARRAYS["row_index"], np.int64, 0)
+        count = times.size
+        if arrays[3] is not None:
+            instants = _decoded(arrays[3], _ARRAYS["ts_utc"], np.int64, NO_INSTANT)
+        elif channel.time_source == "projected" and origin is not None:
+            instants = _projected_instants(times, origin)
+        else:
+            instants = np.full(count, NO_INSTANT, dtype=np.int64)
+        quality = (
+            np.zeros(count, dtype=np.int16)
+            if arrays[4] is None
+            else _decoded(arrays[4], _ARRAYS["quality"], np.int16, 0)
+        )
+        unavailable = (
+            np.zeros(count, dtype=np.bool_)
+            if arrays[5] is None
+            else _decoded(arrays[5], _ARRAYS["value_condition"], np.int16, _FINITE) != _FINITE
+        )
+        _apply_overrides(
+            overrides.get((channel.data_source_id, channel.column_name), []),
+            row_index,
+            quality,
+            values,
+        )
+        stored.append(
+            StoredChannel(
+                channel=channel,
+                acquisition=acquisition,
+                metric_code=code,
+                metric_code_rank=rank,
+                metric_name=name,
+                method=method,
+                basis=basis,
+                unit=unit,
+                time_hours=times,
+                value=values,
+                row_index=row_index,
+                instants=instants,
+                quality=quality,
+                unavailable=unavailable,
+            )
+        )
+    return stored

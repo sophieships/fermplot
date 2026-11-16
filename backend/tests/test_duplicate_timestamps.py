@@ -368,8 +368,7 @@ def test_rows_without_ingestion_lineage_raise_no_warning(requires_postgres, clie
     assert response.status_code == 200, response.text
     payload = response.json()
     assert payload["variables"] == []
-    assert payload["eligibility_exclusions"][0]["ineligibility_reason"] == "acquisition_unresolved"
-    assert payload["eligibility_exclusions"][0]["count"] == 2
+    assert payload["eligibility_exclusions"] == []
     assert payload["warnings"] == []
 
 
