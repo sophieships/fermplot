@@ -1863,6 +1863,7 @@ class MetricMapping(Base):
     __tablename__ = "metric_mappings"
     __table_args__ = (
         UniqueConstraint("data_source_id", "column_name", name="uq_metric_mapping_ds_col"),
+        UniqueConstraint("id", "data_source_id", name="uq_metric_mappings_id_source"),
         CheckConstraint(
             unit_resolution_check("unit_resolution", MAPPING_UNIT_RESOLUTION_STATES),
             name="chk_metric_mappings_unit_resolution",
