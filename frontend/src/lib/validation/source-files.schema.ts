@@ -138,6 +138,15 @@ export const PreviewBoundRefusalSchema = z.object({
   }),
 });
 
+export const InspectionChoiceRefusalSchema = z.object({
+  detail: z
+    .object({
+      code: z.enum(['layout_sheet_not_found', 'layout_header_row_out_of_range']),
+      message: z.string(),
+    })
+    .catchall(JsonValueSchema),
+});
+
 export type LayoutFields = z.infer<typeof FieldsSchema>;
 export type LayoutQuestion = z.infer<typeof QuestionSchema>;
 export type LayoutProposal = z.infer<typeof ProposalSchema>;

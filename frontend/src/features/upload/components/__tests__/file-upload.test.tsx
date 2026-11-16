@@ -209,6 +209,10 @@ describe('FileUpload durable ingestion progress', () => {
     sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: stagedId } });
     sourceFiles.inspect.mockResolvedValue({
       schema_version: 1,
+      container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'tab' },
+      header_row: 1,
+      sheets: [],
+      groups: [],
       sample: [{ row: 1, cells: ['Time (min)'] }],
       proposal: { fields: profile, questions: [] },
       refusal: null,

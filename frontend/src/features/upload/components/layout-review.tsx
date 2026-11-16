@@ -15,6 +15,7 @@ import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/l
 import { LayoutReviewCells } from './layout-review-cells';
 import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
 import { LayoutReviewQuestion } from './layout-review-question';
+import { LayoutReviewTable } from './layout-review-table';
 
 const REASON_ID = 'layout-review-reason';
 
@@ -28,7 +29,9 @@ function boundRefusal(error: unknown): SourceFileRefusal | null {
   return { code, message, context };
 }
 
-function approveReason(draft: LayoutDraft, preview: Review['preview']): string | null {
+function approveReason(review: Review, draft: LayoutDraft): string | null {
+  const { preview } = review;
+  if (review.choosing !== null) return 'Reading the chosen table…';
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   if (preview.isError) {
@@ -122,12 +125,21 @@ export function LayoutReview({
     );
   }
   const { sample, refusal } = inspection.data;
+  const table = (
+    <LayoutReviewTable
+      inspection={inspection.data}
+      choice={review.choice}
+      error={review.choiceError}
+      onChoose={review.choose}
+    />
+  );
   if (proposal === null || draft === null) {
-    return refusal ? (
-      <div className="mt-6">
-        <LayoutRefusalAlert title="This file cannot be reviewed" refusal={refusal} />
+    return (
+      <div className="mt-6 space-y-5">
+        {table}
+        {refusal && <LayoutRefusalAlert title="This file cannot be reviewed" refusal={refusal} />}
       </div>
-    ) : null;
+    );
   }
 
   const current = preview.data && !preview.isPlaceholderData ? preview.data : null;
@@ -135,13 +147,14 @@ export function LayoutReview({
   const spanOf = (column: number) =>
     (current && previewSpan(current.preview.series, column, draft.fields)) ??
     sampleSpan(sample, column, draft.fields);
-  const reason = blockedReason ?? approveReason(draft, preview);
+  const reason = blockedReason ?? approveReason(review, draft);
   const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
       <h3 id="layout-review-heading" className="text-lg font-medium">
         Review the layout
       </h3>
+      {table}
       <LayoutReviewCells
         sample={sample}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
@@ -161,7 +174,7 @@ export function LayoutReview({
         <LayoutReviewPreview
           preview={preview.data.preview}
           zone={timezone}
-          stale={current === null || preview.isFetching}
+          stale={current === null || preview.isFetching || review.choosing !== null}
         />
       )}
       {previewBound && <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />}
