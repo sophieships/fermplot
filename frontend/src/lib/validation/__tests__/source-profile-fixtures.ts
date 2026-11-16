@@ -7,7 +7,7 @@ export const PREVIEW_DIGEST = 'd'.repeat(64);
 
 const MOMENT = '2026-11-15T10:00:00Z';
 
-export function profileReceipt(operation: string, kind: string, id: string) {
+function profileReceipt(operation: string, kind: string, id: string) {
   return {
     receipt_id: '77777777-7777-4777-8777-777777777777',
     operation,

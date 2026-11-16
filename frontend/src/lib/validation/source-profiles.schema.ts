@@ -18,7 +18,7 @@ const ChannelRuleSchema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('ignore'), reason: IgnoreReasonSchema }),
 ]);
 
-export const ChannelRulesSchema = z.record(z.string(), ChannelRuleSchema);
+const ChannelRulesSchema = z.record(z.string(), ChannelRuleSchema);
 
 export const SourceProfileReferenceSchema = z.object({
   id: UuidSchema,

@@ -1,7 +1,7 @@
 import type { ChannelCandidates, PreviewSeries } from '@/lib/validation/source-files.schema';
 import type { ChannelRules, IgnoreReason } from '@/lib/validation/source-profiles.schema';
 
-export interface ChosenMetric {
+interface ChosenMetric {
   id: string;
   code: string;
   name: string;
