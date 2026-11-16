@@ -118,13 +118,18 @@ difference, and their intervals are the exponentials of its bounds. The smallest
 resolvable effect is the ratio `exp(λ × standard error)`; a ratio below its reciprocal is
 resolved as readily. The residual figures are in natural-log units.
 
-## A residual of exactly zero
+## A residual of zero
 
-When the residual sum of squares is exactly zero every interval has zero width and every
-smallest resolvable effect is zero, a ratio of one on the log scale. A term with a non-zero
-sum of squares then has `F` infinite and `p` zero, a term with a zero sum of squares has
-`F` zero and `p` one, and no unit has a standardised residual. The study read reports
-every term's `F` as null then.
+Arithmetic leaves rounding error where the model reproduces the data, and a ratio of two
+such errors is not a test statistic. So a sum of squares whose root mean square is at
+most 10⁻¹² of the responses' root mean square is zero, and an estimate that small is zero:
+the residual, a term's sum of squares, an effect.
+
+When the residual sum of squares is zero every interval has zero width and every smallest
+resolvable effect is zero, a ratio of one on the log scale. A term with a non-zero sum of
+squares then has `F` infinite and `p` zero, a term with a zero sum of squares has `F` zero
+and `p` one, and no unit has a standardised residual. The study read reports every term's
+`F` as null then.
 
 ## Refusals
 
