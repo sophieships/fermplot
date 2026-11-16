@@ -299,6 +299,14 @@ the message the ingestion job would show, and the context naming the row, column
 cell. The ingestion that follows a promotion executes the file again; the preview skips
 no check.
 
+Both reads run in the API process, so they admit less than the upload route: at most
+5 MiB of delimited text or a 3 MiB workbook, and for the preview at most 300,000
+records, the sizes at which a read's heap stays under 300 MiB. Past a bound either read
+answers `413 preview_bound_exceeded` with the bound (`bytes` or `records`), its limit
+and the count found past it; it refuses the read, not the file, which can still be
+promoted and is ingested at the worker's full bounds. The bounds lift when the preview
+runs as a worker job after #1993.
+
 `preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
 `layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
 producer's parser version and timestamp policy, the timezone, each channel's binding
