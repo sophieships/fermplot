@@ -8,20 +8,20 @@ from sqlalchemy.orm import Session
 
 from app.core.run_status import RUN_STATUS, RunStatus, RunStatusActor
 from app.core.state_machine import Transition, transition
-from app.models.domain import AssayResult, AuditAction, Measurement, Run, TargetType
+from app.models.domain import AssayResult, AuditAction, MeasurementChannel, Run, TargetType
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 
 
 def _curated_generation() -> ColumnElement[bool]:
     return or_(
-        exists().where(Measurement.run_id == Run.id),
+        exists().where(MeasurementChannel.run_id == Run.id),
         exists().where(AssayResult.run_id == Run.id),
     )
 
 
 def has_curated_generation(db: Session, run_id: UUID) -> bool:
-    """Return whether the run has curated observations or assay results."""
+    """Return whether the run has stored measurement channels or assay results."""
     return bool(db.scalar(select(_curated_generation().label("curated")).where(Run.id == run_id)))
 
 
