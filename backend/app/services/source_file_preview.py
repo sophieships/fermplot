@@ -58,7 +58,8 @@ from app.services.scientific_catalog import (
     unit_evidence_fingerprints,
     unit_tree_fingerprints,
 )
-from app.services.unit_resolution import load_unit_resolver
+from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
+from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
 SAMPLE_ROWS = 20
 CANDIDATES = 5
@@ -236,18 +237,27 @@ def _binding(
     )
 
 
+def _withheld(
+    bound: ColumnResolution | None, units: UnitResolver, fingerprints: UnitFingerprints
+) -> str | None:
+    if bound is None or bound.metric is None:
+        return None
+    return channel_ineligibility_reason(bound.metric, bound, units, unit_fingerprints=fingerprints)
+
+
 def _preview_digest(
     db: Session,
     sha256: str,
     profile: LayoutProfile,
     timezone: str | None,
     bindings: Mapping[str, ColumnResolution | None],
+    withheld: Mapping[str, str | None],
 ) -> str:
     """Return the digest of what a preview shows.
 
-    It covers the file, the profile, the reader, the zone, each channel's binding, and for
-    every metric and unit a channel binds to its row as stored and its catalogue
-    fingerprints, and nothing else.
+    It covers the file, the profile, the reader, the zone, each channel's binding and
+    whether its readings would be withheld, and for every metric and unit a channel binds
+    to its row as stored and its catalogue fingerprints, and nothing else.
     """
     rows = metric_row_fingerprints(db)
     metrics = unit_evidence_fingerprints(db)
@@ -258,6 +268,7 @@ def _preview_digest(
             "unit": None if bound.unit_id is None else str(bound.unit_id),
             "unit_resolution": bound.unit_state.value,
             "method": bound.method,
+            "withheld": withheld[name],
         }
         for name, bound in bindings.items()
     }
@@ -351,7 +362,7 @@ def preview_staged_file(
             id=row.id,
             sha256=row.sha256,
             profile_digest=profile_digest(profile),
-            preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}),
+            preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}, {}),
             series=[],
             accounting=None,
             refusal=_refusal(code, safe_failure_message(code, context), context),
@@ -367,6 +378,8 @@ def preview_staged_file(
         name: resolve_column(db, producer, metrics, units, name, gathered[name].unit_raw)
         for name in sorted(gathered)
     }
+    fingerprints = unit_evidence_fingerprints(db)
+    withheld = {name: _withheld(bound, units, fingerprints) for name, bound in bindings.items()}
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
     metadata = result["metadata"]
     refusal = _empty_refusal(db, producer, metadata, gathered, bindings)
@@ -374,7 +387,7 @@ def preview_staged_file(
         id=row.id,
         sha256=row.sha256,
         profile_digest=profile_digest(profile),
-        preview_digest=_preview_digest(db, row.sha256, profile, timezone, bindings),
+        preview_digest=_preview_digest(db, row.sha256, profile, timezone, bindings, withheld),
         series=[] if refusal is not None else [
             SeriesRead(
                 channel=name,
@@ -384,6 +397,7 @@ def preview_staged_file(
                 first=_reading(gathered[name].first),
                 last=_reading(gathered[name].last),
                 binding=_binding(binding, catalogue),
+                withheld=withheld[name],
             )
             for name, binding in bindings.items()
         ],

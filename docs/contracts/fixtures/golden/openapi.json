@@ -24149,7 +24149,7 @@
       },
       "SeriesRead": {
         "additionalProperties": false,
-        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are\nits earliest and latest readings.",
+        "description": "One channel as the file reads it, and what normalisation binds it to.\n\n``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are\nits earliest and latest readings. ``withheld`` is the reason\n``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when\nrun data would admit them or the channel binds no metric.",
         "properties": {
           "binding": {
             "anyOf": [
@@ -24189,6 +24189,17 @@
               }
             ],
             "title": "Unit Symbol"
+          },
+          "withheld": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld"
           }
         },
         "required": [
@@ -24198,7 +24209,8 @@
           "record_count",
           "first",
           "last",
-          "binding"
+          "binding",
+          "withheld"
         ],
         "title": "SeriesRead",
         "type": "object"

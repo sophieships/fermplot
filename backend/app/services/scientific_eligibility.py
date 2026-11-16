@@ -9,8 +9,10 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Unit,
+    UnitResolutionState,
 )
 from app.schemas.common import DIGEST_PATTERN
+from app.services.column_resolution import ColumnResolution
 from app.services.unit_conversion import units_share_dimension
 from app.services.unit_resolution import UnitResolver
 
@@ -279,3 +281,32 @@ def measurement_ineligibility_reason(measurement, normalized, *, unit_fingerprin
         (recorded | reviewed, null()),
         else_="unit_evidence_unreviewed",
     )
+
+
+def channel_ineligibility_reason(
+    metric: MeasurementType,
+    resolution: ColumnResolution,
+    units: UnitResolver,
+    *,
+    unit_fingerprints: dict[str, str],
+) -> str | None:
+    """Give one bound channel's fresh rows the reason above; test_staged_source_withheld pins it."""
+    if resolution.method != "exact":
+        return MAPPING_UNCONFIRMED
+    canonical = units.by_id(metric.default_unit_id)
+    if resolution.unit_state in (UnitResolutionState.ABSENT, UnitResolutionState.ABSENT_DEFAULT):
+        adopting = (
+            unit_fingerprints.adopt_canonical
+            if isinstance(unit_fingerprints, UnitFingerprints)
+            else {}
+        )
+        adopted = canonical is not None and adopting.get(str(metric.id)) == str(canonical.id)
+        return None if adopted else "reported_unit_missing"
+    source = units.by_id(resolution.unit_id)
+    if resolution.unit_state is UnitResolutionState.EXPLICIT_UNRESOLVED or source is None:
+        return "reported_unit_unresolved"
+    if canonical is None:
+        return "unit_evidence_unreviewed"
+    if source.id != canonical.id and not units_share_dimension(source, canonical):
+        return "reported_unit_incompatible"
+    return None

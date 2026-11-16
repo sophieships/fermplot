@@ -293,14 +293,21 @@ each channel is bound through `resolve_column`, the function normalisation calls
 it writes a mapping. The response lists each channel, sorted by name, with its column,
 unit symbol, record count, earliest and latest readings (row, hours on the file's own
 axis, instant when the file has one, value and text as written, before any unit
-conversion) and its binding (metric, method, confidence, candidates, unit resolution and
-unit), and the accounting. A file the producer refuses is still a `200`, with the code,
-the message the ingestion job would show, and the context naming the row, column and
-cell. A file it reads that yields no record, or no record of a channel bound to a metric,
-is refused the same way, with no series, the accounting, and the code and context the
-ingestion job records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both
-built in `services/empty_ingestion.py`). The ingestion that follows a promotion executes
-the file again; the preview skips no check.
+conversion), its binding (metric, method, confidence, candidates, unit resolution and
+unit) and `withheld`, and the accounting. `withheld` is the reason
+`measurement_ineligibility_reason` gives the channel's rows after the ingestion, or null
+when run data would admit them or the channel binds no metric. Rows whose unit did not
+resolve, or is of another dimension, are never curated, so run data omits them rather
+than listing them as withheld. `channel_ineligibility_reason`
+(`services/scientific_eligibility.py`) derives the reason from the binding, the metric's
+canonical unit and the active plan, and `tests/test_staged_source_withheld.py` pins it
+to the run read. A file the producer refuses is still a `200`, with the code, the message
+the ingestion job would show, and the context naming the row, column and cell. A file it
+reads that yields no record, or no record of a channel bound to a metric, is refused the
+same way, with no series, the accounting, and the code and context the ingestion job
+records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both built in
+`services/empty_ingestion.py`). The ingestion that follows a promotion executes the file
+again; the preview skips no check.
 
 Both reads run in the API process, so they admit less than the upload route: at most
 5 MiB of delimited text or a 3 MiB workbook, and for the preview at most 300,000
@@ -313,7 +320,9 @@ runs as a worker job after #1993.
 `preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
 `layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
 producer's parser version and timestamp policy, the timezone, each channel's binding
-(metric id, unit id, unit resolution and method), for each metric a binding names its
-row as stored, every column of it, and its unit-evidence fingerprint, and for each unit a
-binding names its conversion-tree fingerprint (`services/scientific_catalog.py`). A
-change to any other metric or unit leaves it as it was. The digest is only returned; no approval binds to it yet.
+(metric id, unit id, unit resolution, method and `withheld`), for each metric a binding
+names its row as stored, every column of it, and its unit-evidence fingerprint, and for
+each unit a binding names its conversion-tree fingerprint
+(`services/scientific_catalog.py`). A change to any other metric or unit, or to a plan
+approval that changes no channel's `withheld`, leaves it as it was. The digest is only
+returned; no approval binds to it yet.

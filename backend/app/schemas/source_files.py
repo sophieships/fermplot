@@ -188,7 +188,9 @@ class SeriesRead(Closed):
     """One channel as the file reads it, and what normalisation binds it to.
 
     ``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are
-    its earliest and latest readings.
+    its earliest and latest readings. ``withheld`` is the reason
+    ``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when
+    run data would admit them or the channel binds no metric.
     """
 
     channel: str
@@ -198,6 +200,7 @@ class SeriesRead(Closed):
     first: ReadingRead
     last: ReadingRead
     binding: ChannelBindingRead | None
+    withheld: str | None
 
 
 class AccountingRead(Closed):
