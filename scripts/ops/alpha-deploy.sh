@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
 # Routine alpha deploy, run on the Mac (docs/ops/deploy-production.md (g)):
 #   alpha-deploy.sh [--allow-migration] <image-tag>
-# It refuses a release that is not code-only before anything on the box changes, syncs
+# It refuses a release that is not code-only before the stack on the box changes, syncs
 # the deploy files of the tag's commit, deploys, and runs the timed smoke check. After a
 # failure it goes back to the previous tag when that tag needs no migration against the
-# database as it is then; otherwise it prints the undo. --allow-migration records that
+# database as it is then; otherwise it says what to do. --allow-migration records that
 # Sophie gave her go for a migration release. Each deploy appends one line to
 # ~/.config/fermplot/alpha-deploys.log.
 # FERMPLOT_ALPHA_SSH, FERMPLOT_ALPHA_URL, FERMPLOT_ALPHA_DEPLOY_DIR and
 # FERMPLOT_ALPHA_DEPLOY_LOG name another host, public URL, deploy directory and log, for
-# a rehearsal.
+# a rehearsal. FERMPLOT_ALPHA_DEPLOY_WAIT is how many seconds to wait for a deploy whose
+# ssh session dropped.
 
 # The command lines for the box are built on this side on purpose.
 # shellcheck disable=SC2029
@@ -20,9 +21,12 @@ HOST="${FERMPLOT_ALPHA_SSH:-fermplot-alpha}"
 URL="${FERMPLOT_ALPHA_URL:-https://alpha.fermplot.com}"
 REMOTE_DIR="${FERMPLOT_ALPHA_DEPLOY_DIR:-/srv/fermplot/deploy}"
 LOG="${FERMPLOT_ALPHA_DEPLOY_LOG:-$HOME/.config/fermplot/alpha-deploys.log}"
+WAIT="${FERMPLOT_ALPHA_DEPLOY_WAIT:-1800}"
 LOCK="$(dirname "$LOG")/alpha-deploy.lock"
 REPO="$(cd "$(dirname "$0")/../.." && pwd)"
 COMPOSE="docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml"
+TOOLS=.alpha-deploy
+STILL_RUNNING=75
 NGINX_FILES=(
     docker/nginx/nginx.conf.template
     docker/nginx/entrypoint.sh
@@ -59,6 +63,23 @@ commit_of() {
     git -C "$REPO" rev-parse --verify --quiet "${BASH_REMATCH[1]}^{commit}"
 }
 
+# The box classifies, deploys and goes back with this checkout's deploy.sh, not with the
+# one of the tag it runs: a deploy.sh from before --classify would take the flag for a
+# plain deploy, and one from before FERMPLOT_SKIP_PULL would pull on the way back.
+push_tools() {
+    local tool
+    remote "mkdir -p $TOOLS"
+    for tool in deploy.sh detached.sh; do
+        remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool"
+    done
+}
+
+# Prints the env file's tag, then the tag of the backend container, then busy when a
+# deploy or an undo runs on the box.
+box_state() {
+    remote "sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1; prefix=\$(sed -n 's/^CONTAINER_PREFIX=//p' .env.prod | tail -n 1); image=\$(docker inspect --format '{{.Config.Image}}' \"\${prefix:-fermplot}-backend\" 2> /dev/null || true); echo \"running=\${image##*:}\"; if kill -0 \"\$(cat .deploy.lock/pid 2> /dev/null)\" 2> /dev/null; then echo busy; fi"
+}
+
 sync_files() {
     local commit="$1" file files=()
     for file in "${DEPLOY_FILES[@]}"; do
@@ -73,23 +94,21 @@ set_tag() {
     remote "umask 077 && draft=\$(mktemp .env.prod.XXXXXX) && sed 's/^IMAGE_TAG=.*/IMAGE_TAG=$1/' .env.prod > \"\$draft\" && mv -f \"\$draft\" .env.prod"
 }
 
-# This checkout's deploy.sh classifies, not the box's: the box's is the live commit's, and
-# one from before --classify would take the flag for a plain deploy.
 classify() {
-    remote "cat > .alpha-deploy-classify.sh && FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} bash .alpha-deploy-classify.sh --classify $1; status=\$?; rm -f .alpha-deploy-classify.sh; exit \$status" \
-        < "$REPO/scripts/ops/deploy.sh" | tail -n 1
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/deploy.sh --classify $1" | tail -n 1
 }
 
 # deploy.sh runs detached on the box, so a dropped session leaves it running; this side
-# then waits for the exit status the run writes.
+# then waits for the exit status the run writes. A run that outlasts the wait is not a
+# failed run: going back under it would start the old writers while it migrates.
 run_deploy() {
     local name status=0 deadline answer
     name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1"
-    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} ./scripts/ops/detached.sh $name ./scripts/ops/deploy.sh" || status=$?
+    remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/detached.sh $name $TOOLS/deploy.sh" || status=$?
     [ "$status" -eq 255 ] || return "$status"
-    echo "alpha-deploy: the ssh session dropped; waiting for ~/$name.log.exit on $HOST" >&2
-    deadline=$((SECONDS + 1800))
-    while [ "$SECONDS" -lt "$deadline" ]; do
+    echo "alpha-deploy: the ssh session dropped; waiting up to $WAIT s for ~/$name.log.exit on $HOST" >&2
+    deadline=$((SECONDS + WAIT))
+    while :; do
         if answer="$(ssh "$HOST" "if [ -e ~/$name.log.exit ]; then cat ~/$name.log.exit; elif [ -e ~/$name.log ]; then echo running; else echo absent; fi" 2> /dev/null)"; then
             if [[ "$answer" =~ ^[0-9]+$ ]]; then
                 return "$answer"
@@ -97,18 +116,28 @@ run_deploy() {
                 return 255
             fi
         fi
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "alpha-deploy: deploy.sh did not end on $HOST in $WAIT s. Follow it with: ssh $HOST tail -f ~/$name.log" >&2
+            return "$STILL_RUNNING"
+        fi
         sleep 5
     done
-    return 255
 }
 
 restart_nginx_if_changed() {
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- "${NGINX_FILES[@]}"; then
-        remote "$COMPOSE restart nginx"
+        remote "$COMPOSE restart nginx" || return 1
     fi
     if ! git -C "$REPO" diff --quiet "$1" "$2" -- docker/nginx/app-vhost.example.conf; then
         echo "alpha-deploy: docker/nginx/app-vhost.example.conf differs; reinstall the host vhost (docs/ops/deploy-production.md (f))" >&2
     fi
+}
+
+# usage: release <commit before> <commit> <tag> <log label> [environment for deploy.sh]
+# Every step that changes the box is here, so a failure of any of them takes the same
+# way back.
+release() {
+    sync_files "$2" && set_tag "$3" && run_deploy "$4" "${5:-}" && restart_nginx_if_changed "$1" "$2"
 }
 
 healthy() {
@@ -138,7 +167,7 @@ record() {
 }
 
 refuse() {
-    die "$1 Nothing on the box was changed."
+    die "$1 The stack on the box was not touched; its tag and its deploy files are as they were."
 }
 
 allow_migration=""
@@ -156,8 +185,19 @@ done
 [ -n "$tag" ] || usage
 
 commit="$(commit_of "$tag")" || die "$tag does not name a commit in $REPO. A tag is sha-<short commit>; fetch main first."
-previous="$(ssh "$HOST" "sed -n 's/^IMAGE_TAG=//p' $REMOTE_DIR/.env.prod | tail -n 1")"
-[ -n "$previous" ] || die "$HOST:$REMOTE_DIR/.env.prod sets no IMAGE_TAG"
+state="$(box_state)" || die "$HOST did not answer, or $REMOTE_DIR/.env.prod is missing. Nothing was changed."
+env_tag="$(sed -n '1p' <<< "$state")"
+running_tag="$(sed -n 's/^running=//p' <<< "$state")"
+[[ -n "$env_tag" && "$env_tag" != running=* ]] || die "$HOST:$REMOTE_DIR/.env.prod sets no IMAGE_TAG"
+if grep -qx busy <<< "$state"; then
+    die "a deploy or an undo is running on $HOST ($REMOTE_DIR/.deploy.lock). Wait for it to end; nothing was changed."
+fi
+# The tag to go back to is the one that runs. The env file names another tag after a
+# deploy that stopped before it started its containers.
+previous="${running_tag:-$env_tag}"
+if [ "$previous" != "$env_tag" ]; then
+    echo "The backend container on $HOST runs $previous and .env.prod names $env_tag: an earlier deploy did not finish. $previous is the tag to go back to."
+fi
 previous_commit="$(commit_of "$previous")" || die "the live tag $previous does not name a commit in $REPO, so a failed deploy could not put its deploy files back. Nothing was changed."
 
 mkdir -p "$(dirname "$LOG")"
@@ -165,6 +205,7 @@ mkdir "$LOCK" 2> /dev/null || die "another alpha-deploy holds $LOCK; remove that
 trap 'rmdir "${LOCK:?}"' EXIT
 
 echo "Live: $previous. Deploying: $tag."
+push_tools || refuse "The deploy tools did not reach $HOST."
 kind="$(classify "$tag")" || refuse "deploy.sh --classify failed for $tag."
 case "$kind" in
     code-only) ;;
@@ -174,15 +215,21 @@ case "$kind" in
     rebuild)
         refuse "$tag reads another data generation, so it goes through a slot rebuild (docs/ops/empty-database-bootstrap.md)."
         ;;
+    behind)
+        refuse "$tag does not know the revision the database is at: the database was migrated by a later release. Undo that migration first (docs/ops/alpha-release.md)."
+        ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac
 echo "$tag is a $kind release."
 
-sync_files "$commit"
-set_tag "$tag"
+status=0
+release "$previous_commit" "$commit" "$tag" forward || status=$?
+if [ "$status" -eq "$STILL_RUNNING" ]; then
+    record still-running no
+    die "deploy.sh for $tag is still running on the box, so nothing was put back. When it ends, run this command again: it finds $tag deployed and runs the smoke check."
+fi
 result=not-run
-if run_deploy forward; then
-    restart_nginx_if_changed "$previous_commit" "$commit"
+if [ "$status" -eq 0 ]; then
     if healthy && smoke; then
         result=pass
     else
@@ -198,7 +245,7 @@ fi
 if [ "$result" = fail ]; then
     problem="the smoke check failed on $tag"
 else
-    problem="deploy.sh failed for $tag"
+    problem="the deploy of $tag failed"
 fi
 if [ "$previous" = "$tag" ]; then
     record "$result" no
@@ -207,25 +254,34 @@ fi
 back="$(classify "$previous" FERMPLOT_SKIP_PULL=1)" || back=unknown
 if [ "$back" != code-only ]; then
     record "$result" no
-    echo "alpha-deploy: $problem. $tag stays: $previous does not classify as code-only against the database as it is now ('$back'), so the code alone cannot go back." >&2
-    echo "If deploy.sh stopped partway through the migration, a rerun resumes it:" >&2
-    echo "  scripts/ops/alpha-deploy.sh --allow-migration $tag" >&2
-    echo "To undo the migration, put back the database copy and $previous, then check them:" >&2
-    echo "  ssh $HOST 'cd $REMOTE_DIR && ./scripts/ops/undo-migration.sh --yes'" >&2
-    echo "  scripts/ops/alpha-deploy.sh $previous" >&2
+    echo "alpha-deploy: $problem. Nothing was put back." >&2
+    if [ "$kind" = migration ] && [ "$back" = behind ]; then
+        echo "$previous does not know the revision the database is at now, so the code alone cannot go back." >&2
+        echo "If deploy.sh stopped partway through the migration, a rerun resumes it:" >&2
+        echo "  scripts/ops/alpha-deploy.sh --allow-migration $tag" >&2
+        echo "To undo the migration, put back the database copy and $previous, then check them:" >&2
+        echo "  ssh $HOST 'cd $REMOTE_DIR && ./scripts/ops/undo-migration.sh --yes'" >&2
+        echo "  scripts/ops/alpha-deploy.sh $previous" >&2
+    else
+        echo "The box did not classify $previous as code-only against the database as it is now (it answered '$back'), so alpha-deploy cannot tell if the code alone can go back." >&2
+        echo "Read the newest ~/alpha-deploy-*.log on $HOST. When the box answers, go back with:" >&2
+        echo "  scripts/ops/alpha-deploy.sh $previous" >&2
+    fi
     exit 1
 fi
 
 echo "alpha-deploy: $problem; going back to $previous." >&2
 rolled_back=failed
-if sync_files "$previous_commit" && set_tag "$previous" && run_deploy back FERMPLOT_SKIP_PULL=1; then
-    restart_nginx_if_changed "$commit" "$previous_commit"
-    if healthy && smoke; then
-        rolled_back=yes
-    fi
+status=0
+release "$commit" "$previous_commit" "$previous" back FERMPLOT_SKIP_PULL=1 || status=$?
+if [ "$status" -eq "$STILL_RUNNING" ]; then
+    rolled_back=still-running
+elif [ "$status" -eq 0 ] && healthy && smoke; then
+    rolled_back=yes
 fi
 record "$result" "$rolled_back"
-if [ "$rolled_back" = yes ]; then
-    die "$problem. $previous is live again and passes the smoke check."
-fi
-die "$problem, and going back to $previous failed too. Alpha needs attention: ssh $HOST and read the newest ~/alpha-deploy-*.log."
+case "$rolled_back" in
+    yes) die "$problem. $previous is live again and passes the smoke check." ;;
+    still-running) die "$problem, and the deploy that goes back to $previous is still running on the box. When it ends, run: scripts/ops/alpha-deploy.sh $previous" ;;
+    *) die "$problem, and going back to $previous failed too. Alpha needs attention: ssh $HOST and read the newest ~/alpha-deploy-*.log." ;;
+esac

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -10,10 +11,12 @@ import subprocess
 import pytest
 
 from tests.ops_host_fixtures import (
+    add_copy,
     calls,
     current,
     databases,
     image_tag,
+    OLD_COPY,
     OPS,
     run_script,
     running,
@@ -38,7 +41,7 @@ class Releases:
     live: str
     new: str
 
-    def deploy(self, *args: str) -> subprocess.CompletedProcess[str]:
+    def deploy(self, *args: str, **environment: str) -> subprocess.CompletedProcess[str]:
         """Run alpha-deploy.sh from the checkout against the stub box."""
         return run_script(
             self.host,
@@ -47,6 +50,7 @@ class Releases:
             FERMPLOT_ALPHA_DEPLOY_DIR=str(self.host / "deploy"),
             FERMPLOT_ALPHA_DEPLOY_LOG=str(self.host / "log" / "alpha-deploys.log"),
             FERMPLOT_ALPHA_URL="http://alpha.test",
+            **environment,
         )
 
     def log(self) -> list[str]:
@@ -222,7 +226,9 @@ def test_a_tag_that_names_no_commit_is_refused_before_the_box_is_asked(releases:
     assert calls(releases.host) == []
 
 
-def test_a_release_from_before_classify_is_classified_by_this_checkout(releases: Releases):
+def test_the_box_runs_the_deploy_script_of_this_checkout_and_not_the_one_of_the_tag(
+    releases: Releases,
+):
     script = releases.repo / "scripts" / "ops" / "deploy.sh"
     this_checkout = script.read_text()
     script.write_text('#!/usr/bin/env bash\necho "old-deploy $#" >> "$STUB_STATE/calls"\n')
@@ -232,9 +238,98 @@ def test_a_release_from_before_classify_is_classified_by_this_checkout(releases:
     completed = releases.deploy(old)
 
     assert completed.returncode == 0, completed.stdout + completed.stderr
-    assert [call for call in calls(releases.host) if call.startswith("old-deploy")] == [
-        "old-deploy 0"
-    ]
+    assert not [call for call in calls(releases.host) if call.startswith("old-deploy")]
+    assert "up -d --remove-orphans" in calls(releases.host)
     assert releases.log() == [
         f"from={releases.live} to={old} kind=code-only smoke=pass rolled_back=no"
     ]
+
+
+def test_a_failed_code_only_deploy_never_names_the_undo_of_an_old_migration(releases: Releases):
+    state = releases.host / "state"
+    add_copy(releases.host, OLD_COPY, "image_tag=sha-older from=rev_00 to=rev_01 state=migrated")
+    (state / f"head-{releases.live}").write_text("rev_00")
+    (state / "smoke").write_text("fail\n")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert "undo-migration.sh" not in completed.stderr
+    assert "it answered 'behind'" in completed.stderr
+    assert f"scripts/ops/alpha-deploy.sh {releases.live}" in completed.stderr
+    assert databases(releases.host) == ["fermplot", "fermplot_premigration_<time>"]
+    assert releases.log() == [
+        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=no"
+    ]
+
+
+def test_a_deploy_that_outlasts_the_wait_is_left_running_and_nothing_goes_back(
+    releases: Releases,
+):
+    (releases.host / "state" / "ssh-drops").write_text("during-the-deploy")
+
+    completed = releases.deploy(releases.new, FERMPLOT_ALPHA_DEPLOY_WAIT="0")
+
+    assert completed.returncode == 1
+    assert "is still running on the box, so nothing was put back" in completed.stderr
+    assert "tail -f ~/alpha-deploy-" in completed.stderr
+    assert image_tag(releases.host) == releases.new
+    assert releases.box_compose() == "new"
+    assert "smoke" not in calls(releases.host)
+    assert releases.log() == [
+        f"from={releases.live} to={releases.new} kind=code-only smoke=still-running rolled_back=no"
+    ]
+
+
+def test_a_dropped_session_waits_for_the_deploy_and_then_runs_the_smoke_check(
+    releases: Releases,
+):
+    (releases.host / "state" / "ssh-drops").write_text("after-the-deploy")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert calls(releases.host)[-1] == "smoke"
+    assert releases.log() == [
+        f"from={releases.live} to={releases.new} kind=code-only smoke=pass rolled_back=no"
+    ]
+
+
+def test_the_tag_to_go_back_to_is_the_one_the_backend_container_runs(releases: Releases):
+    env_file = releases.host / "deploy" / ".env.prod"
+    env_file.write_text(env_file.read_text().replace(releases.live, releases.new))
+    (releases.host / "state" / "smoke").write_text("fail\npass\n")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert f"{releases.live} is live again" in completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert releases.log() == [
+        f"from={releases.live} to={releases.new} kind=code-only smoke=fail rolled_back=yes"
+    ]
+
+
+def test_a_tag_from_before_the_newest_migration_is_refused(releases: Releases):
+    (releases.host / "state" / "current").write_text("rev_02")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert "does not know the revision the database is at" in completed.stderr
+    assert image_tag(releases.host) == releases.live
+    assert running(releases.host) == STACK
+    assert releases.log() == []
+
+
+def test_a_deploy_is_refused_while_a_deploy_or_an_undo_runs_on_the_box(releases: Releases):
+    lock = releases.host / "deploy" / ".deploy.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+
+    completed = releases.deploy(releases.new)
+
+    assert completed.returncode == 1
+    assert "a deploy or an undo is running" in completed.stderr
+    assert calls(releases.host) == []
+    assert image_tag(releases.host) == releases.live
