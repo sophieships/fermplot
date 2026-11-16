@@ -229,3 +229,39 @@ manifest source names them, before it returns its reserve. Removing another atte
 leftover leaves the accounting whole: that attempt's reservation keeps its charge until
 its own abandon. A removal that fails keeps the charge (`needs_operator`), and a later
 abandon in the same workspace retries the same files.
+
+## Staged source files (2026-11-15)
+
+Decided for #2035. `POST /api/source-files` stores a file some upload reads before
+anyone can say how to read it. It admits the upload route's names (`.csv`, `.tsv`,
+`.txt`, `.xlsx`, `.zip`, with `.xls`, `.xlsm` and `.xlsb` refused by name), its 50 MiB
+bound and its leading-byte checks, and parses nothing. It reserves as an upload does, with
+the staged file's id as the request id, streams and hashes the bytes into
+`<request>_*.tmp`, and syncs and renames them to `<request>_staged` inside its command,
+so an interrupted stage leaves only the row-less leftovers the upload reconciler removes.
+
+The reservation stays active while the staged row exists. The bytes are then on disk and
+still held as unwritten reserve, so admission counts them twice; that over-count covers
+the second copy a promotion writes. The upload reconciler skips a reservation a staged
+row holds, and the stuck-state report counts one only once its staged row has been expired
+for longer than the report's deadline.
+
+A staged file expires seven days after its database `created_at`. Past `expires_at` it
+cannot be read, listed or promoted. The ingestion worker's hourly reservation sweep first
+deletes the expired rows, then removes their files and abandons their reservations, and
+only then reconciles. `DELETE /api/source-files/{source_file_id}` does the same for one
+file at once.
+
+`POST /api/upload` with `staged_file_id` in place of a file part reads the staged bytes
+under exactly the admission a direct upload of those bytes and that name gets, for the
+`file_kind`, `layout_profile` and `assay_reader` it carries, and re-hashes them into its
+own temporary file. Its command deletes the staged row inside the savepoint that inserts
+the upload, whose id is the staged file's id. After the commit the staged file is removed
+and the staged reservation is published with the upload's durable path. A refusal before
+or inside that command, or an answer that the run already holds those bytes, leaves the
+staged row, its file and its active reservation as they were. Under the same key, a
+consumed id replays the promotion's receipt; under another key it is refused
+`409 staged_file_consumed`. A staged file in another workspace, or one past its expiry, is
+the generic `404`.
+
+Staging and deletion are audited under target `upload` with `staged: true`.

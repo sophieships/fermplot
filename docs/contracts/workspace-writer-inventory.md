@@ -54,6 +54,12 @@ revocation.
 `409 ingestion_already_active` after the rollback. Ingestion retry and reprocess, remap
 and remap reversal queue their work through it; the ingestion worker applies that work.
 
+Staging and deleting a source file (`app/api/endpoints/source_files.py`) run through the
+runner as `source_files.stage` and `source_files.delete`. Promotion has no command of its
+own: `POST /api/upload` with `staged_file_id` deletes the staged row inside the upload's
+command, before it inserts the upload (`consume_staged_file`,
+`app/services/staged_source_files.py`).
+
 ## Platform commands
 
 Global writes (settings, units, metrics, user administration and access-request
@@ -127,6 +133,12 @@ that commit on their own:
 - **Analysis.** `POST /api/runs/{run_id}/derived-metrics/recompute`
   (`app/api/endpoints/analysis.py`) derives the workspace from the run and commits inside
   `services/analysis_results.py` and `services/derived_metrics.py`.
+- **Staged source file expiry.** `sweep_expired_staged_files`
+  (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
+  reservation sweep (`app/services/reservation_sweep.py`), deletes every staged source
+  file past its `expires_at`, in every workspace, in one `storage_transaction` with no
+  receipt or audit row. It then removes each file and abandons its reservation; a failure
+  there leaves the reservation to the upload reconciler.
 - **Scientific job workers.** The worker's response, preview and artifact job threads
   (`app/workers/job_threads.py`, `response_*`, `preview_*`, `artifact_*`) commit their own
   transactions.
