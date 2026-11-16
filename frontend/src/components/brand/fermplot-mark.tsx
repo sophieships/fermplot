@@ -2,7 +2,7 @@ import type { SVGProps } from 'react';
 
 /**
  * The fermPlot mark, inline so the vessel takes `currentColor` and the accent takes
- * `--brand`. Static copies for favicons live in public/brand/.
+ * `--brand`. The tab icon is public/icon.svg; static copies of the mark live in public/brand/.
  */
 export function FermplotMark({ title, ...props }: SVGProps<SVGSVGElement> & { title?: string }) {
   return (
