@@ -27,7 +27,7 @@ from app.core.clock import transaction_time
 from app.core.commands import apply_receipt_headers, require_idempotency_key
 from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
 from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, LayoutRefusal
-from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import AuditAction, CommandReceipt, StagedSourceFile, TargetType
@@ -150,7 +150,7 @@ def _receipt(
     responses=_STAGE_RESPONSES,
     dependencies=[Depends(require_workspace_technician)],
 )
-@limiter.limit(UPLOAD_LIMIT)
+@limiter.limit(STAGE_LIMIT)
 def stage_source_file(
     request: Request,
     response: Response,

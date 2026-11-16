@@ -268,6 +268,9 @@ the generic `404`.
 
 Staging and deletion are audited under target `upload` with `staged: true`.
 
+Staging is limited by `RATE_LIMIT_STAGE` (120 a minute), apart from the upload limit, so a
+person can stage hundreds of files for one batch.
+
 Staging records the file's layout fingerprint as its inspection reports it
 (`layout_fingerprint`, null for bytes over the preview bound or a name no profile reads).
 `GET /api/source-files` with `source_profile_revision_id` lists only the staged files

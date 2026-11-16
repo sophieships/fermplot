@@ -13,6 +13,7 @@ ENDPOINTS_DIR = BACKEND_DIR / "app" / "api" / "endpoints"
 ROUTER_METHODS = {"get", "post", "put", "patch", "delete"}
 RATE_LIMIT_CONSTANTS = {
     "UPLOAD_LIMIT": "RATE_LIMIT_UPLOAD",
+    "STAGE_LIMIT": "RATE_LIMIT_STAGE",
     "DATA_LIMIT": "RATE_LIMIT_DATA",
     "WRITE_LIMIT": "RATE_LIMIT_WRITE",
     "AUTH_LIMIT": "RATE_LIMIT_AUTH",
