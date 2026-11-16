@@ -36,6 +36,8 @@ class StagedSourceFile(Base):
         staged_by: Audit actor name of the principal that staged the file.
         created_at: Staging time on the database clock.
         expires_at: Database time from which the file is no longer readable and is swept.
+        layout_fingerprint: The fingerprint inspection reported for the file when it was
+            staged, absent when its bytes drafted no table and matched no layout.
     """
 
     __tablename__ = "staged_source_files"
@@ -53,8 +55,15 @@ class StagedSourceFile(Base):
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="chk_staged_source_files_sha256"),
         CheckConstraint("size_bytes > 0", name="chk_staged_source_files_size"),
         CheckConstraint("expires_at > created_at", name="chk_staged_source_files_expiry"),
+        CheckConstraint(
+            "layout_fingerprint IS NULL OR layout_fingerprint ~ '^layout-v[0-9]+:[0-9a-f]{64}$'",
+            name="chk_staged_source_files_layout_fingerprint",
+        ),
         Index("idx_staged_source_files_workspace_created", "workspace_id", "created_at", "id"),
         Index("idx_staged_source_files_expires", "expires_at"),
+        Index(
+            "idx_staged_source_files_workspace_fingerprint", "workspace_id", "layout_fingerprint"
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -72,3 +81,4 @@ class StagedSourceFile(Base):
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
     expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
+    layout_fingerprint: Mapped[str | None] = mapped_column(Text)

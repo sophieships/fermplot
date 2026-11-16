@@ -22,6 +22,7 @@ from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import SheetSurvey, Survey, survey_workbook
 from app.core.layout_profile.xlsx_sheet import column_letters
+from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
@@ -239,3 +240,27 @@ def inspect_staged_file(
         if exc.code in CHOICE_REFUSALS:
             raise
         return inspected.refused(db, exc)
+
+
+def staged_fingerprint(db: Session, row: StagedSourceFile, path: Path) -> str | None:
+    """Return the layout fingerprint :func:`inspect_staged_file` reports for a staged file.
+
+    Bytes over the preview bound, or of a name no profile reads, have none.
+    """
+    inspected = _Inspected(row)
+    name = row.original_name.lower()
+    draft: Sheet | None = None
+    try:
+        if name.endswith(WORKBOOK_EXTENSIONS):
+            admit_size(row, "workbook")
+            data = path.read_bytes()
+            survey = survey_workbook(data, None)
+            inspected.data, inspected.survey = data, survey
+            draft = propose_workbook(data, survey, None, None).table
+        elif name.endswith(DELIMITED_EXTENSIONS):
+            admit_size(row, "delimited")
+            inspected.data = path.read_bytes()
+            draft = read_sheet(inspected.data, None)
+    except (LayoutRefusal, Refusal):
+        draft = None
+    return inspected.matched(db, draft).layout_fingerprint

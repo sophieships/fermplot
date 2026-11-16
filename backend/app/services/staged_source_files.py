@@ -1,18 +1,25 @@
 """Staged source files: who can see one, the upload that consumes it, and its expiry."""
 
 import logging
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
+from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import Connection, Engine, delete, select
+from sqlalchemy import Connection, Engine, delete, false, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
 from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
-from app.models.domain import StagedSourceFile, UploadedFile
+from app.models.domain import (
+    DataSource,
+    SourceProfileRevision,
+    StagedSourceFile,
+    UploadedFile,
+)
 from app.services.retained_storage import (
     RetainedStorageError,
     abandon_retained_upload,
@@ -23,6 +30,8 @@ from app.services.retained_storage import (
 logger = logging.getLogger(__name__)
 
 STAGED_FILE_LIFETIME = timedelta(days=7)
+
+StagedDuplicate = Literal["staged", "ingested"]
 
 
 @dataclass(frozen=True)
@@ -52,21 +61,84 @@ def visible_staged_file(
 
 
 def read_staged_files(
-    db: Session, workspace_id: UUID, *, limit: int, cursor: str | None
+    db: Session,
+    workspace_id: UUID,
+    *,
+    limit: int,
+    cursor: str | None,
+    revision_id: UUID | None = None,
 ) -> tuple[list[StagedSourceFile], str | None]:
-    """List the workspace's unexpired staged files newest first behind a scoped cursor."""
+    """List the workspace's unexpired staged files newest first behind a scoped cursor.
+
+    With a ``revision_id``, only the files whose stored layout fingerprint is that
+    revision's.
+
+    Raises:
+        NotVisible: No revision in the workspace has ``revision_id``.
+    """
+    statement = select(StagedSourceFile).where(
+        StagedSourceFile.workspace_id == workspace_id,
+        StagedSourceFile.expires_at > statement_time(),
+    )
+    scope = f"source_files:{workspace_id}"
+    if revision_id is not None:
+        revision = db.scalar(
+            select(SourceProfileRevision).where(
+                SourceProfileRevision.id == revision_id,
+                SourceProfileRevision.workspace_id == workspace_id,
+            )
+        )
+        if revision is None:
+            raise NotVisible()
+        statement = statement.where(
+            StagedSourceFile.layout_fingerprint == revision.layout_fingerprint
+            if revision.layout_fingerprint is not None
+            else false()
+        )
+        scope = f"{scope}:{revision_id}"
     return keyset_page(
         db,
-        select(StagedSourceFile).where(
-            StagedSourceFile.workspace_id == workspace_id,
-            StagedSourceFile.expires_at > statement_time(),
-        ),
-        scope=f"source_files:{workspace_id}",
+        statement,
+        scope=scope,
         cursor=cursor,
         limit=limit,
         moment=StagedSourceFile.created_at,
         identity=StagedSourceFile.id,
     )
+
+
+def staged_duplicates(
+    db: Session, workspace_id: UUID, rows: Sequence[StagedSourceFile]
+) -> dict[UUID, StagedDuplicate]:
+    """Name each staged file whose bytes a data source holds, or an earlier staged file does."""
+    digests = {row.sha256 for row in rows}
+    ingested = set(
+        db.scalars(
+            select(DataSource.checksum).where(
+                DataSource.workspace_id == workspace_id, DataSource.checksum.in_(digests)
+            )
+        )
+    )
+    first = {
+        sha256: staged_id
+        for sha256, staged_id in db.execute(
+            select(StagedSourceFile.sha256, StagedSourceFile.id)
+            .where(
+                StagedSourceFile.workspace_id == workspace_id,
+                StagedSourceFile.sha256.in_(digests),
+                StagedSourceFile.expires_at > statement_time(),
+            )
+            .distinct(StagedSourceFile.sha256)
+            .order_by(StagedSourceFile.sha256, StagedSourceFile.created_at, StagedSourceFile.id)
+        )
+    }
+    found: dict[UUID, StagedDuplicate] = {}
+    for row in rows:
+        if row.sha256 in ingested:
+            found[row.id] = "ingested"
+        elif first.get(row.sha256, row.id) != row.id:
+            found[row.id] = "staged"
+    return found
 
 
 def staged_bytes(db: Session, workspace_id: UUID, staged_file_id: UUID) -> StagedBytes:

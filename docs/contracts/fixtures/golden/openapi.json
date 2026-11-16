@@ -25791,12 +25791,27 @@
       },
       "SourceFileRead": {
         "additionalProperties": false,
-        "description": "A staged source file, unparsed, with the time after which it is gone.",
+        "description": "A staged source file, unparsed, with the time after which it is gone.\n\n``duplicate`` says whether a data source of the workspace holds the same bytes, or an\nearlier staged file does; a batch skips such a file.",
         "properties": {
           "created_at": {
             "format": "date-time",
             "title": "Created At",
             "type": "string"
+          },
+          "duplicate": {
+            "anyOf": [
+              {
+                "enum": [
+                  "staged",
+                  "ingested"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duplicate"
           },
           "expires_at": {
             "format": "date-time",
@@ -25807,6 +25822,17 @@
             "format": "uuid",
             "title": "Id",
             "type": "string"
+          },
+          "layout_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Fingerprint"
           },
           "media_type": {
             "title": "Media Type",
@@ -25838,7 +25864,8 @@
           "media_type",
           "staged_by",
           "created_at",
-          "expires_at"
+          "expires_at",
+          "layout_fingerprint"
         ],
         "title": "SourceFileRead",
         "type": "object"
@@ -48718,7 +48745,7 @@
     },
     "/api/source-files": {
       "get": {
-        "description": "List this workspace's unexpired staged source files newest first.",
+        "description": "List this workspace's unexpired staged source files newest first.\n\n``source_profile_revision_id`` keeps the files whose layout fingerprint, stored when\neach was staged, is that revision's.",
         "operationId": "list_source_files",
         "parameters": [
           {
@@ -48748,6 +48775,23 @@
                 }
               ],
               "title": "Cursor"
+            }
+          },
+          {
+            "in": "query",
+            "name": "source_profile_revision_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "uuid",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Source Profile Revision Id"
             }
           },
           {
@@ -48809,6 +48853,37 @@
               }
             },
             "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "No profile revision in the active workspace has this id"
           },
           "422": {
             "content": {

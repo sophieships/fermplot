@@ -250,3 +250,24 @@ def test_a_revision_whose_channel_rules_went_stale_is_listed_and_its_upload_refu
         409,
         "source_profile_rules_stale",
     )
+
+
+def test_the_staged_files_a_revision_reads_exactly_are_listed_with_their_duplicates(
+    profiling, client
+):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", EXAMPLE)
+    _, revision_id = _approved_revision(client, headers, example, LAYOUT)
+    later = _staged(client, headers, "later.csv", LATER)
+    copy = _staged(client, headers, "copy.csv", LATER)
+    _staged(client, headers, "renamed.csv", RENAMED)
+
+    listed = client.get(
+        "/api/source-files", params={"source_profile_revision_id": revision_id}, headers=headers
+    )
+    everything = client.get("/api/source-files", headers=headers)
+
+    assert listed.status_code == 200, listed.text
+    duplicates = {row["id"]: row["duplicate"] for row in listed.json()["items"]}
+    assert duplicates == {example: None, later: None, copy: "staged"}
+    assert len(everything.json()["items"]) == 4

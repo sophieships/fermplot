@@ -46,10 +46,12 @@ from app.services.retained_storage import (
     abandon_retained_upload,
     reserve_retained_upload,
 )
+from app.services.source_file_inspection import staged_fingerprint
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
     read_staged_files,
     release_staged_file,
+    staged_duplicates,
     visible_staged_file,
 )
 
@@ -71,6 +73,9 @@ _INVALID = coded_refusal("invalid_source_file_request")
 _KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
 _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
+)
+_REVISION_NOT_FOUND = refusal_responses(
+    404, "No profile revision in the active workspace has this id", coded_refusal("not_found")
 )
 _KEY_REUSED = refusal_responses(
     409, "The key was used for another request", coded_refusal("idempotency_key_mismatch")
@@ -114,6 +119,16 @@ def _admitted(file: UploadFile) -> tuple[str, str]:
         validate_zip_upload(file)
         return name, ARCHIVE_MEDIA_TYPES[suffix]
     return name, validate_mime_type(file, upload_endpoint.LAYOUT_PROFILE_MIME_TYPES)
+
+
+def _reads(
+    db: Session, workspace_id: UUID, rows: list[StagedSourceFile]
+) -> list[SourceFileRead]:
+    duplicates = staged_duplicates(db, workspace_id, rows)
+    return [
+        SourceFileRead.model_validate(row).model_copy(update={"duplicate": duplicates.get(row.id)})
+        for row in rows
+    ]
 
 
 def _receipt(
@@ -183,20 +198,20 @@ def stage_source_file(
                 created.append(path)
                 stored.append(path)
                 publish_staged_upload(temp_path, path, root)
-                db.add(
-                    StagedSourceFile(
-                        id=staged_id,
-                        workspace_id=workspace_id,
-                        reservation_id=reservation_id,
-                        original_name=original_name,
-                        file_path=path.name,
-                        size_bytes=path.stat().st_size,
-                        sha256=checksum,
-                        media_type=media_type,
-                        staged_by=context.audit.actor_name,
-                        expires_at=transaction_time() + STAGED_FILE_LIFETIME,
-                    )
+                staged = StagedSourceFile(
+                    id=staged_id,
+                    workspace_id=workspace_id,
+                    reservation_id=reservation_id,
+                    original_name=original_name,
+                    file_path=path.name,
+                    size_bytes=path.stat().st_size,
+                    sha256=checksum,
+                    media_type=media_type,
+                    staged_by=context.audit.actor_name,
+                    expires_at=transaction_time() + STAGED_FILE_LIFETIME,
                 )
+                staged.layout_fingerprint = staged_fingerprint(db, staged, path)
+                db.add(staged)
                 log_event(
                     db,
                     ctx=context.audit,
@@ -258,7 +273,10 @@ def stage_source_file(
     "/source-files",
     response_model=SourceFilePage,
     operation_id="list_source_files",
-    responses=validation_responses(_INVALID, coded_refusal("invalid_cursor")),
+    responses={
+        **_REVISION_NOT_FOUND,
+        **validation_responses(_INVALID, coded_refusal("invalid_cursor")),
+    },
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -266,16 +284,20 @@ def list_source_files(
     request: Request,
     limit: int = Query(25, ge=1, le=SOURCE_FILE_PAGE_MAX),
     cursor: str | None = Query(None, max_length=512),
+    source_profile_revision_id: UUID | None = Query(None),
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """List this workspace's unexpired staged source files newest first."""
+    """List this workspace's unexpired staged source files newest first.
+
+    ``source_profile_revision_id`` keeps the files whose layout fingerprint, stored when
+    each was staged, is that revision's.
+    """
+    workspace_id = active_workspace(actor).id
     rows, next_cursor = read_staged_files(
-        db, active_workspace(actor).id, limit=limit, cursor=cursor
+        db, workspace_id, limit=limit, cursor=cursor, revision_id=source_profile_revision_id
     )
-    return SourceFilePage(
-        items=[SourceFileRead.model_validate(row) for row in rows], next_cursor=next_cursor
-    )
+    return SourceFilePage(items=_reads(db, workspace_id, rows), next_cursor=next_cursor)
 
 
 @router.get(
@@ -293,9 +315,8 @@ def get_source_file(
     db: Session = Depends(get_db),
 ):
     """Read one unexpired staged source file."""
-    return SourceFileRead.model_validate(
-        visible_staged_file(db, active_workspace(actor).id, source_file_id)
-    )
+    workspace_id = active_workspace(actor).id
+    return _reads(db, workspace_id, [visible_staged_file(db, workspace_id, source_file_id)])[0]
 
 
 @router.delete(
