@@ -116,8 +116,9 @@ class _Draft:
         commas: list[Cell] = []
         points: list[Cell] = []
         for position, cells in enumerate(self.filled):
+            typed = self.sheet.typed.get(position, frozenset())
             for index, text in cells:
-                if (index, position) in self.sheet.typed:
+                if index in typed:
                     continue
                 if _COMMA_NUMBER.fullmatch(text):
                     commas.append(Cell(index + 1, position, text))

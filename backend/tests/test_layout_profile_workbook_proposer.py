@@ -189,6 +189,15 @@ def test_a_sheet_the_workbook_lacks_or_a_chart_tab_is_not_drafted() -> None:
     assert [s.kind for s in survey_workbook(charted).sheets] == ["worksheet", "chart", "worksheet"]
 
 
+def test_typed_numbers_beside_text_numbers_never_decide_the_decimal_separator() -> None:
+    rows = [[hour, 36.5 + hour / 20, f"7,{10 + hour}"] for hour in range(12)]
+
+    proposal = _draft(one_sheet([VESSEL, *rows])).proposal
+
+    assert proposal.fields["number.decimal"] == ","
+    assert {cell.column for cell in proposal.evidence["number.decimal"]} == {2}
+
+
 def _outcome(sheet: SheetSurvey) -> tuple[SheetSurvey, object]:
     refusal = sheet.refusal and (sheet.refusal.code, sheet.refusal.context)
     return replace(sheet, refusal=None), refusal

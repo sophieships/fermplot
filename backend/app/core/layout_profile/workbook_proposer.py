@@ -99,7 +99,7 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
     decimal = _decimal(cells, candidate, rows)
     width = candidate.right - candidate.left + 1
     body: list[tuple[int, list[str]]] = []
-    typed: set[tuple[int, int]] = set()
+    typed: list[list[int]] = [[] for _ in range(width)]
     spans = [0] * width
     for row in rows:
         texts = []
@@ -107,7 +107,7 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
             value = cells.value(row, candidate.left + position)
             texts.append(shown(value, decimal))
             if isinstance(value, int | float) and not isinstance(value, bool):
-                typed.add((row, position))
+                typed[position].append(row)
             if isinstance(value, timedelta) and value >= _NO_SPAN and spans[position] >= 0:
                 spans[position] += 1
             elif texts[-1]:
@@ -118,13 +118,35 @@ def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
     container = WorkbookContainer(kind="workbook", sheet=name, header_rows=candidate.header_rows)
     names = candidate.header_row + candidate.header_rows - 1
     header, units = candidate.header, candidate.unit_cells
-    return Sheet(container, names, header, units, tuple(body), frozenset(typed), times)
+    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
+    return Sheet(container, names, header, units, tuple(body), stored, times)
 
 
-def _group_units(cells: SheetCells, candidate: Candidate, proposal: Proposal) -> Proposal:
-    if candidate.header_rows != 2 or proposal.fields.get("units") != "none":
+def _drafted(
+    data: bytes, chosen: SheetSurvey, header_row: int | None
+) -> tuple[Candidate, Sheet, list[str]]:
+    cells = SheetCells(read_grid(data, chosen.name)[1])
+    if header_row is not None:
+        if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
+            where = f"sheet {chosen.name!r}"
+            raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
+        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
+        candidate = next(listed, None) or cells.chosen(header_row - 1)
+    elif chosen.primary is None:
+        raise _not_tabular(
+            f"Sheet {chosen.name!r} holds no header above rows of readings", sheet=chosen.name
+        )
+    else:
+        candidate = chosen.primary
+    groups: list[str] = []
+    if candidate.header_rows == 2:
+        groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
+    return candidate, _read(cells, chosen.name, candidate), groups
+
+
+def _group_units(groups: list[str], candidate: Candidate, proposal: Proposal) -> Proposal:
+    if not groups or proposal.fields.get("units") != "none":
         return proposal
-    groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
     line = candidate.header_row + 2
     shown_units = tuple(
         Cell(line, position, candidate.header[position])
@@ -205,23 +227,8 @@ def propose_workbook(
             the refusal that kept the sheet from being read.
     """
     chosen = _sheet(survey, sheet, header_row)
-    cells = SheetCells(read_grid(data, chosen.name)[1])
-    if header_row is not None:
-        if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
-            where = f"sheet {chosen.name!r}"
-            raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
-        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
-        candidate = next(listed, None) or cells.chosen(header_row - 1)
-    else:
-        primary = chosen.primary
-        if primary is None:
-            raise _not_tabular(
-                f"Sheet {chosen.name!r} holds no header above rows of readings",
-                sheet=chosen.name,
-            )
-        candidate = primary
-    table = _read(cells, chosen.name, candidate)
-    proposal = _group_units(cells, candidate, propose_sheet(table))
+    candidate, table, groups = _drafted(data, chosen, header_row)
+    proposal = _group_units(groups, candidate, propose_sheet(table))
     if header_row is None:
         others = _others(survey, chosen, candidate, sheet is not None)
         if others:

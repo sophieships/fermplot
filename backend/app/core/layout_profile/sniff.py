@@ -59,7 +59,7 @@ class Sheet:
         header: The header cells, trimmed.
         units: The units row's cells, when the header has one below it.
         rows: Each non-blank data row's zero-based line and cells.
-        typed: The line and header position of each cell a workbook stores as a number.
+        typed: The lines of each header position's cells a workbook stores as numbers.
         times: The time encoding of each column whose stored cell types settle it.
     """
 
@@ -68,7 +68,7 @@ class Sheet:
     header: tuple[str, ...]
     units: tuple[str, ...] | None
     rows: tuple[tuple[int, list[str]], ...]
-    typed: frozenset[tuple[int, int]] = frozenset()
+    typed: Mapping[int, frozenset[int]] = field(default_factory=dict)
     times: Mapping[int, TimeEncoding] = field(default_factory=dict)
 
     def cells(self, position: int) -> list[tuple[int, str]]:
