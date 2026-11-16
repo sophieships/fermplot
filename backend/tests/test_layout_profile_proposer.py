@@ -414,3 +414,31 @@ def test_a_header_row_drafts_a_file_the_sniffer_finds_no_header_in() -> None:
         {"header_row": 3, "rows": 4},
     )
 
+
+def test_clock_groups_mixing_timestamps_and_hours_offer_each_frame_of_clocks() -> None:
+    """Each value column follows the clock of the chosen frame nearest before it."""
+    data = _rows(
+        "Timestamp,Time (h),pH,Timestamp,Time (h),DO (%)",
+        *(
+            f"2026-11-01T{h:02d}:00:00,{h},7.{h},2026-11-01T{h:02d}:30:00,{h}.5,4{h}"
+            for h in range(4)
+        ),
+    )
+    proposal = propose(data)
+    question = proposal.questions[0]
+
+    elapsed = execute(data, answer(proposal, {question.id: "elapsed"}), timezone="UTC")
+    stamped = execute(data, answer(proposal, {question.id: "timestamp"}), timezone="UTC")
+
+    assert (question.kind, [o.id for o in question.options]) == (
+        "time_column",
+        ["0", "1", "3", "4", "elapsed", "timestamp"],
+    )
+    assert readings(elapsed)[:2] == [
+        (1, "pH", None, 0.0, None, 7.0),
+        (1, "DO (%)", "%", 0.5, None, 40.0),
+    ]
+    assert [reading[4] for reading in readings(stamped)[:2]] == [
+        "2026-11-01T00:00:00+00:00",
+        "2026-11-01T00:30:00+00:00",
+    ]
