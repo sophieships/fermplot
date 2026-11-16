@@ -54,9 +54,13 @@ def api_key(requires_postgres, monkeypatch, tmp_path):
 
 
 def _unreviewed_run(client, api_key, name: str, points: int) -> UUID:
-    run_id = UUID(create_run(name))
     rows = "".join(f"{row},{1000 + row}\n" for row in range(points))
-    detail = ingest(client, api_key, f"{name}.csv", f"Time (h),Glucose (mg/L)\n{rows}", str(run_id))
+    return _unreviewed_source(client, api_key, name, f"Time (h),Glucose (mg/L)\n{rows}")
+
+
+def _unreviewed_source(client, api_key, name: str, content: str) -> UUID:
+    run_id = UUID(create_run(name))
+    detail = ingest(client, api_key, f"{name}.csv", content, str(run_id))
     assert detail["status"] == "completed", detail
     with SessionLocal() as db:
         db.execute(
@@ -138,8 +142,10 @@ def _unconverted(db, run_id: UUID, row_index: int) -> None:
     db.commit()
 
 
-def _channel(db, run_id: UUID) -> MeasurementChannel:
-    return db.scalars(select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)).one()
+def _channel(db, run_id: UUID, column: str = "Glucose (mg/L)") -> MeasurementChannel:
+    return db.scalars(select(MeasurementChannel).where(
+        MeasurementChannel.run_id == run_id, MeasurementChannel.column_name == column,
+    )).one()
 
 
 def _reasons_by_row(db, run_id: UUID) -> list:
@@ -189,6 +195,18 @@ def test_mixed_decisions_of_one_batch_reach_the_channel_points_they_cover(api_ke
         assert [group["manifest_digests"] for group in written["groups"]] == [list(digests)] * 2
         rewrite_run_channels(db, run_id)
         assert _channel(db, run_id).unit_review == written
+
+
+def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(api_key, client):
+    run_id = _unreviewed_source(
+        client, api_key, "two-columns",
+        "Time (h),Glucose (mg/L),OD 600\n0,1000,0.10\n1,1001,0.25\n",
+    )
+    assert _review_run(run_id) == 1
+    with SessionLocal() as db:
+        assert _channel(db, run_id, "OD 600").row_index == [0, 1]
+        assert _channel(db, run_id, "OD 600").unit_review is None
+        assert _groups(db, run_id) == {"safe": [[0, 1]]}
 
 
 def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):
