@@ -319,13 +319,6 @@ class StudyDefinition(_Closed):
                             f"study {self.key!r} unit {unit.label!r}: unknown factor {name!r}"
                         )
                     _check_value(self.key, unit.label, factor, kind, value)
-        for unit in self.units:
-            if unit.block_label is not None and "Block" in factors:
-                if unit.planned.get("Block") not in (None, unit.block_label):
-                    raise ValueError(
-                        f"study {self.key!r} unit {unit.label!r}: block_label disagrees "
-                        "with the planned Block factor"
-                    )
         return self
 
     def run_keys(self) -> list[str]:
