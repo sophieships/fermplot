@@ -1,7 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
-    container_name: fermplot-db
+    container_name: ${CONTAINER_PREFIX:-fermplot}-db
     # random_page_cost=1.1: the default 4 made the planner seq-scan the 6M-row measurements
     # table four times per /runs page (#594). Here, not postgresql.auto.conf, so a fresh volume gets it.
     command: ["postgres", "-c", "random_page_cost=1.1"]
@@ -24,7 +24,7 @@ services:
       context: ./backend
       dockerfile: ../docker/backend/Dockerfile
     image: fermplot-backend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-backend
+    container_name: ${CONTAINER_PREFIX:-fermplot}-backend
     depends_on:
       db:
         condition: service_healthy
@@ -54,7 +54,7 @@ services:
       context: ./backend
       dockerfile: ../docker/backend/Dockerfile
     image: fermplot-backend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-worker
+    container_name: ${CONTAINER_PREFIX:-fermplot}-worker
     depends_on:
       backend:
         condition: service_healthy
@@ -90,7 +90,7 @@ services:
       context: ./frontend
       dockerfile: ../docker/frontend/Dockerfile
     image: fermplot-frontend:${IMAGE_TAG:-0.0.0}
-    container_name: fermplot-frontend
+    container_name: ${CONTAINER_PREFIX:-fermplot}-frontend
     depends_on:
       backend:
         condition: service_healthy
