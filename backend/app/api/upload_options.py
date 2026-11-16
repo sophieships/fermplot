@@ -1,7 +1,7 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
 from pathlib import Path
-from typing import Annotated
+from typing import Annotated, Any
 
 from fastapi import HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
@@ -10,6 +10,7 @@ from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
 from app.core.cedex_bio_ht import CedexBioHtOptions
+from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.nucleoview import NucleoViewOptions
@@ -99,6 +100,26 @@ def parse_layout_profile(raw: str) -> LayoutProfile:
         return parse_profile(raw)
     except LayoutRefusal as exc:
         raise coded_refusal(exc) from exc
+
+
+def parse_layout_document(document: dict[str, Any]) -> LayoutProfile:
+    """Return the profile a JSON body's ``layout_profile`` object declares.
+
+    Raises:
+        HTTPException: ``422 layout_profile_invalid`` when it holds a lone surrogate, is
+            too long or is not grammar 1.
+    """
+    try:
+        raw = canonical_bytes(document, UTF8_COMPACT).decode()
+    except UnicodeEncodeError as exc:
+        raise coded_refusal(
+            LayoutRefusal(
+                LAYOUT_PROFILE_INVALID,
+                "layout_profile holds a lone surrogate, which UTF-8 cannot encode",
+                {},
+            )
+        ) from exc
+    return parse_layout_profile(raw)
 
 
 def _assay_reader_invalid(message: str, **context: object) -> HTTPException:

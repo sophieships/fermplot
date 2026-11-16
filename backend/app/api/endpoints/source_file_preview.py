@@ -1,7 +1,6 @@
 """Inspecting a staged source file, and previewing it under a layout profile, with no write."""
 
 from pathlib import Path
-from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -12,8 +11,6 @@ from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
-from app.core.digests import UTF8_COMPACT, canonical_bytes
-from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
@@ -28,6 +25,7 @@ from app.schemas.source_files import (
 )
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
+    admit_preview,
     inspect_staged_file,
     preview_staged_file,
 )
@@ -56,19 +54,6 @@ _PAST_BOUND = coded_refusal(
 def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[StagedSourceFile, Path]:
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
     return row, upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path
-
-
-def _document(layout_profile: dict[str, Any]) -> str:
-    try:
-        return canonical_bytes(layout_profile, UTF8_COMPACT).decode()
-    except UnicodeEncodeError as exc:
-        raise upload_options.coded_refusal(
-            LayoutRefusal(
-                LAYOUT_PROFILE_INVALID,
-                "layout_profile holds a lone surrogate, which UTF-8 cannot encode",
-                {},
-            )
-        ) from exc
 
 
 @router.get(
@@ -132,15 +117,9 @@ def preview_source_file(
     200; a file over a preview bound is a 413, and can still be promoted.
     """
     row, path = _staged(db, actor, source_file_id)
-    profile = upload_options.parse_layout_profile(_document(body.layout_profile))
+    profile = upload_options.parse_layout_document(body.layout_profile)
     try:
-        if profile.target != "timeseries":
-            raise LayoutRefusal(
-                LAYOUT_PROFILE_INVALID,
-                f"A {profile.target} layout_profile is not previewed",
-                {"target": profile.target},
-            )
-        admit_name(row.original_name, profile)
+        admit_preview(row, profile)
     except LayoutRefusal as exc:
         raise upload_options.coded_refusal(exc) from exc
     try:
