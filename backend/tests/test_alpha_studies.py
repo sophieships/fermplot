@@ -114,6 +114,17 @@ def test_unit_roles_replicates_blanks_and_references_follow_the_contract():
     )
 
 
+def test_no_factor_copies_the_blocks():
+    for study in build_sidecar().studies:
+        blocks = {unit.block_label for unit in study.units}
+        if len(blocks - {None}) < 2:
+            continue
+        for factor in study.factors:
+            pairs = {(unit.block_label, unit.planned.get(factor.name)) for unit in study.units}
+            levels = {level for _, level in pairs}
+            assert not len(pairs) == len(blocks) == len(levels), (study.key, factor.name)
+
+
 def test_response_metrics_and_units_exist_in_the_seeded_catalog():
     codes = {metric["code"] for metric in BIOPROCESS_METRICS}
     symbols = _seeded_unit_symbols()
@@ -264,8 +275,7 @@ def test_sidecar_fills_recorded_from_truth_and_keeps_null_for_unexecuted_units(t
     assert unit.recorded["Induction temperature"] == pytest.approx(
         unit.planned["Induction temperature"] + 0.2
     )
-    assert unit.recorded["Block"] == unit.planned["Block"]
-    assert "Block: simulated condition (block 2 on medium lot M1-L2)" in unit.recorded_provenance
+    assert "Induction temperature: simulated condition" in unit.recorded_provenance
     cho = next(s for s in sidecar.studies if s.key == "cho-feed-strategy-doe")
     assert (
         cho.units[0].recorded["Temperature shift day"]

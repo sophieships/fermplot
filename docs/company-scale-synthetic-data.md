@@ -100,8 +100,9 @@ planned-condition fields (`production_temperature_c`, `inducer_mm`, `feed_bolus_
 `temperature_shift_h`, `methanol_setpoint_g_l`, `ph_setpoint`, `clone`, `medium`, `scale_l`).
 Run names follow a site convention (`ECP101-DOE08-U07`), seeds are fixed per study and unit,
 and inoculations fall on weekdays spread the way each study would really run. Block 2 of the
-E. coli DoE runs on a second lot of the current medium (`M1-L2`, about 5 % lower titer), which is
-what the block factor recovers.
+E. coli DoE runs on a second lot of the current medium (`M1-L2`, about 5 % lower titer). The
+block is each unit's `block_label`, not a factor: a factor that copies the blocks is
+confounded with them and the effects model refuses it.
 
 Generate it into an ignored or operator-owned directory:
 

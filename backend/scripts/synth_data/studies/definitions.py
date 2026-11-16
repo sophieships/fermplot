@@ -38,18 +38,13 @@ def weekday(day: int) -> int:
 
 @dataclass(frozen=True)
 class FactorSpec:
-    """A designed factor and how its planned value reaches the simulator.
-
-    ``simulated_via`` names the recipe change a factor without a ``recipe_field`` drives
-    through unit overrides, so provenance does not call it assigned metadata.
-    """
+    """A designed factor and how its planned value reaches the simulator."""
 
     name: str
     kind: str
     levels: tuple[ConditionValue, ...]
     unit: str | None = None
     recipe_field: str | None = None
-    simulated_via: str | None = None
     to_recipe: Callable[[ConditionValue], Any] | None = None
     from_recorded: Callable[[Any], ConditionValue] | None = None
 
@@ -209,11 +204,7 @@ def _ecoli_induction_units() -> tuple[UnitSpec, ...]:
                     replicate_kind="biological",
                     replicate_group=f"T{temperature}-I{inducer:g}",
                     block_label=block,
-                    planned={
-                        "Induction temperature": temperature,
-                        "IPTG": inducer,
-                        "Block": block,
-                    },
+                    planned={"Induction temperature": temperature, "IPTG": inducer},
                     note=note,
                     run_start_day=weekday(days[index // 4]),
                     anomaly_profile=anomaly,
@@ -255,12 +246,6 @@ ECOLI_INDUCTION_DOE = StudySpec(
             recipe_field="production_temperature_c",
         ),
         FactorSpec("IPTG", "numeric", (0.1, 0.5, 1.0), unit="mM", recipe_field="inducer_mm"),
-        FactorSpec(
-            "Block",
-            "categorical",
-            ("1", "2"),
-            simulated_via=f"block 2 on medium lot {BLOCK_TWO_OVERRIDES['medium']}",
-        ),
     ),
     units=_ecoli_induction_units(),
     responses=(
