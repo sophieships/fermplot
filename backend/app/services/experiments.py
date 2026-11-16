@@ -284,13 +284,20 @@ def assert_experiment_revision(experiment: Experiment, precondition: str | None)
         raise PreconditionFailedError(current_record_revision=experiment.record_revision, etag=etag)
 
 
+def experiment_state_refusal(experiment: Experiment) -> str | None:
+    """Return the code refusing an edit to a study in its lifecycle state, or None."""
+    if experiment_editable(experiment.status):
+        return None
+    if experiment.status == ExperimentStatus.LEGACY:
+        return "experiment_legacy_unclassified"
+    return "experiment_not_editable"
+
+
 def assert_experiment_state_editable(experiment: Experiment) -> None:
     """Refuse an edit to a study whose lifecycle state does not accept one."""
-    if experiment_editable(experiment.status):
-        return
-    if experiment.status == ExperimentStatus.LEGACY:
-        raise HTTPException(status_code=409, detail={"code": "experiment_legacy_unclassified"})
-    raise HTTPException(status_code=409, detail={"code": "experiment_not_editable"})
+    code = experiment_state_refusal(experiment)
+    if code is not None:
+        raise HTTPException(status_code=409, detail={"code": code})
 
 
 def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:
