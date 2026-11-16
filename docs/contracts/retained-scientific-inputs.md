@@ -340,3 +340,48 @@ is denied to delegated credentials, writes nothing, and returns the file's SHA-2
 profile digest and each series in file order with its data rows (`layout-profiles.md`,
 "Listing series"). A row ingestion would refuse, such as one with no series key, is a
 `200` with that refusal and no series.
+
+### Splitting a staged file into runs
+
+Decided for #2049. One instrument file often holds several vessels, as a `series_key`
+column of wells or as series labels. `POST /api/source-files/{source_file_id}/split` reads
+such a file into one run per series. It runs the command `source_files.split` with the
+staged routes' role and visibility, and it and the split read are denied to delegated
+credentials. It takes the profile the series listing takes, a `timezone`, `rows` and
+`experiment_etags`. A row names one series and exactly one of `run_id`, `destination` (a
+planned unit, as an upload names one) and `new_run_name`. It takes at most 96 rows; more is
+`422 source_file_split_rows_exceeded` with the `limit` and the number `found`. The route
+admits the staged name and bytes as a promotion does and lists the series under the
+preview's byte bound, so a file past it is `413 preview_bound_exceeded`.
+
+Before it writes anything the command checks every row, and any failure refuses the whole
+split with `422 source_file_split_invalid`, whose `errors` hold one `{pointer, code,
+series}` per failing row, its first failing check: `series_not_in_file`,
+`series_repeated`, `run_repeated`, `unit_repeated`, `run_name_repeated`, `run_name_taken`
+(a run of the workspace has the trimmed name), `run_name_invalid` (blank),
+`source_already_in_run`, `source_interpretation_conflict`, `unit_retired`, `unit_bound`,
+`experiment_not_editable`, `experiment_legacy_unclassified` and
+`experiment_capacity_exceeded`. A run, study or unit in another workspace is the generic
+`404`. A row's study needs its current ETag in `experiment_etags`: absent is `428`, stale
+is `412`. Series the rows leave out are not read.
+
+Otherwise one transaction under one receipt consumes the staged file as a promotion does
+and inserts one upload, whose id is the staged file's id, and for each row one data source
+of that upload and one ingestion job. A source's interpretation is the profile with
+`series.select` set to its row's label. A new run takes `new_run_name`, and a unit row's
+new run `<file stem> <label>`. A unit row's job carries a destination intent as an upload
+to a planned unit does. The split creates no planned unit and declares no replicate. Each
+binding a worker publishes advances its study's revision by one, so an intent expects its
+study at the receipt's revision plus the bindings of its own split already published.
+`source_file_split_series` records each row's position, label, run, source and job under
+the receipt. A row never changes, and the database requires its receipt to be a
+`source_files.split` receipt of its workspace, and a split's intent to name a job its
+split recorded.
+
+Each job then runs, publishes and fails alone. Its sources share the upload, so the
+upload's status and metadata are the last job's; a duplicate upload of one series answers
+with its own source's latest job status and failure. `GET /api/source-file-splits/{split_id}`,
+the receipt's result id, returns each series in row order with its run, source, latest job
+and that job's status, and for a failed job its code and the message the job detail
+shows; the count of jobs pending or running; and the failures grouped by code, the most
+frequent first, each with its labels. A split in another workspace is the generic `404`.

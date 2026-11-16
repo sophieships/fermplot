@@ -383,6 +383,15 @@ def parse_profile(text: str | bytes) -> LayoutProfile:
         ) from exc
 
 
+def select_series(profile: LayoutProfile, select: str) -> LayoutProfile:
+    """Return the profile read for the one series ``select`` names.
+
+    Raises:
+        ValidationError: When no value column declares ``select`` as its label.
+    """
+    return LayoutProfile.model_validate({**profile.model_dump(), "series": {"select": select}})
+
+
 def require_splittable(profile: LayoutProfile) -> None:
     """Refuse a profile a split cannot divide: one that selects a series, or names none.
 

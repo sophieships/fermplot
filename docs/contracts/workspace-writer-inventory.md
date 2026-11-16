@@ -55,10 +55,13 @@ revocation.
 and remap reversal queue their work through it; the ingestion worker applies that work.
 
 Staging and deleting a source file (`app/api/endpoints/source_files.py`) run through the
-runner as `source_files.stage` and `source_files.delete`. Promotion has no command of its
-own: `POST /api/upload` with `staged_file_id` locks the staged row first in the upload's
-command (`claim_staged_file`, `app/services/staged_source_files.py`) and deletes it where
-the command inserts the upload.
+runner as `source_files.stage` and `source_files.delete`. A promotion into one run has no
+command of its own: `POST /api/upload` with `staged_file_id` locks the staged row first in
+the upload's command (`claim_staged_file`, `app/services/staged_source_files.py`) and
+deletes it where the command inserts the upload. A split into one run per series is the
+command `source_files.split` (`app/api/source_file_split_commands.py`), which claims the
+staged row the same way and writes every series' run, source, job and intent under its
+one receipt.
 
 Source profiles (`app/api/endpoints/source_profiles.py`) are written by five commands on
 the runner: `source_profiles.create`, `source_profiles.propose_revision`,

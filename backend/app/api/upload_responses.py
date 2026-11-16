@@ -2,9 +2,11 @@
 
 import logging
 
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
+from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED, UploadedFileStatus
 from app.core.source_interpretation import stored_interpretation
 from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.bioprocess import (
@@ -14,6 +16,7 @@ from app.schemas.bioprocess import (
     ResolutionStatus,
     SourceInterpretationResponse,
 )
+from app.services.ingestion_failure_messages import safe_failure_message
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +182,34 @@ def _load_response_data(
     return (total_rows, original_columns, time_ranges, resolution_status)
 
 
+def _own_outcome(
+    db: Session, data_source: DataSource, uploaded_file: UploadedFile
+) -> tuple[str, str | None]:
+    """Return a source's status and failure, from its own job when a split shares its upload."""
+    shared = db.scalar(
+        select(func.count())
+        .select_from(DataSource)
+        .where(DataSource.uploaded_file_id == uploaded_file.id)
+    )
+    if not shared or shared < 2:
+        return uploaded_file.status, (uploaded_file.upload_metadata or {}).get("ingestion_error")
+    job = db.scalars(
+        select(IngestionJob)
+        .where(IngestionJob.data_source_id == data_source.id)
+        .order_by(IngestionJob.created_at.desc())
+        .limit(1)
+    ).first()
+    if job is None:
+        return uploaded_file.status, None
+    if INGESTION_ACTIVE.holds(job.status):
+        return UploadedFileStatus.PROCESSING, None
+    if INGESTION_FAILED.holds(job.status):
+        detail = job.error_detail if isinstance(job.error_detail, dict) else {}
+        code = str(detail.get("code") or "ingestion_failed")
+        return UploadedFileStatus.FAILED, safe_failure_message(code, detail)
+    return UploadedFileStatus.COMPLETED, None
+
+
 def _build_upload_response(
     *,
     data_source: DataSource,
@@ -196,10 +227,14 @@ def _build_upload_response(
         uploaded_file, pre_result, db
     )
 
+    status, ingestion_error = (
+        _own_outcome(db, data_source, uploaded_file)
+        if uploaded_file is not None
+        else ("completed", None)
+    )
     warnings: list[str] = []
     # An ingestion that matched no column leaves the upload row failed; say why here.
-    if uploaded_file is not None and uploaded_file.status == "failed":
-        ingestion_error = (uploaded_file.upload_metadata or {}).get("ingestion_error")
+    if status == "failed":
         warnings.append(
             str(ingestion_error)
             if ingestion_error
@@ -218,7 +253,7 @@ def _build_upload_response(
         run_id=str(run.id),
         data_revision=data_revision,
         filename=uploaded_file.filename if uploaded_file else fallback_filename,
-        status=uploaded_file.status if uploaded_file else "completed",
+        status=status,
         rows_processed=rows_processed,
         columns_detected=columns_detected,
         time_ranges=time_ranges,
