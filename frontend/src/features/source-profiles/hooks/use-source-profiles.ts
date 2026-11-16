@@ -1,0 +1,52 @@
+'use client';
+
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { commandSignature } from '@/hooks/use-command-replay';
+import { useReceiptCommand } from '@/hooks/use-receipt-command';
+import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
+import type { SourceProfileReceipt } from '@/lib/validation/source-profiles.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { uploadRefusal } from '@/features/upload/hooks/use-plain-upload';
+
+const PROFILE_PAGE = 25;
+
+export function useSourceProfilePages() {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  return useInfiniteQuery({
+    queryKey: ['source-profiles', scopeKey, 'pages'],
+    enabled: !isSwitching,
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      sourceProfilesAPI.list(
+        { limit: PROFILE_PAGE, ...(pageParam ? { cursor: pageParam } : {}) },
+        { signal }
+      ),
+    getNextPageParam: (page) => page.next_cursor ?? undefined,
+  });
+}
+
+export function useSourceProfile(profileId: string) {
+  const { scopeKey, isSwitching } = useCurrentUser();
+  return useQuery({
+    queryKey: ['source-profiles', scopeKey, profileId],
+    enabled: !isSwitching,
+    queryFn: ({ signal }) => sourceProfilesAPI.get(profileId, { signal }),
+    retry: false,
+  });
+}
+
+export function useRetireProfile(profileId: string) {
+  const { scopeKey } = useCurrentUser();
+  const command = useReceiptCommand<SourceProfileReceipt>({
+    invalidate: [['source-profiles', scopeKey]],
+    refusal: uploadRefusal('retireSourceProfile'),
+  });
+  return {
+    retire: () =>
+      command.run(commandSignature('source_profiles.retire', [profileId]), (key) =>
+        sourceProfilesAPI.retire(profileId, key)
+      ),
+    busy: command.busy,
+    error: command.error,
+  };
+}

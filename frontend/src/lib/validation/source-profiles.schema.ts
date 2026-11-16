@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 
 const DigestSchema = z.string().regex(/^[0-9a-f]{64}$/);
 const RevisionNumberSchema = z.number().int().positive();
@@ -85,7 +85,13 @@ const SourceProfileSummarySchema = z.object({
 });
 
 export const SourceProfileSchema = SourceProfileSummarySchema.extend({
-  revisions: z.array(RevisionSummarySchema),
+  revisions: z.array(RevisionSummarySchema.extend({ source_count: CountSchema })),
+});
+
+export const SourceProfilePageSchema = z.object({
+  schema_version: z.literal(1),
+  items: z.array(SourceProfileSummarySchema),
+  next_cursor: z.string().nullable(),
 });
 
 export const SourceProfileRevisionSchema = RevisionSummarySchema.extend({
@@ -100,4 +106,5 @@ export type SourceProfileReference = z.infer<typeof SourceProfileReferenceSchema
 export type SourceProfileMatch = z.infer<typeof SourceProfileMatchSchema>;
 export type SourceProfileReceipt = z.infer<typeof SourceProfileReceiptSchema>;
 export type SourceProfile = z.infer<typeof SourceProfileSchema>;
+export type SourceProfilePage = z.infer<typeof SourceProfilePageSchema>;
 export type SourceProfileRevision = z.infer<typeof SourceProfileRevisionSchema>;

@@ -12,6 +12,7 @@ const STATIC_DASHBOARD_ROUTES = new Set([
   '/boards',
   '/data-library',
   '/data-library/metrics',
+  '/data-library/source-profiles',
   '/experiments',
   '/reports',
   '/runs',

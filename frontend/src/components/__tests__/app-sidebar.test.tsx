@@ -87,6 +87,7 @@ describe('AppSidebar information architecture', () => {
       ['Upload', '/upload'],
       ['Data library', '/data-library'],
       ['Metrics', '/data-library/metrics'],
+      ['Source profiles', '/data-library/source-profiles'],
     ] as const) {
       expect(screen.getByRole('link', { name })).toHaveAttribute('href', href);
     }
@@ -172,6 +173,7 @@ describe('AppSidebar active item', () => {
     ['/analytics/compare', 'Compare'],
     ['/data-library', 'Data library'],
     ['/data-library/metrics', 'Metrics'],
+    ['/data-library/source-profiles/aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', 'Source profiles'],
     ['/upload', 'Upload'],
     ['/admin/access-requests', 'Access requests'],
   ])('marks exactly one item active on %s', (pathname, expected) => {

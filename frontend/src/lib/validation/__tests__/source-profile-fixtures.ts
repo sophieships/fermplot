@@ -1,4 +1,8 @@
 import type { Mock } from 'vitest';
+import type {
+  SourceProfile,
+  SourceProfileReceipt,
+} from '@/lib/validation/source-profiles.schema';
 
 export const PROFILE_ID = '44444444-4444-4444-8444-444444444444';
 export const REVISION_ID = '55555555-5555-4555-8555-555555555555';
@@ -7,7 +11,11 @@ export const PREVIEW_DIGEST = 'd'.repeat(64);
 
 const MOMENT = '2026-11-15T10:00:00Z';
 
-function profileReceipt(operation: string, kind: string, id: string) {
+export function profileReceipt(
+  operation: SourceProfileReceipt['operation'],
+  kind: SourceProfileReceipt['result']['kind'],
+  id: string
+): SourceProfileReceipt {
   return {
     receipt_id: '77777777-7777-4777-8777-777777777777',
     operation,
@@ -18,7 +26,7 @@ function profileReceipt(operation: string, kind: string, id: string) {
   };
 }
 
-export function sourceProfile(name = 'Bioreactor export') {
+export function sourceProfile(name = 'Bioreactor export'): SourceProfile {
   return {
     id: PROFILE_ID,
     name,
@@ -37,6 +45,7 @@ export function sourceProfile(name = 'Bioreactor export') {
         proposed_at: MOMENT,
         decided_by: null,
         decided_at: null,
+        source_count: 0,
       },
     ],
   };

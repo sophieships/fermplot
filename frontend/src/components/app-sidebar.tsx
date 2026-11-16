@@ -5,6 +5,7 @@ import {
   IconChartBar,
   IconChartHistogram,
   IconDatabase,
+  IconFileSettings,
   IconFlask,
   IconGitCompare,
   IconHelp,
@@ -87,6 +88,7 @@ const dataItems: NavItem[] = [
   { title: 'Upload', url: '/upload', icon: IconUpload },
   { title: 'Data library', url: '/data-library', icon: IconDatabase },
   { title: 'Metrics', url: '/data-library/metrics', icon: IconRulerMeasure },
+  { title: 'Source profiles', url: '/data-library/source-profiles', icon: IconFileSettings },
 ];
 
 const navSecondary: NavSecondaryItem[] = [

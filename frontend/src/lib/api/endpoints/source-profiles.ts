@@ -2,6 +2,8 @@ import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import {
   type ChannelRules,
   type SourceProfile,
+  type SourceProfilePage,
+  SourceProfilePageSchema,
   type SourceProfileReceipt,
   SourceProfileReceiptSchema,
   type SourceProfileRevision,
@@ -36,6 +38,14 @@ export function sourceProfileEtag(profile: Pick<SourceProfile, 'id' | 'record_re
 }
 
 export const sourceProfilesAPI = {
+  list: (params: { limit: number; cursor?: string }, config: RequestConfig = {}) =>
+    apiClient.get<SourceProfilePage>('/source-profiles', {
+      ...config,
+      params,
+      cache: 'no-store',
+      schema: SourceProfilePageSchema,
+    }),
+
   get: (profileId: string, config: RequestConfig = {}) =>
     apiClient.get<SourceProfile>(profilePath(profileId), {
       ...config,
@@ -83,6 +93,13 @@ export const sourceProfilesAPI = {
     apiClient.post<SourceProfileReceipt>(
       profilePath(profileId, 'revisions', revisionId, 'approve'),
       body,
+      command(config, { 'Idempotency-Key': key })
+    ),
+
+  retire: (profileId: string, key: string, config: RequestConfig = {}) =>
+    apiClient.post<SourceProfileReceipt>(
+      profilePath(profileId, 'retire'),
+      undefined,
       command(config, { 'Idempotency-Key': key })
     ),
 };
