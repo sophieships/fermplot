@@ -1,0 +1,240 @@
+'use client';
+
+import { countLabel } from '@/lib/count-label';
+import { formatMeasurement, formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { blockLabel } from '@/lib/results-display';
+import type {
+  EffectsExclusion,
+  EffectsFit,
+  EffectsRefusal,
+  EffectsRefusalReason,
+  ResponseEffects,
+  StudyEffectsRead,
+  WithheldReason,
+} from '@/lib/validation/study-effects.schema';
+
+const EXCLUSION_WORDS: Record<EffectsExclusion, string> = {
+  reference: 'reference',
+  archived: 'archived',
+  unplanned: 'unplanned',
+  blank: 'blank',
+  unclassified: 'unclassified',
+  validation: 'validation',
+  levels_missing: 'missing a planned level',
+  centre_point_off_grid: 'centre point off the grid',
+};
+
+const WITHHELD_TEXT: Record<WithheldReason, string> = {
+  responses_not_current: 'Some values are not current.',
+  no_current_values: 'No values yet.',
+};
+
+const termLabel = (factors: readonly string[]) => (factors.length ? factors.join(' × ') : 'Block');
+const resolution = (resolved: boolean) => (resolved ? 'Resolved' : 'Not resolved by this design');
+
+function cellText(refusal: EffectsRefusal): string {
+  if (!refusal.factors.length) return `block ${blockLabel(refusal.levels[0] ?? null)}`;
+  return refusal.factors
+    .map((factor, index) => `${factor} ${refusal.levels[index] ?? NO_VALUE}`)
+    .join(' and ');
+}
+
+const REFUSAL_TEXT: Record<EffectsRefusalReason, (refusal: EffectsRefusal, unit: string) => string> =
+  {
+    undeclared_replicates: (_, unit) =>
+      `${unit} does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.`,
+    replicate_group_inconsistent: (refusal) =>
+      `The technical replicates in group ${refusal.replicate_group ?? NO_VALUE} do not share one block and one set of planned levels. Give every unit in the group the same block and levels.`,
+    no_factors: () => 'The study has no active factor to model. Add a factor to the design.',
+    single_level_factor: (refusal) =>
+      `${termLabel(refusal.factors)} has only one planned level, so it has no effect to estimate. Plan at least two levels.`,
+    empty_cell: (refusal) =>
+      `No unit with a value is at ${cellText(refusal)}. Every block, factor level and combination of two factors' levels needs at least one.`,
+    no_residual_degrees_of_freedom: () =>
+      'Too few units have a value to estimate run-to-run variation once every term is fitted. Add replicate units.',
+    rank_deficient: (refusal) =>
+      `${termLabel(refusal.factors)} repeats the blocks or another factor, so its effect cannot be separated from theirs.`,
+    non_finite_response: (_, unit) => `${unit} has a value that is not a finite number.`,
+    non_positive_response: (_, unit) =>
+      `${unit} has a value at or below zero, which the log scale cannot take.`,
+  };
+
+function pValue(value: number): string {
+  return value < 0.0001 ? '< 0.0001' : value.toFixed(4);
+}
+
+function TermsTable({ fit, label }: { fit: EffectsFit; label: string }) {
+  return (
+    <div
+      className="overflow-x-auto rounded-md border bg-card"
+      role="region"
+      aria-label={`Terms for ${label}`}
+      tabIndex={0}
+    >
+      <table className="w-full min-w-[560px] text-left text-sm">
+        <thead className="text-muted-foreground border-b text-xs">
+          <tr>
+            {['Term', 'F', 'df', 'p', 'Resolution'].map((heading) => (
+              <th key={heading} scope="col" className="px-3 py-2 font-medium">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {fit.terms.map((term) => (
+            <tr key={termLabel(term.factors)}>
+              <th scope="row" className="px-3 py-2 text-left font-medium">
+                {termLabel(term.factors)}
+              </th>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {term.f_statistic === null ? '—' : formatMeasurementValue(term.f_statistic)}
+              </td>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {term.numerator_df}, {term.denominator_df}
+              </td>
+              <td className="px-3 py-2 font-mono tabular-nums">{pValue(term.p_value)}</td>
+              <td className="px-3 py-2">{resolution(term.resolved)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function EffectsTable({ fit, label, unit }: { fit: EffectsFit; label: string; unit?: string }) {
+  const value = (input: number) =>
+    fit.scale === 'log' ? `×${formatMeasurementValue(input)}` : formatMeasurement(input, unit);
+  const level = (input: string | null, factor: string | null) =>
+    factor === null ? blockLabel(input) : (input ?? NO_VALUE);
+  return (
+    <div
+      className="overflow-x-auto rounded-md border bg-card"
+      role="region"
+      aria-label={`Effects for ${label}`}
+      tabIndex={0}
+    >
+      <table className="w-full min-w-[720px] text-left text-sm">
+        <thead className="text-muted-foreground border-b text-xs">
+          <tr>
+            {[
+              'Factor',
+              'Level',
+              'Estimate',
+              '95% interval',
+              'Smallest resolvable effect',
+              'Resolution',
+            ].map((heading) => (
+              <th key={heading} scope="col" className="px-3 py-2 font-medium">
+                {heading}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody className="divide-y">
+          {fit.effects.map((effect) => (
+            <tr key={`${effect.factor ?? ''}:${effect.level ?? ''}`}>
+              <th scope="row" className="px-3 py-2 text-left font-medium">
+                {effect.factor ?? 'Block'}
+              </th>
+              <td className="px-3 py-2">
+                {level(effect.level, effect.factor)} vs {level(effect.reference, effect.factor)}
+              </td>
+              <td className="px-3 py-2 font-mono tabular-nums">{value(effect.estimate)}</td>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {value(effect.low)} to {value(effect.high)}
+              </td>
+              <td className="px-3 py-2 font-mono tabular-nums">
+                {value(effect.smallest_resolvable)}
+              </td>
+              <td className="px-3 py-2">{resolution(effect.resolved)}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function FitDetail({ fit }: { fit: EffectsFit }) {
+  const largest = fit.largest_residual;
+  return (
+    <ul className="space-y-1 text-sm">
+      <li>
+        Residual standard deviation {formatMeasurementValue(fit.residual_sd)}
+        {fit.scale === 'log' ? ' (natural log)' : ''} on {fit.residual_df} df ·{' '}
+        {countLabel(fit.units.length, 'unit')} used
+      </li>
+      {fit.left_out.length > 0 && (
+        <li>
+          Left out for no value: {fit.left_out.map((unit) => unit.unit_name).join(', ')}
+        </li>
+      )}
+      {largest?.standardised_residual != null && (
+        <li>
+          Largest standardised residual: {largest.unit_name} (
+          {formatMeasurementValue(largest.standardised_residual)})
+        </li>
+      )}
+    </ul>
+  );
+}
+
+function ResponsePanel({ response }: { response: ResponseEffects }) {
+  const exclusions = (Object.keys(EXCLUSION_WORDS) as EffectsExclusion[])
+    .filter((reason) => response.exclusions[reason])
+    .map((reason) => `${response.exclusions[reason]} ${EXCLUSION_WORDS[reason]}`);
+  return (
+    <section
+      aria-label={`Effects of ${response.label}`}
+      className="min-w-0 space-y-3 rounded-md border p-4"
+    >
+      <header className="space-y-1">
+        <h3 className="max-w-full truncate text-base font-medium" title={response.label}>
+          {response.label}
+        </h3>
+        <p className="text-muted-foreground text-sm">
+          {response.scale === 'log' ? 'Log scale' : 'Raw scale'}
+        </p>
+      </header>
+      {exclusions.length > 0 && (
+        <p className="text-muted-foreground text-xs">Runs not in the model: {exclusions.join(', ')}</p>
+      )}
+      {response.outcome === 'fitted' && (
+        <>
+          <TermsTable fit={response.fit} label={response.label} />
+          <EffectsTable
+            fit={response.fit}
+            label={response.label}
+            unit={response.output_unit?.symbol}
+          />
+          <FitDetail fit={response.fit} />
+        </>
+      )}
+      {response.outcome === 'refused' && (
+        <p className="text-sm">
+          {REFUSAL_TEXT[response.refusal.reason](
+            response.refusal,
+            response.refusal.unit_name ?? NO_VALUE
+          )}
+        </p>
+      )}
+      {response.outcome === 'withheld' && (
+        <p className="text-sm">{WITHHELD_TEXT[response.withheld]}</p>
+      )}
+    </section>
+  );
+}
+
+export function EffectsView({ effects }: { effects: StudyEffectsRead }) {
+  if (!effects.responses.length)
+    return <p className="text-muted-foreground rounded-md border p-6 text-sm">No active response.</p>;
+  return (
+    <div className="min-w-0 space-y-4">
+      {effects.responses.map((response) => (
+        <ResponsePanel key={response.response_id} response={response} />
+      ))}
+    </div>
+  );
+}

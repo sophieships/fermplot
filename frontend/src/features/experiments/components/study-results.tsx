@@ -21,6 +21,7 @@ import {
   updateMatrixSelection,
   type MatrixSelection,
   useStudyMatrix,
+  useStudyEffects,
   useStudyReferences,
   useStudySummary,
 } from '../hooks/use-study-results';
@@ -38,6 +39,7 @@ import {
   MatrixControls,
 } from './results-matrix';
 import { SummaryFactorControls, SummaryView } from './results-summary';
+import { EffectsView } from './results-effects';
 import { countLabel } from '@/lib/count-label';
 
 function CommandFeedback({ command }: { command: ReturnType<typeof useResponseJobCommand> }) {
@@ -93,6 +95,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
     factorId ? { factorId, conditionKind, secondFactorId } : null,
     active && view === 'summary'
   );
+  const effects = useStudyEffects(experiment, active && view === 'effects');
   const onDenied = useCallback(() => setDenied(true), []);
   const command = useResponseJobCommand({ experimentId: experiment.id, onDenied });
 
@@ -221,6 +224,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
         <TabsList aria-label="Result views" className="max-w-full">
           <TabsTrigger value="matrix">Matrix</TabsTrigger>
           <TabsTrigger value="summary">Summary</TabsTrigger>
+          <TabsTrigger value="effects">Effects</TabsTrigger>
           {canReadJobs && <TabsTrigger value="jobs">Jobs</TabsTrigger>}
         </TabsList>
         <TabsContent value="matrix" className="min-w-0 space-y-4">
@@ -403,6 +407,24 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           ) : (
             <p role="status" className="text-muted-foreground text-sm">
               Loading summary…
+            </p>
+          )}
+        </TabsContent>
+        <TabsContent value="effects" className="min-w-0 space-y-4">
+          {effects.error ? (
+            <Alert variant="error">
+              <AlertDescription>
+                Could not load the effects.{' '}
+                <Button variant="outline" size="sm" onClick={() => void effects.refetch()}>
+                  Retry
+                </Button>
+              </AlertDescription>
+            </Alert>
+          ) : effects.data ? (
+            <EffectsView effects={effects.data} />
+          ) : (
+            <p role="status" className="text-muted-foreground text-sm">
+              Loading effects…
             </p>
           )}
         </TabsContent>

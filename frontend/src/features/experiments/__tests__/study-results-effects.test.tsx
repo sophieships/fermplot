@@ -1,0 +1,158 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { experimentActionsAPI } from '@/lib/api/endpoints/experiment-actions';
+import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses';
+import { studyResultsAPI } from '@/lib/api/endpoints/study-results';
+import { type StudyEffectsRead, StudyEffectsReadSchema } from '@/lib/validation/study-effects.schema';
+import { StudyResults } from '../components/study-results';
+import { effectsPayload } from '@/lib/validation/__tests__/study-effects-fixtures';
+import { experiment, ids, study } from './study-results-fixtures';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+
+vi.mock('@/lib/api/endpoints/study-results', () => ({
+  studyResultsAPI: { matrix: vi.fn(), summary: vi.fn(), effects: vi.fn(), exportMatrix: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/study-results')>);
+vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
+  experimentResponsesAPI: { list: vi.fn(), jobs: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+vi.mock('@/lib/api/endpoints/experiment-actions', () => ({
+  experimentActionsAPI: { references: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-actions')>);
+vi.mock('@/lib/api/endpoints/experiment-design', () => ({
+  experimentDesignAPI: { factors: vi.fn(), catalogUnits: vi.fn().mockResolvedValue([]) },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-design')>);
+vi.mock('@/hooks/use-session-capabilities', () => ({
+  useSessionCapabilities: () => ({
+    can: () => false,
+    retains: (capability: string) => capability === 'response_jobs.read',
+    writeUnavailableReason: 'Planning changes are unavailable in this workspace.',
+  }),
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: 'viewer' } },
+  }),
+}));
+
+const read = () => StudyEffectsReadSchema.parse(effectsPayload);
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  vi.mocked(studyResultsAPI.matrix).mockResolvedValue(study());
+  vi.mocked(studyResultsAPI.effects).mockResolvedValue(read());
+  vi.mocked(experimentResponsesAPI.list).mockResolvedValue({
+    data: { responses: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+  vi.mocked(experimentActionsAPI.references).mockResolvedValue({
+    data: { references: [], total: 0, limit: 20, offset: 0 },
+    etag: `"experiment:${ids.experiment}:7"`,
+  });
+});
+
+async function openEffects(effects?: StudyEffectsRead) {
+  if (effects) vi.mocked(studyResultsAPI.effects).mockResolvedValue(effects);
+  const user = userEvent.setup();
+  renderWithProviders(<StudyResults experiment={experiment} active />);
+  await screen.findByRole('row', { name: /Run A/ });
+  await user.click(screen.getByRole('tab', { name: 'Effects' }));
+  return screen.findByRole('region', { name: 'Effects of Titer' });
+}
+
+const row = (region: HTMLElement, name: string) =>
+  within(region).getByRole('row', { name: new RegExp(`^${name}\\b`) });
+
+describe('Study effects', () => {
+  it('places the tab between Summary and Jobs', async () => {
+    await openEffects();
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Matrix',
+      'Summary',
+      'Effects',
+      'Jobs',
+    ]);
+    expect(studyResultsAPI.effects).toHaveBeenCalledWith(ids.experiment, expect.anything());
+  });
+
+  it('reads a fitted response as terms, effects and residual without significance words', async () => {
+    const panel = await openEffects();
+    const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
+    expect(row(terms, 'Block')).toHaveTextContent('4.5451, 110.0564Not resolved by this design');
+    expect(row(terms, 'Temperature × IPTG')).toHaveTextContent('881, 11< 0.0001Resolved');
+    expect(row(terms, 'IPTG')).toHaveTextContent('< 0.0001');
+
+    const effects = within(panel).getByRole('region', { name: 'Effects for Titer' });
+    expect(row(effects, 'Block')).toHaveTextContent(
+      'B2 vs B1-0.25 g/L-0.5081 g/L to 0.008088 g/L0.361 g/LNot resolved by this design'
+    );
+    expect(row(effects, 'Temperature')).toHaveTextContent('37 vs 300.375 g/L0.1169 g/L to 0.6331 g/L');
+    expect(row(effects, 'IPTG')).toHaveTextContent('Resolved');
+
+    expect(panel).toHaveTextContent('Raw scale');
+    expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
+    expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 units used');
+    expect(panel).toHaveTextContent('Left out for no value: Flask 17');
+    expect(panel).toHaveTextContent('Largest standardised residual: Flask 15 (-1.8)');
+    expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
+  });
+
+  it('shows log-scale effects as ratios', async () => {
+    await openEffects();
+    const effects = screen.getByRole('region', { name: 'Effects for Titer (log)' });
+    expect(row(effects, 'IPTG')).toHaveTextContent('0.5 vs 0.1×1.53×1.45 to ×1.614×1.078Resolved');
+    expect(screen.getByRole('region', { name: 'Effects of Titer (log)' })).toHaveTextContent(
+      'Log scale'
+    );
+  });
+
+  it('says which unit lacks a replicate kind and where to declare it', async () => {
+    const effects = read();
+    const responses = effects.responses.map((response) =>
+      response.outcome === 'refused'
+        ? {
+            ...response,
+            refusal: {
+              ...response.refusal,
+              reason: 'undeclared_replicates' as const,
+              unit_id: 'U09',
+              unit_name: 'Flask 9',
+              factors: [],
+            },
+          }
+        : response
+    );
+    await openEffects({ ...effects, responses });
+    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+      'Flask 9 does not say whether its replicates are biological or technical. In Experiment design, Units, set its Replicate kind to Biological, or to Technical with a Replicate group.'
+    );
+  });
+
+  it('names a refusal and a withheld fit in a sentence', async () => {
+    await openEffects();
+    expect(screen.getByRole('region', { name: 'Effects of Acetate' })).toHaveTextContent(
+      'Temperature repeats the blocks or another factor, so its effect cannot be separated from theirs.'
+    );
+    expect(screen.getByRole('region', { name: 'Effects of Biomass' })).toHaveTextContent(
+      'Some values are not current.'
+    );
+  });
+
+  it('shows a dash for F when the residual is exactly zero', async () => {
+    const effects = read();
+    const [fitted, ...rest] = effects.responses;
+    if (fitted.outcome !== 'fitted') throw new Error('the fixture starts with a fit');
+    const exact = {
+      ...fitted,
+      fit: {
+        ...fitted.fit,
+        terms: fitted.fit.terms.map((term) => ({ ...term, f_statistic: null })),
+      },
+    };
+    const panel = await openEffects({ ...effects, responses: [exact, ...rest] });
+    const terms = within(panel).getByRole('region', { name: 'Terms for Titer' });
+    expect(row(terms, 'Block')).toHaveTextContent('Block—1, 11');
+  });
+});
