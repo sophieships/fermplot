@@ -40,6 +40,7 @@ from app.models.domain import (
     Unit,
     UploadedFile,
     User,
+    Workspace,
     WorkspaceMembership,
 )
 from app.services.acquisitions import ensure_source_segment
@@ -373,6 +374,31 @@ def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
     )
     assert response.status_code == 202, response.text
     return response.json()["job_id"]
+
+
+OTHER_KEY = "source-profile-other-workspace-key"
+
+
+def other_workspace() -> UUID:
+    """Seed a second workspace whose one technician is the service principal ``OTHER_KEY``."""
+    other = Workspace(id=uuid4(), slug="profiles-other", name="Profiles Other")
+    with Session(engine) as db:
+        db.add(other)
+        principal = ServicePrincipal(
+            id=uuid4(), name="profiles-other", api_key_hash=sha256_hex(OTHER_KEY.encode())
+        )
+        db.add(principal)
+        db.flush()
+        db.add(
+            WorkspaceMembership(
+                id=uuid4(),
+                workspace_id=other.id,
+                role_id=db.query(Role.id).filter(Role.name == "technician").scalar(),
+                service_principal_id=principal.id,
+            )
+        )
+        db.commit()
+        return other.id
 
 
 def metric_rule(code: str, symbol: str) -> dict[str, str]:
