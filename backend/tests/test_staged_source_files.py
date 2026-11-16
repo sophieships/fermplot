@@ -1,5 +1,6 @@
 """Staging a source file, reading and deleting it, and its expiry (#2035)."""
 
+import hashlib
 from datetime import timedelta
 from uuid import UUID
 
@@ -10,6 +11,7 @@ from sqlalchemy.orm import Session
 from app.db.database import engine
 from app.models.domain import AuditLog, StagedSourceFile, TargetType
 from app.services.reservation_sweep import sweep_once
+from app.services.retained_backup import copy_required_files, enumerate_required_files
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _stage,
@@ -188,6 +190,30 @@ def test_a_sweep_passes_over_a_row_a_promotion_holds_and_takes_it_next_time(
     sweep_once(engine, storage_root=tmp_path, older_than=timedelta(hours=24))
     assert _row(held) is None
     assert _stored_files(tmp_path) == []
+
+
+def test_a_backup_copies_a_staged_file_and_checks_its_digest(staging, client, tmp_path):
+    staged_id = _staged(client, staging)
+    bundle = tmp_path / "bundle"
+    unavailable: list[str] = []
+
+    with Session(engine) as db:
+        required = enumerate_required_files(db, storage_root=tmp_path, checkpoint=lambda: None)
+    copied = list(
+        copy_required_files(
+            required.values(),
+            storage_root=tmp_path,
+            staging=bundle,
+            unavailable=unavailable,
+            checkpoint=lambda: None,
+        )
+    )
+
+    assert unavailable == []
+    assert [(file.key, file.sha256) for file in copied] == [
+        (f"{staged_id}_staged", hashlib.sha256(PLAIN_CSV).hexdigest())
+    ]
+    assert (bundle / "files" / f"{staged_id}_staged").read_bytes() == PLAIN_CSV
 
 
 def _staged_reservation_id(staged_id):

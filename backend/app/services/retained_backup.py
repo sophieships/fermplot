@@ -38,6 +38,7 @@ from app.models.domain import (
     ScientificManifestSource,
     ScientificStorageBudget,
     ScientificStorageReservation,
+    StagedSourceFile,
     Unit,
     UploadedFile,
 )
@@ -101,6 +102,7 @@ def admit_bundle_scope(db: Session) -> dict:
         "blobs": _count(db, ScientificBlob),
         "source_pins": _count(db, ScientificManifestSource),
         "uploads": _count(db, UploadedFile),
+        "staged_files": _count(db, StagedSourceFile),
         "budgets": _count(db, ScientificStorageBudget),
         "catalogue_rows": _count(db, MeasurementType) + _count(db, Unit),
         "catalogue_bytes": db.execute(
@@ -111,7 +113,12 @@ def admit_bundle_scope(db: Session) -> dict:
         ).scalar_one(),
     }
     # Every upload can contribute its original, its source marker and a truth file.
-    projected_files = counts["blobs"] + counts["source_pins"] + 3 * counts["uploads"]
+    projected_files = (
+        counts["blobs"]
+        + counts["source_pins"]
+        + 3 * counts["uploads"]
+        + counts["staged_files"]
+    )
     if projected_files > MAX_BUNDLE_FILES:
         raise RetainedBackupError("retained_bundle_too_many_files")
     if counts["budgets"] > MAX_BUDGET_ROWS:
@@ -149,9 +156,9 @@ def enumerate_required_files(
 ) -> dict[str, RequiredFile]:
     """Every file the admitted snapshot references, deduplicated by portable key.
 
-    Blobs and manifest pins are required. Uploaded originals, source markers and synthetic
-    truth files that no manifest pins are enumerated too, but their absence is recorded
-    rather than fatal. The result is bounded by ``admit_bundle_scope``.
+    Blobs and manifest pins are required. Uploaded originals, staged source files, source
+    markers and synthetic truth files that no manifest pins are enumerated too, but their
+    absence is recorded rather than fatal. The result is bounded by ``admit_bundle_scope``.
     """
     files: dict[str, RequiredFile] = {}
     for blob in db.execute(
@@ -195,6 +202,13 @@ def enumerate_required_files(
         if truth_path:
             truth_key = retained_relative_key(truth_path, storage_root=storage_root)
             _claim(files, RequiredFile(truth_key, "synthetic_truth", truth_digest, None, False))
+    for staged in db.execute(
+        select(StagedSourceFile.file_path, StagedSourceFile.sha256, StagedSourceFile.size_bytes)
+        .order_by(StagedSourceFile.id)
+        .execution_options(yield_per=PAGE_SIZE)
+    ):
+        checkpoint()
+        _claim(files, RequiredFile(staged[0], "staged_source", staged[1], staged[2], False))
     if len(files) > MAX_BUNDLE_FILES:
         raise RetainedBackupError("retained_bundle_too_many_files")
     return files
