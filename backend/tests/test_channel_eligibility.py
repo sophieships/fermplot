@@ -188,16 +188,18 @@ def test_a_channel_names_only_the_points_whose_review_changes_their_reason(run_i
         channel = db.scalars(select(MeasurementChannel)).one()
         fingerprints = unit_evidence_fingerprints(db)
         target = {
-            "schema_version": 1,
-            "normalized_id": str(channel.id),
+            "decision": "withheld",
             "metric_id": str(channel.measurement_type_id),
             "unit_id": str(channel.unit_id),
             "metric_version": channel.measurement_type_version,
         }
-        channel.unit_review = {
-            "0": {**target, "decision": "withheld"},
-            "1": {**target, "decision": "withheld", "unit_id": str(channel.id)},
-        }
+        channel.unit_review = {"schema_version": 2, "groups": [
+            {**target, "manifest_digests": [], "rows": [[0, 0]]},
+            {**target, "unit_id": str(channel.id), "manifest_digests": [], "rows": [[1, 2]]},
+        ]}
         decided = stored_channel_ineligibility(channel, unit_fingerprints=fingerprints)
     assert decided.reason == "unit_evidence_unreviewed"
-    assert decided.reviewed == {0: "observation_withheld"}
+    assert decided.reviewed == ((0, 0, "observation_withheld"),)
+    assert [decided.at(row) for row in range(3)] == [
+        "observation_withheld", "unit_evidence_unreviewed", "unit_evidence_unreviewed",
+    ]

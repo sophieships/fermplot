@@ -1,6 +1,8 @@
 """Unit eligibility of the points a stored measurement channel holds."""
 
+import math
 import re
+from bisect import bisect_right
 from dataclasses import dataclass
 
 from app.models.domain import MeasurementChannel
@@ -14,16 +16,20 @@ class ChannelIneligibility:
     """The unit-ineligibility reasons of one stored channel's points.
 
     Attributes:
-        reason: Reason of every point ``reviewed`` does not name; None when admitted.
-        reviewed: Reason by row index, for each point whose review gives it another reason.
+        reason: Reason of every point ``reviewed`` does not cover; None when admitted.
+        reviewed: Sorted, disjoint ``(first row index, last row index, reason)`` ranges of
+            the points whose review gives them another reason.
     """
 
     reason: str | None
-    reviewed: dict[int, str | None]
+    reviewed: tuple[tuple[int, int, str | None], ...]
 
     def at(self, row_index: int) -> str | None:
         """Return the reason of the point at ``row_index``."""
-        return self.reviewed.get(row_index, self.reason)
+        position = bisect_right(self.reviewed, (row_index, math.inf)) - 1
+        if position >= 0 and self.reviewed[position][1] >= row_index:
+            return self.reviewed[position][2]
+        return self.reason
 
 
 def _astext(document, key: str) -> str | None:
@@ -31,9 +37,9 @@ def _astext(document, key: str) -> str | None:
     return value if value is None or isinstance(value, str) else str(value)
 
 
-def _is_one(document, key: str) -> bool:
+def _is_number(document, key: str, number: int) -> bool:
     value = document.get(key) if isinstance(document, dict) else None
-    return type(value) in (int, float) and value == 1
+    return type(value) in (int, float) and value == number
 
 
 def _stored_channel_reason(
@@ -55,7 +61,7 @@ def _stored_channel_reason(
     ):
         return MAPPING_UNCONFIRMED, False
     pinned = (
-        _is_one(evidence, "schema_version")
+        _is_number(evidence, "schema_version", 1)
         and fingerprint is not None
         and _astext(evidence, "catalogue_fingerprint") == fingerprint
         and _astext(evidence, "metric_id") == metric_id
@@ -100,10 +106,10 @@ def stored_channel_ineligibility(
 
     The channel row holds once what the row form reads from every point: the metric and
     its version, the canonical and source units, ``unit_resolution`` and ``unit_evidence``.
-    They decide ``reason``. Only the review varies by point: ``unit_review`` maps a row
-    index to the review document its curated row holds, and a point's entry stands in for
-    the document's ``normalized_id`` target. A review appears in ``reviewed`` only where
-    it changes the point's reason.
+    They decide ``reason``. Only the review varies by point: ``unit_review`` groups the
+    row-index ranges that share one review, and a point's place in a range stands in for
+    the ``normalized_id`` its curated row's review names. A range appears in ``reviewed``
+    only where the review changes the reason.
 
     A channel row is written from curated rows that agree with their normalized rows and
     records a metric-default assumption only as its evidence's ``unit_origin``, so it holds
@@ -120,17 +126,18 @@ def stored_channel_ineligibility(
         else {}
     )
     constant, reviewable = _stored_channel_reason(channel, fingerprint, adopting.get(metric_id))
-    reviewed: dict[int, str | None] = {}
-    for row_index, review in (channel.unit_review or {}).items():
+    version_text = None if version is None else str(version)
+    review = channel.unit_review
+    groups = (review or {}).get("groups") or [] if _is_number(review, "schema_version", 2) else []
+    ranges: list[tuple[int, int, str | None]] = []
+    for group in groups:
         if not (
-            _is_one(review, "schema_version")
-            and _astext(review, "normalized_id") is not None
-            and _astext(review, "metric_id") == metric_id
-            and _astext(review, "unit_id") == unit_id
-            and _astext(review, "metric_version") == (None if version is None else str(version))
+            _astext(group, "metric_id") == metric_id
+            and _astext(group, "unit_id") == unit_id
+            and _astext(group, "metric_version") == version_text
         ):
             continue
-        decision = _astext(review, "decision")
+        decision = _astext(group, "decision")
         if decision == "withheld":
             reason = "observation_withheld"
         elif decision == "unresolved":
@@ -139,12 +146,15 @@ def stored_channel_ineligibility(
             reviewable
             and decision == "safe"
             and fingerprint is not None
-            and _astext(review, "catalogue_fingerprint") == fingerprint
-            and re.search(DIGEST_PATTERN, _astext(review, "manifest_digest") or "")
+            and _astext(group, "catalogue_fingerprint") == fingerprint
+            and any(
+                isinstance(digest, str) and re.search(DIGEST_PATTERN, digest)
+                for digest in group.get("manifest_digests") or []
+            )
         ):
             reason = None
         else:
             continue
         if reason != constant:
-            reviewed[int(row_index)] = reason
-    return ChannelIneligibility(constant, reviewed)
+            ranges.extend((first, last, reason) for first, last in group["rows"])
+    return ChannelIneligibility(constant, tuple(sorted(ranges, key=lambda item: item[:2])))

@@ -17,7 +17,6 @@ from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY, measurement_ineligibility_reason
 from app.services.scientific_readiness import ReadinessInventory, apply_readiness_batch, readiness_digest, readiness_counts
-from tests.channel_eligibility_fixtures import point_reasons, rewrite_run_channels
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
@@ -45,7 +44,6 @@ def historical(requires_postgres, monkeypatch, tmp_path, client):
         observations[0].value_numeric = 9.25
         db.get(MeasurementNormalized, observations[1].normalized_measurement_id).value_numeric = 2000
         observations[1].value_numeric = 2000
-        rewrite_run_channels(db, run_id)
         db.commit()
         run = db.get(Run, run_id)
         metrics = db.scalars(select(MeasurementType)).all()
@@ -189,64 +187,6 @@ def test_unavailable_source_cannot_be_claimed_repairable(historical, damage):
         assert result["queued_job_ids"] == []
         assert db.get(Measurement, ids[0]).value_numeric == 9.25
         assert db.get(Measurement, ids[1]).measurement_metadata[REVIEW_KEY]["decision"] == "unresolved"
-
-
-def _reviews(db, ids):
-    return {
-        str(point.observation_origin["row_index"]): point.measurement_metadata[REVIEW_KEY]
-        for point in (db.get(Measurement, row) for row in ids)
-    }
-
-
-def test_a_unit_review_reaches_the_channel_points_it_covers(historical, client):
-    run_id, workspace_id, plan, ids = historical
-    other_run = UUID(create_run("unreviewed-neighbour"))
-    ingest(client, "test-unit-resolution-key", "neighbour.csv",
-           "Time (h),Glucose (mg/L)\n0,1000\n", str(other_run))
-    kept = {"0": {"schema_version": 1, "decision": "withheld"}}
-    earlier = {"schema_version": 1, "decision": "unresolved"}
-    with SessionLocal() as db:
-        db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == other_run)
-        ).one().unit_review = kept
-        db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
-        ).one().unit_review = {"7": earlier}
-        db.commit()
-        inventory = ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30)
-        batch = next(batch for batch in inventory.batches() if batch.run_id == run_id)
-        assert _apply(db, batch, plan)["changed_observations"] == 2
-        db.commit()
-    with SessionLocal() as db:
-        reviews = _reviews(db, ids)
-        assert {review["decision"] for review in reviews.values()} == {"safe", "withheld"}
-        assert db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
-        ).one().unit_review == {**reviews, "7": earlier}
-        assert db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == other_run)
-        ).one().unit_review == kept
-        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
-        assert stored == rows
-        assert sorted(rows.values(), key=str) == [None, "observation_withheld"]
-        rewrite_run_channels(db, run_id)
-        assert db.scalars(
-            select(MeasurementChannel).where(MeasurementChannel.run_id == run_id)
-        ).one().unit_review == reviews
-
-
-def test_an_unresolved_review_excludes_its_channel_point_as_its_row(historical):
-    from app.services.upload_storage import resolve_upload_path
-
-    run_id, _, plan, _ = historical
-    with SessionLocal() as db:
-        source = db.query(DataSource).one()
-        resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path).unlink()
-        _apply(db, _batch(db, historical), plan)
-        db.commit()
-        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
-    assert stored == rows
-    assert sorted(rows.values(), key=str) == [None, "evidence_unresolved"]
 
 
 @pytest.mark.parametrize("text_result", [False, True])

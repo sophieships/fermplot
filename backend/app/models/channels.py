@@ -84,7 +84,8 @@ class MeasurementChannel(Base):
         source_unit_id: Unit the source supplied, when resolved.
         unit_resolution: Persisted unit resolution state (``UnitResolutionState``).
         unit_evidence: Scientific unit evidence document of the generation.
-        unit_review: Scientific unit review document for the channel.
+        unit_review: Scientific unit reviews of the channel's points: ``groups`` of sorted
+            row-index ranges (``rows``) that share one review and its ``manifest_digests``.
         time_source: Where the time basis came from; ``projected`` leaves ``ts_utc`` NULL.
         timezone: IANA timezone of the source timestamps.
         time_hours: Elapsed hours of every point.
