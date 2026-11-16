@@ -13,7 +13,7 @@ The repo already has a staged flow of raw → normalized → curated measurement
 
 - **Run detail:** read curated `Measurement`
 - **Comparison and bulk data:** read curated `Measurement`
-- **Export:** read curated `Measurement` for user-facing values; include normalized and source metadata only where explicitly needed
+- **Export:** read channel rows with point overrides applied for user-facing values (`run-data.md`, "Acquisition series and prepared bundles amendment")
 - **Quality review and rules debugging:** read `MeasurementNormalized`
 
 This keeps curated data as the public source of truth while still using normalized data for validation and diagnostics.

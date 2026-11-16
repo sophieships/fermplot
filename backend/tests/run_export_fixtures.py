@@ -1,11 +1,15 @@
-"""Shared lazy query doubles and measurement rows for run export tests."""
+"""Shared lazy query doubles and stored channels for run export tests."""
 
 from itertools import islice
 from types import SimpleNamespace
 from typing import ClassVar
-from uuid import NAMESPACE_URL, uuid4, uuid5
+from uuid import NAMESPACE_URL, uuid5
 
+import numpy as np
+
+from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.series import AcquisitionRead
+from app.services import run_export
 
 
 class FakeQuery:
@@ -56,14 +60,8 @@ class FakeExportDB:
 
     DISPATCH: ClassVar[dict] = {
         (
-            "Measurement",
-            "MeasurementType",
-            "Acquisition",
-            "anon_1.ineligibility_reason",
-        ): "measurements",
-        (
             "MeasurementType.code",
-            "Measurement.measurement_type_version",
+            "MeasurementChannel.measurement_type_version",
         ): "metric_versions",
         ("AssayResult",): "assay_projections",
         ("RunEvent",): "events",
@@ -81,9 +79,7 @@ class FakeExportDB:
             entity.__name__ if isinstance(entity, type) else str(entity) for entity in entities
         )
         name = (
-            "measurements"
-            if signature[:3] == ("Measurement", "MeasurementType", "Acquisition")
-            else "assays"
+            "assays"
             if signature[:4] == ("AssayResult", "Sample", "MeasurementType", "Unit")
             else self.DISPATCH.get(signature)
         )
@@ -94,23 +90,31 @@ class FakeExportDB:
         return query
 
     def scalar(self, statement):
-        return bool(self.rows.get("measurements") or self.rows.get("assays"))
+        return bool(self.rows.get("channels") or self.rows.get("assays"))
 
 
-def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=None, value_text=None):
-    measurement = SimpleNamespace(
-        id=uuid4(),
-        time_hours=time_hours,
-        value_numeric=value_numeric,
-        value_text=value_text,
-        quality="good",
-        measurement_metadata={"unit_symbol": "AU", "variable_display_name": display}
-        if display
-        else {"unit_symbol": "AU"},
+def use_channel_doubles(monkeypatch, fetched: list[str] | None = None) -> None:
+    """Serve a ``FakeExportDB``'s ``channels`` to the export, recording each metric fetched."""
+
+    def fetch(db, workspace_id, *, run_ids, metric_codes):
+        if fetched is not None:
+            fetched.extend(metric_codes)
+        return [
+            stored for stored in db.rows.get("channels", []) if stored.metric_code in metric_codes
+        ]
+
+    monkeypatch.setattr(run_export, "fetch_stored_channels", fetch)
+    monkeypatch.setattr(
+        run_export,
+        "point_reasons",
+        lambda stored, fingerprints: np.full(stored.row_index.size, stored.reason, dtype=object),
     )
-    metric = SimpleNamespace(
-        id=uuid5(NAMESPACE_URL, code), code=code, name="OD 600", method=None, basis=None
-    )
+
+
+def _channel(times, values=None, *, code="od600", display=None, reason=None, quality="good"):
+    """Build a stored channel of one metric whose points sit at ``times``."""
+    times = np.asarray(times, dtype=np.float64)
+    values = np.ones(times.size) if values is None else np.asarray(values, dtype=np.float64)
     acquisition = AcquisitionRead(
         id=uuid5(NAMESPACE_URL, "probe"),
         run_id=uuid5(NAMESPACE_URL, "run"),
@@ -118,9 +122,26 @@ def _measurement_row(time_hours, value_numeric=1.0, *, code="od600", display=Non
         identity_status="recorded",
         native_origin={"schema_version": 1, "kind": "absolute_utc"},
     )
-    measurement.id = uuid5(NAMESPACE_URL, str(time_hours))
-    measurement.acquisition_id = acquisition.id
-    measurement.measurement_type_version = 1
-    measurement.unit_id = None
-    measurement.observation_origin = {"kind": "manual_entry", "entry_id": str(measurement.id)}
-    return (measurement, metric, acquisition, None, "AU")
+    channel = SimpleNamespace(
+        acquisition_id=acquisition.id,
+        data_source_id=uuid5(NAMESPACE_URL, "source"),
+        column_name=code,
+        measurement_type_id=uuid5(NAMESPACE_URL, code),
+        measurement_type_version=1,
+        unit_id=None,
+        variable_display_name=display,
+    )
+    return SimpleNamespace(
+        channel=channel,
+        acquisition=acquisition,
+        metric_code=code,
+        metric_name="OD 600",
+        method=None,
+        basis=None,
+        unit="AU",
+        time_hours=times,
+        value=values,
+        row_index=np.arange(times.size, dtype=np.int64),
+        quality=np.full(times.size, CHANNEL_QUALITY_CODES.index(quality), dtype=np.int16),
+        reason=reason,
+    )

@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.upload import resolve_upload_path
-from app.db.database import ScientificReadUnavailable
+from app.db.database import ScientificReadUnavailable, SessionLocal
 from app.db.seeds.runner import seed_development
 from app.models.domain import (
     AssayResult,
@@ -42,9 +42,17 @@ from app.services.run_export import (
     parse_bundle_components,
 )
 
-from tests.run_export_fixtures import FakeExportDB, _measurement_row
+from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 from tests.scientific_query_fixtures import _seed_runs
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
+from tests.test_unavailable_observations import (
+    API_KEY,
+    UNAVAILABLE_SENTINEL,
+    _csv,
+    _ingest,
+    nan_producer,  # noqa: F401 - pytest fixture
+)
+from tests.unit_resolution_support import keyed
 
 
 @pytest.fixture(autouse=True)
@@ -54,6 +62,8 @@ def _catalog_fingerprint(monkeypatch, request):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
         if request.node.get_closest_marker("integration") is None:
             monkeypatch.setattr(f"{module}.unit_evidence_fingerprints", lambda db: {})
+    if request.node.get_closest_marker("integration") is None:
+        use_channel_doubles(monkeypatch)
 
 
 NOW = datetime(2026, 8, 16, 9, 0, tzinfo=timezone.utc)
@@ -96,7 +106,7 @@ def _manifest(archive):
 def test_default_bundle_carries_every_component(principal_factory):
     run = _run()
     db = FakeExportDB(
-        measurements=[_measurement_row(0.0), _measurement_row(1.0)],
+        channels=[_channel([0.0, 1.0])],
         metric_versions=[("od600", 3)],
         assays=[
             (
@@ -222,7 +232,7 @@ def test_default_bundle_carries_every_component(principal_factory):
 
 def test_include_selects_components_and_manifest_records_omissions(principal_factory):
     run = _run()
-    db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
+    db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
@@ -234,13 +244,15 @@ def test_include_selects_components_and_manifest_records_omissions(principal_fac
 
 def test_timeseries_keeps_every_measurement_at_full_resolution(principal_factory):
     run = _run()
-    rows = [_measurement_row(index * 0.01, value_numeric=index) for index in range(2500)]
-    db = FakeExportDB(measurements=rows, metric_versions=[("od600", 1)])
+    db = FakeExportDB(
+        channels=[_channel([index * 0.01 for index in range(2500)], range(2500))],
+        metric_versions=[("od600", 1)],
+    )
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     lines = archive.read("timeseries.csv").decode().splitlines()
-    assert len(lines) == len(rows) + 1
+    assert len(lines) == 2500 + 1
     assert lines[0] == (
         "time_hours,variable_code,variable_display_name,unit,value,quality,"
         "acquisition_id,series_id,series_descriptor,observation_origin,ineligibility_reason"
@@ -402,23 +414,63 @@ def test_series_members_are_grouped_and_chronological_across_pages(
     engine.dispose()
 
 
+@pytest.mark.integration
+@pytest.mark.usefixtures("nan_producer")
+def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
+    accepted = _ingest(
+        client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3), (3, 0.4)])
+    )
+    run_id = UUID(accepted["run_id"])
+    with SessionLocal() as db:
+        ids = dict(
+            db.query(Measurement.time_hours, Measurement.id).filter(Measurement.run_id == run_id)
+        )
+    invalid = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"measurement_ids": [str(ids[2.0])], "reason": "Probe fault"},
+        headers=keyed({"X-Api-Key": API_KEY}),
+    )
+    assert invalid.status_code == 200, invalid.text
+    edited = client.post(
+        f"/api/curation/measurements/{ids[3.0]}/edit-value",
+        json={"value_numeric": 0.45, "reason": "Transcription"},
+        headers=keyed({"X-Api-Key": API_KEY}),
+    )
+    assert edited.status_code == 200, edited.text
+
+    exported = client.get(
+        f"/api/runs/{run_id}/export?include=timeseries", headers={"X-Api-Key": API_KEY}
+    )
+
+    assert exported.status_code == 200, exported.text
+    archive = zipfile.ZipFile(io.BytesIO(exported.content))
+    rows = csv.DictReader(io.StringIO(archive.read("timeseries.csv").decode()))
+    assert [
+        (row["time_hours"], row["value"], row["quality"], row["ineligibility_reason"])
+        for row in rows
+    ] == [
+        ("0.0", "0.1", "good", ""),
+        ("1.0", "nan", "good", ""),
+        ("2.0", "0.3", "bad", ""),
+        ("3.0", "0.45", "good", ""),
+    ]
+
+
 def test_timeseries_neutralises_formula_cells_without_touching_numbers(principal_factory):
     run = _run()
     db = FakeExportDB(
-        measurements=[
-            _measurement_row(-1.5, value_numeric=-2.5, code="=cmd|' /C calc'!A0"),
-            _measurement_row(
-                0.5, value_numeric=None, value_text="-not a number", display="@SUM(A1)"
-            ),
+        channels=[
+            _channel([-1.5], [-2.5], code="=cmd|' /C calc'!A0"),
+            _channel([0.5], [-0.25], display="@SUM(A1)"),
         ],
-        metric_versions=[],
+        metric_versions=[("=cmd|' /C calc'!A0", 1), ("od600", 1)],
     )
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
     rows = archive.read("timeseries.csv").decode().splitlines()[1:]
     assert rows[0].startswith("-1.5,'=cmd|' /C calc'!A0,OD 600,AU,-2.5,good,")
-    assert rows[1].startswith("0.5,od600,'@SUM(A1),AU,,good,")
+    assert rows[1].startswith("0.5,od600,'@SUM(A1),AU,-0.25,good,")
 
 
 def _data_source(source_type="csv_upload"):
@@ -532,24 +584,25 @@ def test_source_member_names_cannot_escape_the_sources_directory(principal_facto
 
 def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, monkeypatch):
     monkeypatch.setattr(run_export, "BUNDLE_PREPARATION_SECONDS", 3600)
-    total_rows = 30000
-    consumed = 0
-
-    def rows():
-        nonlocal consumed
-        for index in range(total_rows):
-            consumed += 1
-            yield _measurement_row(index * 0.001, value_numeric=index * 1.5)
-
+    fetched: list[str] = []
+    use_channel_doubles(monkeypatch, fetched)
+    codes = [f"metric_{index:02d}" for index in range(30)]
+    points = 1000
+    total_rows = len(codes) * points
+    times = [index * 0.001 for index in range(points)]
     run = _run()
-    db = FakeExportDB(measurements=rows(), metric_versions=[("od600", 1)])
+    db = FakeExportDB(
+        channels=[_channel(times, [time * 1.5 for time in times], code=code) for code in codes],
+        metric_versions=[(code, 1) for code in codes],
+    )
 
     stream = iter_run_bundle(db, principal_factory("admin"), run, {"timeseries"})
     first = next(stream)
-    rows_before_first_chunk = consumed
+    metrics_before_first_chunk = len(fetched)
     chunks = [first, *stream]
 
-    assert rows_before_first_chunk < total_rows * 0.75
+    assert metrics_before_first_chunk < len(codes) * 0.75
+    assert fetched == codes
     assert len(chunks) > 1
     assert max(len(chunk) for chunk in chunks) < CHUNK_SIZE * 2
     archive = zipfile.ZipFile(io.BytesIO(b"".join(chunks)))
@@ -559,7 +612,7 @@ def test_large_run_streams_lazily_within_a_bounded_buffer(principal_factory, mon
 
 def test_archive_members_use_data_descriptors(principal_factory):
     run = _run()
-    db = FakeExportDB(measurements=[_measurement_row(0.0)], metric_versions=[("od600", 1)])
+    db = FakeExportDB(channels=[_channel([0.0])], metric_versions=[("od600", 1)])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
@@ -571,7 +624,7 @@ def test_archive_members_use_data_descriptors(principal_factory):
 def test_manifest_only_claims_members_the_archive_holds(component, principal_factory):
     run = _run()
     db = FakeExportDB(
-        measurements=[_measurement_row(0.0)],
+        channels=[_channel([0.0])],
         metric_versions=[("od600", 1)],
         assays=[],
         events=[],
@@ -618,7 +671,7 @@ def test_audit_member_travels_only_for_a_workspace_admin(role, expected, princip
 def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     """#477 parses this header, so its shape is part of the contract."""
     run = _run()
-    db = FakeExportDB(measurements=[], metric_versions=[])
+    db = FakeExportDB(channels=[], metric_versions=[])
 
     _, archive = _bundle(principal_factory, db, run, {"timeseries"})
 
@@ -632,27 +685,9 @@ def test_manifest_states_its_format_and_escaping_rule(principal_factory):
     }
 
 
-def test_legacy_rows_export_without_curated_identity_or_unit(principal_factory):
+def test_legacy_assays_export_without_curated_identity_or_unit(principal_factory):
     run = _run()
-    legacy = (
-        SimpleNamespace(
-            id=uuid4(),
-            acquisition_id=None,
-            observation_origin=None,
-            time_hours=1.0,
-            value_numeric=7.0,
-            value_text=None,
-            quality="suspect",
-            measurement_metadata={"variable_name": "legacy_od"},
-        ),
-        None,
-        None,
-        "acquisition_unresolved",
-        None,
-    )
     db = FakeExportDB(
-        measurements=[legacy],
-        metric_versions=[(None, None)],
         assays=[
             (
                 SimpleNamespace(
@@ -676,14 +711,10 @@ def test_legacy_rows_export_without_curated_identity_or_unit(principal_factory):
         ],
     )
 
-    _, archive = _bundle(principal_factory, db, run, {"timeseries", "assays"})
+    _, archive = _bundle(principal_factory, db, run, {"assays"})
 
-    assert archive.read("timeseries.csv").decode().splitlines()[1] == (
-        "1.0,legacy_od,legacy_od,,,suspect,,,,null,acquisition_unresolved"
-    )
     assay = next(csv.DictReader(io.StringIO(archive.read("assays.csv").decode())))
     assert assay["value"] == "" and assay["reported_value"] == "trace"
-    assert _manifest(archive)["metric_versions"] == [{"metric_code": None, "metric_version": None}]
 
 
 def test_bundle_filename_slugs_the_run_name():
