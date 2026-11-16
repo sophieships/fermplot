@@ -27,6 +27,7 @@ from app.services.audit_snapshots import (
     analysis_warning_snapshot,
     json_object,
 )
+from app.services.growth_window import growth_window
 from app.services.scientific_methods import (
     Observation,
     ResolvedAcquisition,
@@ -178,7 +179,7 @@ class GrowthMethod:
         if biomass is None:
             return AnalysisMethodResult(warnings=[_missing_role("biomass")])
 
-        window = self.calculator.growth_window(biomass["times"], biomass["values"])
+        window = growth_window(biomass["times"], biomass["values"])
         diagnostics: dict[str, JsonValue] = {
             "window_strategy": WINDOW_STRATEGY,
             "search_nonpositive_excluded": window.nonpositive_excluded,

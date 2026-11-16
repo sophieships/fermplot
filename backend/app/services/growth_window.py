@@ -1,0 +1,92 @@
+"""The search that chooses a run's exponential growth window."""
+
+import math
+from dataclasses import dataclass
+
+import numpy as np
+
+LN_2 = math.log(2)
+MIN_WINDOW_POINTS = 5
+MIN_WINDOW_R_SQUARED = 0.95
+SLOPE_TIE_TOLERANCE = 1e-9
+
+
+@dataclass(frozen=True, slots=True)
+class GrowthWindow:
+    """Closed native-hour bounds of the chosen exponential window, or none.
+
+    ``nonpositive_excluded`` counts the finite observations the search skipped because
+    a logarithm needs a positive value.
+    """
+
+    start_hours: float | None
+    end_hours: float | None
+    nonpositive_excluded: int
+
+
+def growth_window(time: list[float], biomass: list[float]) -> GrowthWindow:
+    """Choose the steepest log-linear window in which the fitted biomass doubles.
+
+    A candidate is, for each start point, the shortest run of at least
+    ``min(5, n)`` consecutive finite positive points whose fitted slope times its
+    span reaches ln 2. It qualifies with a positive slope and R² of at least 0.95.
+    The steepest qualifying candidate wins and, among slopes within a relative
+    1e-9 of it, the earliest. The fit only ranks candidates; callers compute the
+    reported rate over the returned bounds.
+    """
+    finite = [
+        (float(t), float(x))
+        for t, x in zip(time, biomass, strict=True)
+        if t is not None and x is not None and math.isfinite(t) and math.isfinite(x)
+    ]
+    points = sorted((pair for pair in finite if pair[1] > 0), key=lambda pair: pair[0])
+    nonpositive = len(finite) - len(points)
+    n = len(points)
+    if n < 3:
+        return GrowthWindow(None, None, nonpositive)
+
+    # Times are offset to the first point so the prefix sums of t and t² keep their
+    # low digits on long runs.
+    t_array = np.array([pair[0] - points[0][0] for pair in points])
+    y_array = np.log(np.array([pair[1] for pair in points]))
+    t = t_array.tolist()
+    st, sy, stt, sty, syy = (
+        [0.0, *np.cumsum(terms).tolist()]
+        for terms in (
+            t_array,
+            y_array,
+            t_array * t_array,
+            t_array * y_array,
+            y_array * y_array,
+        )
+    )
+
+    min_points = min(MIN_WINDOW_POINTS, n)
+    candidates: list[tuple[float, int, int]] = []
+    j = 0
+    for i in range(n - min_points + 1):
+        j = max(j, i + min_points - 1)
+        while True:
+            m = j - i + 1
+            sum_t = st[j + 1] - st[i]
+            sum_y = sy[j + 1] - sy[i]
+            sxx = stt[j + 1] - stt[i] - sum_t * sum_t / m
+            sxy = sty[j + 1] - sty[i] - sum_t * sum_y / m
+            doubled = sxx > 0 and sxy / sxx * (t[j] - t[i]) >= LN_2
+            if doubled or j == n - 1:
+                break
+            j += 1
+        if doubled:
+            ss_y = syy[j + 1] - syy[i] - sum_y * sum_y / m
+            if ss_y > 0 and sxy * sxy / (sxx * ss_y) >= MIN_WINDOW_R_SQUARED:
+                candidates.append((sxy / sxx, i, j))
+    if not candidates:
+        return GrowthWindow(None, None, nonpositive)
+
+    steepest = max(slope for slope, _i, _j in candidates)
+    _slope, i, j = next(
+        candidate
+        for candidate in candidates
+        if candidate[0] >= steepest * (1 - SLOPE_TIE_TOLERANCE)
+    )
+    return GrowthWindow(points[i][0], points[j][0], nonpositive)
