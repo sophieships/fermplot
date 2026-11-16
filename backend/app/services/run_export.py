@@ -568,15 +568,17 @@ def _manifest(
 
 def _channel_metrics(db: Session, run: Run) -> list[tuple[str, int | None]]:
     """List the metric codes and versions of the run's channel rows, ordered by code."""
-    return (
-        db.query(MeasurementType.code, MeasurementChannel.measurement_type_version)
+    return [
+        (code, version)
+        for code, version in db.query(
+            MeasurementType.code, MeasurementChannel.measurement_type_version
+        )
         .select_from(MeasurementChannel)
         .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
         .filter(MeasurementChannel.run_id == run.id)
         .distinct()
         .order_by(MeasurementType.code, MeasurementChannel.measurement_type_version)
-        .all()
-    )
+    ]
 
 
 def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
