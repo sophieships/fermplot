@@ -4,6 +4,8 @@ import type React from 'react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
+import { StageFiles } from '@/features/upload-batch/components/stage-files';
+import { useStageFiles } from '@/features/upload-batch/hooks/use-stage-files';
 import { apiClient } from '@/lib/api';
 import { uploadAPI } from '@/lib/api/endpoints/upload';
 import { logError } from '@/lib/error-utils';
@@ -85,6 +87,7 @@ export default function FileUpload({
   const [fileKindInferring, setFileKindInferring] = useState(false);
   const [plainUploads, setPlainUploads] = useState<PlainUploadEntry[]>([]);
   const plainUpload = usePlainUpload();
+  const staging = useStageFiles();
   const dismissUploadFailure = plainUpload.dismiss;
   const onUploadCompleteRef = useRef(onUploadComplete);
   const onUploadQueuedRef = useRef(onUploadQueued);
@@ -349,6 +352,9 @@ export default function FileUpload({
               </li>
             ))}
           </ul>
+          {selectedFiles.length > 1 && readOnlyReason === null && (
+            <StageFiles files={selectedFiles} staging={staging} />
+          )}
         </div>
       )}
 
