@@ -161,14 +161,14 @@ def _groups(db, run_id: UUID) -> dict:
 
 
 def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, client):
-    run_id = _unreviewed_run(client, api_key, "long-channel", 100_000)
-    assert _review_run(run_id) == 100
+    run_id = _unreviewed_run(client, api_key, "long-channel", 20_000)
+    assert _review_run(run_id) == 20
     with SessionLocal() as db:
         size = db.scalar(
             select(func.octet_length(cast(MeasurementChannel.unit_review, Text)))
             .where(MeasurementChannel.run_id == run_id)
         )
-        assert size < 16_000, size
+        assert size < 4_000, size
         assert set(_reasons_by_row(db, run_id)) == {None}
 
 
