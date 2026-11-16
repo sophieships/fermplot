@@ -121,9 +121,11 @@ Every push to main and every manual dispatch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
 `make publish-images` requires a green CI run on main for the exact commit.
 
-Every job runs on the self-hosted runners on the runner host. The full lanes run only on
-`fermplot-full`; the PR gate and the control jobs take any idle runner, so `fermplot-fast`
-is always free of full-lane work. While the runners are down, jobs queue instead of moving
+Every job runs on the self-hosted runners on the runner host. The Backend lane runs only on
+`fermplot-full`; every other job takes any idle runner, so `fermplot-fast` is always free
+of the Backend lane. The host runs two heavy commands at once across all its
+repositories' runners, and the Backend integration step waits for one of those slots
+(`ci-slot`, installed on the host). While the runners are down, jobs queue instead of moving
 to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
 acquired, and of a failed main run's first attempt once whatever failed; it skips a run
