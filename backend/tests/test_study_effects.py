@@ -47,7 +47,7 @@ def _resolvable(df):
         power = stats.nct.sf(critical, df, delta) + stats.nct.cdf(-critical, df, delta)
         return power - 0.8
 
-    return optimize.brentq(shortfall, 0.0, 100.0, xtol=1e-14)
+    return optimize.brentq(shortfall, 0.0, 6.0, xtol=1e-14)
 
 
 def _effect(result, factor, level):

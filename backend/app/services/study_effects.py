@@ -317,10 +317,16 @@ def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
 def _resolvable_multiplier(df: int) -> float:
     """Noncentrality, in standard errors, at which a one-degree test at 5% has 80% power."""
     critical = stats.f.isf(TEST_LEVEL, 1, df)
-    noncentrality = optimize.brentq(
-        lambda nc: stats.ncf.sf(critical, 1, df, nc) - POWER, 0.0, 1000.0, xtol=1e-12
-    )
-    return math.sqrt(noncentrality)
+
+    def shortfall(noncentrality: float) -> float:
+        return float(stats.ncf.sf(critical, 1, df, noncentrality)) - POWER
+
+    # The noncentral distributions return NaN far beyond the root on some platforms,
+    # so the bracket grows from the root's usual size and never starts wide.
+    upper = 16.0
+    while shortfall(upper) < 0:
+        upper *= 2
+    return math.sqrt(optimize.brentq(shortfall, 0.0, upper, xtol=1e-12))
 
 
 class _Fit:
