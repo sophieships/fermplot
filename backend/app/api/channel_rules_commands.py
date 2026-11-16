@@ -4,14 +4,25 @@ import json
 from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.api.ingestion_queue import refuse_active_generation
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, SourceProfileRevision, TargetType
+from app.models.domain import (
+    AuditAction,
+    DataSource,
+    MeasurementRaw,
+    MetricMapping,
+    SourceProfileRevision,
+    TargetType,
+)
+from app.schemas.channel_rules import IgnoreRule
 from app.services.audit import log_event
+from app.services.channel_rules import revision_rules
 from app.services.clock_alignment import visible_data_source
 from app.services.command_receipts import CommandContext, CommandResult
+from app.services.ingestion_pipeline import KEPT_MAPPING
 from app.services.source_profiles import approved_revision
 from app.workers.ingestion import enqueue_reprocess_job
 
@@ -20,10 +31,32 @@ UNPROFILED = "channel_rules_source_unprofiled"
 OTHER_PROFILE = "channel_rules_profile_mismatch"
 OTHER_LAYOUT = "channel_rules_layout_mismatch"
 NOT_NEWER = "channel_rules_revision_not_newer"
+IGNORES_EVERY_CHANNEL = "channel_rules_ignore_every_channel"
 
 
 def _layout_part(revision: SourceProfileRevision) -> Any:
     return json.loads(revision.body)["layout"]
+
+
+def _ignores_every_channel(
+    db: Session, source: DataSource, revision: SourceProfileRevision
+) -> bool:
+    rules = revision_rules(revision)
+    kept = {
+        mapping.column_name: mapping.measurement_type_id is not None
+        for mapping in db.scalars(
+            select(MetricMapping).where(MetricMapping.data_source_id == source.id, KEPT_MAPPING)
+        )
+    }
+    channels = db.scalars(
+        select(MeasurementRaw.column_name)
+        .where(MeasurementRaw.data_source_id == source.id)
+        .distinct()
+    )
+    return not any(
+        kept[channel] if channel in kept else not isinstance(rules.get(channel), IgnoreRule)
+        for channel in channels
+    )
 
 
 def apply_channel_rules(
@@ -39,9 +72,11 @@ def apply_channel_rules(
             profile, ``409 channel_rules_profile_mismatch`` for a revision of another
             profile, ``409 channel_rules_layout_mismatch`` for another layout, and ``409
             channel_rules_revision_not_newer`` with the pinned revision for one that is
-            not newer than it.
+            not newer than it, and ``409 channel_rules_ignore_every_channel`` for one
+            whose rules would leave the source no reading.
     """
     source = visible_data_source(db, context.workspace_id, source_id)
+    db.refresh(source, with_for_update=True)
     revision = approved_revision(db, context.workspace_id, revision_id, hold=True)
     if source.source_profile_revision_id is None or source.channel_rules_revision_id is None:
         raise Refusal(RefusalKind.CONFLICT, UNPROFILED)
@@ -53,6 +88,8 @@ def apply_channel_rules(
         raise Refusal(RefusalKind.CONFLICT, OTHER_LAYOUT)
     if revision.revision_number <= pinned.revision_number:
         raise Refusal(RefusalKind.CONFLICT, NOT_NEWER, channel_rules_revision_id=str(pinned.id))
+    if _ignores_every_channel(db, source, revision):
+        raise Refusal(RefusalKind.CONFLICT, IGNORES_EVERY_CHANNEL)
     refuse_active_generation(db, source.id)
     source.channel_rules_revision_id = revision.id
     db.flush()

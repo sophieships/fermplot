@@ -4,7 +4,8 @@
 profile revision whose channel rules normalisation applies. It is a same-workspace
 composite foreign key, set exactly when ``source_profile_revision_id`` is, and a trigger
 admits only that revision or an approved revision of the same profile whose layout part
-is identical, so the interpretation never changes with the rules. Existing profiled
+is identical, so the interpretation never changes with the rules; a changed pin never
+names a retired profile's revision. Existing profiled
 sources are pinned to the revision they were read under.
 
 ``metric_mappings`` gains a nullable ``ignore_reason``, one of ``setpoint``,
@@ -60,6 +61,20 @@ def upgrade() -> None:
         LANGUAGE plpgsql
         AS $function$
         BEGIN
+            IF TG_OP = 'UPDATE'
+               AND NEW.channel_rules_revision_id IS DISTINCT FROM OLD.channel_rules_revision_id
+               AND EXISTS (
+                   SELECT 1
+                   FROM public.source_profile_revisions AS rules
+                   JOIN public.source_profiles AS profile ON profile.id = rules.profile_id
+                   WHERE rules.id = NEW.channel_rules_revision_id
+                     AND profile.retired_at IS NOT NULL
+               ) THEN
+                RAISE EXCEPTION USING
+                    ERRCODE = '23514',
+                    CONSTRAINT = 'data_source_channel_rules_revision',
+                    MESSAGE = 'a rules pin never moves to a retired profile''s revision';
+            END IF;
             IF NEW.channel_rules_revision_id IS NULL
                OR NEW.channel_rules_revision_id = NEW.source_profile_revision_id
                OR EXISTS (
