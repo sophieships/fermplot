@@ -50,6 +50,7 @@ from tests.artifact_fixtures import (
 pytestmark = pytest.mark.integration
 
 OBSERVATION_TABLES = (
+    "measurement_channels",
     "measurements",
     "measurements_raw",
     "measurements_normalized",
@@ -164,7 +165,7 @@ def test_table_and_kpi_kinds_never_read_an_observation_table(artifact_study):
         # Positive control: the trap listens on the engine the API actually uses, so an
         # empty list below is evidence rather than a matcher that never fired.
         _created_artifact(artifact_study, _timeseries_spec(artifact_study))
-        assert "measurements" in touched
+        assert "measurement_channels" in touched
         touched.clear()
         table_id = _created_artifact(artifact_study, _table_spec(artifact_study))
         kpi_id = _created_artifact(artifact_study, _kpi_spec(artifact_study))

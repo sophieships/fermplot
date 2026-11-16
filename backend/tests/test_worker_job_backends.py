@@ -213,9 +213,9 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
             return attempt is not None and attempt.backend_pid is not None and attempt
 
     with Session(engine) as blocker:
-        # The preparation reads measurements, so it registers its backend and then waits
+        # The preparation reads measurement_channels, so it registers its backend and then waits
         # here, which is what makes the registration observable rather than momentary.
-        blocker.execute(text("LOCK TABLE measurements IN ACCESS EXCLUSIVE MODE"))
+        blocker.execute(text("LOCK TABLE measurement_channels IN ACCESS EXCLUSIVE MODE"))
         running = started_thread(loop.run_once)
         try:
             wait_until(registered)
