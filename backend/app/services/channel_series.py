@@ -16,8 +16,14 @@ from app.models.domain import CHANNEL_QUALITY_CODES
 from app.schemas.auth import Principal
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
 from app.services.acquisitions import source_cell_origin
-from app.services.channel_fetch import NO_INSTANT, StoredChannel, fetch_stored_channels
-from app.services.channel_windows import EPOCH, MICROSECOND, in_phase, phase_windows, within
+from app.services.channel_fetch import (
+    EPOCH,
+    MICROSECOND,
+    NO_INSTANT,
+    StoredChannel,
+    fetch_stored_channels,
+)
+from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 

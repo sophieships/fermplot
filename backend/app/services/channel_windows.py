@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from uuid import UUID
 
 import numpy as np
@@ -12,10 +12,8 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models.domain import ProcessPhase
-from app.services.channel_fetch import NO_INSTANT, StoredChannel
+from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
 
-EPOCH = datetime(2000, 1, 1, tzinfo=timezone.utc)
-MICROSECOND = timedelta(microseconds=1)
 
 
 def _microseconds(instant: datetime) -> int:

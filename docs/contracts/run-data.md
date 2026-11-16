@@ -181,7 +181,10 @@ read through one channel reader (`backend/app/services/channel_series.py`). One
 statement fetches the channel rows of the selection with their point arrays in
 PostgreSQL's binary array form; it applies resolved-workspace ownership, run, metric
 and acquisition, and leaves out a row that lies wholly outside the requested hour
-window. The reader then lays the applied point overrides over the stored points
+window. A channel whose time is projected stores no instants; the reader gives
+each point the run origin plus its elapsed hours, the instant its curated row
+holds (`source-interpretation.md`, "Projected instant amendment"). The reader then
+lays the applied point overrides over the stored points
 (`measurement-rw.md`, "Point overrides") and applies quality, the hour window, the
 comparison phase, eligibility, the counts and the reduction above to the arrays.
 
