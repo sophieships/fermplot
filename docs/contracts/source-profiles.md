@@ -55,8 +55,11 @@ revision belongs to its profile's workspace through a composite foreign key.
 
 A revision records the example it was proposed on: the staged file's SHA-256, the IANA
 zone it was previewed in, and the preview digest the server computed under its layout
-(`preview_digest`, null when the preview could not read the file at all). A revision is
-`proposed`, then `approved` or `rejected` once, with who decided and when. An approval
+(`preview_digest`, null when the preview could not read the file at all), and the layout
+signature and fingerprint of the table the layout found in it (`layout_signature`,
+`layout_fingerprint`, `layout-profiles.md`, "Layout fingerprint"), null when the layout
+could not read it. A revision is `proposed`, then `approved` or `rejected` once, with who
+decided and when. An approval
 also records the digest of the preview the approver saw (`approved_preview_digest`); the
 proposal's digest stays.
 
@@ -72,8 +75,8 @@ the audit actor name.
 A proposal, at creation or later, names a staged file in the workspace
 (`source_file_id`), the layout, optional channel rules (`channels`) and an optional
 `timezone`. The server pins the rules, previews the file under the layout and the rules
-before the command (`preview_staged_file`) and records the file's SHA-256, the zone and
-the digest; the client sends no digest. A layout the preview
+before the command (`read_staged_file`) and records the file's SHA-256, the zone, the
+digest and the layout fingerprint; the client sends none of them. A layout the preview
 refuses is still a valid proposal and cannot be approved. A file over a preview bound is
 `413 preview_bound_exceeded`; a layout that is not grammar 1 is `422
 layout_profile_invalid`.
@@ -120,7 +123,9 @@ exactly as an inline layout would, and records the revision on the data source
 (`data_sources.source_profile_revision_id`, a same-workspace composite foreign key frozen
 with the other interpretation columns). The upload's command checks the revision again
 under a share lock on its profile, so a retirement or a catalogue change that commits
-first refuses the upload.
+first refuses the upload. The upload response names the profile and the revision it is
+read under (`source_profile`: the profile's `id` and `name`, the revision's `id` and
+`revision_number`), null for a source read under no profile.
 
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
 revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
@@ -159,7 +164,46 @@ reads. The command records the pin's before and after in an audit row on the dat
 reprocess keeps every confirmed or `manual` mapping and writes the others again under the
 new rules. A duplicate of a source already in the
 target run under the same interpretation answers with that source, whichever revision or
-inline layout it was read under. Matching a file to a profile is #2041's.
+inline layout it was read under.
+
+## Matching a file to a profile
+
+A person reviews one profile per layout; a later file of that layout needs no review.
+The staged file's inspection (`retained-scientific-inputs.md`, "Inspecting and
+previewing a staged file") lists the profiles it matches as `matches`, and the server
+never picks one. Each live profile is compared by its latest approved revision only, and
+only when that revision has a layout fingerprint, so a revision approved before
+fingerprints were stored is never matched. At most 64 are compared, the most recently
+approved first, against a file of their container kind; `matches_limited` is true when
+more were left out. Exact matches come first, then partial ones, each by profile name.
+
+- **Exact.** The file read under the revision's layout, with every container check,
+  gives the revision's fingerprint: the same decode facts, the same header cells in the
+  same order and positions, and the same units row. A workbook is read only where the
+  inspection's survey finds a table with the revision's header on the revision's sheet.
+- **Partial.** The file decodes as the revision's layout decodes it (the drafted header
+  row splits the same under the revision's encoding and delimiter, or a workbook's
+  header takes as many rows), and that row holds one of the revision's time headers and
+  one of its value or analyte headers, with another set of columns. `known` lists the
+  file's header cells the revision reads, `new` the others and `absent` the revision's
+  cells the file lacks; a repeated cell pairs occurrence by occurrence. A workbook table
+  on a sheet of another name is a partial match with nothing new or absent.
+  `next_revision` is a body for `POST /api/source-profiles/{profile_id}/revisions`: the
+  revision's layout with the file's header, each known column keeping its role with its
+  time column moved to where the file holds it, each other column taking the draft's
+  role, and a workbook's sheet set to the drafted one; the revision's channel rules for
+  the known headers, or every rule for a long table, whose channels are tags; the staged
+  file as the example; and the revision's example zone. It is null when the draft leaves
+  a new column's role to a question, or the adapted layout is not grammar 1. Proposing it
+  is an ordinary proposal, previewed and approved as any other.
+- **None.** Nothing is listed.
+
+When two profiles match exactly, both are listed and a person chooses. A client applies
+an exact match by naming its revision in `source_profile_revision_id` on the upload, the
+only way a match reaches ingestion. Ingestion still reads every cell under the revision,
+so a matched file that fails one of the executor's checks fails its job with the cell, as
+any upload does. A revision with a stale rule is still listed; the upload refuses it with
+`409 source_profile_rules_stale`.
 
 ## Routes and permissions
 

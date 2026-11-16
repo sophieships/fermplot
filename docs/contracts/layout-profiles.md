@@ -339,6 +339,28 @@ a workbook's sheet rows from row 1 to its last with content. A workbook's accoun
 also holds `sheet`, `sheet_hidden`, `date_epoch` (`1900` or `1904`), `header_rows`, and
 `hidden_rows` and `hidden_columns`, the hidden data rows and table columns.
 
+### Layout fingerprint
+
+A successful result's `metadata.layout_signature` is the readable signature of the
+table the profile found. `fingerprint(signature)` (`app.core.layout_profile.fingerprint`)
+is `layout-v<version>:` followed by the SHA-256 of the signature's canonical JSON
+(`ARTIFACT_V1`). Signature version 1 holds:
+
+- `container`: a delimited file's `kind`, `encoding` and `delimiter`, or a workbook's
+  `kind` and `header_rows`;
+- `header`: the header cells, as `header.find` names them, in order with repeats;
+- `units`: the units row's cells trimmed, or null when the profile reads no units row.
+
+It leaves out every value, date and preamble cell, the row the header stands at, the
+column it starts at, the sheet that holds it, and the profile's cell, row and time
+rules. Two files of one layout that differ only in those share a fingerprint. A change
+to what the signature holds is a new version. Ingestion stores a source's signature and
+fingerprint (`source-interpretation.md`, "Profiled table adapter"), a source profile
+revision stores its example's, and matching a file to reviewed layouts compares them
+(`source-profiles.md`, "Matching a file to a profile"). Matching and adapting a reviewed
+layout to another set of columns are pure functions of the bytes and the layouts
+(`app.core.layout_profile.matching`, `app.core.layout_profile.adaptation`).
+
 ### Samples
 
 `read_samples(data, profile, *, timezone)` reads a `samples` profile into one
