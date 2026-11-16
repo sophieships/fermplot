@@ -3,6 +3,7 @@
 import uuid
 from datetime import datetime
 from enum import StrEnum
+from typing import Literal, get_args
 
 from sqlalchemy import (
     BigInteger,
@@ -31,6 +32,10 @@ class SourceProfileRevisionState(StrEnum):
     PROPOSED = "proposed"
     APPROVED = "approved"
     REJECTED = "rejected"
+
+
+ChannelIgnoreReason = Literal["setpoint", "controller_output", "not_wanted"]
+CHANNEL_IGNORE_REASONS: tuple[ChannelIgnoreReason, ...] = get_args(ChannelIgnoreReason)
 
 
 class SourceProfile(Base):
@@ -86,7 +91,8 @@ class SourceProfileRevision(Base):
         workspace_id: Workspace owning the profile and the revision.
         profile_id: Profile this revision belongs to.
         revision_number: Number within the profile, from 1.
-        body: Canonical JSON ``{"layout": <layout profile>}``.
+        body: Canonical JSON ``{"layout": <layout profile>}``, with ``"channels"``, the
+            channel rules keyed by exact channel name, when it has any.
         body_digest: Database-generated hex SHA-256 of ``body``.
         state: ``proposed``, ``approved`` or ``rejected``.
         proposed_by: Audit actor name of the proposer.

@@ -103,6 +103,7 @@ def _new_source(
         parser_version=interpretation.parser_version,
         interpretation_options=interpretation.options,
         source_profile_revision_id=source_profile_revision_id,
+        channel_rules_revision_id=source_profile_revision_id,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=utc_now(),

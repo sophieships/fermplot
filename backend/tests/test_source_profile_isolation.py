@@ -181,6 +181,7 @@ def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lin
             DataSource(
                 id=uuid4(), workspace_id=other, run_id=other_run, source_kind="timeseries",
                 source_type="csv_upload", source_profile_revision_id=revision_id,
+                channel_rules_revision_id=revision_id,
             )
         )
         db.flush()
