@@ -240,7 +240,8 @@ class LayoutProfile(_Closed):
         """Return the header positions of the columns with ``role``."""
         return [index for index, column in enumerate(self.columns) if column.role == role]
 
-    def _labels(self) -> dict[int, str]:
+    def labels(self) -> dict[int, str]:
+        """Return each labelled value column's position and its series label."""
         return {
             index: column.series
             for index, column in enumerate(self.columns)
@@ -253,7 +254,7 @@ class LayoutProfile(_Closed):
         Under value column labels, these are the value columns of other series and the time
         columns no selected value column reads; any other profile reads every column.
         """
-        labels = self._labels()
+        labels = self.labels()
         if self.series is None or not labels:
             return frozenset()
         read: set[int] = set()
@@ -286,7 +287,7 @@ class LayoutProfile(_Closed):
             raise ValueError(f"blank header cells {blank} are not unread")
         if len(self.positions("series_key")) > 1:
             raise ValueError("more than one column has the series_key role")
-        labels = self._labels()
+        labels = self.labels()
         if labels:
             self._labels_fit(values, labels)
         elif self.series is not None and not self.positions("series_key"):
@@ -319,9 +320,7 @@ class LayoutProfile(_Closed):
             raise ValueError(
                 f"column {keys[0]} has the series_key role, but value columns declare their series"
             )
-        if self.series is None:
-            raise ValueError(f"value column {first} declares a series, but series selects none")
-        if self.series.select not in labels.values():
+        if self.series is not None and self.series.select not in labels.values():
             raise ValueError(
                 f"series selects {self.series.select!r}, which no value column declares"
             )
@@ -331,7 +330,7 @@ class LayoutProfile(_Closed):
             raise ValueError("a wide table has no value column")
         if self.positions("tag") or self.positions("unit"):
             raise ValueError("a wide table has no tag or unit column")
-        labels = self._labels()
+        labels = self.labels()
         names = Counter((labels.get(index), self.header.find[index]) for index in values)
         repeated = sorted(name for (_, name), count in names.items() if count > 1)
         if repeated:

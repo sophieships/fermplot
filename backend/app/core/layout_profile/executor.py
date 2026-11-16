@@ -123,6 +123,21 @@ class _Execution:
 
     def run(self) -> None:
         """Account for every data row, or raise the refusal of the first one that does not fit."""
+        labels = self.profile.labels()
+        if self.profile.series is None and len(set(labels.values())) > 1:
+            first, *rest = labels.items()
+            second = next(item for item in rest if item[1] != first[1])
+            raise LayoutRefusal(
+                LAYOUT_SEVERAL_SERIES,
+                f"Value column {second[0]} declares the series {echo(second[1])!r} after "
+                f"{echo(first[1])!r}, and the profile selects none",
+                {
+                    "column": echo(self.find[second[0]]),
+                    "column_position": second[0],
+                    "value": echo(second[1]),
+                    "first_value": echo(first[1]),
+                },
+            )
         for index, cells in self.table.rows(len(self.find)):
             if cells is None:
                 self.counts["blank_rows"] += 1
@@ -132,7 +147,30 @@ class _Execution:
             else:
                 self.counts["rows_excluded"] += 1
 
-    def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
+    def series(self) -> list[tuple[str, int]]:
+        """Return each series in file order with its row count, refusing a row as ``run`` does.
+
+        A series key counts the rows that name it; a label counts the rows in which any of
+        its value columns holds content.
+        """
+        labels = self.profile.labels()
+        counts = dict.fromkeys(labels.values(), 0)
+        for index, cells in self.table.rows(len(self.find)):
+            if cells is None:
+                continue
+            key = self._key(index, cells)
+            if key is not None:
+                counts[key] = counts.get(key, 0) + 1
+            filled = {
+                label
+                for position, label in labels.items()
+                if not is_missing(cell_text(cells[position]), self.missing)
+            }
+            for label in filled:
+                counts[label] += 1
+        return list(counts.items())
+
+    def _key(self, index: int, cells: Sequence[Cell]) -> str | None:
         for position in self.identifier_positions:
             text = cell_text(cells[position])
             if is_missing(text, self.missing):
@@ -150,7 +188,7 @@ class _Execution:
                     first_value=echo(first[1]),
                 )
         if self.key_position is None:
-            return True
+            return None
         text = cell_text(cells[self.key_position])
         if is_missing(text, self.missing):
             raise self._refuse(
@@ -161,7 +199,13 @@ class _Execution:
                 text,
                 "series_key",
             )
-        key = text.strip()
+        return text.strip()
+
+    def _selected(self, index: int, cells: Sequence[Cell]) -> bool:
+        key = self._key(index, cells)
+        if key is None:
+            return True
+        assert self.key_position is not None
         if self.profile.series is not None:
             return key == self.profile.series.select
         if self.first_key is None:
@@ -173,7 +217,7 @@ class _Execution:
                 f"{self.first_key[0] + 1}, and the profile selects none",
                 index,
                 self.key_position,
-                text,
+                cell_text(cells[self.key_position]),
                 "series_key",
                 first_row=self.first_key[0] + 1,
                 first_value=echo(self.first_key[1]),
@@ -411,6 +455,18 @@ def read_file(data: bytes, profile: LayoutProfile) -> Table | SheetTable:
     if isinstance(container, WorkbookContainer):
         return read_sheet(data, profile, container)
     return read_table(data, profile, container)
+
+
+def list_series(data: bytes, profile: LayoutProfile) -> list[tuple[str, int]]:
+    """Return the series a file holds under a profile that selects none, with their row counts.
+
+    The container's rules, the identifier columns and the series key are checked over every
+    row, as the executor checks them; no time or value cell is read.
+
+    Raises:
+        LayoutRefusal: When the file, or a row's identifier or series key, is refused.
+    """
+    return _Execution(profile, read_file(data, profile), None).series()
 
 
 def execute(
