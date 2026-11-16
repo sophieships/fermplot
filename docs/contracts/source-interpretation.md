@@ -173,6 +173,11 @@ single in-memory read. A mismatch is rejected with
 metadata, including the source-facing columns, is derived from that parse and
 does not reopen the source.
 
+A plain assay CSV whose stored parser version or timestamp policy this runtime does
+not implement is `source_interpretation_unsupported` before any row is read, whichever
+time columns it states. The refusal names the stored `parser_version` and
+`timestamp_policy`.
+
 ## Run-origin delivery amendment (2026-09-03)
 
 This amendment delivers the run-time-origin decision above with the following
