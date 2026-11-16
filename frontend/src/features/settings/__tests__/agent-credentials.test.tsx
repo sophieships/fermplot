@@ -162,6 +162,23 @@ it('mints under one idempotency key and says a replay carries no secret', async 
   expect(key).toMatch(/^ui-[0-9a-f-]{36}$/);
 });
 
+it('refuses the experiment draft scope under a ceiling below scientist', async () => {
+  const user = userEvent.setup();
+  renderWithProviders(<AgentCredentialsView />);
+  await screen.findByRole('row', { name: /Nightly reporter/ });
+
+  await user.click(screen.getByRole('button', { name: 'New credential' }));
+  await user.type(screen.getByLabelText('Name'), 'Drafting agent');
+  await user.click(screen.getByLabelText('Draft planned experiments'));
+  await user.selectOptions(screen.getByLabelText('Role ceiling'), 'technician');
+  await user.click(screen.getByRole('button', { name: 'Mint credential' }));
+
+  expect(
+    await screen.findByText('The experiment draft scope needs a scientist ceiling.')
+  ).toBeInTheDocument();
+  expect(apiTokensAPI.create).not.toHaveBeenCalled();
+});
+
 it('refuses a fixed-run credential with no runs chosen before it reaches the server', async () => {
   const user = userEvent.setup();
   renderWithProviders(<AgentCredentialsView />);
