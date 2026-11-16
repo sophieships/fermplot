@@ -22,7 +22,7 @@ vi.mock('@/lib/api/endpoints/metrics', () => ({
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace' }),
+  useCurrentUser: () => ({ scopeKey: 'principal:workspace', isWorkspaceReady: true }),
 }));
 
 // happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
@@ -56,6 +56,7 @@ vi.mock('echarts-for-react/lib/core', async () => {
 import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import CompareView from '../compare-view';
+import { rememberCohort } from '../lib/recent-cohorts';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 
@@ -698,6 +699,56 @@ describe('CompareView', () => {
     expect(screen.getAllByRole('button', { name: /Add runs/ })).toHaveLength(1);
     expect(screen.queryByText('Metrics')).not.toBeInTheDocument();
     expect(screen.queryByText('Window')).not.toBeInTheDocument();
+  });
+
+  describe('reopening the last comparison', () => {
+    // The shared setup stubs `localStorage` to store nothing; reopening reads what a past visit stored.
+    const spies: { mockRestore: () => void }[] = [];
+    beforeEach(() => {
+      const store = new Map<string, string>();
+      spies.push(
+        vi.spyOn(window.localStorage, 'getItem').mockImplementation((key) => store.get(key) ?? null),
+        vi.spyOn(window.localStorage, 'setItem').mockImplementation((key, value) => {
+          store.set(key, String(value));
+        })
+      );
+    });
+    afterEach(() => {
+      for (const spy of spies.splice(0)) spy.mockRestore();
+    });
+
+    it('reopens the last comparison drawn when opened without runs', async () => {
+      rememberCohort('principal:workspace', {
+        runIds: [RUN_A, RUN_B],
+        metrics: ['product_concentration'],
+        preset: 'custom',
+        alignment: 'inoculation',
+        openedAt: 0,
+        label: 'FP-MAB-411',
+      });
+      navigation.search = '';
+      renderView(<CompareView />);
+
+      await waitFor(() => expect(navigation.replace).toHaveBeenCalled());
+      const query = new URLSearchParams(
+        (navigation.replace.mock.lastCall?.[0] as string).split('?')[1]
+      );
+      expect(query.get('runs')).toBe(`${RUN_A},${RUN_B}`);
+      expect(query.get('metrics')).toBe('product_concentration');
+    });
+
+    it('stays empty when the cohort is emptied on the page', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      const view = renderView(<CompareView />);
+      await settleChart();
+      navigation.replace.mockClear();
+      navigation.search = '';
+      view.rerender(<CompareView />);
+
+      expect(await screen.findByTestId('compare-empty-state')).toBeInTheDocument();
+      expect(screen.getByTestId('recent-cohort')).toBeInTheDocument();
+      expect(navigation.replace).not.toHaveBeenCalled();
+    });
   });
 
   it('applies a cohort from the sheet in one write, not one per checkbox', async () => {
