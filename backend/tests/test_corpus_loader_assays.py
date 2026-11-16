@@ -1,5 +1,6 @@
 """A corpus run's assays are an assay upload of their own, on assay acquisitions."""
 
+import hashlib
 from collections import Counter
 
 import pytest
@@ -14,9 +15,12 @@ from app.models.domain import (
     AuditLog,
     DataSource,
     Measurement,
+    MeasurementType,
     Run,
     Sample,
+    UploadedFile,
 )
+from app.services.upload_storage import resolve_upload_path
 from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace, _source_kinds
 
 
@@ -92,6 +96,49 @@ def test_run_loaded_before_assay_uploads_is_adopted_with_a_warning(guarded_datab
         assert len(again.warnings) == 1 and "replace the corpus" in again.warnings[0]
         assert _source_kinds(db) == ["timeseries"]
         assert db.query(AssayResult).count() == 0
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_resuming_a_loaded_run_keeps_its_assays_after_the_catalogue_changes(
+    guarded_database, tmp_path
+):
+    engine = create_engine(guarded_database.database_url)
+    db = sessionmaker(bind=engine)()
+    try:
+        workspace = _seed_workspace(db, "assays-catalogue-change")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        assert load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test").created
+        db.query(MeasurementType).filter_by(code="acetate_conc").update({"code": "acetate_g_l"})
+        db.commit()
+
+        again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
+
+        assert (again.skipped, again.failed, again.warnings) == (1, 0, []), again.errors
+        assert _source_kinds(db) == ["assay", "timeseries"]
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
+def test_resuming_a_loaded_run_restores_its_retained_assay_file(guarded_database, tmp_path):
+    engine = create_engine(guarded_database.database_url)
+    db = sessionmaker(bind=engine)()
+    try:
+        workspace = _seed_workspace(db, "assays-restored")
+        manifest_path = _one_entry_manifest(tmp_path / "corpus")
+        assert load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test").created
+        source = db.query(DataSource).filter_by(source_kind="assay").one()
+        retained = resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path)
+        retained.write_bytes(b"damaged")
+
+        again = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
+
+        assert (again.skipped, again.failed) == (1, 0), again.errors
+        assert hashlib.sha256(retained.read_bytes()).hexdigest() == source.checksum
     finally:
         db.close()
         engine.dispose()

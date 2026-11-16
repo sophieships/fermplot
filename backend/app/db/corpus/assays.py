@@ -38,6 +38,40 @@ def write_retained_bytes(destination: Path, content: bytes) -> None:
     temporary.replace(destination)
 
 
+def assay_csv_to_restore(
+    db: Session,
+    entry: dict[str, Any],
+    csv_path: Path,
+    truth_path: Path | None,
+    retained_source_id,
+    assay_source: DataSource | None,
+    *,
+    storage_root: Path,
+) -> bytes | None:
+    """Return the assay CSV to write back when its retained copy is missing or changed.
+
+    Raises:
+        RuntimeError: The entry no longer derives the bytes the assay source records.
+    """
+    if assay_source is None:
+        return None
+    retained = build_durable_upload_path(
+        str(retained_source_id),
+        assay_artifact_name(csv_path),
+        storage_root=storage_root,
+        create=False,
+    )
+    if retained.is_file() and sha256_hex(retained.read_bytes()) == assay_source.checksum:
+        return None
+    assay_csv = derive_assay_csv(db, entry, csv_path, truth_path)
+    if assay_csv is None or sha256_hex(assay_csv) != assay_source.checksum:
+        raise RuntimeError(
+            f"retained assays of {entry['corpus_run_key']} are damaged and no longer derive "
+            "from the entry"
+        )
+    return assay_csv
+
+
 def derive_assay_csv(
     db: Session, entry: dict[str, Any], csv_path: Path, truth_path: Path | None
 ) -> bytes | None:

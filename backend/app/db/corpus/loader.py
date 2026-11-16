@@ -31,6 +31,7 @@ from app.core.run_status import RunStatus
 from app.db.bulk import insert_models_in_batches
 from app.db.corpus.assays import (
     assay_artifact_name,
+    assay_csv_to_restore,
     assay_metrics,
     derive_assay_csv,
     ingest_assay_upload,
@@ -492,12 +493,14 @@ def _load_or_resume_entry(
     )
     if item.status == "completed" and item.run_id is not None and completed_run is not None:
         try:
-            assay_csv = derive_assay_csv(db, entry, *_entry_artifacts(base_dir, entry))
-            if not _validate_adopted_run(db, completed_run, entry, assay_csv):
-                summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=key))
-                assay_csv = None
+            assay_source = _adopted_assay_source(db, completed_run, base_dir, entry, summary)
             write = _adopt_retained_source(
-                db, completed_run, base_dir, entry, assay_csv=assay_csv, storage_root=storage_root
+                db,
+                completed_run,
+                base_dir,
+                entry,
+                assay_source=assay_source,
+                storage_root=storage_root,
             )
         except Exception as exc:  # noqa: BLE001 - one bad entry is recorded and the load continues
             db.rollback()
@@ -514,9 +517,9 @@ def _load_or_resume_entry(
     try:
         _restart_item(item, "running", None)
         csv_path, truth_path = _entry_artifacts(base_dir, entry)
-        assay_csv = derive_assay_csv(db, entry, csv_path, truth_path)
         existing_run = _find_corpus_run(db, workspace.id, key)
         if existing_run is None:
+            assay_csv = derive_assay_csv(db, entry, csv_path, truth_path)
             write = _planned_source_write(
                 uuid4(),
                 workspace.id,
@@ -556,15 +559,13 @@ def _load_or_resume_entry(
                 _commit_created_entry(db, item=item, run=run, write=write, summary=summary, key=key)
             summary.created += 1
         else:
-            if not _validate_adopted_run(db, existing_run, entry, assay_csv):
-                summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=key))
-                assay_csv = None
+            assay_source = _adopted_assay_source(db, existing_run, base_dir, entry, summary)
             write = _adopt_retained_source(
                 db,
                 existing_run,
                 base_dir,
                 entry,
-                assay_csv=assay_csv,
+                assay_source=assay_source,
                 storage_root=storage_root,
                 before_commit=lambda: _complete_item(item, existing_run, "adopted"),
             )
@@ -782,32 +783,41 @@ def _find_corpus_run(db: Session, workspace_id, corpus_run_key: str) -> Run | No
     )
 
 
-def _validate_adopted_run(
-    db: Session, run: Run, entry: dict[str, Any], assay_csv: bytes | None
-) -> bool:
-    """Refuse a run whose stored sources differ from its manifest entry.
+def _adopted_assay_source(
+    db: Session,
+    run: Run,
+    base_dir: Path,
+    entry: dict[str, Any],
+    summary: CorpusLoadSummary,
+) -> DataSource | None:
+    """Validate an adopted run and return the assay source it was loaded with.
 
-    Returns False for a run loaded before its assays were an upload of their own: it holds
-    only its time-series source, and its assays stay where the older loader wrote them.
+    The stored source is trusted rather than derived again, so a later catalogue or parser
+    change does not refuse a loaded run. A run without one is warned about when its entry
+    has assays: it was loaded before they were an upload of their own.
     """
+    assay_source = _validate_adopted_run(db, run, entry)
+    if assay_source is None and derive_assay_csv(db, entry, *_entry_artifacts(base_dir, entry)):
+        summary.warnings.append(_ASSAYS_BEFORE_UPLOAD.format(key=entry["corpus_run_key"]))
+    return assay_source
+
+
+def _validate_adopted_run(db: Session, run: Run, entry: dict[str, Any]) -> DataSource | None:
+    """Refuse a run whose stored sources differ from its manifest entry; return its assays."""
+    key = entry["corpus_run_key"]
     metadata = run.run_metadata or {}
     if metadata.get("csv_sha256") != entry["csv_sha256"]:
-        raise RuntimeError(f"changed CSV checksum under corpus key {entry['corpus_run_key']}")
+        raise RuntimeError(f"changed CSV checksum under corpus key {key}")
     if metadata.get("truth_sha256") != entry.get("truth_sha256"):
-        raise RuntimeError(f"changed truth checksum under corpus key {entry['corpus_run_key']}")
-    checksums: dict[str, list[str | None]] = {}
-    for kind, checksum in db.execute(
-        select(DataSource.source_kind, DataSource.checksum).where(DataSource.run_id == run.id)
-    ):
-        checksums.setdefault(kind, []).append(checksum)
-    time_series = {"timeseries": [entry["csv_sha256"]]}
-    if assay_csv is None and checksums == time_series:
-        return True
-    if assay_csv is not None and checksums == {**time_series, "assay": [sha256_hex(assay_csv)]}:
-        return True
-    if assay_csv is not None and checksums == time_series:
-        return False
-    raise RuntimeError(f"run/source checksum conflict under corpus key {entry['corpus_run_key']}")
+        raise RuntimeError(f"changed truth checksum under corpus key {key}")
+    sources: dict[str, list[DataSource]] = {}
+    for source in db.query(DataSource).filter(DataSource.run_id == run.id):
+        sources.setdefault(source.source_kind, []).append(source)
+    time_series = [source.checksum for source in sources.pop("timeseries", [])]
+    assays = sources.pop("assay", [])
+    if time_series != [entry["csv_sha256"]] or sources or len(assays) > 1:
+        raise RuntimeError(f"run/source checksum conflict under corpus key {key}")
+    return assays[0] if assays else None
 
 
 def _finalize_load_ledger(db: Session, ledger_id, *, expected: int) -> None:
@@ -983,7 +993,7 @@ def _adopt_retained_source(
     base_dir: Path,
     entry: dict[str, Any],
     *,
-    assay_csv: bytes | None,
+    assay_source: DataSource | None,
     storage_root: Path,
     before_commit: Callable[[], None] = lambda: None,
 ) -> _SourceWrite | None:
@@ -1006,6 +1016,9 @@ def _adopt_retained_source(
     with retained_file_exclusion(storage_root, (directory,)):
         db.refresh(source)
         db.refresh(uploaded)
+        assay_csv = assay_csv_to_restore(
+            db, entry, csv_path, truth_path, source.id, assay_source, storage_root=storage_root
+        )
         write = _changed_artifacts(
             source.id,
             run.workspace_id,
