@@ -13,6 +13,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedAccounting, RetainedScalarResult
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST, Outcome, ReasonCode
+from app.services.study_effects import Scale
 
 
 def _response(label="Titer"):
@@ -90,7 +91,11 @@ def _study(responses, runs, **changes):
     ).model_copy(update=changes)
 
 
+def _raw(study):
+    return {response.id: Scale.RAW for response in study.responses}
+
+
 @pytest.fixture
 def prepared_studies():
-    """Build a response, a run of a design unit with its values, and a complete study of them."""
-    return SimpleNamespace(response=_response, run=_run, study=_study)
+    """Build a response, a run of a design unit, a complete study and its responses' raw scales."""
+    return SimpleNamespace(response=_response, run=_run, study=_study, raw=_raw)

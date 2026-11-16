@@ -1,11 +1,13 @@
 """Runs become study units by their design declarations, and only current values feed a fit."""
 
+import math
 from uuid import uuid4
 
 import pytest
 
 from app.services import study_effects_read
 from app.services.experiment_refusals import ExperimentRefused
+from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from app.services.study_effects_read import ActiveFactor, study_effects
 from tests.prepared_study_fixtures import prepared_studies as prepared_studies
 
@@ -28,8 +30,9 @@ def blocked(prepared_studies, titer):
     ]
 
 
-def _entry(prepared_studies, titer, runs, factors=(DOSE,)):
-    (entry,) = study_effects(prepared_studies.study([titer], runs), factors).responses
+def _entry(prepared_studies, titer, runs, factors=(DOSE,), scale=Scale.RAW):
+    study = prepared_studies.study([titer], runs)
+    (entry,) = study_effects(study, factors, {titer.id: scale}).responses
     return entry
 
 
@@ -269,7 +272,7 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
     ]
     study = prepared_studies.study([titer, acetate], runs)
 
-    read = study_effects(study, (DOSE,))
+    read = study_effects(study, (DOSE,), prepared_studies.raw(study))
 
     assert (read.record_revision, read.context_revision, read.active_responses) == ("3", "2", 2)
     assert [(entry.label, entry.scale, entry.outcome) for entry in read.responses] == [
@@ -280,7 +283,8 @@ def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepa
 
 def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):
     with pytest.raises(ExperimentRefused) as refused:
-        study_effects(prepared_studies.study([titer], blocked, cohort_complete=False), (DOSE,))
+        study = prepared_studies.study([titer], blocked, cohort_complete=False)
+        study_effects(study, (DOSE,), prepared_studies.raw(study))
 
     assert refused.value.code == "prepared_cohort_incomplete"
 
@@ -328,3 +332,30 @@ def test_the_digest_names_the_model_version(prepared_studies, titer, blocked, mo
     monkeypatch.setattr(study_effects_read, "STUDY_MODEL_VERSION", 2)
 
     assert _digest(prepared_studies, titer, blocked) != before
+
+
+def test_a_log_response_is_fitted_on_logs_and_its_effects_are_ratios(
+    prepared_studies, titer, blocked
+):
+    entry = _entry(prepared_studies, titer, blocked, scale=Scale.LOG)
+
+    assert (entry.outcome, entry.scale, entry.fit.scale) == ("fitted", "log", "log")
+    expected = fit_study_effects([
+        StudyUnit(str(run.unit.id), block, {"Dose": dose}, [value], True)
+        for run, (block, dose), value in zip(blocked, BLOCKED, VALUES, strict=True)
+    ], ("Dose",), Scale.LOG)
+    (dose,) = [effect for effect in entry.fit.effects if effect.factor == "Dose"]
+    (pure,) = [effect for effect in expected.effects if effect.factor == "Dose"]
+    assert (dose.estimate, dose.low, dose.high) == (pure.estimate, pure.low, pure.high)
+    logs = {unit.run_ids[0]: unit.response for unit in entry.fit.units}
+    assert logs == {run.id: math.log(value) for run, value in zip(blocked, VALUES, strict=True)}
+    assert entry.inputs_digest != _digest(prepared_studies, titer, blocked)
+
+
+def test_a_log_response_with_a_non_positive_value_is_refused(prepared_studies, titer, blocked):
+    zero = prepared_studies.run({titer.id: 0.0}, {DOSE.id: "1"}, block_label="2")
+
+    entry = _entry(prepared_studies, titer, [*blocked, zero], scale=Scale.LOG)
+
+    assert (entry.outcome, entry.refusal.reason) == ("refused", "non_positive_response")
+    assert entry.refusal.unit_id == str(zero.unit.id)

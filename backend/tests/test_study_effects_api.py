@@ -1,5 +1,6 @@
 """The study effects read over HTTP: its guards, and one response computed end to end."""
 
+import math
 from types import SimpleNamespace
 from uuid import UUID, uuid4
 
@@ -12,6 +13,7 @@ from app.db.seeds.workspaces import (
 )
 from app.models.domain import Measurement, MeasurementNormalized, MeasurementType, Run
 from app.services.pilot_catalogue_plans import register_pilot_plan
+from app.services.study_effects import Scale, StudyUnit, fit_study_effects
 from tests.delegated_fixtures import VIEWER, VIEWER_USER_ID, _seed_member
 from tests.response_fixtures import _etag, _put_responses, _versions, response_job_loop
 from tests.retained_execution_fixtures import attach_retained_source, retained_run
@@ -21,7 +23,7 @@ pytestmark = pytest.mark.integration
 
 
 @pytest.fixture
-def study(scalar_fixture, monkeypatch, api_client):
+def study(scalar_fixture, monkeypatch, api_client, request):
     fixture = scalar_fixture
     monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
     client = api_client(principal=fixture.actor)
@@ -71,7 +73,8 @@ def study(scalar_fixture, monkeypatch, api_client):
     spec = fixture.spec.model_dump(mode="json")
     spec["calculation"]["method"] = "max:v1"
     defined = _put_responses(client, experiment_id, {"responses": [
-        {"label": "Peak", "position": 1, "is_primary": True, "spec": spec},
+        {"label": "Peak", "position": 1, "is_primary": True, "spec": spec,
+         "analysis_scale": getattr(request, "param", "raw")},
     ]})
     assert defined.status_code == 200, defined.text
     version_id = _versions(client, experiment_id)["Peak"]["active_spec"]["id"]
@@ -90,7 +93,7 @@ def study(scalar_fixture, monkeypatch, api_client):
         (entry,) = answered.json()["responses"]
         return entry
 
-    return SimpleNamespace(engine=fixture.engine, root=root, run_ids=run_ids,
+    return SimpleNamespace(client=client, engine=fixture.engine, root=root, run_ids=run_ids,
                            reference_id=reference_id, refresh=refresh, effects=effects)
 
 
@@ -148,3 +151,25 @@ def test_effects_are_a_private_read_for_workspace_viewers_only(
     assert hidden.status_code == 404
     assert hidden.json() == {"detail": {"code": "not_found"}}
     assert hidden.headers["Cache-Control"] == "private, no-store"
+
+
+@pytest.mark.parametrize("study", ["log"], indirect=True)
+def test_a_log_response_is_fitted_on_its_declared_scale(study):
+    study.refresh(study.run_ids)
+
+    fitted = study.effects()
+
+    assert (fitted["outcome"], fitted["scale"], fitted["fit"]["scale"]) == ("fitted", "log", "log")
+    doses = {str(run): "1" if index < 2 else "2" for index, run in enumerate(study.run_ids)}
+    matrix = study.client.get(study.root + "/matrix").json()["rows"]
+    values = {row["id"]: row["cells"][0]["scalar"]["value"] for row in matrix if row["id"] in doses}
+    logs = {unit["run_ids"][0]: unit["response"] for unit in fitted["fit"]["units"]}
+    assert logs == {run: math.log(values[run]) for run in doses}
+    expected = fit_study_effects(
+        [StudyUnit(run, None, {"Dose": dose}, [values[run]], True) for run, dose in doses.items()],
+        ("Dose",), Scale.LOG,
+    )
+    (effect,) = fitted["fit"]["effects"]
+    assert effect["estimate"] == pytest.approx(expected.effects[0].estimate, rel=1e-12)
+    mean = {level: sum(logs[run] for run in doses if doses[run] == level) / 2 for level in "12"}
+    assert effect["estimate"] == pytest.approx(math.exp(mean["2"] - mean["1"]), rel=1e-12)
