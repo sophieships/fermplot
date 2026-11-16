@@ -93,6 +93,9 @@ study and revision names, and timestamp column defaults.
   (`services/scientific_methods.py`) for evaluation, `RESOLVER_VERSION`
   (`services/retained_execution.py`) for input resolution. The version is what marks
   stored results stale (`docs/contracts/scientific-specifications.md`).
+- Bump `DATA_GENERATION` (`core/data_generation.py`) when a release cannot read data
+  the previous release wrote. `deploy.sh` then refuses the in-place deploy, and alpha
+  is rebuilt through a slot (`docs/ops/empty-database-bootstrap.md`).
 - `TEST_DATABASE_URL` and `TEST_MIGRATION_DATABASE_URL` are both required and never
   fall back to `DATABASE_URL`; the Makefile defaults both to the checkout's database on the compose test server.
   Never point them at a development or product database.

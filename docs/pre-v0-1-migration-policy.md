@@ -32,6 +32,8 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
 2. **A revision may drop or rebuild data.** Its docstring says what is lost and whether
    alpha needs a corpus reload after the deploy. The revision still upgrades a populated
    database without error, because the deploy applies it to alpha as it stands.
+   A revision after which alpha needs a reload also bumps `DATA_GENERATION`
+   (`backend/app/core/data_generation.py`), so `scripts/ops/deploy.sh` refuses it in place.
 3. **Never edit the baseline files or a merged revision.** The pinned hashes and the
    deployed `alembic_version` both assume every file is exactly what shipped. Fix a bad
    revision with another revision. The one exception is two revisions on one parent that
