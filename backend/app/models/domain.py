@@ -119,6 +119,10 @@ from app.models.delegation import (
     DelegatedCredentialRun as DelegatedCredentialRun,
     DelegatedCredentialUsage as DelegatedCredentialUsage,
 )
+from app.models.command_receipts import (
+    CommandReceipt as CommandReceipt,
+    CommandReceiptExperiment as CommandReceiptExperiment,
+)
 from app.models.experiments import (
     experiment_editable as experiment_editable,
     ExperimentType as ExperimentType,
@@ -130,8 +134,6 @@ from app.models.experiments import (
     ReplicateKind as ReplicateKind,
     FactorKind as FactorKind,
     ConditionKind as ConditionKind,
-    CommandReceipt as CommandReceipt,
-    CommandReceiptExperiment as CommandReceiptExperiment,
     ExperimentReferenceRun as ExperimentReferenceRun,
     ExperimentCompletionSnapshot as ExperimentCompletionSnapshot,
     ExperimentCompletionScalarPin as ExperimentCompletionScalarPin,
