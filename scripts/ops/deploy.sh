@@ -6,6 +6,7 @@
 # database's stamp, every writer is stopped first and the migration runs once from a
 # one-off container (docs/ops/scientific-workbench-rollout.md, "Drained maintenance window").
 # A rerun after a failure at any step resumes from the database's stamp.
+# `deploy.sh --image-generation` pulls and prints the release's generation, changing nothing.
 
 set -euo pipefail
 
@@ -67,6 +68,10 @@ host_generation() {
 
 compose pull
 release_generation="$(image_generation)"
+if [ "${1:-}" = "--image-generation" ]; then
+    echo "$release_generation"
+    exit 0
+fi
 data_generation="$(host_generation)"
 echo "Image data generation: $release_generation; data root: $data_generation"
 if [ "$release_generation" != "$data_generation" ]; then

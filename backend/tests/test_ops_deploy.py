@@ -96,9 +96,9 @@ def _set_revisions(host: Path, *, head: str, current: str) -> None:
     (host / "state" / "current").write_text(current)
 
 
-def _deploy(host: Path, **environment: str) -> subprocess.CompletedProcess[str]:
+def _deploy(host: Path, *args: str, **environment: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        ["bash", str(DEPLOY_SCRIPT)],
+        ["bash", str(DEPLOY_SCRIPT), *args],
         env={
             **os.environ,
             "PATH": f"{host / 'bin'}:{os.environ['PATH']}",
@@ -269,3 +269,15 @@ def test_matching_generation_deploys_from_the_named_env_file(host: Path):
     assert completed.returncode == 0, completed.stderr
     assert "Image data generation: 2; data root: 2" in completed.stdout
     assert _calls(host)[-1] == "up -d --remove-orphans"
+
+
+def test_image_generation_prints_the_release_generation_and_changes_nothing(host: Path):
+    (host / "state" / "generation").write_text("2\n")
+    (host / "data" / "data-generation").write_text("1\n")
+
+    completed = _deploy(host, "--image-generation")
+
+    assert completed.returncode == 0, completed.stderr
+    assert completed.stdout == "2\n"
+    assert _calls(host) == ["pull", GENERATION]
+    assert _running(host) == STACK
