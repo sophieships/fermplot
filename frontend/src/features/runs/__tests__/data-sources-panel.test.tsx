@@ -1,0 +1,169 @@
+import { screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DataSourcesPanel } from '../components/data-sources-panel';
+import { renderWithProviders as render } from './test-utils';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+
+const auth = vi.hoisted(() => ({ role: 'technician' }));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { role: auth.role } },
+  }),
+}));
+
+vi.mock('@/lib/api/endpoints/data-sources', () => ({
+  dataSourcesAPI: {
+    listForRun: vi.fn(),
+    declareClockAlignment: vi.fn(),
+    withdrawClockAlignment: vi.fn(),
+  },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/data-sources')>);
+
+import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
+
+const runId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+const elapsedId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+const stampedId = 'cccccccc-cccc-4ccc-8ccc-cccccccccccc';
+const CLAIM = /elapsed time 0 h is the run's zero/i;
+
+function source(id: string, filename: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    source_type: 'csv_upload',
+    source_kind: 'timeseries',
+    source_name: null,
+    filename,
+    created_at: '2026-11-01T08:00:00Z',
+    origin_provenance: 'relative_frame',
+    clock_alignment: null,
+    ...overrides,
+  };
+}
+
+const ALIGNED = {
+  kind: 'run_zero',
+  actor_name: 'Dana Tech',
+  declared_at: '2026-11-02T09:30:00Z',
+};
+
+function listing(...sources: ReturnType<typeof source>[]) {
+  return { run_id: runId, data_sources: sources, total: sources.length, limit: 100, offset: 0 };
+}
+
+function receipt(operation: string) {
+  return {
+    receipt_id: 'dddddddd-dddd-4ddd-8ddd-dddddddddddd',
+    operation,
+    idempotency_key: 'key',
+    status_code: 200,
+    committed_at: '2026-11-02T09:30:00Z',
+    result: { kind: 'data_source', id: elapsedId, data_revision: '4' },
+  };
+}
+
+function renderPanel() {
+  const onRunDataChanged = vi.fn();
+  render(<DataSourcesPanel runId={runId} onRunDataChanged={onRunDataChanged} />);
+  return onRunDataChanged;
+}
+
+describe('DataSourcesPanel', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    auth.role = 'technician';
+  });
+
+  it('shows an unaligned elapsed-time source as unchecked and no control for a timestamped one', async () => {
+    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+      listing(
+        source(elapsedId, 'elapsed.csv'),
+        source(stampedId, 'stamped.csv', { origin_provenance: null })
+      ) as never
+    );
+
+    renderPanel();
+
+    expect(await screen.findByText('stamped.csv')).toBeInTheDocument();
+    const controls = screen.getAllByRole('checkbox', { name: CLAIM });
+    expect(controls).toHaveLength(1);
+    expect(controls[0]).not.toBeChecked();
+    expect(controls[0]).toBeEnabled();
+    expect(screen.queryByText(/declared by/i)).not.toBeInTheDocument();
+  });
+
+  it('shows who declared an aligned source and when', async () => {
+    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+    );
+
+    renderPanel();
+
+    expect(await screen.findByRole('checkbox', { name: CLAIM })).toBeChecked();
+    expect(screen.getByText(/declared by dana tech, 2 nov 2026/i)).toBeInTheDocument();
+  });
+
+  it('declares the alignment with an idempotency key and reports the new revision', async () => {
+    vi.mocked(dataSourcesAPI.listForRun)
+      .mockResolvedValueOnce(listing(source(elapsedId, 'elapsed.csv')) as never)
+      .mockResolvedValue(
+        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+      );
+    vi.mocked(dataSourcesAPI.declareClockAlignment).mockResolvedValue(
+      receipt('data_source.clock_alignment.declare') as never
+    );
+    const onRunDataChanged = renderPanel();
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
+
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('4'));
+    expect(dataSourcesAPI.declareClockAlignment).toHaveBeenCalledWith(
+      elapsedId,
+      expect.stringMatching(/.+/)
+    );
+    expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
+    expect(await screen.findByText(/declared by dana tech/i)).toBeInTheDocument();
+  });
+
+  it('withdraws a declared alignment', async () => {
+    vi.mocked(dataSourcesAPI.listForRun)
+      .mockResolvedValueOnce(
+        listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+      )
+      .mockResolvedValue(listing(source(elapsedId, 'elapsed.csv')) as never);
+    vi.mocked(dataSourcesAPI.withdrawClockAlignment).mockResolvedValue(
+      receipt('data_source.clock_alignment.withdraw') as never
+    );
+    const onRunDataChanged = renderPanel();
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: CLAIM }));
+
+    await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('4'));
+    expect(dataSourcesAPI.withdrawClockAlignment).toHaveBeenCalledWith(
+      elapsedId,
+      expect.stringMatching(/.+/)
+    );
+    expect(dataSourcesAPI.declareClockAlignment).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(screen.getByRole('checkbox', { name: CLAIM })).not.toBeChecked()
+    );
+  });
+
+  it('shows a viewer the state with the control disabled and why', async () => {
+    auth.role = 'viewer';
+    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+      listing(source(elapsedId, 'elapsed.csv', { clock_alignment: ALIGNED })) as never
+    );
+
+    renderPanel();
+
+    const control = await screen.findByRole('checkbox', { name: CLAIM });
+    expect(control).toBeChecked();
+    expect(control).toBeDisabled();
+    expect(screen.getByText(/needs the technician role/i)).toBeInTheDocument();
+    await userEvent.click(control);
+    expect(dataSourcesAPI.withdrawClockAlignment).not.toHaveBeenCalled();
+  });
+});

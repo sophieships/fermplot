@@ -4,6 +4,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AnalysisTab } from '@/features/runs/components/analysis-tab';
 import { AssaysTab } from '@/features/runs/components/assays-tab';
 import { CurationPanel } from '@/features/runs/components/curation-panel';
+import { DataSourcesPanel } from '@/features/runs/components/data-sources-panel';
 import { DataTab } from '@/features/runs/components/data-tab';
 import { EventsTab } from '@/features/runs/components/events-tab';
 import { MappingReviewPanel } from '@/features/runs/components/mapping-review-panel';
@@ -101,7 +102,8 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
       <TabsContent value="quality" className="mt-4 min-w-0">
         <CurationPanel runId={run.id} onRunDataChanged={onRunDataChanged} />
       </TabsContent>
-      <TabsContent value="mappings" className="mt-4 min-w-0">
+      <TabsContent value="mappings" className="mt-4 min-w-0 space-y-6">
+        <DataSourcesPanel key={run.id} runId={run.id} onRunDataChanged={onRunDataChanged} />
         <MappingReviewPanel runId={run.id} />
       </TabsContent>
       <TabsContent value="events" className="mt-4 min-w-0">

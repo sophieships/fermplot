@@ -1,0 +1,152 @@
+'use client';
+
+import { useQuery } from '@tanstack/react-query';
+import { useState } from 'react';
+import { TablePagination } from '@/components/table-pagination';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Label } from '@/components/ui/label';
+import { Skeleton } from '@/components/ui/skeleton';
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from '@/components/ui/table';
+import { dataSourcesAPI } from '@/lib/api/endpoints/data-sources';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
+import { humanizeCode } from '@/lib/status';
+import type { DataRevision } from '@/lib/validation/common.schema';
+import type { RunDataSource } from '@/lib/validation/data-sources.schema';
+import { useCurrentUser } from '@/providers/auth-provider';
+import { useClockAlignmentCommand } from '../hooks/use-clock-alignment-command';
+import { runKeys } from '../lib/query-keys';
+import { ALIGNMENT_DENIED } from '../lib/run-write';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
+
+const SOURCES_PAGE_SIZE = 100;
+
+interface DataSourcesPanelProps {
+  runId: string;
+  onRunDataChanged: (dataRevision: DataRevision) => void;
+}
+
+function sourceLabel(source: RunDataSource): string {
+  return source.filename ?? source.source_name ?? humanizeCode(source.source_type);
+}
+
+function alignable(source: RunDataSource): boolean {
+  return source.origin_provenance === 'relative_frame';
+}
+
+function ClockAlignmentControl({
+  source,
+  disabled,
+  onChange,
+}: {
+  source: RunDataSource;
+  disabled: boolean;
+  onChange: (aligned: boolean) => void;
+}) {
+  const id = `clock-alignment-${source.id}`;
+  const alignment = source.clock_alignment;
+  return (
+    <div className="flex items-start gap-2">
+      <Checkbox
+        id={id}
+        checked={alignment !== null}
+        disabled={disabled}
+        onCheckedChange={(checked) => onChange(checked === true)}
+        className="mt-0.5"
+      />
+      <div className="space-y-0.5">
+        <Label htmlFor={id}>Elapsed time 0 h is the run&apos;s zero</Label>
+        {alignment && (
+          <p className="text-xs text-muted-foreground" title={timestampTitle(alignment.declared_at)}>
+            Declared by {alignment.actor_name}, {formatTimestamp(alignment.declared_at)}
+          </p>
+        )}
+      </div>
+    </div>
+  );
+}
+
+export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelProps) {
+  const { scopeKey, principal } = useCurrentUser();
+  const [offset, setOffset] = useState(0);
+  const command = useClockAlignmentCommand(runId);
+  const canAlign = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
+  const sources = useQuery({
+    queryKey: runKeys.dataSources(scopeKey, runId, offset),
+    queryFn: ({ signal }) =>
+      dataSourcesAPI.listForRun(runId, { limit: SOURCES_PAGE_SIZE, offset }, { signal }),
+  });
+
+  async function align(source: RunDataSource, aligned: boolean) {
+    const receipt = aligned ? await command.declare(source.id) : await command.withdraw(source.id);
+    if (receipt) onRunDataChanged(receipt.result.data_revision);
+  }
+
+  const rows = sources.data?.data_sources ?? [];
+  const anyAlignable = rows.some(alignable);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Data sources</CardTitle>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        {command.error && <p role="alert" className="text-sm text-destructive">{command.error}</p>}
+        {!canAlign && anyAlignable && (
+          <p className="text-sm text-muted-foreground">{ALIGNMENT_DENIED}</p>
+        )}
+        {sources.isPending ? (
+          <Skeleton className="h-24 w-full" />
+        ) : sources.isError ? (
+          <p role="alert" className="text-sm text-destructive">
+            {getApiErrorMessage(sources.error)}
+          </p>
+        ) : rows.length === 0 && offset === 0 ? (
+          <div className="py-8 text-center text-sm text-muted-foreground">
+            No data sources recorded for this run.
+          </div>
+        ) : (
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>File</TableHead>
+                <TableHead>Clock alignment</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {rows.map((source) => (
+                <TableRow key={source.id}>
+                  <TableCell className="font-medium">{sourceLabel(source)}</TableCell>
+                  <TableCell>
+                    {alignable(source) && (
+                      <ClockAlignmentControl
+                        source={source}
+                        disabled={!canAlign || command.busy}
+                        onChange={(aligned) => void align(source, aligned)}
+                      />
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        )}
+        <TablePagination
+          offset={offset}
+          limit={SOURCES_PAGE_SIZE}
+          total={sources.data?.total ?? 0}
+          onOffsetChange={setOffset}
+          label="Data source pages"
+        />
+      </CardContent>
+    </Card>
+  );
+}
