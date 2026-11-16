@@ -931,7 +931,7 @@ def test_retained_point_bound_follows_each_series_own_density(queries, monkeypat
     ]
 
 
-def test_metric_versions_read_in_one_order_from_every_series_endpoint(queries):
+def test_series_order_compares_metric_versions_as_numbers(queries):
     origin = datetime(2026, 1, 1, tzinfo=timezone.utc)
     with Session(queries.engine) as db:
         [metric] = _seed_metrics(db, 1)
@@ -963,7 +963,7 @@ def test_metric_versions_read_in_one_order_from_every_series_endpoint(queries):
                 )
             )
         db.flush()
-        establish_scientific_read_fixture(db, run_ids=[run.id])
+        establish_scientific_read_fixture(db, run_ids=[run.id], one_acquisition=True)
         run_id, metric_id = str(run.id), str(metric.id)
         db.commit()
 
@@ -971,8 +971,9 @@ def test_metric_versions_read_in_one_order_from_every_series_endpoint(queries):
         f"/api/runs/{run_id}/data", params={"series_representation": "acquisition-v1"}
     )
     assert detail.status_code == 200, detail.text
-    order = [variable["descriptor"]["metric_version"] for variable in detail.json()["variables"]]
-    assert sorted(order) == [2, 10]
+    assert [
+        variable["descriptor"]["metric_version"] for variable in detail.json()["variables"]
+    ] == [2, 10]
 
     typed = queries.client.post(
         "/api/scientific-queries",
@@ -984,11 +985,13 @@ def test_metric_versions_read_in_one_order_from_every_series_endpoint(queries):
         },
     )
     assert typed.status_code == 200, typed.text
-    assert [item["descriptor"]["metric_version"] for item in typed.json()["series"]] == order
+    assert [item["descriptor"]["metric_version"] for item in typed.json()["series"]] == [2, 10]
 
     comparison = queries.client.post(
         "/api/runs/compare",
         json={"series_representation": "acquisition-v1", "run_ids": [run_id]},
     )
     assert comparison.status_code == 200, comparison.text
-    assert [item["descriptor"]["metric_version"] for item in comparison.json()["series"]] == order
+    assert [
+        item["descriptor"]["metric_version"] for item in comparison.json()["series"]
+    ] == [2, 10]
