@@ -8,7 +8,7 @@ recheck host observations before a maintenance window.
 
 Section letters (a)-(m) are referenced from other docs; keep them. The
 [metric catalog](metric-catalog.md), the [company-history corpus](company-history-corpus.md)
-and [bootstrapping an empty database](empty-database-bootstrap.md) have their own files.
+and [rebuilding alpha in a slot](empty-database-bootstrap.md) have their own files.
 
 ---
 
@@ -268,6 +268,7 @@ rsync -av --relative \
   ./scripts/ops/stuck-states-to-cloudwatch.sh \
   ./scripts/ops/stuck_states_metrics.py \
   ./scripts/ops/deploy.sh \
+  ./scripts/ops/alpha-slot.sh \
   fermplot-alpha:/srv/fermplot/deploy/
 ```
 
@@ -464,7 +465,7 @@ replaces the prompt for a non-TTY run; prefer the prompt. Use the project-owned
 administrator address (`sophie@fermplot.com`), not a personal one: access-request
 notifications go to the address that must be able to sign in to the review page.
 Alpha's workspace is `alpha-studies`: pass
-`--workspace-slug alpha-studies --workspace-name "Example experiments"`, then continue with [empty-database-bootstrap.md](empty-database-bootstrap.md).
+`--workspace-slug alpha-studies --workspace-name "Demo Lab"`, then continue with [empty-database-bootstrap.md](empty-database-bootstrap.md).
 
 The command is idempotent and never rewrites an existing account's password. It refuses
 if the database already holds accounts and the given address is not already a platform
@@ -665,6 +666,11 @@ Then the health checks in (d)(5). Re-run the rsync in (d)(2) if the merge touche
 (f) "Host vhost": the rsync updates only the deploy directory, and the host nginx keeps
 serving the old server block from `/etc/nginx` until it is reinstalled and reloaded.
 
+`deploy.sh` refuses a release whose data generation differs from the one recorded in
+`/srv/fermplot/data-generation` (an image or a data root without one counts as 1), and
+stops nothing. Such a release goes through a slot rebuild
+([empty-database-bootstrap.md](empty-database-bootstrap.md)).
+
 ### Planner cost
 
 `docker-compose.base.yml` starts PostgreSQL with `-c random_page_cost=1.1`: the default
@@ -737,7 +743,9 @@ not know is refused at startup.
 
 ## (h) Rollback
 
-Pin the previous tag:
+After a slot swap, `./scripts/ops/alpha-slot.sh rollback` puts the previous data and tag
+back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). After an
+in-place deploy, pin the previous tag:
 
 ```bash
 ssh fermplot-alpha
