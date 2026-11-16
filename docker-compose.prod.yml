@@ -125,6 +125,7 @@ services:
     volumes:
       - ./docker/nginx/nginx.conf.template:/etc/nginx/nginx.conf.template:ro
       - ./docker/nginx/entrypoint.sh:/docker-entrypoint.sh:ro
+      - ./docker/nginx/maintenance.html:/var/www/fermplot/maintenance.html:ro
     entrypoint: ["/docker-entrypoint.sh"]
     restart: unless-stopped
     logging: *logging

@@ -263,6 +263,7 @@ rsync -av --relative \
   ./docker-compose.prod.yml \
   ./docker/nginx/nginx.conf.template \
   ./docker/nginx/entrypoint.sh \
+  ./docker/nginx/maintenance.html \
   ./scripts/ops/pg-backup-to-s3.sh \
   ./scripts/ops/stuck-states-to-cloudwatch.sh \
   ./scripts/ops/stuck_states_metrics.py \
@@ -271,7 +272,7 @@ rsync -av --relative \
 ```
 
 `--relative` preserves `docker/nginx/...` and `scripts/ops/...` under the destination;
-the compose file bind-mounts the two nginx files by relative path, so a flattened copy
+the compose file bind-mounts the nginx files by relative path, so a flattened copy
 starts an nginx container with no config.
 
 Re-run this after every merge that changes a compose file, the nginx template or
@@ -601,15 +602,30 @@ the install detail. It terminates TLS with the pair above, restores the visitor 
 from `CF-Connecting-IP` for Cloudflare's published ranges, allows a 51M body (the app’s
 50 MiB file cap plus multipart framing) and a 300s read timeout, and does not cache `/api/`.
 
+When host nginx cannot reach `127.0.0.1:8080` (its own 502 or 504), it answers 503 with
+`docker/nginx/maintenance.html`, `Retry-After: 120` and `Cache-Control: no-store`, on every
+path including `/api/`. Responses from the app, its own 503s included, pass through
+unchanged. Cloudflare passes the origin's 503 body through to the visitor.
+
 ```bash
-scp docker/nginx/app-vhost.example.conf fermplot-alpha:/tmp/
+scp docker/nginx/app-vhost.example.conf docker/nginx/maintenance.html fermplot-alpha:/tmp/
 ssh fermplot-alpha '
+  sudo install -D -m 644 /tmp/maintenance.html /var/www/fermplot/maintenance.html &&
   sudo install -m 644 /tmp/app-vhost.example.conf /etc/nginx/sites-available/alpha.fermplot.com &&
   sudo ln -sfn /etc/nginx/sites-available/alpha.fermplot.com /etc/nginx/sites-enabled/alpha.fermplot.com &&
   sudo nginx -t && sudo systemctl reload nginx'
 ```
 
 `nginx -t` before every reload: a reload with a broken config leaves the old workers up.
+The reload is graceful: open connections finish on the old workers, so it costs no downtime.
+Without the page file the 503 still goes out, with nginx's default 503 body.
+
+The compose nginx serves the same page when it cannot reach the backend or the frontend
+(its own 502 only), so an in-place deploy that restarts the backend shows the page too. It
+does not map 504: the backend sends its own 504s.
+
+`scripts/ops/maintenance-page-rehearsal.sh` runs the vhost and the compose nginx template in
+Docker against dead and stub upstreams; rerun it after changing either.
 
 ### DNS and zone mode
 
