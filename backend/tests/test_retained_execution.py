@@ -58,7 +58,7 @@ from app.models.domain import (
 from app.schemas.analysis_results import AnalysisResultRead
 from app.schemas.prepared_study import PreparedSelection
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
-from app.schemas.retained_inputs import RetainedNumber, RetainedProvenance
+from app.schemas.retained_inputs import RetainedNumber, RetainedObservation, RetainedProvenance
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.schemas.series import ManualObservationOrigin
 from app.schemas.study_summary import SummaryOptions
@@ -1287,6 +1287,54 @@ def test_an_input_above_the_row_limit_refuses_before_its_points_are_read(
     assert _domain_counts(fixture.engine)["AnalysisRun"] == 0
     run(4)
     assert len(fetched) == 1
+
+
+@pytest.mark.integration
+def test_an_input_the_chunks_cannot_hold_refuses_before_its_points_are_read(
+    scalar_fixture, monkeypatch
+):
+    fetched = []
+    original = channel_cells.fetch_stored_channels
+
+    def fetch(*args, **kwargs):
+        fetched.append(kwargs)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(channel_cells, "fetch_stored_channels", fetch)
+    monkeypatch.setattr(execution, "CHUNKED_OBSERVATIONS", 3)
+    with pytest.raises(RetainedStorageError, match="retained_chunk_limit"):
+        prepare(scalar_fixture)
+    assert not fetched
+    assert _domain_counts(scalar_fixture.engine)["AnalysisRun"] == 0
+    preview(scalar_fixture)
+    monkeypatch.setattr(execution, "CHUNKED_OBSERVATIONS", 4)
+    prepare(scalar_fixture)
+    assert len(fetched) == 2
+
+
+def test_no_observation_is_smaller_than_the_record_the_chunk_count_assumes():
+    absent = RetainedNumber.encode(None)
+    shortest = {"assay_method": "", "value_text": "", "unit_resolution": "", "metric_version": 0}
+    smallest = RetainedObservation(
+        **{
+            name: shortest.get(name)
+            for name in RetainedObservation.model_fields
+            if name not in {"schema_version", "kind"}
+        }
+        | dict.fromkeys(
+            (
+                "reported_value",
+                "normalized_value",
+                "canonical_value",
+                "native_time_hours",
+                "evaluation_time_hours",
+            ),
+            absent,
+        )
+        | {"quality": "bad", "exclusion": "projection_alias", "unit_evidence": {}, "unit_review": {}}
+    )
+    encoded = canonical_bytes(smallest.model_dump(mode="json"), ASCII_COMPACT_FINITE)
+    assert len(encoded) + 1 > execution.LEAST_OBSERVATION_BYTES
 
 
 @pytest.mark.integration

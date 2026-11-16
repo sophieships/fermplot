@@ -159,6 +159,11 @@ RETAINED_BUDGET = SnapshotBudget(
     row_limit=25_000_000,
     count_before_extraction=False,
 )
+MAX_CHUNKS = 512
+# The smallest observation the schema accepts encodes to more bytes than this, so the
+# chunk ceiling refuses any input of more observations and the count can refuse it first.
+LEAST_OBSERVATION_BYTES = 700
+CHUNKED_OBSERVATIONS = MAX_CHUNKS * (MAX_CHUNK_BYTES // LEAST_OBSERVATION_BYTES)
 PREVIEW_STATEMENT_MS = 5_000
 PREVIEW_LOCK_MS = 250
 PREVIEW_ROW_LIMIT = 1_000_000
@@ -222,7 +227,7 @@ class _ChunkWriter:
             raise RetainedStorageError("retained_record_limit")
         if self.kind != kind or len(self.buffer) + len(encoded) > MAX_CHUNK_BYTES:
             self.flush()
-        if len(self.chunks) >= 512:
+        if len(self.chunks) >= MAX_CHUNKS:
             raise RetainedStorageError("retained_chunk_limit")
         self.kind = kind
         self.buffer.extend(encoded)
@@ -585,6 +590,8 @@ def _stream_scalar_snapshot(
         checkpoint()
         if inputs.exceeds(budget.row_limit):
             raise RetainedStorageError("retained_observation_limit")
+        if writer is not None and inputs.exceeds(CHUNKED_OBSERVATIONS):
+            raise RetainedStorageError("retained_chunk_limit")
     inputs.exclude(approval, unavailable, log_incompatible=log_incompatible)
     acquisition, acq_reason, acq_count = select_acquisition(
         db, workspace_id, run_id, spec, *inputs.eligible_acquisitions()
