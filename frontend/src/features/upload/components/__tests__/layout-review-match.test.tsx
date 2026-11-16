@@ -3,11 +3,12 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
-import { APIError } from '@/lib/api/errors';
+import { APIError, NetworkError } from '@/lib/api/errors';
 import {
   NEXT_REVISION_ID,
   PREVIEW_DIGEST,
   PROFILE_ID,
+  REVISION_ID,
   answerProfileCommands,
   profileMatch,
 } from '@/lib/validation/__tests__/source-profile-fixtures';
@@ -252,4 +253,20 @@ it('names a profile name already taken and uploads nothing', async () => {
   fireEvent.click(approve);
   await waitFor(() => expect(onUpload).toHaveBeenCalled());
   expect(profiles.create.mock.calls[1][0].name).toBe('export 2');
+});
+
+it('approves the first revision of the profile it created when reading it back failed', async () => {
+  profiles.get.mockRejectedValueOnce(new NetworkError('connection lost'));
+  openReview([]);
+  const approve = await screen.findByRole('button', { name: 'Approve' });
+  await waitFor(() => expect(approve).toBeEnabled());
+
+  fireEvent.click(approve);
+  expect(await screen.findByRole('alert')).toBeVisible();
+  expect(screen.getByRole('textbox', { name: 'Profile name' })).toBeDisabled();
+  fireEvent.click(approve);
+
+  await waitFor(() => expect(onUpload).toHaveBeenCalledWith(STAGED, REVISION_ID, 'timeseries'));
+  expect(profiles.create).toHaveBeenCalledTimes(1);
+  expect(profiles.propose).not.toHaveBeenCalled();
 });

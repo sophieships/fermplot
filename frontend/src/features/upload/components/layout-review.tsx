@@ -216,7 +216,7 @@ export function LayoutReview({
           id={NAME_ID}
           value={name}
           maxLength={NAME_CHARS}
-          disabled={working}
+          disabled={working || approval.profileCreated}
           onChange={(event) => setName(event.target.value)}
         />
       </div>

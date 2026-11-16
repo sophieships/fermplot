@@ -33,34 +33,69 @@ export function fileKindOf(layout: LayoutFields): FileKind {
  */
 export function useProfileApproval(stagedId: string | null) {
   const { scopeKey } = useCurrentUser();
-  const command = useReceiptCommand<Proposed | SourceProfileReceipt>({
+  const command = useReceiptCommand<SourceProfileReceipt>({
     invalidate: [['source-profiles', scopeKey]],
     refusal: uploadRefusal('approveSourceProfile'),
   });
   const [reading, setReading] = useState(false);
   const [readError, setReadError] = useState<string | null>(null);
-  const created = useRef<string | null>(null);
-  const proposed = useRef<{ signature: string; revision: Proposed } | null>(null);
+  const created = useRef<{ profileId: string; body: string } | null>(null);
+  const proposed = useRef(new Map<string, Proposed>());
   const approved = useRef<string | null>(null);
 
-  async function propose(target: ProfileTarget, body: SourceProfileProposal) {
-    // A profile this review created takes the next revision: its name is taken for good.
-    const into = 'name' in target && created.current !== null ? { profileId: created.current } : target;
-    const signature = commandSignature('source_profiles.propose', [into, body]);
-    if (proposed.current?.signature === signature) return proposed.current.revision;
-    const revision = await command.run(signature, async (key): Promise<Proposed> => {
-      if ('name' in into) {
-        const receipt = await sourceProfilesAPI.create({ ...body, name: into.name }, key);
-        created.current = receipt.result.id;
-        const profile = await sourceProfilesAPI.get(receipt.result.id);
-        return { profileId: profile.id, revisionId: profile.revisions[0].id };
-      }
-      const profile = await sourceProfilesAPI.get(into.profileId);
-      const etag = sourceProfileEtag(profile);
-      const receipt = await sourceProfilesAPI.propose(into.profileId, body, etag, key);
-      return { profileId: into.profileId, revisionId: receipt.result.id };
+  async function read<T>(operation: string, load: () => Promise<T>): Promise<T | null> {
+    setReading(true);
+    setReadError(null);
+    try {
+      return await load();
+    } catch (failure) {
+      logError(failure, { operation });
+      setReadError(getApiErrorMessage(failure));
+      return null;
+    } finally {
+      setReading(false);
+    }
+  }
+
+  const firstRevision = (profileId: string) =>
+    read('readSourceProfile', async (): Promise<Proposed> => {
+      const { revisions } = await sourceProfilesAPI.get(profileId);
+      return { profileId, revisionId: revisions[revisions.length - 1].id };
     });
-    if (revision !== null) proposed.current = { signature, revision };
+
+  async function send(target: ProfileTarget, body: SourceProfileProposal) {
+    const mine = created.current;
+    const drafted = commandSignature('source_profiles.body', [body]);
+    // A profile this review created takes the next revision: its name is taken for good.
+    const into = 'name' in target && mine ? { profileId: mine.profileId } : target;
+    if ('name' in into) {
+      const receipt = await command.run(
+        commandSignature('source_profiles.create', [into.name, body]),
+        (key) => sourceProfilesAPI.create({ ...body, name: into.name }, key)
+      );
+      if (receipt === null) return null;
+      created.current = { profileId: receipt.result.id, body: drafted };
+      return firstRevision(receipt.result.id);
+    }
+    if (mine?.profileId === into.profileId && mine.body === drafted) {
+      return firstRevision(into.profileId);
+    }
+    const receipt = await command.run(
+      commandSignature('source_profiles.propose_revision', [into.profileId, body]),
+      async (key) => {
+        const profile = await sourceProfilesAPI.get(into.profileId);
+        return sourceProfilesAPI.propose(into.profileId, body, sourceProfileEtag(profile), key);
+      }
+    );
+    return receipt && { profileId: into.profileId, revisionId: receipt.result.id };
+  }
+
+  async function propose(target: ProfileTarget, body: SourceProfileProposal) {
+    const signature = commandSignature('source_profiles.propose', [target, body]);
+    const known = proposed.current.get(signature);
+    if (known) return known;
+    const revision = await send(target, body);
+    if (revision) proposed.current.set(signature, revision);
     return revision;
   }
 
@@ -85,24 +120,19 @@ export function useProfileApproval(stagedId: string | null) {
     return revision.revisionId;
   }
 
-  async function kindOf(match: SourceProfileMatch): Promise<FileKind | null> {
-    setReading(true);
-    setReadError(null);
-    try {
-      const revision = await sourceProfilesAPI.revision(match.profile.id, match.profile.revision.id);
-      return fileKindOf(revision.layout);
-    } catch (failure) {
-      logError(failure, { operation: 'readSourceProfileRevision' });
-      setReadError(getApiErrorMessage(failure));
-      return null;
-    } finally {
-      setReading(false);
-    }
-  }
+  const kindOf = async (match: SourceProfileMatch) =>
+    read('readSourceProfileRevision', async () => {
+      const { layout } = await sourceProfilesAPI.revision(
+        match.profile.id,
+        match.profile.revision.id
+      );
+      return fileKindOf(layout);
+    });
 
   return {
     approve,
     kindOf,
+    profileCreated: created.current !== null,
     busy: command.busy || reading,
     error: readError ?? command.error,
   };
