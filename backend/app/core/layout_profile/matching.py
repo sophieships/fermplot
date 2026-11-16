@@ -33,7 +33,7 @@ Signature = dict[str, Any]
 
 
 @dataclass(frozen=True)
-class Known:
+class Known[Key: Hashable]:
     """A reviewed layout a file is compared with.
 
     Attributes:
@@ -42,13 +42,13 @@ class Known:
         fingerprint: The fingerprint of the example file it was reviewed on.
     """
 
-    key: Hashable
+    key: Key
     layout: LayoutProfile
     fingerprint: str
 
 
 @dataclass(frozen=True)
-class Matches:
+class Matches[Key: Hashable]:
     """The reviewed layouts a file matches.
 
     Attributes:
@@ -57,8 +57,8 @@ class Matches:
             same, which holds one of its time headers and one of its value headers.
     """
 
-    exact: dict[Hashable, Signature] = field(default_factory=dict)
-    partial: dict[Hashable, Adaptation] = field(default_factory=dict)
+    exact: dict[Key, Signature] = field(default_factory=dict)
+    partial: dict[Key, Adaptation] = field(default_factory=dict)
 
 
 class _Text:
@@ -82,7 +82,9 @@ def _trimmed(line: str, container: DelimitedContainer) -> tuple[str, ...]:
     return tuple(cell.strip() for cell in loose_cells(line, DELIMITERS[container.delimiter]))
 
 
-def _confirmed(known: Known, read: Callable[[], Table | SheetTable]) -> Signature | None:
+def _confirmed[Key: Hashable](
+    known: Known[Key], read: Callable[[], Table | SheetTable]
+) -> Signature | None:
     try:
         table = read()
     except LayoutRefusal:
@@ -104,13 +106,15 @@ def _holding(
     return found
 
 
-def _exact_delimited(data: bytes, text: _Text, known: Sequence[Known]) -> dict[Hashable, Signature]:
-    facts: dict[tuple[str, str], list[Known]] = {}
+def _exact_delimited[Key: Hashable](
+    data: bytes, text: _Text, known: Sequence[Known[Key]]
+) -> dict[Key, Signature]:
+    facts: dict[tuple[str, str], list[Known[Key]]] = {}
     for item in known:
         container = item.layout.container
         assert isinstance(container, DelimitedContainer)
         facts.setdefault((container.encoding, container.delimiter), []).append(item)
-    exact: dict[Hashable, Signature] = {}
+    exact: dict[Key, Signature] = {}
     for group in facts.values():
         container = group[0].layout.container
         assert isinstance(container, DelimitedContainer)
@@ -142,11 +146,11 @@ class _Sheets:
         return SheetTable(layout, container, parts, grid.rows, grid.offset, grid.merges)
 
 
-def _exact_workbook(
-    data: bytes, survey: Survey, known: Sequence[Known]
-) -> dict[Hashable, Signature]:
+def _exact_workbook[Key: Hashable](
+    data: bytes, survey: Survey, known: Sequence[Known[Key]]
+) -> dict[Key, Signature]:
     sheets = _Sheets(data)
-    exact: dict[Hashable, Signature] = {}
+    exact: dict[Key, Signature] = {}
     for item in known:
         container = item.layout.container
         assert isinstance(container, WorkbookContainer)
@@ -162,7 +166,7 @@ def _exact_workbook(
     return exact
 
 
-def _reads_draft(known: Known, draft: Sheet, text: _Text | None) -> bool:
+def _reads_draft[Key: Hashable](known: Known[Key], draft: Sheet, text: _Text | None) -> bool:
     container, drafted = known.layout.container, draft.container
     if isinstance(container, WorkbookContainer) or isinstance(drafted, WorkbookContainer):
         return (
@@ -184,14 +188,14 @@ def _holds_a_reading(layout: LayoutProfile, header: Sequence[str]) -> bool:
     return bool(cells & times) and bool(cells & values)
 
 
-def match(
+def match[Key: Hashable](
     data: bytes,
-    known: Sequence[Known],
+    known: Sequence[Known[Key]],
     *,
     survey: Survey | None = None,
     draft: Sheet | None = None,
     proposal: Proposal | None = None,
-) -> Matches:
+) -> Matches[Key]:
     """Return the reviewed layouts a file matches exactly, and those it matches in part.
 
     An exact match reads the file under the layout, with every container check, to the
@@ -206,7 +210,7 @@ def match(
     exact = {} if text is None else _exact_delimited(data, text, delimited)
     if survey is not None:
         exact.update(_exact_workbook(data, survey, workbook))
-    matches = Matches(exact=exact)
+    matches: Matches[Key] = Matches(exact=exact)
     if draft is None or proposal is None:
         return matches
     drafted = settled_columns(proposal)
