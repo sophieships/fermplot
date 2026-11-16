@@ -13,6 +13,7 @@ import {
 } from '../lib/layout-answers';
 
 const HEADINGS: Readonly<Record<LayoutQuestion['kind'], string>> = {
+  table: 'Table',
   decimal: 'Decimal separator',
   time_encoding: 'Time encoding',
   date_order: 'Date order',
