@@ -146,10 +146,13 @@ def test_wait_batch_refuses_a_batch_whose_jobs_differ_from_the_admitted_count():
 # ---------------------------------------------------------------------------------------
 
 from app.db.adapt_demo_studies import (  # noqa: E402
+    apply_clock_alignments,
     apply_study_plan,
     build_study_plan,
     load_sidecar,
+    plan_clock_alignments,
     resolve_corpus_runs,
+    verify_clock_alignments,
     verify_studies,
 )
 from app.db.corpus.studies import StudiesSidecar  # noqa: E402
@@ -308,11 +311,21 @@ class FakeStudyApi:
         self.base_url = "http://fake"
         self.workspace_id = "ws"
         self.principal_id = "me"
+        self.aligned = set()
+        self.throttle = 0
 
     def request(self, method, path, *, body=None, headers=None):
         self.calls.append((method, path, body, headers))
         if method == "GET":
             return self._read(path)
+        if path.endswith("/clock-alignment"):
+            if self.throttle:
+                self.throttle -= 1
+                raise RuntimeError(f"{method} {path}: HTTP 429: rate limit exceeded")
+            source_id = path.split("/")[3]
+            assert source_id.startswith("ts-")
+            self.aligned.add(source_id)
+            return {"result": {"id": source_id}}
         if path == "/api/experiments":
             experiment_id = "exp-" + body["name"].lower().replace(" ", "-")
             self.status[experiment_id] = "planned"
@@ -335,6 +348,25 @@ class FakeStudyApi:
         return {"result": {"id": "receipt"}}
 
     def _read(self, path):
+        if "/data-sources" in path:
+            run_id = path.split("/")[3]
+            rows = [
+                {
+                    "id": f"ts-{run_id}",
+                    "source_kind": "timeseries",
+                    "origin_provenance": "relative_frame",
+                    "clock_alignment": (
+                        {"kind": "run_zero"} if f"ts-{run_id}" in self.aligned else None
+                    ),
+                },
+                {
+                    "id": f"assay-{run_id}",
+                    "source_kind": "assay",
+                    "origin_provenance": None,
+                    "clock_alignment": None,
+                },
+            ]
+            return {"data_sources": rows, "total": len(rows)}
         if path.startswith("/api/runs/"):
             run_id = path.rsplit("/", 1)[1]
             key = next(k for k, v in RUN_IDS.items() if v == run_id)
@@ -627,3 +659,54 @@ def test_verify_studies_accepts_an_applied_plan_and_counts_its_bound_runs(tmp_pa
     del api.homes["demo:U02"]
     with pytest.raises(RuntimeError, match="demo: 1 runs bound, the sidecar binds 2"):
         verify_studies(api, sidecar)
+
+
+def _alignment_puts(api):
+    return [c for c in api.calls if c[0] == "PUT" and c[1].endswith("/clock-alignment")]
+
+
+def test_clock_alignments_are_planned_and_applied_for_relative_frame_sources_only(tmp_path):
+    api = FakeStudyApi()
+    runs = resolve_corpus_runs(api, _sidecar())
+    declarations = plan_clock_alignments(api, runs)
+    assert sorted(d["data_source_id"] for d in declarations) == sorted(
+        f"ts-{run_id}" for run_id in RUN_IDS.values()
+    )
+    journal = Journal(tmp_path / "j.json", {"plan_digest": "d"})
+    assert apply_clock_alignments(api, declarations, journal, interval_s=0) == len(RUN_IDS)
+    puts = _alignment_puts(api)
+    assert {c[2]["kind"] for c in puts} == {"run_zero"}
+    assert len({c[3]["Idempotency-Key"] for c in puts}) == len(RUN_IDS)
+    assert api.aligned == {f"ts-{run_id}" for run_id in RUN_IDS.values()}
+    assert plan_clock_alignments(api, runs) == []
+    assert verify_clock_alignments(api, runs) == len(RUN_IDS)
+
+
+def test_a_resumed_clock_alignment_apply_declares_no_source_twice(tmp_path, monkeypatch):
+    monkeypatch.setattr("app.db.adapt_demo_studies.time.sleep", lambda _: None)
+    api = FakeStudyApi()
+    runs = resolve_corpus_runs(api, _sidecar())
+    declarations = plan_clock_alignments(api, runs)
+    path = tmp_path / "j.json"
+    journal = Journal(path, {"plan_digest": "d"})
+    api.throttle = 1
+    assert apply_clock_alignments(api, declarations[:2], journal, interval_s=0) == 2
+    first = _alignment_puts(api)
+    assert first[0][3] == first[1][3]
+    resumed = Journal(path, {"plan_digest": "d"})
+    assert apply_clock_alignments(api, declarations, resumed, interval_s=0) == len(RUN_IDS) - 2
+    sources = [c[1] for c in _alignment_puts(api)[len(first) :]]
+    assert len(sources) == len(set(sources)) == len(RUN_IDS) - 2
+    assert not {c[1] for c in first} & set(sources)
+    count = len(api.calls)
+    assert apply_clock_alignments(api, declarations, resumed, interval_s=0) == 0
+    assert api.calls[count:] == []
+
+
+def test_verify_clock_alignments_refuses_an_unaligned_corpus_source():
+    api = FakeStudyApi()
+    runs = resolve_corpus_runs(api, _sidecar())
+    api.aligned = {f"ts-{run_id}" for run_id in RUN_IDS.values()}
+    api.aligned.discard(f"ts-{RUN_IDS['camp:B01']}")
+    with pytest.raises(RuntimeError, match=f"ts-{RUN_IDS['camp:B01']}"):
+        verify_clock_alignments(api, runs)
