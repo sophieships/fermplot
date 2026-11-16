@@ -1,7 +1,7 @@
 """Endpoints for run-centric data access."""
 
 import logging
-from typing import Annotated
+from typing import Annotated, cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
@@ -35,6 +35,7 @@ from app.core.elapsed import validate_hour_window
 from app.core.performance import performance_phase
 from app.core.quality import (
     DEFAULT_QUALITY_FILTER,
+    MeasurementQuality,
     normalize_quality_filter,
     parse_quality_filter,
 )
@@ -64,7 +65,6 @@ from app.schemas.runs import (
     RunComparisonAlignment,
     RunComparisonMetric,
     RunComparisonMissingSeries,
-    RunComparisonPoint,
     RunComparisonRequest,
     RunComparisonResponse,
     RunComparisonSeries,
@@ -530,7 +530,7 @@ def compare_runs(
             input_revisions=input_revisions,
             alignment=RunComparisonAlignment(
                 mode=comparison.alignment,
-                x_field=("ts_utc" if comparison.alignment == "absolute" else "time_hours"),
+                x_field=("timestamps" if comparison.alignment == "absolute" else "times"),
             ),
             runs=[_run_summary_from_model(run) for run in scope.runs],
             metrics=[
@@ -550,26 +550,13 @@ def compare_runs(
                     variable_name=item.variable_name,
                     variable_display_name=item.variable_display_name,
                     unit=item.unit,
-                    points=[
-                        RunComparisonPoint(
-                            observation_origin=origin,
-                            time_hours=time_hours,
-                            ts_utc=ts_utc,
-                            value=value,
-                            quality=quality,
-                        )
-                        for origin, time_hours, ts_utc, value, quality in zip(
-                            item.observation_origins,
-                            item.times,
-                            item.timestamps,
-                            item.values,
-                            item.qualities,
-                            strict=True,
-                        )
-                    ],
+                    observation_origins=list(item.observation_origins),
+                    times=list(item.times),
+                    timestamps=list(item.timestamps),
+                    values=list(item.values),
+                    qualities=cast(list[MeasurementQuality], list(item.qualities)),
                     median_interval_hours=item.median_interval_hours,
                     gap_after=list(item.gap_after),
-                    point_count=item.retained_point_count,
                     original_point_count=item.original_point_count,
                     downsampled=item.excluded_point_count > 0,
                     frame=item.frame,

@@ -90,7 +90,7 @@ def test_absolute_alignment_plots_a_projected_series(client, projected_run):
 
     assert body["missing_series"] == []
     [series] = body["series"]
-    assert [point["value"] for point in series["points"]] == [10.0, 11.0, 12.0, 13.0]
+    assert series["values"] == [10.0, 11.0, 12.0, 13.0]
 
 
 @pytest.mark.integration
@@ -111,7 +111,7 @@ def test_event_anchor_aligns_a_projected_series(client, projected_run):
 
     assert body["missing_series"] == []
     [series] = body["series"]
-    assert [point["time_hours"] for point in series["points"]] == pytest.approx(
+    assert series["times"] == pytest.approx(
         [hour - 2.0 for hour in HOURS], abs=1e-9
     )
 
@@ -133,4 +133,4 @@ def test_phase_bounded_by_instants_keeps_the_projected_points_inside_it(client, 
     body = _compare(client, projected_run, phase_filter="production")
 
     [series] = body["series"]
-    assert [point["value"] for point in series["points"]] == [11.0, 12.0]
+    assert series["values"] == [11.0, 12.0]

@@ -338,6 +338,20 @@ class DescribedSeries(BaseModel):
         return self.descriptor.acquisition.id
 
 
+def _validate_series_columns(series: "RunDataVariable | RunComparisonSeries") -> None:
+    """Refuse columns of unequal length, unsorted times or counts that contradict them."""
+    length = len(series.times)
+    for name in ("observation_origins", "values", "qualities", "gap_after"):
+        if len(getattr(series, name)) != length:
+            raise ValueError(f"times and {name} must have the same length")
+    if series.times != sorted(series.times):
+        raise ValueError("times must be sorted in ascending order")
+    if series.original_point_count < length:
+        raise ValueError("original_point_count cannot be smaller than the returned points")
+    if series.downsampled != (series.original_point_count > length):
+        raise ValueError("downsampled must reflect original_point_count against times")
+
+
 class RunDataVariable(DescribedSeries):
     """Sparse time series data for a single variable within a run."""
 
@@ -357,22 +371,9 @@ class RunDataVariable(DescribedSeries):
 
     @model_validator(mode="after")
     def _validate_series_lengths(self) -> "RunDataVariable":
-        if len(self.times) != len(self.observation_origins):
-            raise ValueError("times and observation_origins must have the same length")
-        if len(self.times) != len(self.values):
-            raise ValueError("times and values must have the same length")
-        if len(self.times) != len(self.qualities):
-            raise ValueError("times and qualities must have the same length")
-        if len(self.times) != len(self.gap_after):
-            raise ValueError("times and gap_after must have the same length")
+        _validate_series_columns(self)
         if [reason is not None for reason in self.gap_reasons] != self.gap_after:
             raise ValueError("gap_reasons must name a reason exactly where gap_after is true")
-        if self.times != sorted(self.times):
-            raise ValueError("times must be sorted in ascending order")
-        if self.original_point_count < len(self.times):
-            raise ValueError("original_point_count cannot be smaller than the returned points")
-        if self.downsampled != (self.original_point_count > len(self.times)):
-            raise ValueError("downsampled must reflect original_point_count against times")
         return self
 
 
@@ -526,26 +527,16 @@ class RunComparisonAlignment(BaseModel):
     """Describes how comparison series should be positioned on the x-axis."""
 
     mode: RunComparisonAlignmentMode
-    x_field: Literal["time_hours", "ts_utc"]
+    x_field: Literal["times", "timestamps"]
     sparse: Literal[True] = True
     interpolation: Literal["none"] = "none"
 
     @model_validator(mode="after")
     def _validate_x_field(self) -> "RunComparisonAlignment":
-        expected_x_field = "ts_utc" if self.mode == "absolute" else "time_hours"
+        expected_x_field = "timestamps" if self.mode == "absolute" else "times"
         if self.x_field != expected_x_field:
             raise ValueError(f"x_field must be {expected_x_field!r} when mode is {self.mode!r}")
         return self
-
-
-class RunComparisonPoint(BaseModel):
-    """One persisted measurement point included in a comparison series."""
-
-    observation_origin: ObservationOrigin
-    time_hours: float
-    ts_utc: Optional[datetime] = None
-    value: float
-    quality: MeasurementQuality
 
 
 class RunComparisonSeries(DescribedSeries):
@@ -555,10 +546,13 @@ class RunComparisonSeries(DescribedSeries):
     variable_name: str
     variable_display_name: str
     unit: Optional[str] = None
-    points: list[RunComparisonPoint]
+    observation_origins: list[ObservationOrigin]
+    times: list[FiniteFloat]
+    timestamps: list[Optional[datetime]]
+    values: list[FiniteFloat]
+    qualities: list[MeasurementQuality]
     median_interval_hours: Optional[FiniteFloat]
     gap_after: list[bool]
-    point_count: int
     original_point_count: int
     downsampled: bool = False
     frame: RunComparisonSeriesFrame
@@ -576,19 +570,10 @@ class RunComparisonSeries(DescribedSeries):
         return self
 
     @model_validator(mode="after")
-    def _validate_points(self) -> "RunComparisonSeries":
-        if self.point_count != len(self.points):
-            raise ValueError("point_count must match points length")
-        if self.point_count != len(self.gap_after):
-            raise ValueError("point_count must match gap_after length")
-        if self.original_point_count < self.point_count:
-            raise ValueError("original_point_count cannot be smaller than point_count")
-        if self.downsampled != (self.original_point_count > self.point_count):
-            raise ValueError("downsampled must reflect original_point_count against point_count")
-
-        times = [point.time_hours for point in self.points]
-        if times != sorted(times):
-            raise ValueError("points must be sorted by time_hours")
+    def _validate_columns(self) -> "RunComparisonSeries":
+        _validate_series_columns(self)
+        if len(self.timestamps) != len(self.times):
+            raise ValueError("times and timestamps must have the same length")
         return self
 
 
@@ -644,7 +629,7 @@ class RunComparisonResponse(BaseModel):
             raise ValueError("quality_filter must name at least one quality value")
         allowed = set(self.quality_filter)
         for entry in self.series:
-            excluded = {point.quality for point in entry.points} - allowed
+            excluded = set(entry.qualities) - allowed
             if excluded:
                 raise ValueError(
                     f"{entry.variable_name} carries qualities outside quality_filter: "

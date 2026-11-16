@@ -198,8 +198,8 @@ def test_default_comparison_read_excludes_bad(
         "count": 1,
     }
     default_series = default_body["series"][0]
-    assert [point["time_hours"] for point in default_series["points"]] == DEFAULT_TIMES
-    assert {point["quality"] for point in default_series["points"]} == {"good"}
+    assert default_series["times"] == DEFAULT_TIMES
+    assert set(default_series["qualities"]) == {"good"}
     assert default_series["original_point_count"] == len(_GOOD_HOURS) + 1
 
     assert diagnostic.status_code == 200, diagnostic.text
@@ -207,13 +207,11 @@ def test_default_comparison_read_excludes_bad(
     assert diagnostic_body["quality_filter"] == ["good", "suspect", "bad"]
     assert diagnostic_body["quality_exclusions"] == []
     diagnostic_series = diagnostic_body["series"][0]
-    assert [point["time_hours"] for point in diagnostic_series["points"]] == DIAGNOSTIC_TIMES
+    assert diagnostic_series["times"] == DIAGNOSTIC_TIMES
     assert diagnostic_series["original_point_count"] == len(_GOOD_HOURS) + 2
-    bad_point = next(
-        point for point in diagnostic_series["points"] if point["time_hours"] == BAD_TIME_HOURS
-    )
-    assert bad_point["quality"] == "bad"
-    assert bad_point["value"] == BAD_VALUE
+    bad_index = diagnostic_series["times"].index(BAD_TIME_HOURS)
+    assert diagnostic_series["qualities"][bad_index] == "bad"
+    assert diagnostic_series["values"][bad_index] == BAD_VALUE
 
     assert reordered.status_code == 200, reordered.text
     assert reordered.json()["quality_filter"] == ["good", "suspect"]

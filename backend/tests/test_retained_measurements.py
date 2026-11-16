@@ -379,9 +379,8 @@ def test_both_endpoints_use_identical_fixture_ids_from_the_shared_seam(
     ]
     variable = detail.json()["variables"][0]
     assert list(zip(variable["times"], variable["values"], strict=True)) == retained
-    assert [
-        (point["time_hours"], point["value"]) for point in comparison.json()["series"][0]["points"]
-    ] == retained
+    compared = comparison.json()["series"][0]
+    assert list(zip(compared["times"], compared["values"], strict=True)) == retained
     assert detail.json()["variables"][0]["original_point_count"] == 12
     assert comparison.json()["series"][0]["original_point_count"] == 12
 
@@ -481,7 +480,7 @@ def test_run_data_and_comparison_expose_cadence_and_protected_gap(
     compared = comparison.json()["series"][0]
     assert compared["median_interval_hours"] == pytest.approx(variable["median_interval_hours"])
     assert compared["gap_after"] == variable["gap_after"]
-    assert [point["time_hours"] for point in compared["points"]] == pytest.approx(variable["times"])
+    assert compared["times"] == pytest.approx(variable["times"])
 
 
 @pytest.mark.integration
@@ -739,13 +738,13 @@ def test_event_anchor_selects_by_persisted_order_then_returns_aligned_order(
         )
 
     assert response.status_code == 200, response.text
-    points = response.json()["series"][0]["points"]
+    series = response.json()["series"][0]
     retained_ids = case["expected"]["retained_ids"]
     expected_in_aligned_order = sorted(retained_ids, key=aligned_by_id.__getitem__)
-    assert [point["time_hours"] for point in points] == [
+    assert series["times"] == [
         aligned_by_id[measurement_id] for measurement_id in expected_in_aligned_order
     ]
-    assert [point["value"] for point in points] == [
+    assert series["values"] == [
         values_by_id[measurement_id] for measurement_id in expected_in_aligned_order
     ]
 
@@ -882,7 +881,7 @@ def test_mixed_unit_populations_are_reduced_and_returned_separately(guarded_data
             assert max(variable["values"]) == 80 * scale
             assert variable["median_interval_hours"] == 1
             matching = next(series for series in compared if series["unit"] == variable["unit"])
-            assert [point["value"] for point in matching["points"]] == variable["values"]
+            assert matching["values"] == variable["values"]
         warning = next(
             item for item in detail.json()["warnings"] if item["code"] == "unit_mismatch"
         )

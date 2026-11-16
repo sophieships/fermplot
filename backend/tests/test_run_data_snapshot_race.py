@@ -312,7 +312,7 @@ def test_comparison_revisions_and_rows_share_one_snapshot(guarded_database, monk
             result = runs_endpoint.compare_runs(request=MagicMock(spec=Request), comparison=RunComparisonRequest(series_representation="acquisition-v1", run_ids=[str(first_id), str(second_id)]), actor=_viewer(workspace_id), db=reader)
         assert [revision.data_revision for revision in result.input_revisions] == [0, 0]
         assert result.events == {str(first_id): [], str(second_id): []}
-        assert [[point.value for point in series.points] for series in result.series] == [[1], [1]]
+        assert [series.values for series in result.series] == [[1], [1]]
         with engine.connect() as observer:
             assert observer.execute(text("SELECT xact_start IS NULL FROM pg_stat_activity WHERE pid = :pid"), {"pid": pid}).scalar_one()
     finally:

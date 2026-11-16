@@ -20709,8 +20709,8 @@
           },
           "x_field": {
             "enum": [
-              "time_hours",
-              "ts_utc"
+              "times",
+              "timestamps"
             ],
             "title": "X Field",
             "type": "string"
@@ -20813,70 +20813,6 @@
           "reason"
         ],
         "title": "RunComparisonMissingSeries",
-        "type": "object"
-      },
-      "RunComparisonPoint": {
-        "description": "One persisted measurement point included in a comparison series.",
-        "properties": {
-          "observation_origin": {
-            "discriminator": {
-              "mapping": {
-                "assay_result": "#/components/schemas/AssayObservationOrigin",
-                "manual_entry": "#/components/schemas/ManualObservationOrigin",
-                "source_cell": "#/components/schemas/SourceCellOrigin"
-              },
-              "propertyName": "kind"
-            },
-            "oneOf": [
-              {
-                "$ref": "#/components/schemas/SourceCellOrigin"
-              },
-              {
-                "$ref": "#/components/schemas/AssayObservationOrigin"
-              },
-              {
-                "$ref": "#/components/schemas/ManualObservationOrigin"
-              }
-            ],
-            "title": "Observation Origin"
-          },
-          "quality": {
-            "enum": [
-              "good",
-              "suspect",
-              "bad"
-            ],
-            "title": "Quality",
-            "type": "string"
-          },
-          "time_hours": {
-            "title": "Time Hours",
-            "type": "number"
-          },
-          "ts_utc": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ts Utc"
-          },
-          "value": {
-            "title": "Value",
-            "type": "number"
-          }
-        },
-        "required": [
-          "observation_origin",
-          "time_hours",
-          "value",
-          "quality"
-        ],
-        "title": "RunComparisonPoint",
         "type": "object"
       },
       "RunComparisonRequest": {
@@ -21195,19 +21131,45 @@
             ],
             "title": "Median Interval Hours"
           },
+          "observation_origins": {
+            "items": {
+              "discriminator": {
+                "mapping": {
+                  "assay_result": "#/components/schemas/AssayObservationOrigin",
+                  "manual_entry": "#/components/schemas/ManualObservationOrigin",
+                  "source_cell": "#/components/schemas/SourceCellOrigin"
+                },
+                "propertyName": "kind"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/SourceCellOrigin"
+                },
+                {
+                  "$ref": "#/components/schemas/AssayObservationOrigin"
+                },
+                {
+                  "$ref": "#/components/schemas/ManualObservationOrigin"
+                }
+              ]
+            },
+            "title": "Observation Origins",
+            "type": "array"
+          },
           "original_point_count": {
             "title": "Original Point Count",
             "type": "integer"
           },
-          "point_count": {
-            "title": "Point Count",
-            "type": "integer"
-          },
-          "points": {
+          "qualities": {
             "items": {
-              "$ref": "#/components/schemas/RunComparisonPoint"
+              "enum": [
+                "good",
+                "suspect",
+                "bad"
+              ],
+              "type": "string"
             },
-            "title": "Points",
+            "title": "Qualities",
             "type": "array"
           },
           "run_id": {
@@ -21220,6 +21182,28 @@
             "title": "Series Id",
             "type": "string"
           },
+          "times": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Times",
+            "type": "array"
+          },
+          "timestamps": {
+            "items": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Timestamps",
+            "type": "array"
+          },
           "unit": {
             "anyOf": [
               {
@@ -21230,6 +21214,13 @@
               }
             ],
             "title": "Unit"
+          },
+          "values": {
+            "items": {
+              "type": "number"
+            },
+            "title": "Values",
+            "type": "array"
           },
           "variable_display_name": {
             "title": "Variable Display Name",
@@ -21245,10 +21236,13 @@
           "run_id",
           "variable_name",
           "variable_display_name",
-          "points",
+          "observation_origins",
+          "times",
+          "timestamps",
+          "values",
+          "qualities",
           "median_interval_hours",
           "gap_after",
-          "point_count",
           "original_point_count",
           "frame",
           "series_id",

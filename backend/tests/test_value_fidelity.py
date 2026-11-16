@@ -191,7 +191,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
             metric for metric in expected["metrics"] if metric["variable_name"] != "od_600"
         ],
     }
-    assert sum(series["point_count"] for series in actual["series"]) + sum(
+    assert sum(len(series["times"]) for series in actual["series"]) + sum(
         excluded["count"] for excluded in actual["eligibility_exclusions"]
     ) == len(EXPECTED[filename]["measurements"])
     assert actual["series_representation"] == "acquisition-v1"
@@ -234,9 +234,7 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
     assert actual_series.keys() == expected_series.keys()
     for variable_name, expected_variable in expected_series.items():
         actual_variable = actual_series[variable_name]
-        _assert_series_provenance(
-            actual_variable, [point["observation_origin"] for point in actual_variable["points"]]
-        )
+        _assert_series_provenance(actual_variable, actual_variable["observation_origins"])
         actual_variable = {
             key: value
             for key, value in actual_variable.items()
@@ -245,31 +243,14 @@ def _assert_comparison(filename: str, actual: dict[str, object]) -> None:
                 "descriptor",
                 "series_id",
                 "acquisition_id",
+                "observation_origins",
             }
         }
-        actual_without_points = {
-            key: value for key, value in actual_variable.items() if key != "points"
-        }
-        expected_without_points = {
-            key: value
-            for key, value in expected_variable.items()
-            if key not in {"points", "series_id"}
+        expected_variable = {
+            key: value for key, value in expected_variable.items() if key != "series_id"
         }
         series_key = (filename, variable_name)
-        assert {series_key: actual_without_points} == {series_key: expected_without_points}
-        for row_index, expected_point in enumerate(expected_variable["points"]):
-            actual_point = actual_variable["points"][row_index]
-            row_key = (filename, variable_name, row_index)
-            actual_without_value = {
-                key: value
-                for key, value in actual_point.items()
-                if key not in {"value", "observation_origin"}
-            }
-            expected_without_value = {
-                key: value for key, value in expected_point.items() if key != "value"
-            }
-            assert {row_key: actual_without_value} == {row_key: expected_without_value}
-            assert {row_key: actual_point["value"]} == {row_key: expected_point["value"]}
+        assert {series_key: actual_variable} == {series_key: expected_variable}
 
 
 def _assert_comparison_matches_run_data(
@@ -284,14 +265,9 @@ def _assert_comparison_matches_run_data(
         variable = run_variables[variable_name]
         assert series["series_id"] == variable["series_id"]
         assert series["descriptor"] == variable["descriptor"]
-        assert [point["observation_origin"] for point in series["points"]] == variable[
-            "observation_origins"
-        ]
-        comparison_times = [point["time_hours"] for point in series["points"]]
-        comparison_values = [point["value"] for point in series["points"]]
         series_key = (filename, variable_name)
-        assert {series_key: comparison_times} == {series_key: variable["times"]}
-        assert {series_key: comparison_values} == {series_key: variable["values"]}
+        for column in ("observation_origins", "times", "values", "qualities", "gap_after"):
+            assert {series_key: series[column]} == {series_key: variable[column]}
 
 
 def _source_utc(raw: str, timezone_name: str) -> datetime:
