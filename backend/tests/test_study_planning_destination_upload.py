@@ -501,7 +501,9 @@ def test_reconciler_abandons_an_upload_whose_abandon_failed(planning, monkeypatc
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
         patch.setattr(
-            upload, "abandon_retained_upload", Mock(side_effect=RuntimeError("accounting unavailable"))
+            upload_files,
+            "abandon_retained_upload",
+            Mock(side_effect=RuntimeError("accounting unavailable")),
         )
         response = _plain_upload(client)
     assert response.status_code == 500, response.text
@@ -520,7 +522,7 @@ def test_reconciler_removes_the_file_of_an_upload_that_died_after_publishing_it(
     with monkeypatch.context() as patch:
         patch.setattr(upload, "enqueue_ingestion_job", Mock(side_effect=ValueError("bad upload")))
         patch.setattr(upload_commands, "cleanup_upload_file", Mock())
-        patch.setattr(upload, "abandon_retained_upload", Mock())
+        patch.setattr(upload_files, "abandon_retained_upload", Mock())
         response = _plain_upload(client)
     assert response.status_code == 500, response.text
     assert [path.name for path in tmp_path.rglob("*.csv")] == ["plain.csv"]

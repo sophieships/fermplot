@@ -36,7 +36,7 @@ def _prepare(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr(upload_endpoint, "UPLOAD_STORAGE_DIR", tmp_path)
     monkeypatch.setattr(upload_endpoint, "validate_mime_type", lambda file, allowed: None)
     monkeypatch.setattr(upload_endpoint, "validate_iana_timezone", lambda timezone: None)
-    monkeypatch.setattr(upload_endpoint, "reserve_retained_upload", lambda *args, **kwargs: None)
+    monkeypatch.setattr(upload_files, "reserve_retained_upload", lambda *args, **kwargs: None)
 
 
 def _call_upload(

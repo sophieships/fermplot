@@ -8,21 +8,28 @@ from fastapi import Request, Response
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
-from app.api.upload_files import StagedUpload, cleanup_upload_file, publish_staged_upload
-from app.api.upload_sources import create_run_and_datasource
+from app.api.upload_files import (
+    StagedUpload,
+    cleanup_upload_file,
+    new_uploaded_file,
+    publish_uploaded_file,
+)
+from app.api.upload_sources import create_run_and_datasource, queue_ingestion
 from app.core.authorization import active_workspace
 from app.core.commands import apply_receipt_headers
 from app.models.domain import (
     AuditAction,
+    DataSource,
+    Experiment,
     IngestionJob,
     IngestionUploadDestination,
     TargetType,
-    UploadedFile,
 )
 from app.schemas.auth import Principal
 from app.schemas.upload_destination import UploadDestination, UploadDestinationAccepted
 from app.services.audit import log_event
 from app.services.command_receipts import (
+    CommandContext,
     CommandRequest,
     CommandResult,
     ExperimentResultReference,
@@ -31,7 +38,48 @@ from app.services.initiating_authority import initiating_authority_fields
 from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
 from app.services.upload_destination import check_destination_visibility, lock_destination
-from app.services.upload_storage import build_durable_upload_path
+
+
+def queue_destination_ingestion(
+    enqueue: Callable[..., IngestionJob],
+    db: Session,
+    context: CommandContext,
+    *,
+    stored_path: Path,
+    source: DataSource,
+    timezone: str | None,
+    experiment: Experiment,
+    unit_id: uuid.UUID,
+) -> IngestionJob:
+    """Queue a new source's ingestion with the intent its worker binds to a planned unit.
+
+    The intent expects the experiment at its revision when the command commits.
+    """
+    intent_id = uuid.uuid4()
+    job = queue_ingestion(
+        enqueue,
+        db,
+        stored_path=stored_path,
+        source=source,
+        actor_name=context.audit.actor_name,
+        timezone=timezone,
+        destination_intent_id=intent_id,
+    )
+    db.add(
+        IngestionUploadDestination(
+            id=intent_id,
+            workspace_id=context.workspace_id,
+            job_id=job.id,
+            data_source_id=source.id,
+            run_id=source.run_id,
+            experiment_id=experiment.id,
+            unit_id=unit_id,
+            receipt_id=context.receipt_id,
+            expected_record_revision=experiment.record_revision,
+            **initiating_authority_fields(context.actor),
+        )
+    )
+    return job
 
 
 def queue_destination_upload(
@@ -78,20 +126,7 @@ def queue_destination_upload(
             approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
         if claimed is not None:
             db.delete(claimed)
-        uploaded = UploadedFile(
-            id=uuid.UUID(staged.file_id),
-            workspace_id=workspace_id,
-            filename=safe_name,
-            file_size=staged.path.stat().st_size,
-            status="processing",
-            upload_metadata={
-                "file_kind": staged.file_kind,
-                "timezone": interpretation.timezone,
-                "interpretation": interpretation.as_dict(),
-            },
-        )
-        db.add(uploaded)
-        db.flush()
+        uploaded = new_uploaded_file(db, staged, workspace_id, interpretation.timezone)
         run, source = create_run_and_datasource(
             db,
             safe_name=safe_name,
@@ -102,36 +137,16 @@ def queue_destination_upload(
             source_kind=staged.source_kind,
             source_profile_revision_id=staged.source_profile_revision_id,
         )
-        stored_path = build_durable_upload_path(
-            str(source.id), safe_name, storage_root=staged.storage_root
-        )
-        staged.created_paths.append(stored_path)
-        publish_staged_upload(staged.path, stored_path, staged.storage_root)
-        uploaded.file_path = f"{source.id}/{safe_name}"
-        intent_id = uuid.uuid4()
-        job = enqueue(
+        stored_path = publish_uploaded_file(staged, uploaded)
+        job = queue_destination_ingestion(
+            enqueue,
             db,
-            file_path=str(stored_path),
-            data_source_id=str(source.id),
-            run_id=str(run.id),
-            timezone_name=interpretation.timezone,
-            actor=context.audit.actor_name,
-            workspace_id=workspace_id,
-            destination_intent_id=intent_id,
-        )
-        db.add(
-            IngestionUploadDestination(
-                id=intent_id,
-                workspace_id=workspace_id,
-                job_id=job.id,
-                data_source_id=source.id,
-                run_id=run.id,
-                experiment_id=experiment.id,
-                unit_id=destination.unit_id,
-                receipt_id=context.receipt_id,
-                expected_record_revision=experiment.record_revision,
-                **initiating_authority_fields(actor),
-            )
+            context,
+            stored_path=stored_path,
+            source=source,
+            timezone=interpretation.timezone,
+            experiment=experiment,
+            unit_id=destination.unit_id,
         )
         for target_type, target_id, after in (
             (TargetType.RUN, run.id, {"name": run.name, "status": run.status}),
