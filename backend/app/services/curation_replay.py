@@ -7,7 +7,7 @@ from datetime import datetime
 from typing import TypedDict, cast
 from uuid import UUID
 
-from sqlalchemy import null, or_
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -22,9 +22,11 @@ from app.models.domain import (
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.audit_snapshots import JsonValue, MeasurementSnapshot
+from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.curation_errors import CurationValidationError
-from app.services.curation_target_identity import TargetIdentity
+from app.services.curation_replay_after_state import after_snapshots, apply_after_snapshots
+from app.services.curation_target_identity import TargetIdentity, measurement_target_identities
+from app.services.point_overrides import clear_source_overrides, write_point_overrides
 
 REPLAYABLE_ACTIONS = frozenset(
     {
@@ -36,7 +38,6 @@ REPLAYABLE_ACTIONS = frozenset(
         "reverse_action",
     }
 )
-QUALITY_ACTIONS = frozenset({"mark_invalid", "mark_suspect", "restore_quality"})
 SecondaryKey = tuple[str | None, str, str, object]
 
 
@@ -105,6 +106,7 @@ def replay_curation_actions(
         identities = cast(list[TargetIdentity], action.target_identity or [])
         replayed_measurements: list[Measurement] = []
         rejected_identity: str | None = None
+        snapshots: list[MeasurementSnapshot] | None = None
         if action.action_type == "remap_metric":
             replayed = _column_target_exists(identities, generation_columns)
         else:
@@ -124,12 +126,18 @@ def replay_curation_actions(
                 rejected_identity = str(exc)
                 replayed = False
             else:
-                replayed = len(replayed_measurements) == len(
-                    target_indexes
-                ) and _apply_action_after_state(
-                    action,
-                    target_indexes,
-                    replayed_measurements,
+                if len(replayed_measurements) == len(target_indexes):
+                    snapshots = after_snapshots(action, target_indexes)
+                replayed = snapshots is not None and apply_after_snapshots(
+                    action, replayed_measurements, snapshots
+                )
+            clear_source_overrides(db, action=action, data_source_id=data_source.id)
+            if replayed and snapshots is not None:
+                write_point_overrides(
+                    db,
+                    action=action,
+                    identities=measurement_target_identities(db, replayed_measurements),
+                    snapshots=snapshots,
                 )
 
         event = "curation_replayed" if replayed else "curation_orphaned"
@@ -486,62 +494,6 @@ def _resolve_measurement_targets(
             return []
         resolved.append(measurement)
     return resolved
-
-
-def _apply_action_after_state(
-    action: CurationAction,
-    target_indexes: Sequence[int],
-    measurements: Sequence[Measurement],
-) -> bool:
-    snapshots = (action.after_state or {}).get("measurements")
-    affected_ids = action.affected_measurement_ids or []
-    identities = action.target_identity or []
-    if (
-        not isinstance(snapshots, list)
-        or len(affected_ids) != len(identities)
-        or len(target_indexes) != len(measurements)
-    ):
-        return False
-    snapshots_by_id = {
-        snapshot.get("id"): snapshot
-        for snapshot in snapshots
-        if isinstance(snapshot, Mapping) and isinstance(snapshot.get("id"), str)
-    }
-    ordered_snapshots = [snapshots_by_id.get(str(affected_ids[index])) for index in target_indexes]
-    if len(ordered_snapshots) != len(measurements) or any(
-        snapshot is None for snapshot in ordered_snapshots
-    ):
-        return False
-
-    for measurement, raw_snapshot in zip(
-        measurements,
-        ordered_snapshots,
-        strict=True,
-    ):
-        snapshot = cast(MeasurementSnapshot, raw_snapshot)
-        if action.action_type in QUALITY_ACTIONS:
-            quality = snapshot.get("quality")
-            if not isinstance(quality, str):
-                return False
-            measurement.quality = quality
-        elif action.action_type == "edit_value":
-            measurement.value_numeric = snapshot.get("value_numeric")
-            measurement.value_text = snapshot.get("value_text")
-            value_json = cast(JsonValue | None, snapshot.get("value_json"))
-            measurement.value_json = value_json if value_json is not None else null()
-        elif action.action_type == "reverse_action":
-            quality = snapshot.get("quality")
-            if not isinstance(quality, str):
-                return False
-            measurement.quality = quality
-            measurement.value_numeric = snapshot.get("value_numeric")
-            measurement.value_text = snapshot.get("value_text")
-            value_json = cast(JsonValue | None, snapshot.get("value_json"))
-            measurement.value_json = value_json if value_json is not None else null()
-            measurement.measurement_metadata = snapshot.get("measurement_metadata")
-        else:
-            return False
-    return True
 
 
 def _column_target_exists(

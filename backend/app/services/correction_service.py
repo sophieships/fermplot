@@ -36,6 +36,7 @@ from app.services.curation_errors import (
     CurationNotFoundError,
     CurationValidationError,
 )
+from app.services.point_overrides import write_point_overrides
 from app.workers.ingestion import enqueue_remap_metric_job, enqueue_reverse_remap_job
 
 _UNSET = object()
@@ -184,17 +185,15 @@ class CorrectionService:
             after = [measurement_snapshot(measurement)]
             before_state: MeasurementListState = {"measurements": before}
             after_state: MeasurementListState = {"measurements": after}
-            return record_curation_action(
+            identities = measurement_target_identities(self._db, [measurement])
+            action = record_curation_action(
                 self._db,
                 action_type="edit_value",
                 ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=[measurement],
-                target_identity=measurement_target_identities(
-                    self._db,
-                    [measurement],
-                ),
+                target_identity=identities,
                 before_state=before_state,
                 after_state=after_state,
                 audit_metadata_extra={
@@ -207,6 +206,10 @@ class CorrectionService:
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
+            write_point_overrides(
+                self._db, action=action, identities=identities, snapshots=after
+            )
+            return action
 
     def queue_remap(
         self,
@@ -283,6 +286,7 @@ class CorrectionService:
             after = [measurement_snapshot(measurement) for measurement in measurements]
             before_state: MeasurementListState = {"measurements": before}
             after_state: MeasurementListState = {"measurements": after}
+            identities = measurement_target_identities(self._db, measurements)
             reversal = record_curation_action(
                 self._db,
                 action_type="reverse_action",
@@ -290,10 +294,7 @@ class CorrectionService:
                 reason=reason,
                 note=None,
                 measurements=measurements,
-                target_identity=measurement_target_identities(
-                    self._db,
-                    measurements,
-                ),
+                target_identity=identities,
                 before_state=before_state,
                 after_state=after_state,
                 reversed_action_id=action.id,
@@ -306,6 +307,9 @@ class CorrectionService:
                 },
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
+            )
+            write_point_overrides(
+                self._db, action=reversal, identities=identities, snapshots=after
             )
             action.status = "reversed"
             action.reversed_by_action_id = reversal.id
@@ -334,17 +338,15 @@ class CorrectionService:
             after = [measurement_snapshot(measurement) for measurement in measurements]
             before_state: MeasurementListState = {"measurements": before}
             after_state: MeasurementListState = {"measurements": after}
-            return record_curation_action(
+            identities = measurement_target_identities(self._db, measurements)
+            action = record_curation_action(
                 self._db,
                 action_type=action_type,
                 ctx=ctx,
                 reason=reason,
                 note=None,
                 measurements=measurements,
-                target_identity=measurement_target_identities(
-                    self._db,
-                    measurements,
-                ),
+                target_identity=identities,
                 before_state=before_state,
                 after_state=after_state,
                 selection_query=selection_query,
@@ -358,6 +360,10 @@ class CorrectionService:
                 workspace_id=self._workspace_id,
                 log_event_fn=log_event,
             )
+            write_point_overrides(
+                self._db, action=action, identities=identities, snapshots=after
+            )
+            return action
 
     def load_mapping(self, mapping_id: str | UUID) -> MetricMapping:
         """Return the workspace's metric mapping, or refuse it as not found."""
