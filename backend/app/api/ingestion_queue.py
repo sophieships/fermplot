@@ -4,14 +4,17 @@ import logging
 from collections.abc import Callable
 from uuid import UUID
 
-from fastapi import HTTPException, Request, status
+from fastapi import HTTPException, Request, Response, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.command_routes import run_scoped_command
+from app.core.authorization import scope_workspace_query, workspace_not_found
+from app.core.commands import apply_receipt_headers
 from app.core.ingestion_status import INGESTION_ACTIVE
-from app.models.domain import IngestionJob
+from app.models.domain import DataSource, IngestionJob
 from app.schemas.auth import Principal
+from app.schemas.ingestion import IngestionAcceptedResponse
 from app.services.command_receipts import (
     CommandContext,
     CommandOutcome,
@@ -125,3 +128,58 @@ def run_queue_command(
         raise already_active(
             source_id, active_ingestion_job(db, source_id, exclude_job_id=exclude_job_id)
         ) from exc
+
+
+def accepted_job(db: Session, principal: Principal, job_id: UUID) -> IngestionAcceptedResponse:
+    """Answer the job a retry or reprocess receipt names, as it now stands."""
+    row = (
+        scope_workspace_query(
+            db.query(IngestionJob, DataSource.run_id).join(
+                DataSource, IngestionJob.data_source_id == DataSource.id
+            ),
+            DataSource.workspace_id,
+            principal,
+        )
+        .filter(IngestionJob.id == job_id)
+        .first()
+    )
+    if row is None:
+        raise workspace_not_found()
+    job, run_id = row
+    return IngestionAcceptedResponse(
+        id=str(job.id),
+        data_source_id=str(job.data_source_id),
+        run_id=str(run_id),
+        status=job.status,
+        current_step=job.current_step,
+        created_at=job.created_at,
+        completed_at=job.completed_at,
+    )
+
+
+def ingestion_command(
+    request: Request,
+    response: Response,
+    db: Session,
+    actor: Principal,
+    command: CommandRequest,
+    *,
+    handler: Callable[[CommandContext], CommandResult],
+    check_visibility: Callable[[], None],
+    source_of: Callable[[], UUID],
+    exclude_job_id: UUID | None = None,
+) -> IngestionAcceptedResponse:
+    """Run one technician queue write and answer its job as it now stands."""
+    outcome = run_queue_command(
+        request,
+        db,
+        actor,
+        command,
+        handler=handler,
+        check_visibility=check_visibility,
+        source_of=source_of,
+        minimum_role="technician",
+        exclude_job_id=exclude_job_id,
+    )
+    apply_receipt_headers(response, outcome.receipt, replayed=outcome.replayed)
+    return accepted_job(db, actor, outcome.receipt.result_id)
