@@ -29,10 +29,17 @@ def rate_interval(scalar: RetainedScalarResult) -> RateInterval | None:
     fit = scalar.fit
     if not isinstance(fit, RetainedRateFit):
         return None
-    if fit.standard_error is None or scalar.value is None:
+    return slope_interval(scalar.value, fit.standard_error, fit.degrees_of_freedom)
+
+
+def slope_interval(
+    slope: float | None, standard_error: float | None, degrees_of_freedom: int | None
+) -> RateInterval:
+    """Return ``slope ± t(0.975, degrees_of_freedom) × standard_error``, null when withheld."""
+    if slope is None or standard_error is None or degrees_of_freedom is None:
         return RateInterval(interval_low=None, interval_high=None)
-    half_width = float(stdtrit(fit.degrees_of_freedom, 0.975)) * fit.standard_error
-    low, high = scalar.value - half_width, scalar.value + half_width
+    half_width = float(stdtrit(degrees_of_freedom, 0.975)) * standard_error
+    low, high = slope - half_width, slope + half_width
     if not (math.isfinite(low) and math.isfinite(high)):
         return RateInterval(interval_low=None, interval_high=None)
     return RateInterval(interval_low=low, interval_high=high)

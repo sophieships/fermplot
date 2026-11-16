@@ -27,11 +27,12 @@ input resolution; the pure evaluator does not infer them.
 
 `RunEvaluationInput` accepts one resolved acquisition and full-resolution
 `Observation` values already expressed in the spec's output unit. Every observation
-must name that acquisition. All five methods accept measurements or assays and any
+must name that acquisition. All six methods accept measurements or assays and any
 approved dimension or approved dimensionless identity whose values can be expressed
-in the requested output unit. Their shared registry `output_unit_rule` requires
-that declared unit identity to match the spec, or returns a supplied incompatible
-unit outcome. It does not establish catalogue approval or perform conversion.
+in the requested output unit (the input basis for `rate:v1`). Their shared registry
+`output_unit_rule` requires that declared unit identity to match the spec, or returns a
+supplied incompatible unit outcome. It does not establish catalogue approval or perform
+conversion.
 
 The input resolver must select the metric, source, assay method and native series;
 prove unit/basis and time-frame compatibility; convert through the shared exact-ratio
@@ -53,6 +54,7 @@ as exact rationals; no interpolation, resampling or display rounding is applied.
 | `sample_mean:v1` | Arithmetic observation mean, with exact rational accumulation and one final binary64 rounding; not time-weighted or a replicate mean. |
 | `last:v1` | Maximum native time. Multiple observations at that time are ambiguous even when their values agree. An otherwise eligible untimed all-window observation makes the result incompatible. |
 | `event_value:v1` | Exact requires equality and defaults tolerance to zero. Prior selects the latest time at or before the event; next selects the earliest at or after it; nearest minimizes absolute distance. Non-exact tolerance is finite, positive and inclusive. Only ties at the winning instant/distance are ambiguous. |
+| `rate:v1` | Least-squares slope over native hours, from at least three observations ("Windowed rates and separate input basis" below). |
 
 NULL/NaN values are missing markers. A selected infinity returns incompatible.
 Time coordinates must be finite; observations and resolved times reject booleans.
@@ -74,11 +76,10 @@ kinds, minimum observation count, time/empty/tie rules, the output-unit validato
 reducer and runnable independent-fixture pytest references. GF-07, GF-08 and GF-11
 fixtures have manual or rational expected results independent of reducer calls.
 
-Each result carries method/evaluator versions and an `implementation_digest`: SHA-256
-of the evaluator source bytes, a NUL separator and the specification source bytes,
-computed when the module loads. It identifies those two source implementations, not
-the deployment, runtime dependencies, catalogue or observation content. Future
-manifests must retain those additional identities separately.
+Each result carries method/evaluator versions and an `implementation_digest`, the
+version digest of `EVALUATOR_VERSION` ("Hand-bumped implementation versions" below). It
+identifies the evaluator version, not the deployment, runtime dependencies, catalogue or
+observation content. Future manifests must retain those additional identities separately.
 
 Reducers consume an iterable once. Origin samples are bounded; exact accumulators grow
 with numeric magnitude and count, not a list of rows. Only `rate:v1` retains
@@ -94,7 +95,7 @@ requires explicitly true. Missing unit IDs, null alone, contradictory pairs and
 coerced boolean values fail validation. Effective specs retain both fields.
 
 `RunEvaluationInput` carries the matching `values_unit_id` and
-`values_dimensionless` pair. All five methods compare the complete input/output
+`values_dimensionless` pair. All six methods compare the complete input/output
 identity before reading observations. A contradictory identity is a caller error;
 an unresolved unit remains an incompatible outcome even when the requested output
 is dimensionless. No reducer or conversion arithmetic changes.
@@ -106,7 +107,8 @@ unit is never evidence of dimensionlessness. This pure contract does not broaden
 database assay/measurement eligibility or establish catalogue approval.
 
 The independent dimensionless fixture uses values 1.25, 2.5 and 3.75 at native times
-0, 1 and 2. The five methods produce min 1.25, max 3.75, sample mean 2.5, last 3.75
+0, 1 and 2. The five methods other than `rate:v1`, which needs a catalogue result unit,
+produce min 1.25, max 3.75, sample mean 2.5, last 3.75
 and exact event value 2.5 at time 1, with recorded origins and complete accounting.
 
 ## Physical window frame amendment (2026-09-05)
@@ -250,3 +252,80 @@ whitespace and lower-cased, equals the selector's: the normalisation `event_anch
 applies to a comparison anchor, so an event a comparison aligns on is never `event_missing` for a
 spec. Two events that normalise to the same type are `event_repeated`. Phase windows
 keep their exact `phase_type` match.
+
+## Balance quantities on several inputs (2026-11-16)
+
+`ScientificSpecV2` (`schemas/scientific_specs.py`) specifies a quantity of an open reactor
+read from several inputs (`contracts/reactor-balance.md`). `ScientificSpecV1` and every
+stored spec keep their meaning. No route, job, stored result or API schema accepts a
+version 2 spec yet; the pure evaluator and the scoring harness are its only readers.
+
+The version is the integer `2` and has no default. `inputs` is a closed map from role to
+the `SpecInput` above: metric, source kind, acquisition selection and assay method. A
+method reads its own roles; a missing required role, or a role the method does not
+read, fails validation. The method fixes the result unit, so the spec has no `output`.
+
+| Method | Required roles | Optional roles | Result |
+| --- | --- | --- | --- |
+| `net_formation:v1` | `volume`, `concentration` | `sampled_volume`, `delivered` | g |
+| `yield:v1` | `volume`, `formed_concentration`, `consumed_concentration` | `sampled_volume`, `formed_delivered`, `consumed_delivered` | g/g |
+| `growth_rate_on_amounts:v1` | `volume`, `concentration` | `sampled_volume` | 1/h |
+
+A role names its metric; nothing is chosen by name or sort order. `balance_role_problems`
+checks the catalogue facts its caller passes in, and queries nothing: each role's metric
+has the role's quantity kind (`volume` for `volume`, `cumulative_volume_withdrawn` for
+`sampled_volume`, `concentration` for a concentration role, `cumulative_amount_delivered`
+for a delivered role), a species' concentration and delivered metrics carry one species
+code, and a yield's formed and consumed species differ. It returns the problem of each
+role that does not fit, and nothing when every role fits.
+
+Each role's basis is fixed by its kind: g/L for a concentration, g for a delivered mass,
+L for both volumes. The resolver converts to it as it does to `input_basis`; a metric that
+cannot convert is `output_unit_incompatible`.
+
+The window is `all`, `interval` or `phase`, as for `rate:v1`; an event window fails
+validation. `selection.quality` applies to every input. The calculation is one of the
+three methods with the required parameter `max_bracket_gap_hours`, a finite non-negative
+number with no default: the widest gap allowed between the two online readings an
+observation takes its volume, sampled volume and delivered mass between.
+
+`evaluate_balance` (`services/scientific_balance.py`) evaluates one run from the spec and
+one `RunEvaluationInput` per role. Each method is the balance module's arithmetic under a
+registry name at version 1 (`BALANCE_METHODS`); the balance methods and their reasons stay
+out of `METHOD_REGISTRY`, `MethodName` and `ReasonCode`, which the API publishes. The
+inputs arrive on the run's clock: deciding that they share one (same source, an origin or
+a declared alignment) belongs to the resolver that produces them, and the evaluator checks
+no source or origin.
+
+Every input reports the evaluator's buckets in the evaluator's order, so for each input
+the buckets add up to the observations it was given. Every role needs a native time. A
+concentration's window is the requested one. An online input (volume, sampled volume,
+delivered mass) also keeps the latest reading at or before the window's start and the
+earliest at or after its end, because observations at the window's edges are interpolated
+between them; every other reading outside the window is `outside_window`.
+`growth_rate_on_amounts:v1` counts concentrations that are not positive as `nonpositive`,
+as `rate:v1` does. An input whose unit, acquisition or phase did not resolve refuses the
+result with its reason and role, and no input's observations are read.
+
+A non-finite reading in any input is `non_finite_value` with its role. A balance refusal
+(`contracts/reactor-balance.md`) is a no-result reason of the same name, with the role and
+time that decided it:
+
+| Outcome | Reasons |
+| --- | --- |
+| `missing` | `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`, `insufficient_observations`, `no_shared_interval`, `non_positive_amount` |
+| `incompatible` | `non_positive_consumption`, `non_positive_volume` |
+| `ambiguous` | `repeated_time` |
+
+The evidence names a role, not a species code: the role's metric carries the species in
+the caller's catalogue.
+
+`growth_rate_on_amounts:v1` fits `ln n + ∫ dVs/V` with `rate:v1`'s exact least squares
+and reports the same fit evidence: R², the slope's standard error and degrees of freedom,
+and the residual autocorrelation check that withholds the standard error. Its 95% interval
+is derived on read (`slope_interval` in `schemas/rate_interval.py`) and covers only the
+scatter of the corrected log amounts about the fit (`interval_covers`), not volume or
+assay error. `net_formation:v1` and `yield:v1` report no interval and say why
+(`interval_withheld`: `not_propagated_through_balance`); propagation through the balance
+is a later step of #2066. Adding the methods moved no baseline: `EVALUATOR_VERSION` and
+the version 1 methods are unchanged.

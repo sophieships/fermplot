@@ -1,4 +1,4 @@
-"""Evaluate the five scalar methods over resolved inputs without HTTP or database access.
+"""Evaluate the six scalar methods over resolved inputs without HTTP or database access.
 
 The caller resolves acquisition, time frame and output-unit conversion before evaluation.
 Unresolved context produces a non-value outcome. Reducers consume observations once and
@@ -22,16 +22,21 @@ import numpy as np
 from app.core.digests import sha256_hex
 from app.core.quality import QUALITY_VALUES, MeasurementQuality, classify_reading
 from app.schemas.scientific_specs import (
+    AllWindow,
     EmptyParameters,
     EventSelection,
     EventValueParameters,
     ExplicitAcquisitions,
     ExplicitEvents,
     ExplicitPhases,
+    IntervalWindow,
     MethodName,
+    PhaseWindow,
     RateParameters,
     ScientificSpecV1,
     SourceKind,
+    SpecInput,
+    Window,
     evaluator_input_basis,
 )
 
@@ -418,7 +423,9 @@ def _sqrt(value: Fraction) -> float:
     return float(Fraction(root, 1 << shift))
 
 
-class _Rate:
+class RateFit:
+    """Exact one-pass least squares of value, or its natural log, on native hours."""
+
     # The pairs are kept because the residual autocorrelation needs time order and
     # observations arrive in origin order.
     def __init__(self, logarithmic: bool) -> None:
@@ -433,10 +440,13 @@ class _Rate:
         self.time_scale = self.value_scale = 1
 
     def observe(self, observation: Observation) -> None:
+        """Add one timed observation to the sums."""
         time, value = observation.time_hours, observation.value
         assert time is not None and value is not None, "only timed values are included"
-        time = float(time)
-        value = math.log(value) if self.logarithmic else float(value)
+        self.add(float(time), math.log(value) if self.logarithmic else float(value))
+
+    def add(self, time: float, value: float) -> None:
+        """Add one point, already transformed, to the sums."""
         x = Fraction(time)
         y = Fraction(value)
         if self.times and (time, value) < (self.times[-1], self.values[-1]):
@@ -455,9 +465,10 @@ class _Rate:
         self.end = time if self.end is None else max(self.end, time)
 
     def unavailable(self) -> RateFitEvidence:
+        """Return the evidence of a fit that gave no slope."""
         return RateFitEvidence(n=self.n, actual_start_hours=self.start, actual_end_hours=self.end)
 
-    def residual_autocorrelation(self) -> Fraction:
+    def _residual_autocorrelation(self) -> Fraction:
         n, p, q = self.n, self.time_scale, self.value_scale
         sx, sy = int(self.sx * p), int(self.sy * q)
         a = int((n * self.sxx - self.sx * self.sx) * p * p)
@@ -477,6 +488,7 @@ class _Rate:
         return Fraction(lagged, squares)
 
     def finish(self) -> _Reduced:
+        """Return the slope with its evidence, or why there is none."""
         n = self.n
         xx = self.sxx - self.sx * self.sx / n
         xy = self.sxy - self.sx * self.sy / n
@@ -491,7 +503,7 @@ class _Rate:
         except OverflowError:
             return _Reduced(Outcome.INCOMPATIBLE, reason=ReasonCode.NON_FINITE_VALUE,
                             fit=self.unavailable())
-        autocorrelation = self.residual_autocorrelation() if residual_squares else None
+        autocorrelation = self._residual_autocorrelation() if residual_squares else None
         withheld = (
             autocorrelation is not None
             and autocorrelation > 0
@@ -577,8 +589,8 @@ class MethodDefinition:
     """A method's executable policies, parameter schema and replay identity.
 
     ``parameter_schema`` validates and normalizes effective parameters, including exact
-    event tolerance. ``fixture_nodes`` are runnable pytest references. The source digest
-    identifies the evaluator and spec implementation, not a deployment or catalogue.
+    event tolerance. ``fixture_nodes`` are runnable pytest references. The implementation
+    digest is the evaluator's version digest, not a deployment or catalogue identity.
     """
 
     name: MethodName
@@ -597,6 +609,12 @@ class MethodDefinition:
     implementation_digest: str = IMPLEMENTATION_DIGEST
 
 
+def _rate_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -> _Reducer:
+    parameters = spec.calculation.parameters
+    assert isinstance(parameters, RateParameters), "rate:v1 takes rate parameters"
+    return RateFit(parameters.fit == "log_linear")
+
+
 def _event_reducer(spec: ScientificSpecV1, event: ResolvedEventInstant | None) -> _Reducer:
     assert event is not None, "event_value:v1 is only reduced with a resolved event instant"
     return _EventValue(spec.calculation.parameters.selection, event.time_hours)
@@ -606,7 +624,7 @@ METHOD_REGISTRY: Mapping[MethodName, MethodDefinition] = {
     "rate:v1": MethodDefinition(
         name="rate:v1", version=1, requires_native_time=True,
         empty_reason=ReasonCode.INSUFFICIENT_RATE_OBSERVATIONS,
-        reducer=lambda spec, event: _Rate(spec.calculation.parameters.fit == "log_linear"),
+        reducer=_rate_reducer,
         parameter_schema=RateParameters, minimum_observations=3,
         fixture_nodes=("tests/test_scientific_methods.py::test_rate_independent_goldens",),
     ),
@@ -686,7 +704,14 @@ def _context_reason(
     unit_reason = definition.output_unit_rule(spec, run_input)
     if unit_reason is not None:
         return unit_reason
-    acquisition_selection = spec.input.acquisition_selection
+    return input_context_reason(spec.input, spec.selection.window, run_input)
+
+
+def input_context_reason(
+    spec_input: SpecInput, window: Window, run_input: RunEvaluationInput
+) -> ReasonCode | None:
+    """Return the first unresolved acquisition or window context of one input."""
+    acquisition_selection = spec_input.acquisition_selection
     if isinstance(acquisition_selection, ExplicitAcquisitions):
         binding = next(
             (item for item in acquisition_selection.bindings if item.run_id == run_input.run_id),
@@ -702,15 +727,13 @@ def _context_reason(
     if isinstance(run_input.acquisition, Unresolved):
         return _slot_reason(run_input.acquisition, ACQUISITION_REASONS, "acquisition")
 
-    window_kind = spec.selection.window.kind
+    window_kind = window.kind
     instance = run_input.window_instance
-    if window_kind in ("all", "interval"):
+    if isinstance(window, (AllWindow, IntervalWindow)):
         if instance is not None:
             raise ValueError(f"a window of kind {window_kind!r} takes no window_instance")
         return None
-    selector = (
-        spec.selection.window.phase if window_kind == "phase" else spec.selection.window.event
-    )
+    selector = window.phase if isinstance(window, PhaseWindow) else window.event
     binding = None
     if isinstance(selector, (ExplicitPhases, ExplicitEvents)):
         binding = next(
@@ -817,7 +840,7 @@ def evaluate(spec: ScientificSpecV1, run_input: RunEvaluationInput) -> ScalarRes
             reducer.observe(observation)
 
     accounting = (RateObservationAccounting if is_rate else ObservationAccounting)(**counts)
-    fit = reducer.unavailable() if isinstance(reducer, _Rate) else None
+    fit = reducer.unavailable() if isinstance(reducer, RateFit) else None
     if accounting.non_finite:
         return _non_value(spec, run_input, ReasonCode.NON_FINITE_VALUE, accounting, fit)
     if accounting.untimed and bounds is None and not is_rate:

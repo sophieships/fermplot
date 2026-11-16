@@ -10,14 +10,13 @@ import pytest
 
 from app.services.reactor_balance import (
     Channel,
-    GrowthOnAmounts,
     ReactorRecord,
     Refusal,
     RefusalReason,
     Series,
     SpeciesBalance,
     SpeciesYield,
-    growth_rate_on_amounts,
+    corrected_log_amounts,
     species_balance,
     species_yield,
 )
@@ -80,7 +79,7 @@ def test_fed_batch_yield_counts_the_delivered_substrate():
     assert result.value_g_per_g != pytest.approx((5 - 0) / (20 - 10))
 
 
-def test_pure_dilution_forms_nothing_and_does_not_grow():
+def test_pure_dilution_forms_nothing_and_leaves_the_corrected_amount_flat():
     record = ReactorRecord(
         volume_l=Series([0, 5, 10], [1.0, 2.0, 4.0]),
         concentrations_g_per_l={
@@ -93,10 +92,8 @@ def test_pure_dilution_forms_nothing_and_does_not_grow():
                        SpeciesBalance)
     assert (substrate.start_amount_g, substrate.end_amount_g) == (20, 320)
     assert substrate.net_formation_g == pytest.approx(320 - 20 - 300, abs=1e-12)
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=5),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == 0
-    assert growth.r_squared is None
+    corrected = _value(corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=5), Series)
+    assert corrected.values == (math.log(8),) * 3
 
 
 def test_sampling_changes_amounts_but_forms_nothing():
@@ -112,9 +109,9 @@ def test_sampling_changes_amounts_but_forms_nothing():
     assert (balance.start_amount_g, balance.end_amount_g) == (20, 15)
     assert balance.withdrawn_g == pytest.approx(10 * 0.5, rel=1e-12)
     assert balance.net_formation_g == pytest.approx(0, abs=1e-12)
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0, abs=1e-12)
+    corrected = _value(corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
+                       Series)
+    assert corrected.values == pytest.approx([math.log(20)] * 3, rel=1e-12)
 
 
 def test_a_continuous_bleed_is_integrated_against_the_concentration():
@@ -147,47 +144,6 @@ def test_the_withdrawn_integral_bends_at_every_observation_between_online_readin
     )
 
 
-def test_growth_on_amounts_sees_through_feed_dilution():
-    record = _record(
-        volume=lambda t: math.exp(0.1 * t),
-        concentrations={"x": _series(HOURS, lambda t: math.exp(0.1 * t))},
-    )
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0.2, rel=1e-12)
-    assert growth.r_squared == pytest.approx(1, rel=1e-12)
-    assert (growth.n, growth.start_hours, growth.end_hours) == (11, 0, 10)
-
-
-def test_withdrawing_half_the_broth_inside_the_window_does_not_look_like_death():
-    online = [t / 4 for t in range(41)]
-    record = _record(
-        online=online,
-        volume=lambda t: 1.0 if t < 5 else 0.5,
-        sampled=lambda t: 0.0 if t < 5 else 0.5,
-        concentrations={"x": _series(HOURS, lambda t: math.exp(0.1 * t))},
-    )
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
-    assert growth.r_squared == pytest.approx(1, rel=1e-12)
-
-
-@pytest.mark.parametrize(("volume", "sampled", "concentration"), [
-    (lambda t: 2.0, lambda t: 0.2 * t, lambda t: math.exp((0.25 - 0.1) * t)),
-    (lambda t: 1 + 0.2 * t, lambda t: 0.1 * t,
-     lambda t: math.exp(0.25 * t) * (1 + 0.2 * t) ** -1.5),
-])
-def test_growth_on_amounts_is_exact_under_feed_and_continuous_sampling(
-    volume, sampled, concentration
-):
-    record = _record(volume=volume, sampled=sampled,
-                     concentrations={"x": _series(HOURS, concentration)})
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0.25, rel=1e-12)
-
-
 def test_the_dilution_integral_bends_at_every_reading_of_either_online_clock():
     dilution = {0: 0.0, 2: 1 / 4 + math.log(2) / 2}
     dilution[4] = dilution[2] + 1 / 2 + math.log(2)
@@ -199,10 +155,10 @@ def test_the_dilution_integral_bends_at_every_reading_of_either_online_clock():
         )},
         sampled_volume_l=Series([0, 2, 4], [0.0, 0.5, 1.0]),
     )
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=2),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
-    assert growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
+    corrected = _value(corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=2), Series)
+    assert corrected.times_hours == (0, 2, 4)
+    assert corrected.values == pytest.approx([0, 0.2, 0.4], abs=1e-12)
+    assert corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=1) == Refusal(
         RefusalReason.BRACKET_TOO_WIDE, Channel.SAMPLED_VOLUME, None, 1
     )
 
@@ -274,18 +230,18 @@ def test_an_observation_outside_the_online_record_has_no_bracket():
 
 def test_a_bracket_wider_than_the_declared_gap_is_refused():
     record = _record(online=[0, 10], concentrations={"x": _series([0, 5, 10], lambda t: 1.0)})
-    assert growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
+    assert corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
         RefusalReason.BRACKET_TOO_WIDE, Channel.VOLUME, None, 5
     )
-    wide = growth_rate_on_amounts(record, "x", 0, 10, max_bracket_gap_hours=10)
-    assert _value(wide, GrowthOnAmounts).rate_per_hour == 0
+    wide = corrected_log_amounts(record, "x", 0, 10, max_bracket_gap_hours=10)
+    assert _value(wide, Series).values == (math.log(2),) * 3
 
 
 def test_too_few_observations_in_the_interval_are_refused():
     record = _record(concentrations={"x": _series([0, 4, 8], lambda t: 1 + t)})
     insufficient = Refusal(RefusalReason.INSUFFICIENT_OBSERVATIONS, species="x")
     assert species_balance(record, "x", 3, 7, max_bracket_gap_hours=GAP) == insufficient
-    assert growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=GAP) == insufficient
+    assert corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=GAP) == insufficient
     assert species_balance(record, "missing", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
         RefusalReason.INSUFFICIENT_OBSERVATIONS, species="missing"
     )
@@ -299,32 +255,39 @@ def test_a_substrate_that_was_not_consumed_gives_no_yield():
     assert _yield(record) == Refusal(RefusalReason.NON_POSITIVE_CONSUMPTION, species="s")
 
 
-def test_non_positive_observations_are_left_out_of_the_log_fit_and_counted():
+def test_non_positive_observations_are_left_out_of_the_log():
     readings = {0: 0.0, 1: math.exp(0.1), 2: -0.5, 3: math.exp(0.3), 4: math.exp(0.4)}
     record = _record(concentrations={"x": Series(list(readings), list(readings.values()))})
-    growth = _value(growth_rate_on_amounts(record, "x", 0, 4, max_bracket_gap_hours=GAP),
-                    GrowthOnAmounts)
-    assert growth.rate_per_hour == pytest.approx(0.1, rel=1e-12)
-    assert (growth.n, growth.nonpositive, growth.start_hours, growth.end_hours) == (3, 2, 1, 4)
+    corrected = _value(corrected_log_amounts(record, "x", 0, 4, max_bracket_gap_hours=GAP),
+                       Series)
+    assert corrected.times_hours == (1, 3, 4)
+    assert corrected.values == pytest.approx([t + math.log(2) for t in (0.1, 0.3, 0.4)], rel=1e-12)
     sparse = _record(concentrations={"x": Series([0, 1, 2, 3], [1.0, 0.0, 2.0, 0.0])})
-    assert growth_rate_on_amounts(sparse, "x", 0, 3, max_bracket_gap_hours=GAP) == Refusal(
+    assert corrected_log_amounts(sparse, "x", 0, 3, max_bracket_gap_hours=GAP) == Refusal(
         RefusalReason.NON_POSITIVE_AMOUNT, species="x"
     )
 
 
+REPEATED = [0.0, 1.0, 1.0, 2.0]
+UNIQUE = [0.0, 1.0, 2.0]
+
+
 @pytest.mark.parametrize(("record", "channel", "species"), [
-    (_record(volume=lambda t: math.nan if t == 7 else 2.0,
-             concentrations={"x": _series([0, 10], lambda t: 1.0)}), Channel.VOLUME, None),
-    (_record(concentrations={"x": _series([0, 10], lambda t: math.inf)}),
+    (ReactorRecord(volume_l=Series(REPEATED, [1.0] * 4),
+                   concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}), Channel.VOLUME, None),
+    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3),
+                   concentrations_g_per_l={"x": Series(REPEATED, [1.0] * 4)}),
      Channel.CONCENTRATION, "x"),
-    (_record(sampled=lambda t: math.nan, concentrations={"x": _series([0, 10], lambda t: 1.0)}),
+    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3), sampled_volume_l=Series(REPEATED, [0.0] * 4),
+                   concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}),
      Channel.SAMPLED_VOLUME, None),
-    (_record(delivered={"x": lambda t: -math.inf},
-             concentrations={"x": _series([0, 10], lambda t: 1.0)}), Channel.DELIVERED, "x"),
+    (ReactorRecord(volume_l=Series(UNIQUE, [1.0] * 3), delivered_g={"x": Series(REPEATED, [0.0] * 4)},
+                   concentrations_g_per_l={"x": Series(UNIQUE, [1.0] * 3)}),
+     Channel.DELIVERED, "x"),
 ])
-def test_a_non_finite_reading_is_refused_with_its_channel(record, channel, species):
-    assert species_balance(record, "x", 0, 10, max_bracket_gap_hours=GAP) == Refusal(
-        RefusalReason.NON_FINITE_INPUT, channel, species
+def test_a_repeated_time_is_refused_with_its_channel_and_time(record, channel, species):
+    assert species_balance(record, "x", 0, 2, max_bracket_gap_hours=GAP) == Refusal(
+        RefusalReason.REPEATED_TIME, channel, species, 1.0
     )
 
 
@@ -343,6 +306,9 @@ def test_malformed_calls_and_series_are_caller_defects():
     for start, end, gap in ((5, 1, GAP), (math.nan, 1, GAP), (0, 1, -1), (0, 1, math.nan)):
         with pytest.raises(ValueError):
             species_balance(record, "x", start, end, max_bracket_gap_hours=gap)
-    for times, values in (([0, 0], [1, 2]), ([1, 0], [1, 2]), ([0], [1, 2]), ([0], [True])):
+    for times, values in (
+        ([1, 0], [1, 2]), ([0], [1, 2]), ([0], [True]), ([0, 1], [1, math.inf]),
+        ([math.nan, 1], [1, 2]), ([0, 1], [-math.inf, 2]),
+    ):
         with pytest.raises(ValueError):
             Series(times, values)

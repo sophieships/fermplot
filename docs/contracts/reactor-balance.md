@@ -1,6 +1,8 @@
 # Reactor balance
 
-**Status:** Pure module, 2026-11-15. No route, job or stored result uses it yet.
+**Status:** Pure module, 2026-11-16. Its one caller is the evaluator's balance methods
+(`services/scientific_balance.py`, `scientific-specifications.md`, "Balance quantities on
+several inputs"); no route, job or stored result uses them yet.
 
 `backend/app/services/reactor_balance.py` computes quantities of an open reactor on
 amounts. A fed and sampled vessel changes volume, so a concentration is not an amount and
@@ -8,7 +10,8 @@ a ratio of concentration differences is not a yield.
 
 ## Inputs
 
-All series are in canonical units (g, L, h), each on its own clock:
+All series are finite and in canonical units (g, L, h), each on its own clock with times
+that never decrease:
 
 - working volume `V(t)`, measured;
 - cumulative broth volume withdrawn by sampling `Vs(t)`, optional;
@@ -48,17 +51,18 @@ interval: the first to the last time inside the request at which both were obser
 Species that do not share two observation times are refused, never compared over
 different spans. Consumption that is not positive is refused.
 
-**Specific growth rate on amounts.** The least-squares slope against time of
+**Specific growth rate on amounts.** The slope against time of
 
     ln n(t) + ∫ dVs / V
 
-with the integral running from the first fitted observation. This is the amount the
+with the integral running from the first fitted observation. The module returns this
+series; `growth_rate_on_amounts:v1` fits it with `rate:v1`'s least squares. This is the amount the
 culture would hold had nothing been withdrawn: from `dn/dt = μ·n − (n/V)·dVs/dt`,
 `μ = d/dt [ln n + ∫ dVs/V]`. Feed dilution does not hide growth and sampling does not
 look like death. Adding the withdrawn amount back inside the logarithm is not equivalent,
 because withdrawn cells stop growing.
 
-Observations that are not positive are left out and counted, as `rate:v1` does
+Observations that are not positive are left out, as `rate:v1` does
 (`scientific-specifications.md`); fewer than three positive observations is a refusal.
 Delivered mass is not subtracted, so a feed that carries the species (cell recycle, a seed
 transfer) reads as growth.
@@ -68,7 +72,9 @@ transfer) reads as growth.
 Every way of not answering is a closed code with the channel, species and time that
 decided it where known: `no_volume_channel`, `no_online_bracket`, `bracket_too_wide`,
 `insufficient_observations`, `no_shared_interval`, `non_positive_consumption`,
-`non_positive_amount`, `non_positive_volume`, `non_finite_input`.
+`non_positive_amount`, `non_positive_volume`, `repeated_time`. A repeated time is two
+readings of one series at one time, which interpolation cannot choose between. A
+non-finite reading or a time out of order is the caller's defect.
 
 ## Scoring
 
@@ -81,4 +87,5 @@ holdout measurements are `docs/evidence/2026-11-15-analysis-scoring-holdout.md` 
 
 Feed composition (only per-species delivered-mass channels are read), evaporation of a
 volatile species, gas-phase carbon, biomass from optical density, values censored at a
-quantification limit, and uncertainty of any result.
+quantification limit, and uncertainty of net formation and yields. The growth rate's
+interval covers only the scatter about its fit.
