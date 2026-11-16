@@ -21,6 +21,7 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.study_summary import (
     BlockSummary,
+    CohortExclusion,
     ExclusionReason,
     FactorSummary,
     FactorValueSummary,
@@ -40,8 +41,8 @@ from app.services.prepared_study import prepare_study
 from app.services.scientific_methods import Outcome
 
 
-def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason | None:
-    """Assign one exclusion per candidate, in declared cohort-before-outcome order."""
+def cohort_exclusion(run: PreparedRun) -> CohortExclusion | None:
+    """Exclude a run that is not a treatment or control execution of a planned home unit."""
     if run.membership == "reference":
         return "reference"
     if run.archived:
@@ -50,6 +51,14 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
         return "unplanned"
     if run.unit.sample_role in ("blank", "unclassified"):
         return run.unit.sample_role
+    return None
+
+
+def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason | None:
+    """Assign one exclusion per candidate, in declared cohort-before-outcome order."""
+    cohort = cohort_exclusion(run)
+    if cohort is not None:
+        return cohort
     if cell.freshness != "current":
         return cell.freshness
     if cell.scalar is None:

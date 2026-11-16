@@ -6871,6 +6871,471 @@
         "title": "EditValueRequest",
         "type": "object"
       },
+      "EffectsCell": {
+        "additionalProperties": false,
+        "description": "The model's mean of one combination of factor levels, averaged over the blocks.",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "levels": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "units": {
+            "title": "Units",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "levels",
+          "units",
+          "estimate",
+          "low",
+          "high"
+        ],
+        "title": "EffectsCell",
+        "type": "object"
+      },
+      "EffectsEffect": {
+        "additionalProperties": false,
+        "description": "One level's margin against the reference level's, with the smallest resolvable effect.",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          },
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "smallest_resolvable": {
+            "title": "Smallest Resolvable",
+            "type": "number"
+          }
+        },
+        "required": [
+          "factor",
+          "level",
+          "reference",
+          "estimate",
+          "low",
+          "high",
+          "smallest_resolvable",
+          "resolved"
+        ],
+        "title": "EffectsEffect",
+        "type": "object"
+      },
+      "EffectsFit": {
+        "additionalProperties": false,
+        "description": "The fitted model, with the field names of ``app.services.study_effects``.",
+        "properties": {
+          "cells": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsCell"
+            },
+            "title": "Cells",
+            "type": "array"
+          },
+          "effects": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsEffect"
+            },
+            "title": "Effects",
+            "type": "array"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "largest_residual": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "left_out": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsLeftOut"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
+          "margins": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsMargin"
+            },
+            "title": "Margins",
+            "type": "array"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "residual_df": {
+            "title": "Residual Df",
+            "type": "integer"
+          },
+          "residual_sd": {
+            "title": "Residual Sd",
+            "type": "number"
+          },
+          "residual_sum_of_squares": {
+            "title": "Residual Sum Of Squares",
+            "type": "number"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "terms": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsTerm"
+            },
+            "title": "Terms",
+            "type": "array"
+          },
+          "units": {
+            "items": {
+              "$ref": "#/components/schemas/EffectsUnit"
+            },
+            "title": "Units",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_version",
+          "scale",
+          "factors",
+          "residual_sd",
+          "residual_df",
+          "residual_sum_of_squares",
+          "terms",
+          "cells",
+          "margins",
+          "effects",
+          "units",
+          "left_out",
+          "largest_residual"
+        ],
+        "title": "EffectsFit",
+        "type": "object"
+      },
+      "EffectsLeftOut": {
+        "additionalProperties": false,
+        "description": "A unit that declares the design but has no value for this response.",
+        "properties": {
+          "reason": {
+            "const": "missing_response",
+            "title": "Reason",
+            "type": "string"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id",
+          "run_ids",
+          "reason"
+        ],
+        "title": "EffectsLeftOut",
+        "type": "object"
+      },
+      "EffectsMargin": {
+        "additionalProperties": false,
+        "description": "The model's mean at one level of the block (``factor`` null) or of a factor.",
+        "properties": {
+          "estimate": {
+            "title": "Estimate",
+            "type": "number"
+          },
+          "factor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Factor"
+          },
+          "high": {
+            "title": "High",
+            "type": "number"
+          },
+          "level": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Level"
+          },
+          "low": {
+            "title": "Low",
+            "type": "number"
+          }
+        },
+        "required": [
+          "factor",
+          "level",
+          "estimate",
+          "low",
+          "high"
+        ],
+        "title": "EffectsMargin",
+        "type": "object"
+      },
+      "EffectsRefusal": {
+        "additionalProperties": false,
+        "description": "Why there is no number, with the unit, replicate group or term and levels that decided it.",
+        "properties": {
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "levels": {
+            "items": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Levels",
+            "type": "array"
+          },
+          "reason": {
+            "enum": [
+              "no_factors",
+              "replicate_group_inconsistent",
+              "undeclared_replicates",
+              "non_finite_response",
+              "non_positive_response",
+              "single_level_factor",
+              "empty_cell",
+              "no_residual_degrees_of_freedom",
+              "rank_deficient"
+            ],
+            "title": "Reason",
+            "type": "string"
+          },
+          "replicate_group": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Replicate Group"
+          },
+          "unit_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Id"
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "title": "EffectsRefusal",
+        "type": "object"
+      },
+      "EffectsTerm": {
+        "additionalProperties": false,
+        "description": "One term's nested test; ``factors`` is empty for the block.",
+        "properties": {
+          "denominator_df": {
+            "title": "Denominator Df",
+            "type": "integer"
+          },
+          "f_statistic": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the residual is exactly zero.",
+            "title": "F Statistic"
+          },
+          "factors": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Factors",
+            "type": "array"
+          },
+          "numerator_df": {
+            "title": "Numerator Df",
+            "type": "integer"
+          },
+          "p_value": {
+            "title": "P Value",
+            "type": "number"
+          },
+          "resolved": {
+            "title": "Resolved",
+            "type": "boolean"
+          },
+          "sum_of_squares": {
+            "title": "Sum Of Squares",
+            "type": "number"
+          }
+        },
+        "required": [
+          "factors",
+          "sum_of_squares",
+          "numerator_df",
+          "denominator_df",
+          "f_statistic",
+          "p_value",
+          "resolved"
+        ],
+        "title": "EffectsTerm",
+        "type": "object"
+      },
+      "EffectsUnit": {
+        "additionalProperties": false,
+        "description": "A unit in the fit and the runs whose values it averages.",
+        "properties": {
+          "response": {
+            "title": "Response",
+            "type": "number"
+          },
+          "run_ids": {
+            "items": {
+              "format": "uuid",
+              "type": "string"
+            },
+            "title": "Run Ids",
+            "type": "array"
+          },
+          "standardised_residual": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Standardised Residual"
+          },
+          "technical_replicates": {
+            "title": "Technical Replicates",
+            "type": "integer"
+          },
+          "unit_id": {
+            "title": "Unit Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "unit_id",
+          "run_ids",
+          "response",
+          "technical_replicates",
+          "standardised_residual"
+        ],
+        "title": "EffectsUnit",
+        "type": "object"
+      },
       "EmphasisNode": {
         "additionalProperties": false,
         "description": "Emphasised literal text, rendered as emphasis or strong emphasis.",
@@ -17391,6 +17856,115 @@
         "title": "ResponseDefinitionRead",
         "type": "object"
       },
+      "ResponseEffects": {
+        "additionalProperties": false,
+        "description": "One response's outcome: a fit, a refusal, or a fit withheld until its values are current.\n\n``exclusions`` counts the runs that are not units or whose unit is left out of every\nresponse's fit.",
+        "properties": {
+          "exclusions": {
+            "additionalProperties": {
+              "minimum": 1.0,
+              "type": "integer"
+            },
+            "propertyNames": {
+              "enum": [
+                "reference",
+                "archived",
+                "unplanned",
+                "blank",
+                "unclassified",
+                "validation",
+                "levels_missing",
+                "centre_point_off_grid"
+              ]
+            },
+            "title": "Exclusions",
+            "type": "object"
+          },
+          "fit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsFit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "inputs_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Inputs Digest"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "outcome": {
+            "enum": [
+              "fitted",
+              "refused",
+              "withheld"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "refusal": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EffectsRefusal"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "response_id": {
+            "format": "uuid",
+            "title": "Response Id",
+            "type": "string"
+          },
+          "scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Scale",
+            "type": "string"
+          },
+          "withheld": {
+            "anyOf": [
+              {
+                "enum": [
+                  "responses_not_current",
+                  "no_current_values"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Withheld"
+          }
+        },
+        "required": [
+          "response_id",
+          "label",
+          "scale",
+          "inputs_digest",
+          "exclusions",
+          "outcome"
+        ],
+        "title": "ResponseEffects",
+        "type": "object"
+      },
       "ResponseEvent": {
         "additionalProperties": false,
         "description": "Recorded event identity and timestamp, including explicitly untimed events.",
@@ -27001,6 +27575,53 @@
           "action"
         ],
         "title": "StartExperiment",
+        "type": "object"
+      },
+      "StudyEffectsRead": {
+        "additionalProperties": false,
+        "description": "The effects model of each selected active response of one study, at its revisions.",
+        "properties": {
+          "active_responses": {
+            "minimum": 0.0,
+            "title": "Active Responses",
+            "type": "integer"
+          },
+          "context_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Context Revision",
+            "type": "string"
+          },
+          "experiment_id": {
+            "format": "uuid",
+            "title": "Experiment Id",
+            "type": "string"
+          },
+          "model_version": {
+            "title": "Model Version",
+            "type": "integer"
+          },
+          "record_revision": {
+            "pattern": "^(0|[1-9][0-9]*)$",
+            "title": "Record Revision",
+            "type": "string"
+          },
+          "responses": {
+            "items": {
+              "$ref": "#/components/schemas/ResponseEffects"
+            },
+            "title": "Responses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "experiment_id",
+          "record_revision",
+          "context_revision",
+          "model_version",
+          "active_responses",
+          "responses"
+        ],
+        "title": "StudyEffectsRead",
         "type": "object"
       },
       "SubMetricInput": {
@@ -37021,6 +37642,257 @@
           }
         },
         "summary": "Post Duplicate",
+        "tags": [
+          "experiments"
+        ]
+      }
+    },
+    "/api/experiments/{experiment_id}/effects": {
+      "get": {
+        "description": "Fit the study effects model to each selected response, every active one by default.",
+        "operationId": "get_experiment_effects",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "experiment_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Experiment Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "response_ids",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "format": "uuid",
+                    "type": "string"
+                  },
+                  "maxItems": 12,
+                  "minItems": 1,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Response Ids"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StudyEffectsRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "not_found",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The study or a selected response is not in the active workspace"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_incomplete",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_cohort_over_capacity",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The study's cohort cannot be read whole"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "prepared_payload_too_large",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The effects are over the prepared-payload bound"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/HTTPValidationError"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "invalid_effects_selection",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Experiment Effects",
         "tags": [
           "experiments"
         ]

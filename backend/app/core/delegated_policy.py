@@ -175,6 +175,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/experiments/{experiment_id}/design-units",
         "PUT /api/experiments/{experiment_id}/design-units",
         "POST /api/experiments/{experiment_id}/duplicate",
+        "GET /api/experiments/{experiment_id}/effects",
         "GET /api/experiments/{experiment_id}/export",
         "GET /api/experiments/{experiment_id}/factors",
         "PUT /api/experiments/{experiment_id}/factors",

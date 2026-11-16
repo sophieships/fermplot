@@ -1,0 +1,313 @@
+{
+  "study": "ecoli-induction-doe",
+  "units": [
+    {
+      "unit": "U01",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "center_point",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.5",
+      "titer": 2.967,
+      "max_acetate": 1.13
+    },
+    {
+      "unit": "U02",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.1",
+      "titer": 1.529,
+      "max_acetate": 1.18
+    },
+    {
+      "unit": "U03",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.1",
+      "titer": 1.563,
+      "max_acetate": 1.21
+    },
+    {
+      "unit": "U04",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.5",
+      "titer": 1.928,
+      "max_acetate": 1.09
+    },
+    {
+      "unit": "U05",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "1.0",
+      "titer": 2.503,
+      "max_acetate": 0.95
+    },
+    {
+      "unit": "U06",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "1.0",
+      "titer": 2.512,
+      "max_acetate": 1.1
+    },
+    {
+      "unit": "U07",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.1",
+      "titer": 2.084,
+      "max_acetate": 1.06
+    },
+    {
+      "unit": "U08",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "center_point",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.5",
+      "titer": 2.98,
+      "max_acetate": 1.14
+    },
+    {
+      "unit": "U09",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "1.0",
+      "titer": 2.993,
+      "max_acetate": 1.07
+    },
+    {
+      "unit": "U10",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.1",
+      "titer": 1.531,
+      "max_acetate": 1.09
+    },
+    {
+      "unit": "U11",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.1",
+      "titer": 1.405,
+      "max_acetate": 1.13
+    },
+    {
+      "unit": "U12",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.5",
+      "titer": 2.154,
+      "max_acetate": 1.05
+    },
+    {
+      "unit": "U13",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "1.0",
+      "titer": 1.896,
+      "max_acetate": 2.17
+    },
+    {
+      "unit": "U14",
+      "block_label": "1",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "1.0",
+      "titer": 2.003,
+      "max_acetate": 2.5
+    },
+    {
+      "unit": "U15",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "center_point",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.5",
+      "titer": 3.377,
+      "max_acetate": 0.97
+    },
+    {
+      "unit": "U16",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.1",
+      "titer": 1.271,
+      "max_acetate": 0.87
+    },
+    {
+      "unit": "U17",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.1",
+      "titer": 1.361,
+      "max_acetate": 0.92
+    },
+    {
+      "unit": "U18",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "0.5",
+      "titer": 2.237,
+      "max_acetate": 1.02
+    },
+    {
+      "unit": "U19",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "1.0",
+      "titer": 2.732,
+      "max_acetate": 1.02
+    },
+    {
+      "unit": "U20",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "25",
+      "iptg": "1.0",
+      "titer": 2.838,
+      "max_acetate": 0.99
+    },
+    {
+      "unit": "U21",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.1",
+      "titer": 1.769,
+      "max_acetate": 0.84
+    },
+    {
+      "unit": "U22",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "center_point",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "0.5",
+      "titer": 2.635,
+      "max_acetate": 0.91
+    },
+    {
+      "unit": "U23",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "30",
+      "iptg": "1.0",
+      "titer": 2.688,
+      "max_acetate": 0.93
+    },
+    {
+      "unit": "U24",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.1",
+      "titer": 1.564,
+      "max_acetate": 0.89
+    },
+    {
+      "unit": "U25",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.1",
+      "titer": 1.352,
+      "max_acetate": 0.93
+    },
+    {
+      "unit": "U26",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "0.5",
+      "titer": 2.004,
+      "max_acetate": 0.97
+    },
+    {
+      "unit": "U27",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "1.0",
+      "titer": 1.849,
+      "max_acetate": 2.51
+    },
+    {
+      "unit": "U28",
+      "block_label": "2",
+      "sample_role": "treatment",
+      "design_role": "factorial",
+      "replicate_kind": "biological",
+      "induction_temperature": "37",
+      "iptg": "1.0",
+      "titer": 0.883,
+      "max_acetate": 2.78
+    }
+  ]
+}
