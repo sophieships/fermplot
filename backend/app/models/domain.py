@@ -91,6 +91,8 @@ from app.models.core import (
     Sample as Sample,
     SampleImport as SampleImport,
     AssayResult as AssayResult,
+)
+from app.models.corpus import (
     CorpusLoad as CorpusLoad,
     CorpusLoadItem as CorpusLoadItem,
 )
