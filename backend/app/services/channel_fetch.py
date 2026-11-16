@@ -48,6 +48,7 @@ _CONSTANTS = (
     MeasurementChannel.unit_resolution,
     MeasurementChannel.unit_evidence,
     MeasurementChannel.unit_review,
+    MeasurementChannel.metric_mapping_id,
 )
 _ARRAYS = {
     "time_hours": np.dtype(">f8"),
@@ -56,6 +57,7 @@ _ARRAYS = {
     "ts_utc": np.dtype(">i8"),
     "quality": np.dtype(">i2"),
     "value_condition": np.dtype(">i2"),
+    "source_value": np.dtype(">f8"),
 }
 
 
@@ -74,6 +76,9 @@ class StoredChannel:
         unit: Symbol of the canonical unit, or the symbol the source gave.
         time_hours: Elapsed hours of every point.
         value: Value of every point, NaN where there is no number.
+        stored_value: Value of every point as ingestion stored it, before point overrides.
+        source_value: Value of every point in the source unit, NaN where the cell held no
+            number; None where the row stores none.
         row_index: Source row of every point.
         instants: Microseconds since 2000-01-01 UTC, ``NO_INSTANT`` where there is none.
         quality: Index of every point's quality in ``CHANNEL_QUALITY_CODES``.
@@ -90,6 +95,8 @@ class StoredChannel:
     unit: str | None
     time_hours: NDArray[np.float64]
     value: NDArray[np.float64]
+    stored_value: NDArray[np.float64]
+    source_value: NDArray[np.float64] | None
     row_index: NDArray[np.int64]
     instants: NDArray[np.int64]
     quality: NDArray[np.int16]
@@ -300,12 +307,9 @@ def fetch_stored_channels(
             if arrays[5] is None
             else _decoded(arrays[5], _ARRAYS["value_condition"], np.int16, _FINITE) != _FINITE
         )
-        _apply_overrides(
-            overrides.get((channel.data_source_id, channel.column_name), []),
-            row_index,
-            quality,
-            values,
-        )
+        column_overrides = overrides.get((channel.data_source_id, channel.column_name), [])
+        stored_values = values.copy() if column_overrides else values
+        _apply_overrides(column_overrides, row_index, quality, values)
         stored.append(
             StoredChannel(
                 channel=channel,
@@ -318,6 +322,10 @@ def fetch_stored_channels(
                 unit=unit,
                 time_hours=times,
                 value=values,
+                stored_value=stored_values,
+                source_value=None
+                if arrays[6] is None
+                else _decoded(arrays[6], _ARRAYS["source_value"], np.float64, np.nan),
                 row_index=row_index,
                 instants=instants,
                 quality=quality,
