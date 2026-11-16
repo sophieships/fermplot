@@ -49,7 +49,7 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
    is clean at head. A revision that only works on a fresh `create_all` cannot pass.
 6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
    appended revisions to the deployed database's existing data during `docker compose up`. `deploy.sh`
-   copies the database first (`docs/ops/migration-release.md`).
+   copies the database first (`docs/ops/alpha-release.md`).
 
 `make dev-db-rebuild` resets a disposable local development database and nothing else.
 Reloading alpha is Sophie's action.

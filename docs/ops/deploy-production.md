@@ -647,13 +647,14 @@ a certificate error.
 
 ## (g) Routine deploy
 
-A release is one of three kinds. `deploy.sh --classify <tag>` on the box prints the kind
+A release is one of four kinds. `deploy.sh --classify <tag>` on the box prints the kind
 and stops nothing.
 
 | Kind | What it is | How it deploys | Who decides |
 | --- | --- | --- | --- |
 | `code-only` | The image's Alembic head is the revision the database is at. | `alpha-deploy.sh <tag>` | An agent can deploy it without asking. |
 | `migration` | The image's head is a different revision. | `alpha-deploy.sh --allow-migration <tag>` | Sophie gives her go for each one. |
+| `behind` | The image does not know the revision the database is at: a later release migrated the database. | It does not deploy. Undo the migration first ([alpha-release.md](alpha-release.md)). | |
 | `rebuild` | The image reads a data generation other than the one in `/srv/fermplot/data-generation`. An image or a data root without one counts as 1. | A slot rebuild ([empty-database-bootstrap.md](empty-database-bootstrap.md)) | Sophie gives her go for each one. |
 
 After a merge to `main`, publish the images, then deploy the `sha-<short>` tag that the
@@ -664,43 +665,8 @@ cd ~/repos/fermplot && git checkout main && git pull && make publish-images
 scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
-`alpha-deploy.sh` does these steps in order:
-
-1. It reads the live tag from `.env.prod` on the box.
-2. It asks the box for the kind of the release. It stops here, with nothing on the box
-   changed, when the kind is `rebuild`, or when the kind is `migration` and
-   `--allow-migration` is not given.
-3. It copies the deploy files of the tag's commit to the box. The files come from git,
-   not from the working tree, and `.env.prod` is not one of them.
-4. It sets `IMAGE_TAG` in `.env.prod` and runs `deploy.sh`. The run is detached from the
-   ssh session. If the session drops, the run continues, and `alpha-deploy.sh` waits for
-   its exit status. The log of the run is `~/alpha-deploy-<time>-forward.log` on the box.
-5. It restarts the compose nginx when an nginx file differs between the two commits.
-6. It waits until `/` answers 200 and `/api/auth/me` answers 401, then runs the smoke
-   check `python -m app.db.alpha_smoke` from the Mac against `https://alpha.fermplot.com`.
-7. It adds one line to `~/.config/fermplot/alpha-deploys.log`: the time, the tag before,
-   the tag after, the kind, the smoke result and whether it went back.
-
-When `deploy.sh` or the smoke check fails, `alpha-deploy.sh` asks the box for the kind of
-the previous tag against the database as it is at that moment.
-
-- If the kind is `code-only`, it copies the previous commit's deploy files back, sets the
-  previous tag, deploys it and runs the smoke check again. It exits with an error in all
-  cases. The last message says if the previous tag is live and passes.
-- If the kind is not `code-only`, the database is already migrated, and the previous
-  code cannot run on it. The new tag stays. `alpha-deploy.sh` prints the undo commands
-  from [migration-release.md](migration-release.md) and exits with an error.
-
-The smoke check runs once. A release that fails it one time goes back, also when a
-second run would pass.
-
-If the merge changed `docker/nginx/app-vhost.example.conf`, `alpha-deploy.sh` says so.
-Reinstall the host vhost with the commands in (f) "Host vhost": the deploy updates only
-the deploy directory, and the host nginx serves the old server block from `/etc/nginx`
-until it is reinstalled and reloaded.
-
-Only one `alpha-deploy.sh` runs at a time. A run holds the directory
-`~/.config/fermplot/alpha-deploy.lock`. If a run died and left the directory, remove it.
+What `alpha-deploy.sh` does, what it does after a failure, the migration release and
+the undo are in [alpha-release.md](alpha-release.md).
 
 ### Planner cost
 
@@ -735,7 +701,7 @@ and `ALTER SYSTEM` refuses to run inside one.
 
 A release that carries a new Alembic revision is a `migration` release. Its steps, the
 copy of the database that `deploy.sh` takes before it migrates and the undo are in
-[migration-release.md](migration-release.md).
+[alpha-release.md](alpha-release.md).
 
 ---
 
@@ -755,9 +721,9 @@ one. `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-
 confirms a tag exists before you pin it.
 
 **Rolling code back does not roll the schema back.** The baseline refuses downgrades.
-When the previous tag's head is not the revision the database is at, `alpha-deploy.sh`
-classifies that tag as `migration` and refuses it. Undo the migration first
-([migration-release.md](migration-release.md)), or restore the database from (i).
+An image from before a migration does not know the revision the database is at.
+`alpha-deploy.sh` classifies that tag as `behind` and refuses it. Undo the migration
+first ([alpha-release.md](alpha-release.md)), or restore the database from (i).
 
 ---
 
