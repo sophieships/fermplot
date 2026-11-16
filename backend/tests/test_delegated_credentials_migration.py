@@ -472,7 +472,7 @@ def test_a_receipt_names_only_a_user_credential_of_its_own_workspace(migrated_en
 
 def test_the_study_draft_downgrade_removes_the_grant_and_the_receipt_reference(guarded_database):
     target = prepared_target(guarded_database, "study_draft", "head")
-    revision, previous = _study_draft_revisions(target)
+    _, previous = _study_draft_revisions(target)
     engine = create_engine(target.migration_database_url)
     try:
         with engine.begin() as connection:
@@ -495,7 +495,7 @@ def test_the_study_draft_downgrade_removes_the_grant_and_the_receipt_reference(g
                 _, _, later = _seed_credential(connection)
                 connection.execute(text(_GRANT_DRAFT), {"credential_id": later})
 
-        up = _alembic(target, "upgrade", revision)
+        up = _alembic(target, "upgrade", "head")
         assert up.returncode == 0, up.stderr
         with engine.begin() as connection:
             _, _, later = _seed_credential(connection)
