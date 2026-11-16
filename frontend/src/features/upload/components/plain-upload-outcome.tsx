@@ -4,6 +4,7 @@ import Link from 'next/link';
 import type React from 'react';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import type { FileUploadResponse } from '@/lib/validation/file-upload.schema';
+import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
 import {
   type QueuedUpload,
   type UploadCompletion,
@@ -11,6 +12,7 @@ import {
 } from '../hooks/use-upload-ingestion';
 import { StatusUnavailable } from './status-unavailable';
 import {
+  SourceProfileLine,
   UploadIngestionFailureAlert,
   UploadQueuedAlert,
   UploadUnreportedAlert,
@@ -57,7 +59,9 @@ export function PlainUploadTracker({
         />
       )}
       {ingestion.isUnreportedOutcome && jobDetail && <UploadUnreportedAlert jobDetail={jobDetail} />}
-      {backendResponse && <UploadCompleteAlert response={backendResponse} />}
+      {backendResponse && (
+        <UploadCompleteAlert response={backendResponse} profile={upload.run?.source_profile} />
+      )}
     </>
   );
 }
@@ -70,7 +74,13 @@ function formatTimeRange(range: number[]): string {
   return `${range[0].toFixed(1)}h - ${range[1].toFixed(1)}h`;
 }
 
-export function UploadCompleteAlert({ response }: { response: UploadCompletion }): React.ReactElement {
+export function UploadCompleteAlert({
+  response,
+  profile,
+}: {
+  response: UploadCompletion;
+  profile?: SourceProfileReference | null;
+}): React.ReactElement {
   return (
       <Alert variant="success" className="mt-4 p-4">
         <AlertTitle className="mb-2">
@@ -114,6 +124,7 @@ export function UploadCompleteAlert({ response }: { response: UploadCompletion }
               </div>
             </div>
           )}
+          <SourceProfileLine profile={profile} />
           <div className="mt-3">
             <Link href={`/runs/${response.run_id}`} className="font-medium underline">
               View run

@@ -262,6 +262,7 @@ describe('FileUpload durable ingestion progress', () => {
     expect(formData.get('file_kind')).toBe('assay');
     expect(sourceFiles.preview).not.toHaveBeenCalled();
     expect(screen.getByText('Upload queued')).toBeInTheDocument();
+    expect(screen.getByText('Profile Bioreactor export, revision 1')).toBeInTheDocument();
   });
 
   it('keeps a kind chosen while the header is still being read', async () => {

@@ -4,7 +4,19 @@ import Link from 'next/link';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { humanizeCode } from '@/lib/status';
 import type { IngestionJobDetail } from '@/lib/validation/ingestion.schema';
+import type { SourceProfileReference } from '@/lib/validation/source-profiles.schema';
 import type { QueuedUpload } from '../hooks/use-upload-ingestion';
+
+/** The source profile and revision an upload is read under, nothing for one under none. */
+export function SourceProfileLine({ profile }: { profile?: SourceProfileReference | null }) {
+  return (
+    profile && (
+      <p className="mt-2 text-xs">
+        Profile {profile.name}, revision {profile.revision.revision_number}
+      </p>
+    )
+  );
+}
 
 export function UploadQueuedAlert({
   acceptedUpload,
@@ -23,6 +35,7 @@ export function UploadQueuedAlert({
           {acceptedUpload.filename} is safely stored. You can leave this page; its durable progress
           remains in Recent uploads and the data library.
         </p>
+        <SourceProfileLine profile={acceptedUpload.run?.source_profile} />
         {acceptedUpload.destination && (
           <>
             <p className="mt-2" data-testid="destination-queued">

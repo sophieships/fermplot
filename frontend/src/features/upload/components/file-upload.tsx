@@ -478,7 +478,11 @@ export default function FileUpload({
         .filter((entry) => entry.scope === scopeKey)
         .map((entry) =>
           'response' in entry ? (
-            <UploadCompleteAlert key={entry.key} response={entry.response} />
+            <UploadCompleteAlert
+              key={entry.key}
+              response={entry.response}
+              profile={entry.response.source_profile}
+            />
           ) : (
             <PlainUploadTracker
               key={entry.key}
