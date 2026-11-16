@@ -19,6 +19,7 @@ const profiles = vi.hoisted(() => ({ get: vi.fn(), revision: vi.fn() }));
 const runs = vi.hoisted(() => ({ list: vi.fn() }));
 const experiments = vi.hoisted(() => ({ list: vi.fn(), get: vi.fn() }));
 const design = vi.hoisted(() => ({ units: vi.fn() }));
+const download = vi.hoisted(() => vi.fn());
 vi.mock(
   '@/lib/api/endpoints/source-files',
   () =>
@@ -51,6 +52,10 @@ vi.mock(
       typeof import('@/lib/api/endpoints/experiment-design')
     >
 );
+vi.mock('@/features/runs/lib/export', async (original) => ({
+  ...(await original<typeof import('@/features/runs/lib/export')>()),
+  downloadBlob: download,
+}));
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null, isSwitching: false }),
@@ -424,7 +429,15 @@ describe('BatchView ingest', () => {
       'run-120.csv, row 4, column B, cell "n/a"'
     );
     expect(within(reasons).getAllByText(/^run-\d+\.csv$/)).toHaveLength(50);
-    expect(within(reasons).getByText('230 more')).toBeVisible();
+    expect(within(reasons).getByText('230 more in the CSV')).toBeVisible();
     expect(files.planBatch).not.toHaveBeenCalled();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Download CSV' }));
+    const [blob, name] = download.mock.calls[0];
+    expect(name).toBe(`batch-${BATCH}-failures.csv`);
+    const records = (await (blob as Blob).text()).split('\r\n');
+    expect(records).toHaveLength(401);
+    expect(records[0]).toBe('file,status,code,message,row,column,cell');
+    expect(records[1]).toBe('run-0.csv,failed,layout_not_matched,,4,B,n/a');
   });
 });
