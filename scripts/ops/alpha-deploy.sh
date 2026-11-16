@@ -77,7 +77,7 @@ push_tools() {
 # Prints the env file's tag, then the tag of the backend container, then busy when a
 # deploy or an undo runs on the box.
 box_state() {
-    remote "sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1; prefix=\$(sed -n 's/^CONTAINER_PREFIX=//p' .env.prod | tail -n 1); image=\$(docker inspect --format '{{.Config.Image}}' \"\${prefix:-fermplot}-backend\" 2> /dev/null || true); echo \"running=\${image##*:}\"; if kill -0 \"\$(cat .deploy.lock/pid 2> /dev/null)\" 2> /dev/null; then echo busy; fi"
+    remote "sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1; prefix=\$(sed -n 's/^CONTAINER_PREFIX=//p' .env.prod | tail -n 1); image=\$(docker inspect --format '{{.Config.Image}}' \"\${prefix:-fermplot}-backend\" 2> /dev/null || true); echo \"running=\${image##*:}\"; holder=\$(cat .deploy.lock/pid 2> /dev/null || true); if [ -n \"\$holder\" ] && kill -0 \"\$holder\" 2> /dev/null; then echo busy; fi"
 }
 
 sync_files() {
