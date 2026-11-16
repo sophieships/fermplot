@@ -80,7 +80,9 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         profile_id = created.json()["result"]["id"]
         revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
         profiled = {"profile_id": profile_id, "revision_id": revision_id}
-    identifiers = ids(series_study, source_file_id=staged, entry="chibio-40-columns", **profiled)
+    identifiers = ids(
+        series_study, source_file_id=staged, entry="chibio-40-columns", batch_id=uuid4(), **profiled
+    )
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
@@ -96,6 +98,9 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         if operation.path.startswith("/api/source-profiles"):
             return (isinstance(case.body, bytes) and body_is_invalid(case)
                     and response.status_code == 400 and detail == "There was an error parsing the body")
+        if operation.path.startswith("/api/source-file-batches"):
+            return isinstance(case.body, bytes) and response.status_code == 400 and (
+                detail == "There was an error parsing the body")
         return operation.path == "/api/upload" and (malformed or (
             response.status_code == 400
             and detail == "Only CSV files are supported" and isinstance(case.body, dict)

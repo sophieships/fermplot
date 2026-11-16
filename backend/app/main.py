@@ -57,6 +57,7 @@ from app.api.endpoints import (
     samples,
     settings,
     source_file_preview,
+    source_file_batches,
     source_file_split,
     source_files,
     source_profiles,
@@ -270,6 +271,7 @@ app.include_router(source_file_preview.router, prefix="/api", tags=["upload"])
 app.include_router(profile_library.router, prefix="/api", tags=["upload"])
 app.include_router(source_profiles.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
+app.include_router(source_file_batches.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])

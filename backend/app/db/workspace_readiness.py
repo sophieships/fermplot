@@ -64,6 +64,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "source_profile_revisions",
         "source_file_split_series",
         "jobs",
+        "source_file_batch_files",
     }
 )
 class WorkspaceReadinessError(RuntimeError):

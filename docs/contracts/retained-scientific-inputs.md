@@ -457,3 +457,39 @@ the receipt's result id, returns each series in row order with its run, source, 
 and that job's status, and for a failed job its code and the message the job detail
 shows; the count of jobs pending or running; and the failures grouped by code, the most
 frequent first, each with its labels. A split in another workspace is the generic `404`.
+
+### A batch of staged files
+
+Decided for #2046. Moving a team off spreadsheets means ingesting hundreds of files of one
+reviewed layout. `POST /api/source-file-batches` runs the command `source_files.batch`
+with the staged routes' role and visibility; it and the batch read are denied to
+delegated credentials. It takes one approved `source_profile_revision_id`, `rows` and
+`experiment_etags`. A row names one staged file, a `timezone`, and at most one of
+`run_id`, `destination` (a planned unit) and `new_run_name`; the server never derives a
+place from a file name. It takes at most 1,000 rows; more is
+`422 source_file_batch_rows_exceeded` with the `limit` and the number `found`.
+
+Before it writes anything the command checks every row, and any failure refuses the whole
+batch with `422 source_file_batch_invalid`, whose `errors` hold one `{pointer, code,
+source_file_id}` per failing row, its first failing check: `source_file_repeated`,
+`layout_not_matched` (the file's stored fingerprint is not the revision's),
+`destination_required`, `unit_repeated`, `run_name_invalid`, `run_name_repeated`,
+`run_name_taken`, and a unit row's `unit_retired`, `unit_bound`, `experiment_not_editable`,
+`experiment_legacy_unclassified` and `experiment_capacity_exceeded`. A staged file, run,
+study or unit in another workspace, or a staged file past its expiry, is the generic
+`404`; a revision that is not approved is refused as an upload under it is. A row's study
+needs its current ETag in `experiment_etags`: absent is `428`, stale is `412`. A file
+whose bytes are a duplicate, as the listing names them, needs no place and is recorded as
+skipped with code `duplicate_ingested` or `duplicate_staged`.
+
+The command records each row in `source_file_batch_files` under its receipt, whose id is
+the batch id, and ingests nothing. A row's plan never changes and its outcome is written
+once, and the database requires its receipt to be a `source_files.batch` receipt of its
+workspace.
+
+`GET /api/source-file-batches/{batch_id}` returns each row in order with its place, run,
+job and status (`pending`, `ingesting`, `ingested`, `failed` or `skipped`) and, for a
+failed or skipped row, its reason: the code, and for a failed job the message the job
+detail shows and the row, column and cell it names. It counts each status and groups the
+reasons by status and code, the most frequent first. A batch in another workspace is the
+generic `404`.

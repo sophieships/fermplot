@@ -96,6 +96,47 @@ def _refused(statement: str, constraint: str, **parameters) -> None:
     assert raised.value.orig.diag.constraint_name == constraint
 
 
+def test_another_workspaces_revision_and_batch_are_not_found_to_list_plan_or_ingest(
+    profiling, client, monkeypatch
+):
+    owner = profiling.session()
+    example = _staged(client, owner, "reader.csv", PLAIN_CSV)
+    _, revision = _approved_revision(client, owner, example)
+
+    def plan(headers, source_file_id):
+        return client.post(
+            "/api/source-file-batches",
+            json={
+                "source_profile_revision_id": revision,
+                "rows": [{"source_file_id": source_file_id, "new_run_name": "Batch run"}],
+            },
+            headers=keyed(headers),
+        )
+
+    batch = plan(owner, example)
+    assert batch.status_code == 201, batch.text
+    batch_id = batch.json()["result"]["id"]
+
+    other_workspace()
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    stranger = {"X-Api-Key": OTHER_KEY}
+    own = _staged(client, stranger, "own.csv", PLAIN_CSV)
+    hidden = [
+        client.get(
+            "/api/source-files", params={"source_profile_revision_id": revision}, headers=stranger
+        ),
+        plan(stranger, own),
+        client.get(f"/api/source-file-batches/{batch_id}", headers=stranger),
+    ]
+
+    assert [(row.status_code, row.json()) for row in hidden] == [NOT_FOUND] * len(hidden)
+    owner = profiling.session()
+    foreign_file = plan(owner, own)
+    assert (foreign_file.status_code, foreign_file.json()) == NOT_FOUND
+    read = client.get(f"/api/source-file-batches/{batch_id}", headers=owner)
+    assert [entry["status"] for entry in read.json()["files"]] == ["pending"]
+
 def test_the_database_refuses_a_change_to_a_decided_revision_and_any_foreign_lineage(
     requires_postgres,
 ):
