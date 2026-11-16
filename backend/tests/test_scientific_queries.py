@@ -1,17 +1,16 @@
 """Typed scientific query parity, budgets, snapshot coherence and refusal contracts."""
 
 from datetime import datetime, timedelta, timezone
-from uuid import UUID, uuid4
+from uuid import uuid4
 
 import pytest
 from fastapi.routing import APIRoute
-from sqlalchemy import create_engine, event, select, text
+from sqlalchemy import event, select, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints import scientific_queries as query_endpoint
 from app.db import database as database_module
 from app.db.database import get_scientific_db
-from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
@@ -23,7 +22,6 @@ from app.models.domain import (
     ScientificPreparationAdmission,
     Workspace,
 )
-from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.scientific_queries import SERIES_MAX_POINT_BUDGET
 from app.services import scientific_queries as query_service, series_queries
 from app.services.run_data_revisions import bump_run_data_revisions
@@ -33,13 +31,14 @@ from app.services.scientific_admission import (
     finish_preparation,
 )
 
-from tests.scientific_query_fixtures import _seed_metrics, _seed_runs
+from tests.scientific_query_fixtures import _seed_metrics, _seed_runs, seeded_query_fixture
 from tests.scientific_read_fixtures import establish_scientific_read_fixture
 
 
 pytestmark = pytest.mark.integration
 
 OBSERVATION_TABLES = (
+    "measurement_channels",
     "measurements",
     "measurements_raw",
     "measurements_normalized",
@@ -47,54 +46,10 @@ OBSERVATION_TABLES = (
 )
 
 
-class Fixture:
-    """One seeded sandbox with runs, metrics and a client authorised as its scientist."""
-
-    def __init__(self, client, engine, run_ids, metric_ids, experiment_id):
-        self.client = client
-        self.engine = engine
-        self.run_ids = run_ids
-        self.metric_ids = metric_ids
-        self.experiment_id = experiment_id
-
-
 @pytest.fixture
 def queries(guarded_database, monkeypatch, api_client):
-    monkeypatch.setenv("ENV", "development")
-    monkeypatch.setenv("AUTH_MODE", "disabled")
-    monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "true")
-    monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
-    engine = create_engine(guarded_database.database_url)
-    actor = Principal(
-        id=DEVELOPER_USER_ID,
-        display_name="Developer",
-        principal_type="user",
-        roles=["scientist"],
-        active_workspace=WorkspaceAccess(
-            id=DEVELOPMENT_SANDBOX_ID, slug="development-sandbox", name="Sandbox", role="scientist"
-        ),
-    )
-    with Session(engine) as db:
-        seed_development(db)
-        db.commit()
-    client = api_client(principal=actor)
-    try:
-        created = client.post(
-            "/api/experiments",
-            headers={"Idempotency-Key": str(uuid4())},
-            json={"name": "Typed query study", "experiment_type": "optimization"},
-        )
-        assert created.status_code == 201, created.text
-        experiment_id = UUID(created.json()["result"]["id"])
-        with Session(engine) as db:
-            metrics = _seed_metrics(db, 2)
-            runs = _seed_runs(db, experiment_id, metrics, count=2, points=6)
-            metric_ids = [metric.id for metric in metrics]
-            run_ids = [run.id for run in runs]
-            db.commit()
-        yield Fixture(client, engine, run_ids, metric_ids, experiment_id)
-    finally:
-        engine.dispose()
+    with seeded_query_fixture(guarded_database, monkeypatch, api_client) as fixture:
+        yield fixture
 
 
 def _series_body(fixture, **overrides):

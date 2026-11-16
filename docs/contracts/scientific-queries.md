@@ -24,10 +24,15 @@ and ordering are unchanged. The legacy pre-enforcement comparison error body sta
 attached to `POST /api/runs/compare` alone; every other caller of the shared run resolver
 returns a generic 404 in both modes.
 
-Discovery counting is a separate seam, `count_discovered_series`, that groups the same
-filtered domain without transferring an observation and caps its eligible-row count one
-row past the ceiling. A quality filter never reduces the discovered-series count: a
-series the caller filtered out still occupies the selection's budget.
+Discovery counting is a separate seam, `count_discovered_series`. It counts on channel
+rows the native series and plottable points the channel reader gives the same selection
+with every quality kept. A channel row that the hour window, the phase, a point's unit
+review or an applied value override does not divide is counted in SQL from its
+constants and the missing elements of its value array. Only the other rows are fetched
+with their points, and none are once both counts are past their ceilings. Each count
+stops one past its ceiling. A curated row with no channel form is not counted. A quality
+filter never reduces the discovered-series count: a series the caller filtered out
+still occupies the selection's budget.
 
 ## Query kinds and selection (2026-09-06)
 
