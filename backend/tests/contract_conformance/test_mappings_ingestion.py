@@ -138,6 +138,7 @@ def _known(identifiers):
             "PATCH /api/metric-mappings/{mapping_id}",
             "POST /api/metric-mappings/{mapping_id}/confirm",
             "PUT /api/data-sources/{data_source_id}/clock-alignment",
+            "POST /api/data-sources/{data_source_id}/channel-rules",
         } and isinstance(case.body, bytes)
             and _invalid_utf8(case.body)
             and response.status_code == 400

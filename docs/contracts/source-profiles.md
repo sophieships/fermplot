@@ -128,7 +128,29 @@ plain reprocess applies the rules the source was last pinned to, never the profi
 latest revision. A catalogue change between the upload and its job fails the job with
 `source_profile_rules_stale` and the stale rules, a failure an operator retries once the
 rules are reviewed again; the job never resolves those channels instead. How a rule
-becomes a mapping is in `metric-identity.md`, "Channel rules". A duplicate of a source already in the
+becomes a mapping is in `metric-identity.md`, "Channel rules".
+
+## Applying newer rules
+
+`POST /api/data-sources/{data_source_id}/channel-rules` with
+`{"source_profile_revision_id"}` is the one write that moves a source's rules pin. It
+pins the source to that revision and queues a reprocess on the ordinary reprocess path,
+answering `202` with the job as a reprocess does. The revision must be approved, in the
+caller's workspace, on a live profile, with no stale rule, as for an upload; it must be a
+revision of the profile the source was read under (`409 channel_rules_profile_mismatch`)
+whose layout part is identical to the one the source was read under (`409
+channel_rules_layout_mismatch`: a different layout is a new upload), and newer than the
+pinned revision (`409 channel_rules_revision_not_newer`, naming the pinned revision as
+`channel_rules_revision_id`). A source read under no profile is `409
+channel_rules_source_unprofiled`, and a source with active ingestion work is `409
+ingestion_already_active`. A source or a revision in another workspace is a generic `404`.
+
+The interpretation (`source_profile_revision_id`) never changes. The database admits a
+rules pin only to the revision the source was read under or to an approved revision of
+the same profile with the same layout part (`data_source_channel_rules_revision`). The
+command records the pin's before and after in an audit row on the data source. The
+reprocess keeps every confirmed or `manual` mapping and writes the others again under the
+new rules. A duplicate of a source already in the
 target run under the same interpretation answers with that source, whichever revision or
 inline layout it was read under. Matching a file to a profile is #2041's.
 
@@ -147,4 +169,5 @@ read names its latest approved revision.
 | `POST .../revisions/{revision_id}/approve` | `source_profiles.approve_revision` |
 | `POST .../revisions/{revision_id}/reject` | `source_profiles.reject_revision` |
 | `POST /api/source-profiles/{profile_id}/retire` | `source_profiles.retire` |
+| `POST /api/data-sources/{data_source_id}/channel-rules` | `data_source.channel_rules.apply` |
 | `GET /api/source-profiles`, `GET .../{profile_id}`, `GET .../revisions/{revision_id}` | reads |

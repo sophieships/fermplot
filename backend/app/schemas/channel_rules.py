@@ -37,3 +37,9 @@ class IgnoreRule(Closed):
 ChannelRule = Annotated[MetricRule | IgnoreRule, Field(discriminator="action")]
 ChannelName = Annotated[str, StringConstraints(min_length=1, max_length=CHANNEL_NAME_CHARS)]
 ChannelRules = Annotated[dict[ChannelName, ChannelRule], Field(max_length=CHANNEL_RULES_MAX)]
+
+
+class ChannelRulesApply(Closed):
+    """The newer approved revision of the source's profile whose channel rules it applies."""
+
+    source_profile_revision_id: UUID

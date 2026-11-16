@@ -247,7 +247,9 @@ from it.
 counts, attempt and last-error fields), `POST /api/ingestions/{job_id}/retry`, and
 `POST /api/ingestions/{data_source_id}/reprocess`. Reprocessing creates a new job and new
 raw, normalized and curated rows, keeps the earlier raw rows, and preserves confirmed
-metric mappings. A missing retained source file is `404 {"code": "source_file_missing", ...}`.
+metric mappings. `POST /api/data-sources/{data_source_id}/channel-rules` pins a profiled
+source to a newer approved revision of its source profile and reprocesses it under that
+revision's channel rules (`docs/contracts/source-profiles.md`). A missing retained source file is `404 {"code": "source_file_missing", ...}`.
 Lease, retry and replay rules: `docs/contracts/ingestion-worker.md`.
 
 ### Runs

@@ -131,7 +131,7 @@ def run_queue_command(
 
 
 def accepted_job(db: Session, principal: Principal, job_id: UUID) -> IngestionAcceptedResponse:
-    """Answer the job a retry or reprocess receipt names, as it now stands."""
+    """Answer the job a queue write's receipt names, as it now stands."""
     row = (
         scope_workspace_query(
             db.query(IngestionJob, DataSource.run_id).join(

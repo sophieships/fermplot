@@ -71,7 +71,9 @@ the command, after `replay_command`, so a replay never previews again; the handl
 the profile and re-checks its state. An upload that names `source_profile_revision_id`
 share-locks the revision's profile in the upload's command (`approved_layout`,
 `app/services/source_profiles.py`) and records the revision on the data source it
-inserts (`docs/contracts/source-profiles.md`).
+inserts (`docs/contracts/source-profiles.md`). `data_source.channel_rules.apply`
+(`app/api/channel_rules_commands.py`) share-locks the revision's profile the same way,
+moves the source's rules pin and queues a reprocess through `run_queue_command`.
 
 ## Platform commands
 

@@ -1,7 +1,8 @@
-"""Channel rules in a source profile revision, applied at preview and normalisation (#2042)."""
+"""Channel rules in a source profile revision, applied at preview, normalisation and on request (#2042)."""
 
 import json
 from collections import Counter
+from datetime import datetime, timezone
 from uuid import UUID
 
 import pytest
@@ -9,9 +10,11 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.api import upload_options
+from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import parse_profile
 from app.db.database import engine
 from app.models.domain import (
+    AuditLog,
     DataSource,
     IngestionJob,
     Measurement,
@@ -19,20 +22,26 @@ from app.models.domain import (
     MeasurementRaw,
     MeasurementType,
     MetricMapping,
+    SourceProfile,
+    SourceProfileRevision,
     Unit,
 )
 from app.services.scientific_eligibility import EVIDENCE_KEY
+from tests.delegated_fixtures import _bearer, _mint, delegated as delegated
 from tests.layout_profile_fixtures import HOURS, document, value
 from tests.unit_resolution_support import keyed, run_data_admission
 from tests.upload_fixtures import (
     _approved_revision,
     _decide,
     _ingest,
+    _plain_upload,
     _profile,
     _propose,
     _row_counts,
     _staged,
+    OTHER_KEY,
     metric_rule,
+    other_workspace,
     previewing as previewing,
     profiling as profiling,
 )
@@ -44,6 +53,7 @@ CSV = f"Time (h),{GLUCOSE},{SETPOINT}\n0,1.5,37\n1,1.25,37\n".encode()
 LAYOUT = document(["Time (h)", GLUCOSE, SETPOINT], [HOURS, value(), value()])
 IGNORE = {"action": "ignore", "reason": "setpoint"}
 STALE = "source_profile_rules_stale"
+NOT_FOUND = (404, {"code": "not_found"})
 
 
 def glucose_rules() -> dict[str, dict]:
@@ -75,6 +85,38 @@ def uploaded(client, headers, revision_id: str) -> str:
     response = rules_upload(client, headers, revision_id)
     assert response.status_code == 202, response.text
     return response.json()["job_id"]
+
+
+def apply(client, headers, source_id, revision_id: str):
+    """Ask for the source to be pinned to a revision's channel rules and reprocessed."""
+    return client.post(
+        f"/api/data-sources/{source_id}/channel-rules",
+        json={"source_profile_revision_id": revision_id},
+        headers=keyed(headers),
+    )
+
+
+def ingested_under_rules(client, headers) -> tuple[str, str, str, UUID]:
+    """Ingest the rules file under a first revision and return the ids it made."""
+    staged_id = _staged(client, headers, "reader.csv", CSV)
+    profile_id, first = _approved_revision(
+        client, headers, staged_id, LAYOUT, channels=glucose_rules()
+    )
+    job_id = uploaded(client, headers, first)
+    _ingest()
+    return staged_id, profile_id, first, source_state(job_id)["source_id"]
+
+
+def pins(source_id: UUID) -> tuple[str, str, int]:
+    """Return a source's interpretation revision, its rules revision and its job count."""
+    with Session(engine) as db:
+        source = db.get_one(DataSource, source_id)
+        jobs = db.scalars(select(IngestionJob.id).where(IngestionJob.data_source_id == source_id))
+        return (
+            str(source.source_profile_revision_id),
+            str(source.channel_rules_revision_id),
+            len(jobs.all()),
+        )
 
 
 def _preview(client, headers, staged_id, channels):
@@ -280,3 +322,160 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
     source = source_state(admitted)
     assert source["job"] == ("dead_letter", STALE, named)
     assert source["rows"]["normalized"] == Counter()
+
+
+def test_applying_a_newer_revision_repins_the_rules_reprocesses_and_keeps_a_manual_mapping(
+    profiling, client
+):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    with Session(engine) as db:
+        glucose = db.scalar(
+            select(MetricMapping.id).where(
+                MetricMapping.data_source_id == source_id, MetricMapping.column_name == GLUCOSE
+            )
+        )
+    edited = client.patch(
+        f"/api/metric-mappings/{glucose}",
+        json={"unit_id": metric_rule("glucose", "g/L")["unit_id"]},
+        headers=keyed(headers),
+    )
+    assert edited.status_code == 200, edited.text
+    newer = {
+        GLUCOSE: {"action": "ignore", "reason": "not_wanted"},
+        SETPOINT: metric_rule("temperature", "C"),
+    }
+    _, second = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=newer
+    )
+
+    applied = apply(client, headers, source_id, second)
+    assert applied.status_code == 202, applied.text
+    _ingest()
+
+    source = source_state(applied.json()["id"])
+    assert source["job"] == ("completed", None, None)
+    assert pins(source_id) == (first, second, 2)
+    assert source["mappings"] == {
+        GLUCOSE: ("manual", "glucose", "g/L", False, None),
+        SETPOINT: ("profile", "temperature", "C", False, None),
+    }
+    assert source["rows"]["normalized"] == Counter({GLUCOSE: 2, SETPOINT: 2})
+    assert source["evidence"] == {("manual", None), ("profile", second)}
+    with Session(engine) as db:
+        audited = db.scalars(
+            select(AuditLog).where(
+                AuditLog.target_type == "data_source", AuditLog.target_id == str(source_id)
+            )
+        ).all()
+    assert [(row.action, row.before_json, row.after_json) for row in audited] == [
+        (
+            "update",
+            {"channel_rules_revision_id": first},
+            {"channel_rules_revision_id": second},
+        )
+    ]
+
+
+def test_applying_rules_refuses_an_old_revision_another_profile_or_layout_and_a_plain_source(
+    profiling, client
+):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    _, foreign_profile = _approved_revision(
+        client, headers, staged_id, LAYOUT, name="Other reader", channels=glucose_rules()
+    )
+    reread = document(["Time (h)", GLUCOSE, SETPOINT], [HOURS, value(), value()], missing=("NA",))
+    _, other_layout = _approved_revision(
+        client, headers, staged_id, reread, profile_id=profile_id, channels=glucose_rules()
+    )
+    etag = client.get(f"/api/source-profiles/{profile_id}", headers=headers).headers["ETag"]
+    proposing = {**headers, "If-Match": etag}
+    assert _propose(client, proposing, staged_id, LAYOUT, profile_id=profile_id).status_code == 201
+    proposed = _profile(client, headers, profile_id)["revisions"][0]["id"]
+    plain = _plain_upload(client, headers=keyed(headers))
+    assert plain.status_code == 202, plain.text
+    _ingest()
+    plain_source = source_state(plain.json()["job_id"])["source_id"]
+
+    refused = {
+        "the pinned revision": apply(client, headers, source_id, first),
+        "another profile": apply(client, headers, source_id, foreign_profile),
+        "another layout": apply(client, headers, source_id, other_layout),
+        "a proposal": apply(client, headers, source_id, proposed),
+        "a plain source": apply(client, headers, plain_source, first),
+    }
+
+    assert {case: (row.status_code, row.json()["detail"]) for case, row in refused.items()} == {
+        "the pinned revision": (
+            409,
+            {"code": "channel_rules_revision_not_newer", "channel_rules_revision_id": first},
+        ),
+        "another profile": (409, {"code": "channel_rules_profile_mismatch"}),
+        "another layout": (409, {"code": "channel_rules_layout_mismatch"}),
+        "a proposal": (409, {"code": "source_profile_revision_not_approved", "state": "proposed"}),
+        "a plain source": (409, {"code": "channel_rules_source_unprofiled"}),
+    }
+    assert pins(source_id) == (first, first, 1)
+
+
+def test_another_workspaces_source_or_revision_is_not_found_when_applying_rules(
+    profiling, client, monkeypatch
+):
+    owner = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, owner)
+    _, second = _approved_revision(
+        client, owner, staged_id, LAYOUT, profile_id=profile_id, channels={SETPOINT: IGNORE}
+    )
+    other = other_workspace()
+    with Session(engine) as db:
+        profile = SourceProfile(workspace_id=other, name="Foreign", created_by="user:x@y.z")
+        db.add(profile)
+        db.flush()
+        revision = SourceProfileRevision(
+            workspace_id=other,
+            profile_id=profile.id,
+            revision_number=1,
+            body=json.dumps({"layout": LAYOUT}),
+            proposed_by="user:x@y.z",
+            example_sha256="a" * 64,
+        )
+        db.add(revision)
+        db.commit()
+        foreign = str(revision.id)
+        db.execute(
+            update(SourceProfileRevision)
+            .where(SourceProfileRevision.id == revision.id)
+            .values(
+                state="approved",
+                decided_by="user:x@y.z",
+                decided_at=datetime.now(timezone.utc),
+                approved_preview_digest="b" * 64,
+            )
+        )
+        db.commit()
+
+    foreign_revision = apply(client, owner, source_id, foreign)
+    monkeypatch.setenv("AUTH_MODE", "api_key")
+    monkeypatch.setenv("API_KEY_HASH", sha256_hex(OTHER_KEY.encode()))
+    foreign_source = apply(client, {"X-Api-Key": OTHER_KEY}, source_id, second)
+
+    assert [(row.status_code, row.json()["detail"]) for row in (foreign_revision, foreign_source)] == [
+        NOT_FOUND,
+        NOT_FOUND,
+    ]
+    assert pins(source_id) == (first, first, 1)
+
+
+def test_a_delegated_credential_cannot_apply_channel_rules(delegated):
+    client, _ = delegated
+    secret, _ = _mint(client, role_ceiling="scientist")
+
+    denied = apply(
+        client,
+        _bearer(secret),
+        "00000000-0000-4000-8000-000000000001",
+        "00000000-0000-4000-8000-000000000002",
+    )
+
+    assert (denied.status_code, denied.json()["detail"]) == (403, {"code": "delegated_route_denied"})

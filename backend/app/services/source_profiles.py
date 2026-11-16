@@ -119,10 +119,10 @@ def visible_revision(
     return row
 
 
-def approved_layout(
+def approved_revision(
     db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
-) -> LayoutProfile:
-    """Return the layout of an approved revision of a live profile in the workspace.
+) -> SourceProfileRevision:
+    """Return an approved revision of a live profile in the workspace, with no stale rule.
 
     ``hold`` share-locks the profile, so it cannot be retired before the caller commits.
 
@@ -152,7 +152,14 @@ def approved_layout(
             RefusalKind.CONFLICT, "source_profile_revision_not_approved", state=revision.state
         )
     refuse_stale(db, revision_rules(revision))
-    return _layout(revision)
+    return revision
+
+
+def approved_layout(
+    db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
+) -> LayoutProfile:
+    """Return the layout of the revision :func:`approved_revision` returns."""
+    return _layout(approved_revision(db, workspace_id, revision_id, hold=hold))
 
 
 def read_example(
