@@ -22,7 +22,11 @@ TIMEZONE_CHARS = 64
 
 
 class SourceFileRead(Closed):
-    """A staged source file, unparsed, with the time after which it is gone."""
+    """A staged source file, unparsed, with the time after which it is gone.
+
+    ``duplicate`` says whether a data source of the workspace holds the same bytes, or an
+    earlier staged file does; a batch skips such a file.
+    """
 
     model_config = ConfigDict(from_attributes=True)
 
@@ -34,6 +38,8 @@ class SourceFileRead(Closed):
     staged_by: str
     created_at: datetime
     expires_at: datetime
+    layout_fingerprint: str | None
+    duplicate: Literal["staged", "ingested"] | None = None
 
 
 class SourceFilePage(Closed):

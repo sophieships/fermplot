@@ -73,6 +73,7 @@ def _request_budget_key(request: Request) -> str:
 limiter = Limiter(key_func=_request_budget_key)
 
 UPLOAD_LIMIT = os.getenv("RATE_LIMIT_UPLOAD", "5/minute")
+STAGE_LIMIT = os.getenv("RATE_LIMIT_STAGE", "120/minute")
 DATA_LIMIT = os.getenv("RATE_LIMIT_DATA", "100/minute")
 WRITE_LIMIT = os.getenv("RATE_LIMIT_WRITE", "30/minute")
 AUTH_LIMIT = os.getenv("RATE_LIMIT_AUTH", "60/minute")
@@ -86,6 +87,7 @@ QUERY_LIMIT = os.getenv("RATE_LIMIT_QUERY", "20/minute")
 
 for name, value in [
     ("RATE_LIMIT_UPLOAD", UPLOAD_LIMIT),
+    ("RATE_LIMIT_STAGE", STAGE_LIMIT),
     ("RATE_LIMIT_DATA", DATA_LIMIT),
     ("RATE_LIMIT_WRITE", WRITE_LIMIT),
     ("RATE_LIMIT_AUTH", AUTH_LIMIT),

@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
+from typing import IO
 from pathlib import Path
 
 from sqlalchemy import select
@@ -22,6 +23,7 @@ from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
 from app.core.layout_profile.workbook_survey import SheetSurvey, Survey, survey_workbook
 from app.core.layout_profile.xlsx_sheet import column_letters
+from app.kernel.refusals import Refusal
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
     ChannelCandidatesRead,
@@ -34,7 +36,13 @@ from app.schemas.source_files import (
 )
 from app.services.metric_resolver import MetricResolver
 from app.services.profile_matching import FileMatches, match_staged_file
-from app.services.source_file_preview import admit_size, metric_ref, refusal_read, unit_ref
+from app.services.source_file_preview import (
+    PREVIEW_BYTES,
+    admit_size,
+    metric_ref,
+    refusal_read,
+    unit_ref,
+)
 
 SAMPLE_ROWS = 20
 CANDIDATES = 5
@@ -239,3 +247,30 @@ def inspect_staged_file(
         if exc.code in CHOICE_REFUSALS:
             raise
         return inspected.refused(db, exc)
+
+
+def staged_fingerprint(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> str | None:
+    """Return the layout fingerprint :func:`inspect_staged_file` reports for a file to stage.
+
+    ``row`` names the file and its workspace and is never written. At most the preview
+    bound's bytes are read from ``stream``, so a file past it, or of a name no profile
+    reads, has none.
+    """
+    data = stream.read(max(PREVIEW_BYTES.values()) + 1)
+    row.size_bytes = len(data)
+    inspected = _Inspected(row)
+    name = row.original_name.lower()
+    draft: Sheet | None = None
+    try:
+        if name.endswith(WORKBOOK_EXTENSIONS):
+            admit_size(row, "workbook")
+            survey = survey_workbook(data, None)
+            inspected.data, inspected.survey = data, survey
+            draft = propose_workbook(data, survey, None, None).table
+        elif name.endswith(DELIMITED_EXTENSIONS):
+            admit_size(row, "delimited")
+            inspected.data = data
+            draft = read_sheet(data, None)
+    except (LayoutRefusal, Refusal):
+        draft = None
+    return inspected.matched(db, draft).layout_fingerprint
