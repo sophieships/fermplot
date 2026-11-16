@@ -4,85 +4,21 @@ import { useState } from 'react';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import { Checkbox } from '@/components/ui/checkbox';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
-import { Label } from '@/components/ui/label';
 import { Skeleton } from '@/components/ui/skeleton';
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from '@/components/ui/table';
 import { TablePagination } from '@/components/table-pagination';
+import { GrowthSuggestionCard } from '@/features/runs/components/growth-suggestion-card';
 import {
   ANALYSIS_READ_DENIED,
   ANALYSIS_RUN_PAGE_SIZE,
-  ANALYSIS_WRITE_DENIED,
   analysisErrorMessage,
-  useRunAnalysis,
+  useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
-import type { AnalysisWarning, DerivedMetricRead } from '@/lib/validation/analysis.schema';
-import type { Quality } from '@/lib/validation/common.schema';
+import type { AnalysisWarning } from '@/lib/validation/analysis.schema';
+import type { DataRevision } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
-
-const QUALITY_OPTIONS: readonly { value: Quality; label: string }[] = [
-  { value: 'good', label: 'Good' },
-  { value: 'suspect', label: 'Suspect' },
-  { value: 'bad', label: 'Bad' },
-];
-
-const STALE_EXPLANATION = 'curation changed since this was computed';
-
-function filterLabel(qualities: readonly Quality[]): string {
-  return qualities.join(', ');
-}
-
-// `value_numeric` is null both for series-only result types and for a scalar the
-// calculation could not produce (`_primary_numeric_value`), so the payload decides.
-function metricValue(metric: DerivedMetricRead): string {
-  if (metric.value_numeric != null) {
-    // Number() drops the zeros toPrecision pads: 0.42 stays "0.42".
-    return String(Number(metric.value_numeric.toPrecision(4)));
-  }
-  const series = metric.value_json?.series_outputs;
-  if (series !== null && typeof series === 'object' && Object.keys(series).length > 0) {
-    return 'series';
-  }
-  return '--';
-}
-
-function unitLabel(metric: DerivedMetricRead): string | null {
-  if (metric.value_numeric == null) return null;
-  return metric.unit ?? null;
-}
-
-// A null payload, an absent key or an explicit null is not a report that nothing was raised.
-function metricWarnings(metric: DerivedMetricRead): readonly AnalysisWarning[] | null {
-  return metric.value_json?.warnings ?? null;
-}
-
-function warningsCell(
-  warnings: readonly AnalysisWarning[] | null,
-  idPrefix: string
-): React.ReactElement {
-  if (warnings === null) {
-    return (
-      <span
-        className="text-muted-foreground"
-        title="This row's diagnostics did not reach the client"
-      >
-        --
-      </span>
-    );
-  }
-  if (warnings.length === 0) return <span className="text-muted-foreground">None</span>;
-  return <WarningDisclosure warnings={warnings} idPrefix={idPrefix} />;
-}
 
 // Index keys: warnings carry no id and code+message can be byte-identical (two
 // missing_role warnings for `product`). The list is never reordered or filtered here.
@@ -112,147 +48,34 @@ function WarningDisclosure({
   );
 }
 
-function computedElsewhere(
-  requested: readonly Quality[],
-  computedFilters: readonly (readonly Quality[])[]
-): string[] {
-  const requestedLabel = filterLabel(requested);
-  return computedFilters.map(filterLabel).filter((label) => label !== requestedLabel);
-}
-
 interface AnalysisTabProps {
   runId: string;
+  dataRevision: DataRevision;
+  catalogFingerprint: string;
 }
 
-export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
-  const [selection, setSelection] = useState<{ runId: string; quality: readonly Quality[] } | null>(null);
+export function AnalysisTab({
+  runId,
+  dataRevision,
+  catalogFingerprint,
+}: AnalysisTabProps): React.ReactElement {
   const [historyPage, setHistoryPage] = useState<{ runId: string; offset: number } | null>(null);
   const historyOffset = historyPage?.runId === runId ? historyPage.offset : 0;
-  const {
-    quality,
-    metrics,
-    requestedQualityFilter,
-    computedQualityFilters,
-    analysisRuns,
-    historyTotal,
-    isMetricsLoading,
-    metricsError,
-    isHistoryLoading,
-    historyError,
-    refetch,
-    canRunAnalysis,
-    recompute,
-  } = useRunAnalysis(runId, selection?.runId === runId ? selection.quality : null, historyOffset);
-
-  const isWriting = recompute.isPending;
-  const writeBlockedReason = canRunAnalysis ? undefined : ANALYSIS_WRITE_DENIED;
-  // The server's echo once it has answered, so the note describes the rows on screen.
-  const requested = requestedQualityFilter ?? quality;
-  const otherFilters = computedElsewhere(requested, computedQualityFilters);
-
-  function toggleQuality(value: Quality, checked: boolean) {
-    const next = checked
-      ? QUALITY_OPTIONS.filter((option) => option.value === value || quality.includes(option.value))
-          .map((option) => option.value)
-      : quality.length === 1 ? quality : quality.filter((selected) => selected !== value);
-    setSelection({ runId, quality: next });
-  }
-
-  function emptyMetricsMessage(): string {
-    if (otherFilters.length > 0) {
-      return `No derived metrics were computed for quality ${filterLabel(requested)}.`;
-    }
-    if (historyTotal === 0) return 'No analysis yet for this run.';
-    const prompt = canRunAnalysis ? ' Run analysis to compute them.' : '';
-    return `No derived metrics for this run.${prompt}`;
-  }
-
-  function errorBody(what: string, error: unknown): React.ReactElement {
-    return (
-      <div className="space-y-3">
-        <p className="text-sm font-medium">{what} could not load.</p>
-        <p className="text-sm text-muted-foreground">
-          {analysisErrorMessage(error, ANALYSIS_READ_DENIED)}
-        </p>
-        <Button variant="outline" size="sm" onClick={refetch}>
-          Try again
-        </Button>
-      </div>
-    );
-  }
-
-  let metricsBody: React.ReactNode;
-  if (metricsError) {
-    metricsBody = errorBody('Derived metrics', metricsError);
-  } else if (isMetricsLoading) {
-    metricsBody = (
-      <div className="space-y-3">
-        {['first', 'second', 'third'].map((row) => (
-          <Skeleton key={row} className="h-9 w-full" />
-        ))}
-      </div>
-    );
-  } else if (metrics.length === 0) {
-    metricsBody = (
-      <p className="text-sm text-muted-foreground" data-testid="analysis-metrics-empty">
-        {emptyMetricsMessage()}
-      </p>
-    );
-  } else {
-    metricsBody = (
-      <div className="overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Result type</TableHead>
-              <TableHead>Variable</TableHead>
-              <TableHead>Value</TableHead>
-              <TableHead className="text-right">Version</TableHead>
-              <TableHead>Method</TableHead>
-              <TableHead>State</TableHead>
-              <TableHead>Warnings</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {metrics.map((metric) => {
-              const unit = unitLabel(metric);
-              const warnings = metricWarnings(metric);
-              return (
-                <TableRow key={metric.id} data-testid={`analysis-metric-${metric.id}`}>
-                  <TableCell className="font-medium">{metric.result_type}</TableCell>
-                  <TableCell>
-                    {metric.variable_display_name ?? metric.variable_code ?? '--'}
-                  </TableCell>
-                  <TableCell>
-                    {metricValue(metric)}
-                    {unit && <span className="ml-1 text-muted-foreground">{unit}</span>}
-                  </TableCell>
-                  <TableCell className="text-right">{metric.version}</TableCell>
-                  <TableCell className="text-muted-foreground">{metric.method_version}</TableCell>
-                  <TableCell>
-                    {metric.stale ? (
-                      <Badge variant="outline" title={STALE_EXPLANATION}>
-                        Stale
-                      </Badge>
-                    ) : (
-                      <span className="text-muted-foreground">Current</span>
-                    )}
-                  </TableCell>
-                  <TableCell>{warningsCell(warnings, metric.id)}</TableCell>
-                </TableRow>
-              );
-            })}
-          </TableBody>
-        </Table>
-      </div>
-    );
-  }
+  const history = useRunAnalysisRuns(runId, ANALYSIS_RUN_PAGE_SIZE, historyOffset);
+  const analysisRuns = history.data?.analysis_runs ?? [];
+  const historyTotal = history.data?.total;
 
   let historyBody: React.ReactNode;
-  if (historyError) {
+  if (history.isError) {
     historyBody = (
       <div className="space-y-3">
-        {errorBody('Analysis runs', historyError)}
+        <p className="text-sm font-medium">Analysis runs could not load.</p>
+        <p className="text-sm text-muted-foreground">
+          {analysisErrorMessage(history.error, ANALYSIS_READ_DENIED)}
+        </p>
+        <Button variant="outline" size="sm" onClick={() => void history.refetch()}>
+          Try again
+        </Button>
         {historyOffset > 0 && (
           <Button variant="outline" size="sm" onClick={() => setHistoryPage(null)}>
             Back to the first page
@@ -260,7 +83,9 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
         )}
       </div>
     );
-  } else if (isHistoryLoading) {
+  } else if (history.isPending) {
+    // Not isLoading: a paused (offline) query with no data reports isLoading false and the
+    // card would claim the run has no analysis runs.
     historyBody = <Skeleton className="h-9 w-full" />;
   } else if (analysisRuns.length === 0) {
     historyBody = <p className="text-sm text-muted-foreground">No analysis runs recorded yet.</p>;
@@ -279,7 +104,7 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
                 </span>
                 {analysisRun.quality_filter && analysisRun.quality_filter.length > 0 && (
                   <span className="text-muted-foreground">
-                    quality {filterLabel(analysisRun.quality_filter)}
+                    quality {analysisRun.quality_filter.join(', ')}
                   </span>
                 )}
               </div>
@@ -295,64 +120,11 @@ export function AnalysisTab({ runId }: AnalysisTabProps): React.ReactElement {
 
   return (
     <div className="space-y-6" data-testid="run-analysis-tab">
-      <Card>
-        <CardHeader>
-          <CardTitle>Derived metrics</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <fieldset
-              className="flex flex-wrap items-center gap-4"
-              aria-label="Measurement quality"
-            >
-              <span className="text-sm text-muted-foreground">Quality</span>
-              {QUALITY_OPTIONS.map((option) => {
-                const checked = quality.includes(option.value);
-                const isLastSelected = checked && quality.length === 1;
-                return (
-                  <div key={option.value} className="flex items-center gap-2">
-                    <Checkbox
-                      id={`analysis-quality-${option.value}`}
-                      checked={checked}
-                      disabled={isLastSelected}
-                      title={
-                        isLastSelected ? 'Analysis needs at least one quality value.' : undefined
-                      }
-                      onCheckedChange={(next) => toggleQuality(option.value, next === true)}
-                    />
-                    <Label htmlFor={`analysis-quality-${option.value}`}>{option.label}</Label>
-                  </div>
-                );
-              })}
-            </fieldset>
-            {/* title goes on the wrapper span: `disabled:pointer-events-none` suppresses hover on
-                the button, so a title or tooltip on the button itself never fires. */}
-            <div className="flex flex-wrap items-center gap-2">
-              <span title={writeBlockedReason}>
-                <Button
-                  size="sm"
-                  disabled={!canRunAnalysis || isWriting}
-                  onClick={() => recompute.mutate()}
-                >
-                  Run analysis
-                </Button>
-              </span>
-            </div>
-          </div>
-          {!canRunAnalysis && (
-            <p className="text-sm text-muted-foreground">{ANALYSIS_WRITE_DENIED}</p>
-          )}
-          <p className="text-sm text-muted-foreground">
-            Requested quality: {filterLabel(requested)}.
-          </p>
-          {otherFilters.length > 0 && (
-            <p className="text-sm text-muted-foreground" data-testid="analysis-filter-mismatch">
-              This run also has an analysis run recorded over {otherFilters.join('; ')} — select that filter to view its metrics.
-            </p>
-          )}
-          {metricsBody}
-        </CardContent>
-      </Card>
+      <GrowthSuggestionCard
+        runId={runId}
+        dataRevision={dataRevision}
+        catalogFingerprint={catalogFingerprint}
+      />
 
       <Card>
         <CardHeader>

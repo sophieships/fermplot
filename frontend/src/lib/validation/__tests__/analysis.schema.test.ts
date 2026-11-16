@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   AnalysisRunListResponseSchema,
   AnalysisRunReadSchema,
-  DerivedMetricListResponseSchema,
 } from '../analysis.schema';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const analysisRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const metricId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const analysisRun = {
   id: analysisRunId,
@@ -26,26 +24,6 @@ const analysisRun = {
   created_at: '2026-08-10T09:00:00Z',
   created_by: 'scientist',
   results: [{ id: 'result-1', result_type: 'growth_rate' }],
-};
-
-const derivedMetric = {
-  id: metricId,
-  run_id: runId,
-  analysis_run_id: analysisRunId,
-  result_type: 'growth_rate',
-  variable_code: 'od_600',
-  variable_display_name: 'OD 600',
-  method_version: 'growth_rate.v2',
-  version: 2,
-  lineage_hash: 'abc',
-  current_lineage_hash: 'def',
-  stale: true,
-  value_numeric: 0.42,
-  value_json: { scalar_outputs: { growth_rate: 0.42 } },
-  quality_filter: ['good', 'suspect'],
-  computed_quality_filter: ['good', 'suspect'],
-  created_at: '2026-08-10T09:00:00Z',
-  created_by: 'scientist',
 };
 
 describe('analysis run schemas', () => {
@@ -74,75 +52,6 @@ describe('analysis run schemas', () => {
 
   it('rejects a quality filter outside the good/suspect/bad vocabulary', () => {
     const result = AnalysisRunReadSchema.safeParse({ ...analysisRun, quality_filter: ['great'] });
-
-    expect(result.success).toBe(false);
-  });
-});
-
-describe('derived metric schemas', () => {
-  it('preserves scalar and series values, units and warnings', () => {
-    const parsed = DerivedMetricListResponseSchema.parse({
-      run_id: runId,
-      requested_quality_filter: ['good'],
-      computed_quality_filters: [],
-      metrics: [
-        {
-          ...derivedMetric,
-          unit: '1/h',
-          value_json: {
-            scalar_outputs: { growth_rate: 0.42 },
-            warnings: [{ code: 'sparse_data', message: 'Too few points.', detail: {} }],
-          },
-        },
-        {
-          ...derivedMetric,
-          result_type: 'peaks',
-          value_numeric: null,
-          value_json: { series_outputs: { peak_times: [1, 2] } },
-        },
-      ],
-      total: 2,
-    });
-
-    expect(parsed.metrics[0].unit).toBe('1/h');
-    expect(parsed.metrics[0].value_json?.warnings?.[0].message).toBe('Too few points.');
-    expect(parsed.metrics[0].value_json?.scalar_outputs).toEqual({ growth_rate: 0.42 });
-    expect(parsed.metrics[1].value_numeric).toBeNull();
-    expect(parsed.metrics[1].value_json).toEqual({ series_outputs: { peak_times: [1, 2] } });
-  });
-
-  it('rejects an empty unit rather than rendering a value with a blank label', () => {
-    const result = DerivedMetricListResponseSchema.safeParse({
-      run_id: runId,
-      requested_quality_filter: ['good'],
-      computed_quality_filters: [],
-      metrics: [{ ...derivedMetric, unit: '' }],
-      total: 1,
-    });
-
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects a row warning without the message the tab renders', () => {
-    const result = DerivedMetricListResponseSchema.safeParse({
-      run_id: runId,
-      requested_quality_filter: ['good'],
-      computed_quality_filters: [],
-      metrics: [{ ...derivedMetric, value_json: { warnings: [{ code: 'sparse_data' }] } }],
-      total: 1,
-    });
-
-    expect(result.success).toBe(false);
-  });
-
-  it('rejects an empty requested quality filter', () => {
-    const result = DerivedMetricListResponseSchema.safeParse({
-      run_id: runId,
-      requested_quality_filter: [],
-      computed_quality_filters: [],
-      metrics: [],
-      total: 0,
-    });
 
     expect(result.success).toBe(false);
   });

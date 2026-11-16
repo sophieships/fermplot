@@ -33,19 +33,15 @@ export const runKeys = {
     ['curation-metrics', scopeKey, runId] as const,
   curationRows: (scopeKey: string, runId: string, rowWindow: object) =>
     ['curation-rows', scopeKey, runId, rowWindow] as const,
-  analysis: (scopeKey: string, runId: string) => ['analysis', scopeKey, runId] as const,
   analysisRuns: (scopeKey: string, runId: string, page: { limit: number; offset: number }) =>
     ['analysis', scopeKey, runId, 'runs', page] as const,
-  analysisDerived: (scopeKey: string, runId: string, qualityFilter: string) =>
-    ['analysis', scopeKey, runId, 'derived', qualityFilter] as const,
+  growthSuggestion: (
+    scopeKey: string,
+    runId: string,
+    dataRevision: DataRevision,
+    selection: { metricId: string | null; includeSuspect: boolean }
+  ) => ['growth-suggestion', scopeKey, runId, dataRevision, selection] as const,
 };
 
 // No workspace in the key: units are global (`docs/contracts/workspace-ownership.md`).
 export const unitsKey = () => ['units'] as const;
-
-/** The listings outside this feature that hold a run's analysis rows. */
-export const analysisListingKeys = (scopeKey: string) =>
-  [
-    ['analytics', scopeKey, 'analysis-runs'],
-    ['dashboard', scopeKey, 'analysis-runs'],
-  ] as const;

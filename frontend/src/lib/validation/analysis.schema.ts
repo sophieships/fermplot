@@ -36,56 +36,6 @@ export const AnalysisRunListResponseSchema = z.object({
 
 export const AnalysisRunReadSchema = AnalysisRunListItemSchema;
 
-export const DerivedMetricRecomputeRequestSchema = z.object({
-  quality: z.string().min(1).optional(),
-  parameters: z.record(z.string(), z.unknown()).optional(),
-});
-
-/**
- * `value_numeric` is null for series-only result types (`peaks`, payload in `value_json`) and
- * for a scalar the calculation could not produce; `metricValue` in `analysis-tab.tsx` tells them apart.
- */
-const DerivedMetricReadSchema = z.object({
-  id: z.string().min(1),
-  run_id: z.string().min(1),
-  result_type: z.string().min(1),
-  variable_code: z.string().min(1).nullable().optional(),
-  variable_display_name: z.string().min(1).nullable().optional(),
-  method_version: z.string().min(1),
-  version: z.number().int().positive(),
-  stale: z.boolean(),
-  // Labelled server-side (`value_unit`); never infer it from the variable, a growth rate off a
-  // `g/L` series is `1/h`. Null whenever `value_numeric` is null or the server named no unit.
-  unit: z.string().min(1).nullable().optional(),
-  value_numeric: z.number().nullable().optional(),
-  // `warnings` rides inside this payload (`_result_payload`) and is parsed as strictly as the
-  // run-history warnings, so one malformed entry fails the read rather than vanishing.
-  value_json: z
-    .object({ warnings: z.array(AnalysisWarningSchema).nullable().optional() })
-    .catchall(z.unknown())
-    .nullable()
-    .optional(),
-  computed_quality_filter: z.array(QualitySchema).nullable().optional(),
-  created_at: z.string(),
-});
-
-export const DerivedMetricListResponseSchema = z.object({
-  run_id: z.string().min(1),
-  requested_quality_filter: z.array(QualitySchema).min(1),
-  computed_quality_filters: z.array(z.array(QualitySchema).min(1)),
-  metrics: z.array(DerivedMetricReadSchema),
-  total: CountSchema,
-});
-
-export const DerivedMetricRecomputeResponseSchema = z.object({
-  analysis_run: AnalysisRunReadSchema,
-  metrics: z.array(DerivedMetricReadSchema),
-});
-
 export type AnalysisWarning = z.infer<typeof AnalysisWarningSchema>;
 export type AnalysisRunListItem = z.infer<typeof AnalysisRunListItemSchema>;
 export type AnalysisRunListResponse = z.infer<typeof AnalysisRunListResponseSchema>;
-export type DerivedMetricRecomputeRequest = z.infer<typeof DerivedMetricRecomputeRequestSchema>;
-export type DerivedMetricRead = z.infer<typeof DerivedMetricReadSchema>;
-export type DerivedMetricListResponse = z.infer<typeof DerivedMetricListResponseSchema>;
-export type DerivedMetricRecomputeResponse = z.infer<typeof DerivedMetricRecomputeResponseSchema>;

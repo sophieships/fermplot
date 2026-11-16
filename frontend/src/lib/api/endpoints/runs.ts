@@ -5,6 +5,10 @@ import {
 } from '@/lib/validation/response-input-discovery.schema';
 import type { DataRevision } from '@/lib/validation/common.schema';
 import {
+  type GrowthSuggestion,
+  GrowthSuggestionSchema,
+} from '@/lib/validation/growth-suggestion.schema';
+import {
   type ParsedRunComparisonRequest,
   type RunComparisonRequest,
   RunComparisonRequestSchema,
@@ -198,6 +202,18 @@ export const runsAPI = {
       cache: 'no-store',
       params,
       schema: RunAcquisitionPageSchema,
+    }),
+
+  growthSuggestion: (
+    runId: string,
+    params: { metric_id?: string; quality?: 'good' | 'good,suspect' } = {},
+    config: RequestConfig = {}
+  ) =>
+    apiClient.get<GrowthSuggestion>(`/runs/${encodeURIComponent(runId)}/growth-suggestion`, {
+      ...config,
+      cache: 'no-store',
+      params,
+      schema: GrowthSuggestionSchema,
     }),
 
   // `async`, like `compare`: a body `parseRequest` rejects must arrive as a rejection, not a

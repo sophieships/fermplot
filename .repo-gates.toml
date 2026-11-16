@@ -130,7 +130,6 @@ version = "27ea27d9461b136b964fa81ff816bcb62e5f3dc7"
 "frontend/src/features/experiments/components/results-matrix.tsx" = 32635
 "frontend/src/features/runs/__tests__/runs-view-content.test.tsx" = 32020
 "frontend/src/features/runs/__tests__/runs-view-url-filters.test.tsx" = 35444
-"frontend/src/features/runs/components/__tests__/analysis-tab.test.tsx" = 28813
 "frontend/src/features/runs/components/__tests__/assays-tab.test.tsx" = 27579
 "frontend/src/features/runs/components/curation-panel.tsx" = 26448
 "frontend/src/features/runs/components/data-tab.tsx" = 27094
