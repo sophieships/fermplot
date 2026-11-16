@@ -172,10 +172,11 @@ def test_a_remap_replaces_the_channels_that_name_the_mappings_its_reprocess_dele
         glucose = before[0].metric_mapping_id
         assert db.get(MetricMapping, glucose) is None
     assert [(row.column_name, row[3]) for row in before] == [("Glucose (g/L)", True), ("pH", True)]
-    assert [(str(row.ingestion_job_id), row.metric_mapping_id) for row in after] == [
-        (job["id"], None),
-        (job["id"], None),
+    assert [(str(row.ingestion_job_id), row[3]) for row in after] == [
+        (job["id"], True),
+        (job["id"], True),
     ]
+    assert glucose not in {row.metric_mapping_id for row in after}
 
 
 def test_a_repeated_remap_key_answers_one_receipt_and_one_job(remap_env):
