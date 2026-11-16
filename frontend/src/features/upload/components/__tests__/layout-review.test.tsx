@@ -1,0 +1,199 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { LayoutReview } from '../layout-review';
+
+const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
+vi.mock(
+  '@/lib/api/endpoints/source-files',
+  () =>
+    ({ sourceFilesAPI: api }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/source-files')
+    >
+);
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
+}));
+
+const STAGED = '11111111-1111-4111-8111-111111111111';
+const DAY_FIRST = { role: 'time', time: { kind: 'timestamp', format: 'dd.mm.yyyy hh:mm:ss' } };
+
+const semicolon = {
+  schema_version: 1,
+  sample: [
+    { row: 3, cells: ['Timestamp', 'pH'] },
+    { row: 4, cells: ['01.11.2026 13:00:00', '7,01'] },
+    { row: 5, cells: ['02.11.2026 13:10:00', '7,05'] },
+  ],
+  proposal: {
+    fields: {
+      grammar_version: 1,
+      'container.kind': 'delimited',
+      'container.delimiter': 'semicolon',
+      'header.find': ['Timestamp', 'pH'],
+      'number.decimal': ',',
+      'columns.1': { role: 'value', time_column: 0 },
+    },
+    questions: [
+      {
+        id: 'q1',
+        kind: 'date_order',
+        columns: [0],
+        per_column: true,
+        evidence: [
+          { row: 4, column: 0, text: '01.11.2026 13:00:00' },
+          { row: 5, column: 0, text: '02.11.2026 13:10:00' },
+        ],
+        options: [
+          { id: 'day_first', label: 'Day first', sets: { 'columns.0': DAY_FIRST }, explains: null },
+          { id: 'month_first', label: 'Month first', sets: {}, explains: null },
+        ],
+      },
+    ],
+  },
+  refusal: null,
+};
+
+const readings = {
+  schema_version: 1,
+  series: [
+    {
+      channel: 'pH',
+      column_position: 1,
+      unit_symbol: null,
+      record_count: 2,
+      first: { row: 4, time_hours: 0, ts_utc: '2026-11-01T13:00:00Z', value_raw: '7,01' },
+      last: { row: 5, time_hours: 24.17, ts_utc: '2026-11-02T13:10:00Z', value_raw: '7,05' },
+      binding: null,
+    },
+  ],
+  accounting: { rows_read: 2, rows_excluded: 0, blank_rows: 0 },
+  refusal: null,
+};
+
+function refused(context: Record<string, unknown>) {
+  return {
+    ...readings,
+    series: [],
+    accounting: null,
+    refusal: { code: 'x', message: 'No.', context },
+  };
+}
+
+const onApprove = vi.fn();
+
+function openReview(inspection: object = semicolon) {
+  api.inspect.mockResolvedValue(inspection);
+  const client = createTestQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <LayoutReview
+        file={new File(['Timestamp;pH'], 'export.csv')}
+        timezone="UTC"
+        busy={false}
+        blockedReason={null}
+        onApprove={onApprove}
+      />
+    </QueryClientProvider>
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
+}
+
+function chooseDayFirst() {
+  return screen.findByRole('radio', { name: /^Day first/ }).then(fireEvent.click);
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  api.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+  api.preview.mockResolvedValue(readings);
+});
+
+it('approves the profile behind the readings shown for the answered date order', async () => {
+  openReview();
+  await screen.findByRole('heading', { name: 'Review the layout' });
+  const approve = screen.getByRole('button', { name: 'Approve' });
+  expect(approve).toHaveAccessibleDescription('Answer every question to read the file.');
+  expect(screen.getByText('1 Nov 2026, 13:00:00 · 2 Nov 2026, 13:10:00')).toBeInTheDocument();
+  expect(screen.getByText('11 Jan 2026, 13:00:00 · 11 Feb 2026, 13:10:00')).toBeInTheDocument();
+
+  await chooseDayFirst();
+  await waitFor(() => expect(approve).toBeEnabled());
+  expect(within(screen.getByRole('region', { name: 'Readings' })).getByText('7,05')).toBeVisible();
+  fireEvent.click(approve);
+
+  const [id, body] = api.preview.mock.calls[0];
+  expect(id).toBe(STAGED);
+  expect(body.layout_profile.columns).toEqual([DAY_FIRST, { role: 'value', time_column: 0 }]);
+  expect(onApprove).toHaveBeenCalledWith(STAGED, body.layout_profile);
+});
+
+it('names the answer no profile reads and previews nothing', async () => {
+  openReview();
+  fireEvent.click(await screen.findByRole('radio', { name: /^Month first/ }));
+
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
+    'No layout reads the file as “Month first”.'
+  );
+  expect(api.preview).not.toHaveBeenCalled();
+});
+
+it.each([
+  [{ row: 5, column: 'pH', value: '7,0x' }, ['Row', '5', 'Column', 'pH', 'Cell', '7,0x']],
+  [{ bound: 'rows', limit: 200000, found: 250000 }, ['Too large to preview', 'rows', '200,000']],
+])('shows a preview refusal by what it names: %o', async (context, shown) => {
+  api.preview.mockResolvedValue(refused(context));
+  openReview();
+  await chooseDayFirst();
+
+  const alert = await screen.findByRole('alert');
+  for (const text of ['No.', ...shown]) expect(within(alert).getByText(text)).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
+    'The file is refused under these answers.'
+  );
+});
+
+it('shows why a workbook cannot be reviewed', async () => {
+  openReview({
+    schema_version: 1,
+    sample: [],
+    proposal: null,
+    refusal: { code: 'layout_container_mismatch', message: 'Choose a sheet.', context: {} },
+  });
+
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByText('This file cannot be reviewed')).toBeVisible();
+  expect(within(alert).getByText('Choose a sheet.')).toBeVisible();
+});
+
+it('holds Approve until one of several series is chosen', async () => {
+  const series = {
+    id: 'q2',
+    kind: 'series',
+    columns: [2],
+    per_column: false,
+    evidence: [],
+    options: ['B1', 'B2'].map((key) => ({
+      id: `2:${key}`,
+      label: `Vessel = ${key}`,
+      sets: { 'columns.2': { role: 'series_key' }, series: { select: key } },
+      explains: 1,
+    })),
+  };
+  const { fields, questions } = semicolon.proposal;
+  openReview({
+    ...semicolon,
+    proposal: {
+      fields: { ...fields, 'header.find': ['Timestamp', 'pH', 'Vessel'] },
+      questions: [...questions, series],
+    },
+  });
+  await chooseDayFirst();
+  expect(screen.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  fireEvent.click(screen.getByRole('radio', { name: 'Vessel = B2' }));
+  await waitFor(() => expect(screen.getByRole('button', { name: 'Approve' })).toBeEnabled());
+  expect(api.preview.mock.calls[0][1].layout_profile.series).toEqual({ select: 'B2' });
+});

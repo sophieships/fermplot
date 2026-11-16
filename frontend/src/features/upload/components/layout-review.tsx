@@ -1,0 +1,153 @@
+'use client';
+
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Skeleton } from '@/components/ui/skeleton';
+import { getApiErrorMessage } from '@/lib/error-utils';
+import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import { useLayoutReview } from '../hooks/use-layout-review';
+import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/layout-answers';
+import { LayoutReviewCells } from './layout-review-cells';
+import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview';
+import { LayoutReviewQuestion } from './layout-review-question';
+
+const REASON_ID = 'layout-review-reason';
+
+type Review = ReturnType<typeof useLayoutReview>;
+
+function approveReason(draft: LayoutDraft, preview: Review['preview']): string | null {
+  if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
+  if (draft.profile === null) return 'Answer every question to read the file.';
+  if (preview.isError) return getApiErrorMessage(preview.error);
+  if (!preview.data || preview.isPlaceholderData || preview.isFetching) {
+    return 'Reading the file under these answers…';
+  }
+  return preview.data.preview.refusal ? 'The file is refused under these answers.' : null;
+}
+
+function ReasonedButton({
+  label,
+  busy,
+  reason,
+  onClick,
+}: {
+  label: string;
+  busy: boolean;
+  reason: string | null;
+  onClick: () => void;
+}) {
+  const shown = busy ? null : reason;
+  return (
+    <div className="space-y-2 text-center">
+      <Button
+        type="button"
+        size="lg"
+        disabled={busy || reason !== null}
+        aria-describedby={shown ? REASON_ID : undefined}
+        onClick={onClick}
+      >
+        {label}
+      </Button>
+      {shown && (
+        <p id={REASON_ID} className="text-muted-foreground text-sm">
+          {shown}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** Stages a file the plain parser cannot read, asks the proposer's questions and approves one reading. */
+export function LayoutReview({
+  file,
+  timezone,
+  busy,
+  blockedReason,
+  onApprove,
+}: {
+  file: File;
+  timezone: string;
+  busy: boolean;
+  blockedReason: string | null;
+  onApprove: (stagedId: string, profile: LayoutFields) => void;
+}) {
+  const review = useLayoutReview(file, timezone);
+  const { stagedId, inspection, proposal, draft, preview } = review;
+
+  if (stagedId === null) {
+    return (
+      <div className="mt-6 space-y-3">
+        <ReasonedButton
+          label={review.staging ? 'Staging…' : 'Review layout'}
+          busy={review.staging}
+          reason={blockedReason}
+          onClick={() => void review.stage()}
+        />
+        {review.stageError && (
+          <Alert variant="error">
+            <AlertDescription>{review.stageError}</AlertDescription>
+          </Alert>
+        )}
+      </div>
+    );
+  }
+  if (inspection.isPending) return <Skeleton className="mt-6 h-40 w-full" />;
+  if (inspection.isError) {
+    return (
+      <Alert variant="error" className="mt-6">
+        <AlertDescription>{getApiErrorMessage(inspection.error)}</AlertDescription>
+      </Alert>
+    );
+  }
+  const { sample, refusal } = inspection.data;
+  if (proposal === null || draft === null) {
+    return refusal ? (
+      <div className="mt-6">
+        <LayoutRefusalAlert title="This file cannot be reviewed" refusal={refusal} />
+      </div>
+    ) : null;
+  }
+
+  const current = preview.data && !preview.isPlaceholderData ? preview.data : null;
+  const header = sample[0];
+  const spanOf = (column: number) =>
+    (current && previewSpan(current.preview.series, column, draft.fields)) ??
+    sampleSpan(sample, column, draft.fields);
+  const reason = blockedReason ?? approveReason(draft, preview);
+  return (
+    <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
+      <h3 id="layout-review-heading" className="text-lg font-medium">
+        Review the layout
+      </h3>
+      <LayoutReviewCells
+        sample={sample}
+        unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
+        timeColumns={timeColumns(draft, proposal)}
+      />
+      {proposal.questions.map((question) => (
+        <LayoutReviewQuestion
+          key={question.id}
+          question={question}
+          header={header?.cells ?? []}
+          answers={review.answers}
+          onAnswer={review.answer}
+          spanOf={spanOf}
+        />
+      ))}
+      {draft.profile && preview.data && (
+        <LayoutReviewPreview
+          preview={preview.data.preview}
+          stale={current === null || preview.isFetching}
+        />
+      )}
+      <ReasonedButton
+        label={busy ? 'Approving…' : 'Approve'}
+        busy={busy}
+        reason={reason}
+        onClick={() => {
+          if (current) onApprove(stagedId, current.profile);
+        }}
+      />
+    </section>
+  );
+}
