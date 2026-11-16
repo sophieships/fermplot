@@ -58,7 +58,7 @@ const CompareOverlay = dynamic(
 
 export default function CompareView() {
   const params = useComparisonParams();
-  const { scopeKey } = useCurrentUser();
+  const { scopeKey, isWorkspaceReady } = useCurrentUser();
   const {
     selectedRunIds,
     selectedMetrics,
@@ -204,6 +204,15 @@ export default function CompareView() {
       }),
     [params]
   );
+
+  // Checked once per visit, so a cohort emptied on the page stays empty.
+  const reopenChecked = useRef(false);
+  useEffect(() => {
+    if (reopenChecked.current || !isWorkspaceReady) return;
+    reopenChecked.current = true;
+    const [last] = readRecentCohorts(scopeKey);
+    if (last && selectedRunIds.length === 0 && !params.snapshot) restore(last);
+  }, [isWorkspaceReady, scopeKey, selectedRunIds, params.snapshot, restore]);
 
   const header = (
     <CompareHeader
