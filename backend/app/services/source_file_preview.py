@@ -1,6 +1,7 @@
 """Reading a staged file in full under a layout profile, writing nothing."""
 
 from collections.abc import Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
 
@@ -344,6 +345,20 @@ def admit_preview(row: StagedSourceFile, profile: LayoutProfile) -> None:
     admit_name(row.original_name, profile)
 
 
+@dataclass(frozen=True)
+class Previewed:
+    """A staged file's preview, and the layout signature of the table the profile found.
+
+    Attributes:
+        preview: The preview :func:`preview_staged_file` returns.
+        layout_signature: The signature of the table read, absent when the profile could
+            not read the file.
+    """
+
+    preview: SourceFilePreview
+    layout_signature: dict[str, Any] | None
+
+
 def preview_staged_file(
     db: Session,
     row: StagedSourceFile,
@@ -352,6 +367,18 @@ def preview_staged_file(
     timezone: str | None,
     rules: Rules,
 ) -> SourceFilePreview:
+    """Return the preview of a staged file that :func:`read_staged_file` reads."""
+    return read_staged_file(db, row, path, profile, timezone, rules).preview
+
+
+def read_staged_file(
+    db: Session,
+    row: StagedSourceFile,
+    path: Path,
+    profile: LayoutProfile,
+    timezone: str | None,
+    rules: Rules,
+) -> Previewed:
     """Read a staged file in full under a profile, and bind its channels as normalisation would.
 
     A channel with a rule binds by it; the others go to the resolver. Rules with a stale
@@ -378,7 +405,9 @@ def preview_staged_file(
         raise _past_bound("records", context["limit"], context["found"])
     with scientific_read_session(db.get_bind()) as snapshot:
         producer = ProfiledTableProducer(snapshot, interpretation)
-        return _read_preview(snapshot, row, profile, timezone, rules, producer, result)
+        preview = _read_preview(snapshot, row, profile, timezone, rules, producer, result)
+    signature = result["metadata"]["layout_signature"] if result["success"] else None
+    return Previewed(preview, signature)
 
 
 def staged_series(size: int, source: BinaryIO, profile: LayoutProfile) -> list[tuple[str, int]]:
