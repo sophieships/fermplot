@@ -203,6 +203,24 @@ describe('FileUpload durable ingestion progress', () => {
     expect(inferFileKind).not.toHaveBeenCalled();
   });
 
+  it.each(['.xls', '.xlsm'])('shows why a %s workbook cannot be reviewed', async (extension) => {
+    const message = `A ${extension} workbook cannot be read; save it as .xlsx`;
+    sourceFiles.stage.mockRejectedValue(
+      new APIError(422, 'Unprocessable Content', {
+        detail: { extension, code: 'layout_workbook_format_unsupported', message },
+      })
+    );
+    renderUpload(<FileUpload scopeKey="user:workspace" />);
+    selectFile(`export${extension}`);
+    await act(async () => {});
+    await act(async () => {
+      fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
+    });
+
+    expect(screen.getByText(message)).toBeVisible();
+    expect(sourceFiles.inspect).not.toHaveBeenCalled();
+  });
+
   it('queues the staged file under the approved layout', async () => {
     const stagedId = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
     const profile = { 'header.find': ['Time (min)'], 'columns.0': { role: 'time' } };
