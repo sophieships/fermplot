@@ -1,0 +1,475 @@
+"""Fit the study effects model to one response of one study: a value or a named refusal.
+
+Plain units in, no database. Ordinary least squares on the block, each factor as a
+categorical term and every two-factor interaction, over biological replicates in a
+canonical order (``docs/contracts/study-effects.md``).
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
+from decimal import Decimal, InvalidOperation
+from enum import StrEnum
+from itertools import combinations, product
+
+import numpy as np
+from scipy import optimize, stats
+from scipy.linalg import solve_triangular
+
+STUDY_MODEL_VERSION = 1
+TEST_LEVEL = 0.05
+POWER = 0.80
+LEVERAGE_ONE = 1e-9
+
+Level = str | None
+
+
+class Scale(StrEnum):
+    """The scale a response is declared on before any fit; never chosen from one."""
+
+    RAW = "raw"
+    LOG = "log"
+
+
+class RefusalReason(StrEnum):
+    """Closed stable codes for every way the model declines to give a number."""
+
+    UNDECLARED_REPLICATES = "undeclared_replicates"
+    NON_FINITE_RESPONSE = "non_finite_response"
+    NON_POSITIVE_RESPONSE = "non_positive_response"
+    SINGLE_LEVEL_FACTOR = "single_level_factor"
+    EMPTY_CELL = "empty_cell"
+    NO_RESIDUAL_DEGREES_OF_FREEDOM = "no_residual_degrees_of_freedom"
+    RANK_DEFICIENT = "rank_deficient"
+
+
+class LeftOutReason(StrEnum):
+    """Why a unit of the study is not in the fit."""
+
+    MISSING_RESPONSE = "missing_response"
+
+
+@dataclass(frozen=True, slots=True)
+class StudyUnit:
+    """One biological replicate: its block, its level of each factor and its values.
+
+    ``responses`` holds one value per technical replicate, or a single value; ``None``
+    marks a missing value. ``replicates_declared`` is false when the study does not say
+    whether the unit is a biological replicate. Non-finite values are accepted here and
+    refused by the fit.
+    """
+
+    unit_id: str
+    block: str | None
+    levels: Mapping[str, str]
+    responses: Sequence[float | None]
+    replicates_declared: bool
+
+    def __post_init__(self) -> None:
+        """Store a tuple and a copy; reject a value that is not a number or a non-text level."""
+        responses = tuple(self.responses)
+        for value in responses:
+            if isinstance(value, bool) or not isinstance(value, int | float | None):
+                raise ValueError(f"unit {self.unit_id}: a response must be a number or None")
+        if not all(isinstance(level, str) for level in self.levels.values()):
+            raise ValueError(f"unit {self.unit_id}: a factor level must be text")
+        object.__setattr__(self, "responses", responses)
+        object.__setattr__(self, "levels", dict(self.levels))
+
+
+@dataclass(frozen=True, slots=True)
+class Refusal:
+    """Why there is no number, with the unit or the term and levels that decided it.
+
+    ``factors`` is empty when the block decided it, and ``levels`` then holds the block.
+    """
+
+    reason: RefusalReason
+    unit_id: str | None = None
+    factors: tuple[str, ...] = ()
+    levels: tuple[Level, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class TermTest:
+    """One term against the model without it and without the terms that contain it.
+
+    ``factors`` is empty for the block. The denominator is the full model's residual.
+    """
+
+    factors: tuple[str, ...]
+    sum_of_squares: float
+    numerator_df: int
+    denominator_df: int
+    f_statistic: float
+    p_value: float
+    resolved: bool
+
+
+@dataclass(frozen=True, slots=True)
+class CellMean:
+    """The model's mean of one combination of factor levels, averaged over the blocks."""
+
+    levels: tuple[str, ...]
+    units: int
+    estimate: float
+    low: float
+    high: float
+
+
+@dataclass(frozen=True, slots=True)
+class LevelMean:
+    """The model's mean at one level of the block or a factor, over every other term.
+
+    ``factor`` is ``None`` for the block.
+    """
+
+    factor: str | None
+    level: Level
+    estimate: float
+    low: float
+    high: float
+
+
+@dataclass(frozen=True, slots=True)
+class Effect:
+    """One level's mean against the first level's: a difference, or a ratio on the log scale.
+
+    ``factor`` is ``None`` for the block. ``smallest_resolvable`` is the effect this design
+    resolves with 80% power at the 5% level.
+    """
+
+    factor: str | None
+    level: Level
+    reference: Level
+    estimate: float
+    low: float
+    high: float
+    smallest_resolvable: float
+    resolved: bool
+
+
+@dataclass(frozen=True, slots=True)
+class UnitFit:
+    """A unit in the fit, its response the mean of its values on the analysis scale.
+
+    The standardised residual is ``None`` when the unit alone fixes a term's estimate or
+    the residual standard deviation is zero.
+    """
+
+    unit_id: str
+    response: float
+    technical_replicates: int
+    standardised_residual: float | None
+
+
+@dataclass(frozen=True, slots=True)
+class LeftOutUnit:
+    """A unit of the study that is not in the fit."""
+
+    unit_id: str
+    reason: LeftOutReason
+
+
+@dataclass(frozen=True, slots=True)
+class StudyEffects:
+    """The fitted model; estimates and intervals are on the reported scale of ``scale``.
+
+    The residual figures are on the analysis scale, natural logs for ``Scale.LOG``.
+    ``largest_residual`` is the unit with the largest absolute standardised residual.
+    """
+
+    model_version: int
+    scale: Scale
+    factors: tuple[str, ...]
+    residual_sd: float
+    residual_df: int
+    residual_sum_of_squares: float
+    terms: tuple[TermTest, ...]
+    cells: tuple[CellMean, ...]
+    margins: tuple[LevelMean, ...]
+    effects: tuple[Effect, ...]
+    units: tuple[UnitFit, ...]
+    left_out: tuple[LeftOutUnit, ...]
+    largest_residual: UnitFit | None
+
+
+def _ordered(labels: set[str]) -> tuple[str, ...]:
+    try:
+        numbers = {label: Decimal(label) for label in labels}
+    except InvalidOperation:
+        return tuple(sorted(labels))
+    if not all(number.is_finite() for number in numbers.values()):
+        return tuple(sorted(labels))
+    return tuple(sorted(labels, key=lambda label: (numbers[label], label)))
+
+
+class _Design:
+    """Treatment-coded columns of the block, the factors and their two-factor interactions."""
+
+    def __init__(self, units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
+        labels = {unit.block for unit in units if unit.block is not None}
+        unblocked: tuple[Level, ...] = (None,) if any(u.block is None for u in units) else ()
+        block_levels = unblocked + _ordered(labels)
+        self.blocked = len(block_levels) > 1
+        self.offset = int(self.blocked)
+        self.factors = factors
+        self.levels = [_ordered({unit.levels[name] for unit in units}) for name in factors]
+        self.variables: list[tuple[Level, ...]] = [block_levels] if self.blocked else []
+        self.variables += self.levels
+        indices = range(self.offset, len(self.variables))
+        self.terms: list[tuple[int, ...]] = [(0,)] if self.blocked else []
+        self.terms += [(index,) for index in indices] + list(combinations(indices, 2))
+        self.ends, end = [], 1
+        for term in self.terms:
+            end += math.prod(len(self.variables[v]) - 1 for v in term)
+            self.ends.append(end)
+
+    def values(self, unit: StudyUnit) -> tuple[Level, ...]:
+        block = (unit.block,) if self.blocked else ()
+        return block + tuple(unit.levels[name] for name in self.factors)
+
+    def names(self, term: Sequence[int]) -> tuple[str, ...]:
+        return tuple(self.factors[v - self.offset] for v in term if v >= self.offset)
+
+    def factor(self, variable: int) -> str | None:
+        return None if variable < self.offset else self.factors[variable - self.offset]
+
+    def row(self, fixed: Mapping[int, Level]) -> np.ndarray:
+        """Design row with ``fixed`` variables at a level and the rest averaged equally."""
+
+        def weight(variable: int, level: int) -> float:
+            levels = self.variables[variable]
+            if variable not in fixed:
+                return 1 / len(levels)
+            return 1.0 if levels.index(fixed[variable]) == level else 0.0
+
+        values = [1.0]
+        for term in self.terms:
+            for combo in product(*(range(1, len(self.variables[v])) for v in term)):
+                weights = (weight(v, level) for v, level in zip(term, combo, strict=True))
+                values.append(math.prod(weights))
+        return np.array(values)
+
+    def columns(self, index: int) -> list[int]:
+        return list(range(self.ends[index - 1] if index else 1, self.ends[index]))
+
+
+def _check_call(units: Sequence[StudyUnit], factors: tuple[str, ...]) -> None:
+    if not factors or len(set(factors)) != len(factors):
+        raise ValueError("factors must be at least one name, each named once")
+    if len({unit.unit_id for unit in units}) != len(units):
+        raise ValueError("unit ids must be distinct")
+    for unit in units:
+        if set(unit.levels) != set(factors):
+            raise ValueError(f"unit {unit.unit_id} must have one level for each factor")
+
+
+def _responses(
+    units: Sequence[StudyUnit], scale: Scale
+) -> tuple[list[tuple[StudyUnit, float, int]], list[LeftOutUnit]] | Refusal:
+    for unit in units:
+        if not unit.replicates_declared:
+            return Refusal(RefusalReason.UNDECLARED_REPLICATES, unit_id=unit.unit_id)
+    used, left_out = [], []
+    for unit in units:
+        values = [value for value in unit.responses if value is not None]
+        if not all(map(math.isfinite, values)):
+            return Refusal(RefusalReason.NON_FINITE_RESPONSE, unit_id=unit.unit_id)
+        if scale is Scale.LOG and any(value <= 0 for value in values):
+            return Refusal(RefusalReason.NON_POSITIVE_RESPONSE, unit_id=unit.unit_id)
+        if not values:
+            left_out.append(LeftOutUnit(unit.unit_id, LeftOutReason.MISSING_RESPONSE))
+            continue
+        analysed = list(map(math.log, values)) if scale is Scale.LOG else values
+        used.append((unit, math.fsum(analysed) / len(analysed), len(values)))
+    return used, left_out
+
+
+def _design_refusal(design: _Design, cells: list[tuple[Level, ...]]) -> Refusal | None:
+    for index in range(design.offset, len(design.variables)):
+        if len(design.variables[index]) < 2:
+            return Refusal(RefusalReason.SINGLE_LEVEL_FACTOR, factors=design.names([index]))
+    for term in design.terms:
+        seen = {tuple(cell[v] for v in term) for cell in cells}
+        for combo in product(*(design.variables[v] for v in term)):
+            if combo not in seen:
+                return Refusal(RefusalReason.EMPTY_CELL, factors=design.names(term), levels=combo)
+    return None
+
+
+def _rank_refusal(design: _Design, x: np.ndarray) -> Refusal | None:
+    if x.shape[0] <= x.shape[1]:
+        return Refusal(RefusalReason.NO_RESIDUAL_DEGREES_OF_FREEDOM)
+    for term, end in zip(design.terms, design.ends, strict=True):
+        if np.linalg.matrix_rank(x[:, :end]) < end:
+            return Refusal(RefusalReason.RANK_DEFICIENT, factors=design.names(term))
+    return None
+
+
+def _projection(x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    q, _ = np.linalg.qr(x)
+    return q @ (q.T @ y)
+
+
+def _resolvable_multiplier(df: int) -> float:
+    """Noncentrality, in standard errors, at which a one-degree test at 5% has 80% power."""
+    critical = stats.f.isf(TEST_LEVEL, 1, df)
+    noncentrality = optimize.brentq(
+        lambda nc: stats.ncf.sf(critical, 1, df, nc) - POWER, 0.0, 1000.0, xtol=1e-12
+    )
+    return math.sqrt(noncentrality)
+
+
+class _Fit:
+    def __init__(self, x: np.ndarray, y: np.ndarray, scale: Scale) -> None:
+        q, r = np.linalg.qr(x)
+        self.beta = solve_triangular(r, q.T @ y)
+        self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
+        self.residuals = y - q @ (q.T @ y)
+        self.leverage = np.sum(q * q, axis=1)
+        self.df = x.shape[0] - x.shape[1]
+        self.rss = float(self.residuals @ self.residuals)
+        self.sd = math.sqrt(self.rss / self.df)
+        self.critical = float(stats.t.isf(TEST_LEVEL / 2, self.df))
+        self.back = math.exp if scale is Scale.LOG else float
+
+    def estimate(self, row: np.ndarray) -> tuple[float, float]:
+        return float(row @ self.beta), self.sd * float(np.linalg.norm(self.r_inv.T @ row))
+
+    def interval(self, row: np.ndarray) -> tuple[float, float, float]:
+        value, error = self.estimate(row)
+        width = self.critical * error
+        return self.back(value), self.back(value - width), self.back(value + width)
+
+    def standardised(self, index: int) -> float | None:
+        # A unit alone in a cell a term needs has leverage one and a zero residual by
+        # construction; dividing rounding error by rounding error would flag it.
+        spare = 1.0 - float(self.leverage[index])
+        if self.sd == 0 or spare <= LEVERAGE_ONE:
+            return None
+        return float(self.residuals[index]) / (self.sd * math.sqrt(spare))
+
+
+def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> list[TermTest]:
+    tests = []
+    mean_error = fit.rss / fit.df
+    for index, term in enumerate(design.terms):
+        reduced = [0] + [
+            column
+            for other_index, other in enumerate(design.terms)
+            if not set(term) <= set(other)
+            for column in design.columns(other_index)
+        ]
+        augmented = sorted(reduced + design.columns(index))
+        change = _projection(x[:, augmented], y) - _projection(x[:, reduced], y)
+        sum_of_squares = float(change @ change)
+        df = len(design.columns(index))
+        if mean_error > 0:
+            f_statistic = sum_of_squares / df / mean_error
+        else:
+            f_statistic = math.inf if sum_of_squares > 0 else 0.0
+        p_value = float(stats.f.sf(f_statistic, df, fit.df))
+        tests.append(
+            TermTest(
+                factors=design.names(term),
+                sum_of_squares=sum_of_squares,
+                numerator_df=df,
+                denominator_df=fit.df,
+                f_statistic=f_statistic,
+                p_value=p_value,
+                resolved=p_value < TEST_LEVEL,
+            )
+        )
+    return tests
+
+
+def _margins(design: _Design, fit: _Fit) -> tuple[list[LevelMean], list[Effect]]:
+    margins, effects = [], []
+    multiplier = _resolvable_multiplier(fit.df)
+    for variable, levels in enumerate(design.variables):
+        factor = design.factor(variable)
+        rows = [design.row({variable: level}) for level in levels]
+        for level, row in zip(levels, rows, strict=True):
+            margins.append(LevelMean(factor, level, *fit.interval(row)))
+        for level, row in zip(levels[1:], rows[1:], strict=True):
+            contrast = row - rows[0]
+            value, error = fit.estimate(contrast)
+            effects.append(
+                Effect(
+                    factor,
+                    level,
+                    levels[0],
+                    *fit.interval(contrast),
+                    smallest_resolvable=fit.back(multiplier * error),
+                    resolved=abs(value) > fit.critical * error,
+                )
+            )
+    return margins, effects
+
+
+def fit_study_effects(
+    units: Sequence[StudyUnit], factors: Sequence[str], scale: Scale
+) -> StudyEffects | Refusal:
+    """Return the study effects model of one response, or why it gives no number.
+
+    The design is every unit given, including those whose response is missing: their
+    blocks and levels are the designed ones, and each must keep at least one unit.
+
+    Raises:
+        ValueError: no factor, a factor named twice, a repeated unit id, a unit without
+            exactly one level per factor, or a scale that is not a ``Scale``.
+    """
+    names = tuple(factors)
+    scale = Scale(scale)
+    ordered = sorted(units, key=lambda unit: unit.unit_id)
+    _check_call(ordered, names)
+    responses = _responses(ordered, scale)
+    if isinstance(responses, Refusal):
+        return responses
+    used, left_out = responses
+    design = _Design(ordered, names)
+    cells = [design.values(unit) for unit, _, _ in used]
+    refusal = _design_refusal(design, cells)
+    if refusal is not None:
+        return refusal
+    x = np.array([design.row(dict(enumerate(cell))) for cell in cells])
+    refusal = _rank_refusal(design, x)
+    if refusal is not None:
+        return refusal
+    y = np.array([response for _, response, _ in used])
+    fit = _Fit(x, y, scale)
+    fits = [
+        UnitFit(unit.unit_id, response, count, fit.standardised(index))
+        for index, (unit, response, count) in enumerate(used)
+    ]
+    flagged = [unit for unit in fits if unit.standardised_residual is not None]
+    factor_cells = [cell[design.offset :] for cell in cells]
+    cell_means = [
+        CellMean(
+            combo,
+            factor_cells.count(combo),
+            *fit.interval(design.row(dict(enumerate(combo, design.offset)))),
+        )
+        for combo in product(*design.levels)
+    ]
+    margins, effects = _margins(design, fit)
+    return StudyEffects(
+        model_version=STUDY_MODEL_VERSION,
+        scale=scale,
+        factors=names,
+        residual_sd=fit.sd,
+        residual_df=fit.df,
+        residual_sum_of_squares=fit.rss,
+        terms=tuple(_term_tests(design, x, y, fit)),
+        cells=tuple(cell_means),
+        margins=tuple(margins),
+        effects=tuple(effects),
+        units=tuple(fits),
+        left_out=tuple(left_out),
+        largest_residual=max(
+            flagged, key=lambda unit: abs(unit.standardised_residual or 0.0), default=None
+        ),
+    )
