@@ -3,14 +3,13 @@
 from __future__ import annotations
 
 import json
-from fractions import Fraction
 from pathlib import Path
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 
 from app.db.database import SessionLocal
-from app.models.domain import DataSource, Unit
+from app.models.domain import DataSource, MeasurementType
 from app.workers.ingestion import IngestionWorker
 from tests.layout_profile_fixtures import SAMPLE_CODE, analyte, document, timestamp
 from tests.unit_resolution_support import (
@@ -23,6 +22,11 @@ from tests.unit_resolution_support import (
 pytestmark = pytest.mark.integration
 
 ANALYSERS = Path(__file__).parent / "fixtures" / "analysers"
+V5 = "roche_cedex_bioht_v5_example01.txt"
+V5_TESTS = (
+    "GLN2B AC2B IGGHD LDH2D PYRB NH3B FE2D TP2B LAC2B GLYD CA2B MG2B KB NAB ASPB GLYB ASNLB "
+    "GLC3B GLU2B LDH2B PHO2B"
+).split()
 V6 = "roche_cedex_bioht_example04.txt"
 V7 = "roche_cedex_bioht_v7_example_01.txt"
 V7_DILUTION = "roche_cedex_bioht_v7_dilution_and_replicates.txt"
@@ -32,14 +36,6 @@ V6_MAP = {"ODB": "od_600", "AC2B": "acetate_conc", "GLC3B": None}
 @pytest.fixture
 def ingest_env(requires_postgres, monkeypatch, tmp_path):
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
-    with SessionLocal() as db:
-        if db.query(Unit).filter(Unit.symbol == "mmol/L").first() is None:
-            millimolar = db.query(Unit).filter(Unit.symbol == "mM").one()
-            unit = Unit(id=uuid4(), symbol="mmol/L", name="mmol/L", unit_type=millimolar.unit_type)
-            unit.base_unit_id = millimolar.id
-            unit.set_conversion_factor(Fraction(1))
-            db.add(unit)
-            db.commit()
     adopt_default_units({"od_600": "AU"})
     return api_key
 
@@ -139,11 +135,11 @@ def test_a_v6_export_creates_untimed_samples_whose_results_keep_their_measuremen
     assert times == dict.fromkeys(["Plate1_1", "Plate1_2", "Plate1_3"], (None, None))
     assert rows == [
         (2, "Plate1_1", "od_600", 3.6227, "AU", "ODB", "1/4", "good", "result"),
-        (4, "Plate1_1", "acetate_conc", 4.72, "mmol/L", "AC2B", "1/4", "good", "result"),
+        (4, "Plate1_1", "acetate_conc", 4.72, "mM", "AC2B", "1/4", "good", "result"),
         (5, "Plate1_2", "od_600", 3.7082, "AU", "ODB", "1/4", "good", "result"),
-        (7, "Plate1_2", "acetate_conc", 4.88, "mmol/L", "AC2B", "1/4", "good", "result"),
+        (7, "Plate1_2", "acetate_conc", 4.88, "mM", "AC2B", "1/4", "good", "result"),
         (8, "Plate1_3", "od_600", 3.6555, "AU", "ODB", "1/4", "good", "result"),
-        (10, "Plate1_3", "acetate_conc", 4.90, "mmol/L", "AC2B", "1/4", "good", "result"),
+        (10, "Plate1_3", "acetate_conc", 4.90, "mM", "AC2B", "1/4", "good", "result"),
     ]
     assert _measured_at(client, ingest_env, run_id) == {
         2: "2022-10-20T07:44:05+00:00",
@@ -162,6 +158,49 @@ def test_a_v6_export_creates_untimed_samples_whose_results_keep_their_measuremen
     assert json.loads(source.interpretation_options) == {
         "reader": "cedex_bio_ht",
         "analytes": V6_MAP,
+    }
+
+
+def test_results_stated_in_mg_l_mmol_l_and_u_l_take_their_canonical_values(ingest_env, client):
+    with SessionLocal() as db:
+        db.add(MeasurementType(code="ldh_activity", name="LDH activity"))
+        db.commit()
+    adopt_default_units(
+        {
+            "glutamine_conc": "mM",
+            "acetate_conc": "g/L",
+            "product_concentration": "g/L",
+            "ldh_activity": "U/L",
+        }
+    )
+    run_id = create_run("cedex-bio-ht-units")
+    read = {
+        "GLN2B": "glutamine_conc",
+        "AC2B": "acetate_conc",
+        "IGGHD": "product_concentration",
+        "LDH2D": "ldh_activity",
+    }
+
+    detail = _ingest(client, ingest_env, run_id, V5, dict.fromkeys(V5_TESTS) | read)
+
+    assert detail["status"] == "completed", detail
+    response = client.get(f"/api/runs/{run_id}/assay-results", headers={"X-Api-Key": ingest_env})
+    results = response.json()["assay_results"]
+    assert len(results) == 32
+    assert {
+        result["metric_code"]: (
+            result["value_numeric"],
+            result["unit_symbol"],
+            result["canonical_value_numeric"],
+            result["canonical_unit_symbol"],
+        )
+        for result in results
+        if result["metadata"]["source_row_number"] <= 5
+    } == {
+        "glutamine_conc": (5.393, "mM", 5.393, "mM"),
+        "acetate_conc": (797.17, "mg/L", 797.17 / 1000, "g/L"),
+        "product_concentration": (1637, "mg/L", 1.637, "g/L"),
+        "ldh_activity": (4588.56, "U/L", 4588.56, "U/L"),
     }
 
 
@@ -260,7 +299,7 @@ def test_the_same_export_under_a_changed_analyte_map_on_the_same_run_conflicts(i
             "not convertible",
             "assay_unit_incompatible",
             (
-                "Row 3 reports glucose in mmol/L, which cannot be converted to g/L. "
+                "Row 3 reports glucose in mM, which cannot be converted to g/L. "
                 "Correct the unit and upload the file again."
             ),
         ),
