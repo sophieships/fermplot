@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   FIXTURE_ACQUISITION_ID,
+  type FixtureReading,
   fixtureDescriptor,
   fixtureOrigin,
+  fixtureSeriesColumns,
 } from '@/lib/validation/__tests__/series-fixtures';
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import {
@@ -23,13 +25,7 @@ function series(
   runId: string,
   overrides: {
     unit?: string | null;
-    points?: {
-      time_hours: number;
-      value: number;
-      ts_utc?: string | null;
-      quality?: 'good' | 'suspect' | 'bad';
-      observation_origin?: ReturnType<typeof fixtureOrigin>;
-    }[];
+    points?: FixtureReading[];
     original?: number;
     downsampled?: boolean;
     variable?: string;
@@ -51,14 +47,7 @@ function series(
     variable_name: overrides.variable ?? 'titer',
     variable_display_name: 'Titer (g/L)',
     unit: overrides.unit === undefined ? 'g/L' : overrides.unit,
-    points: points.map((point) => ({
-      observation_origin: fixtureOrigin(),
-      time_hours: point.time_hours,
-      ts_utc: point.ts_utc ?? null,
-      value: point.value,
-      quality: point.quality ?? ('good' as const),
-    })),
-    point_count: points.length,
+    ...fixtureSeriesColumns(points),
     median_interval_hours: overrides.medianInterval === undefined ? 1 : overrides.medianInterval,
     gap_after: overrides.gapAfter ?? points.map(() => false),
     original_point_count: overrides.original ?? points.length,
@@ -79,7 +68,7 @@ function comparisonOf(entries: ReturnType<typeof series>[]): RunComparisonRespon
       { variable_name: 'titer', variable_display_name: 'Titer (g/L)', units: ['g/L'], run_ids: [] },
     ],
     series: entries,
-    alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+    alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
     missing_series: [],
     warnings: [],
   } as unknown as RunComparisonResponse;

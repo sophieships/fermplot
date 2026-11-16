@@ -38,7 +38,7 @@ export function alignmentRequestFields(
 ): Pick<RunComparisonRequest, 'alignment' | 'event_anchor'> {
   const option = compareAlignmentOption(alignment);
   if (option.eventAnchor === null) return { alignment: 'absolute' };
-  // `relative`, not `absolute`: the anchor rewrites `time_hours`, and `absolute` would read `ts_utc` and undo it.
+  // `relative`, not `absolute`: the anchor rewrites `times`, and `absolute` would read `timestamps` and undo it.
   return { alignment: 'relative', event_anchor: option.eventAnchor };
 }
 

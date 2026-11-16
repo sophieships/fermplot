@@ -89,17 +89,18 @@ function clockHours(timestamp: string | null | undefined): number | null {
 
 function seriesSamples(series: RunComparisonSeries, mode: CohortAxisMode): CohortSample[] {
   const samples: CohortSample[] = [];
-  for (const [index, point] of series.points.entries()) {
-    const hours = mode === 'clock' ? clockHours(point.ts_utc) : point.time_hours;
+  for (const [index, timeHours] of series.times.entries()) {
+    const timestamp = series.timestamps[index];
+    const hours = mode === 'clock' ? clockHours(timestamp) : timeHours;
     // No timestamp: drop the point rather than plot it at hour zero; the alignment fallback counts the drops.
     if (hours === null || !Number.isFinite(hours)) continue;
     samples.push({
-      observationOrigin: point.observation_origin,
-      timestampUtc: point.ts_utc ?? null,
+      observationOrigin: series.observation_origins[index],
+      timestampUtc: timestamp,
       hours,
-      timeHours: point.time_hours,
-      value: point.value,
-      quality: point.quality,
+      timeHours,
+      value: series.values[index],
+      quality: series.qualities[index],
       gapAfter: series.gap_after[index],
     });
   }
@@ -240,7 +241,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           flaggedPoints: offline ? [] : flaggedSamples(samples),
           unit,
           pointCount: samples.length,
-          originalPointCount: entry.original_point_count ?? entry.point_count,
+          originalPointCount: entry.original_point_count,
           downsampled: entry.downsampled,
           toleranceHours: temporalToleranceHours({
             medianIntervalHours: entry.median_interval_hours,

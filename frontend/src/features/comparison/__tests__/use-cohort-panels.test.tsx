@@ -49,7 +49,7 @@ const COMPARISON = {
   metrics: [
     { variable_name: 'titer', variable_display_name: 'Titer', units: ['g/L'], run_ids: [RUN_ID] },
   ],
-  alignment: { mode: 'relative', x_field: 'time_hours', sparse: true, interpolation: 'none' },
+  alignment: { mode: 'relative', x_field: 'times', sparse: true, interpolation: 'none' },
 } as unknown as RunComparisonResponse;
 
 const RUN = {
@@ -94,23 +94,11 @@ function titerSeries(view: SeriesDescriptor['view']): Series {
     variable_name: 'titer',
     variable_display_name: 'Titer',
     unit: 'g/L',
-    points: [
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 0,
-        ts_utc: null,
-        value: 1,
-        quality: 'good',
-      },
-      {
-        observation_origin: fixtureOrigin(),
-        time_hours: 48,
-        ts_utc: null,
-        value: 5,
-        quality: 'good',
-      },
-    ],
-    point_count: 2,
+    observation_origins: [fixtureOrigin(), fixtureOrigin()],
+    times: [0, 48],
+    timestamps: [null, null],
+    values: [1, 5],
+    qualities: ['good', 'good'],
     original_point_count: 2,
     downsampled: false,
     median_interval_hours: 48,

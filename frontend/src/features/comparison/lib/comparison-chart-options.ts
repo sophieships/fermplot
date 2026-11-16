@@ -1,31 +1,33 @@
 import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 
 /**
- * `absolute` answers with `ts_utc` as x, and most runs carry no timestamps, so the chart
+ * `absolute` answers with `timestamps` as x, and most runs carry no timestamps, so the chart
  * is empty while the data is fine. The view retries on elapsed hours.
  */
 
 /** Counted, not built: materialising every pair allocated the whole comparison twice for a `=== 0` test. */
 export function comparisonPlottedPointCount(comparison: RunComparisonResponse): number {
-  const needsTimestamp = comparison.alignment.x_field === 'ts_utc';
+  const needsTimestamp = comparison.alignment.x_field === 'timestamps';
   let total = 0;
   for (const series of comparison.series) {
-    for (const point of series.points) {
-      if (!needsTimestamp || point.ts_utc) total += 1;
+    if (!needsTimestamp) {
+      total += series.times.length;
+      continue;
+    }
+    for (const timestamp of series.timestamps) {
+      if (timestamp) total += 1;
     }
   }
   return total;
 }
 
-/** True when an absolute-time response is empty only because its points have `time_hours` and no `ts_utc`. */
+/** True when an absolute-time response is empty only because its points have `times` and no `timestamps`. */
 export function shouldFallbackToRelativeAlignment(comparison: RunComparisonResponse): boolean {
   return (
     comparison.alignment.mode === 'absolute' &&
-    comparison.alignment.x_field === 'ts_utc' &&
+    comparison.alignment.x_field === 'timestamps' &&
     comparisonPlottedPointCount(comparison) === 0 &&
-    comparison.series.some((series) =>
-      series.points.some((point) => Number.isFinite(point.time_hours))
-    )
+    comparison.series.some((series) => series.times.some((hours) => Number.isFinite(hours)))
   );
 }
 
@@ -39,11 +41,11 @@ const MS_PER_HOUR = 3_600_000;
  * weeks apart put a few-day run on a months-long axis, where each run is a vertical sliver.
  */
 export function clockSpanFallbackNotice(comparison: RunComparisonResponse): string | null {
-  if (comparison.alignment.x_field !== 'ts_utc') return null;
+  if (comparison.alignment.x_field !== 'timestamps') return null;
   const runs = new Map<string, { first: number; last: number }>();
   for (const series of comparison.series) {
-    for (const point of series.points) {
-      const at = point.ts_utc ? Date.parse(point.ts_utc) : Number.NaN;
+    for (const timestamp of series.timestamps) {
+      const at = timestamp ? Date.parse(timestamp) : Number.NaN;
       if (!Number.isFinite(at)) continue;
       const run = runs.get(series.run_id);
       if (!run) runs.set(series.run_id, { first: at, last: at });
