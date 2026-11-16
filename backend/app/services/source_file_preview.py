@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.executor import list_series
+from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.layout_profile.refusal import (
     LAYOUT_BOUND_EXCEEDED,
