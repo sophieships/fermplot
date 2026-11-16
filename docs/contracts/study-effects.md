@@ -203,13 +203,13 @@ the order of runs does not. It is null only when a replicate group forms no unit
 unbalanced and three-factor designs that recover every planted effect, and noisy designs
 whose numbers the test derives from balanced, one-way and two-level formulas.
 `backend/tests/test_study_effects_oracle.py` is the external oracle: it reproduces the
-printed analysis-of-variance tables of two published experiments (Montgomery's battery
-life, two factors without blocks; Box, Hunter and Hunter's penicillin yield, one factor in
-blocks) and checks an unbalanced blocked two-factor design against an independent fit in
-another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
+printed analysis-of-variance tables of three published experiments (Montgomery's battery
+life, two factors without blocks; Montgomery's target detection, two factors in blocks;
+Box, Hunter and Hunter's penicillin yield, one factor in blocks) and checks an unbalanced
+blocked two-factor design against an independent fit in another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
 study's numbers in #2107 from its regenerated measurements, through the study read's unit
-rule. A published design with two factors and blocks and calibration on regenerated
-planted-effect campaigns are required before a study page shows the model.
+rule. Calibration on regenerated planted-effect campaigns is required before a study page
+shows the model.
 
 ## Not covered
 

@@ -1,8 +1,9 @@
 """The study effects model against published analyses and an independent fit.
 
 The published tables are Montgomery, Design and Analysis of Experiments, the battery
-life experiment, and Box, Hunter and Hunter, Statistics for Experimenters, the penicillin
-yield experiment. Expected numbers are the printed ones, to the printed precision.
+life experiment and the target detection experiment run in blocks of operators, and Box,
+Hunter and Hunter, Statistics for Experimenters, the penicillin yield experiment.
+Expected numbers are the printed ones, to the printed precision.
 """
 
 from itertools import product
@@ -29,6 +30,16 @@ PENICILLIN = {
     "3": (81, 87, 87, 85),
     "4": (87, 92, 89, 84),
     "5": (79, 81, 80, 88),
+}
+TARGET_DETECTION = {
+    ("1", "1"): (90, 102, 114),
+    ("1", "2"): (86, 87, 93),
+    ("2", "1"): (96, 106, 112),
+    ("2", "2"): (84, 90, 91),
+    ("3", "1"): (100, 105, 108),
+    ("3", "2"): (92, 97, 95),
+    ("4", "1"): (92, 96, 98),
+    ("4", "2"): (81, 80, 83),
 }
 UNBALANCED = [
     ("1", "lo", "x", 10.1), ("1", "lo", "y", 12.9), ("1", "hi", "x", 14.2),
@@ -106,6 +117,34 @@ def test_the_penicillin_experiment_reproduces_its_printed_table():
     means = {mean.level: mean.estimate for mean in result.margins if mean.factor == "treatment"}
     assert means == pytest.approx({"A": 84, "B": 85, "C": 89, "D": 86})
     assert not any(effect.resolved for effect in result.effects if effect.factor == "treatment")
+
+
+def test_the_target_detection_experiment_reproduces_its_printed_table():
+    units = [
+        StudyUnit(f"{operator}-{filter_type}-{clutter}", operator,
+                  {"clutter": clutter, "filter": filter_type}, [value], True)
+        for (operator, filter_type), values in TARGET_DETECTION.items()
+        for clutter, value in zip(("low", "medium", "high"), values, strict=True)
+    ]
+
+    result = _fit(units, ("clutter", "filter"))
+
+    terms = _terms(result)
+    assert set(terms) == {(), ("clutter",), ("filter",), ("clutter", "filter")}
+    assert round(terms[()].sum_of_squares, 2) == 402.17
+    assert round(terms[("clutter",)].sum_of_squares, 2) == 335.58
+    assert round(terms[("filter",)].sum_of_squares, 2) == 1066.67
+    assert round(terms[("clutter", "filter")].sum_of_squares, 2) == 77.08
+    assert round(result.residual_sum_of_squares, 2) == 166.33
+    assert [terms[key].numerator_df for key in ((), ("clutter",), ("filter",), ("clutter", "filter"))] == [3, 2, 1, 2]
+    assert result.residual_df == 15
+    assert round(terms[("clutter",)].f_statistic, 2) == 15.13
+    assert round(terms[("filter",)].f_statistic, 2) == 96.19
+    assert round(terms[("clutter", "filter")].f_statistic, 2) == 3.48
+    assert round(terms[("clutter",)].p_value, 4) == 0.0003
+    assert terms[("filter",)].p_value < 0.0001
+    assert terms[("clutter",)].resolved and terms[("filter",)].resolved
+    assert not terms[("clutter", "filter")].resolved
 
 
 def _sum_to_zero(labels, levels):
