@@ -26,7 +26,11 @@ from app.schemas.source_files import (
     SourceFilePreview,
     SourceFilePreviewRequest,
 )
-from app.services.source_file_preview import inspect_staged_file, preview_staged_file
+from app.services.source_file_preview import (
+    PREVIEW_BOUND_EXCEEDED,
+    inspect_staged_file,
+    preview_staged_file,
+)
 from app.services.staged_source_files import visible_staged_file
 
 TOO_LARGE_CODE = "source_file_preview_too_large"
@@ -40,18 +44,18 @@ _NOT_FOUND = refusal_responses(
     404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
 )
 _INVALID = coded_refusal("invalid_source_file_request")
+_PAST_BOUND = coded_refusal(
+    PREVIEW_BOUND_EXCEEDED,
+    message=_TEXT,
+    bound={"type": "string", "enum": ["bytes", "records"]},
+    limit={"type": "integer"},
+    found={"type": "integer"},
+)
 
 
 def _staged(db: Session, actor: Principal, source_file_id: UUID) -> tuple[StagedSourceFile, Path]:
     row = visible_staged_file(db, active_workspace(actor).id, source_file_id)
     return row, upload_endpoint.UPLOAD_STORAGE_DIR / row.file_path
-
-
-def _read(path: Path) -> bytes:
-    try:
-        return path.read_bytes()
-    except FileNotFoundError as exc:
-        raise NotVisible() from exc
 
 
 def _document(layout_profile: dict[str, Any]) -> str:
@@ -71,7 +75,11 @@ def _document(layout_profile: dict[str, Any]) -> str:
     "/source-files/{source_file_id}/inspection",
     response_model=SourceFileInspection,
     operation_id="inspect_source_file",
-    responses={**_NOT_FOUND, **validation_responses(_INVALID)},
+    responses={
+        **_NOT_FOUND,
+        **refusal_responses(413, "The file is over the preview's byte bound", _PAST_BOUND),
+        **validation_responses(_INVALID),
+    },
     dependencies=[Depends(require_workspace_technician)],
 )
 @limiter.limit(QUERY_LIMIT)
@@ -83,7 +91,10 @@ def inspect_source_file(
 ):
     """Read a staged delimited file's table, its draft layout profile and metric suggestions."""
     row, path = _staged(db, actor, source_file_id)
-    return inspect_staged_file(db, row, _read(path))
+    try:
+        return inspect_staged_file(db, row, path)
+    except FileNotFoundError as exc:
+        raise NotVisible() from exc
 
 
 @router.post(
@@ -93,7 +104,10 @@ def inspect_source_file(
     responses={
         **_NOT_FOUND,
         **refusal_responses(
-            413, "The request body is over its bound", coded_refusal(TOO_LARGE_CODE)
+            413,
+            "The request body, or the file, is over a preview bound",
+            coded_refusal(TOO_LARGE_CODE),
+            _PAST_BOUND,
         ),
         **validation_responses(
             _INVALID,
@@ -114,7 +128,8 @@ def preview_source_file(
     """Read a staged file in full under a layout profile, writing nothing.
 
     The response shows each series as ingestion would bind it, or the refusal ingestion
-    would record, and the digest of what it shows. A refused file is still a 200.
+    would record, and the digest of what it shows. A file ingestion would refuse is still a
+    200; a file over a preview bound is a 413, and can still be promoted.
     """
     row, path = _staged(db, actor, source_file_id)
     profile = upload_options.parse_layout_profile(_document(body.layout_profile))

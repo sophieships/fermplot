@@ -13,11 +13,21 @@ from app.core.layout_profile.admission import DELIMITED_EXTENSIONS
 from app.core.layout_profile.grammar import DelimitedContainer, LayoutProfile, profile_digest
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.proposer import propose_sheet
-from app.core.layout_profile.refusal import LAYOUT_CONTAINER_MISMATCH, LayoutRefusal, echo
+from app.core.layout_profile.refusal import (
+    LAYOUT_BOUND_EXCEEDED,
+    LAYOUT_CONTAINER_MISMATCH,
+    LayoutRefusal,
+    echo,
+)
 from app.core.layout_profile.sniff import Sheet, read_sheet
-from app.core.profiled_table import PARSER_VERSION, TIMESTAMP_POLICY, profiled_interpretation
-from app.core.record_producer_registry import record_producer
+from app.core.profiled_table import (
+    PARSER_VERSION,
+    TIMESTAMP_POLICY,
+    ProfiledTableProducer,
+    profiled_interpretation,
+)
 from app.core.record_producers import RawRecord
+from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, StagedSourceFile, Unit
 from app.schemas.source_files import (
     AccountingRead,
@@ -44,6 +54,10 @@ SAMPLE_ROWS = 20
 CANDIDATES = 5
 CANDIDATE_CHANNELS = 256
 PREVIEW_KIND = "layout_preview"
+PREVIEW_BOUND_EXCEEDED = "preview_bound_exceeded"
+MIB = 1024 * 1024
+PREVIEW_BYTES = {"delimited": 5 * MIB, "workbook": 3 * MIB}
+PREVIEW_RECORDS = 300_000
 
 
 def _metric(metric: MeasurementType) -> MetricRef:
@@ -109,12 +123,31 @@ def _refusal(code: str, message: str, context: Mapping[str, Any]) -> SourceFileR
     return SourceFileRefusalRead(code=code, message=message, context=dict(context))
 
 
-def inspect_staged_file(db: Session, row: StagedSourceFile, data: bytes) -> SourceFileInspection:
+def _past_bound(bound: str, limit: int, found: int) -> Refusal:
+    return Refusal(
+        RefusalKind.TOO_LARGE,
+        PREVIEW_BOUND_EXCEEDED,
+        message=f"The file exceeds the preview's {bound} bound: {found} is over {limit}",
+        bound=bound,
+        limit=limit,
+        found=found,
+    )
+
+
+def _admit(row: StagedSourceFile, limit: int) -> None:
+    if row.size_bytes > limit:
+        raise _past_bound("bytes", limit, row.size_bytes)
+
+
+def inspect_staged_file(db: Session, row: StagedSourceFile, path: Path) -> SourceFileInspection:
     """Return a staged file's table, its draft profile and the metrics each channel resembles.
 
     Nothing is applied: each channel's candidates are suggestions. A name no delimited
     profile reads, or bytes the proposer finds no table in, come back with the refusal
     in place of the draft.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the delimited byte bound.
     """
     try:
         if not row.original_name.lower().endswith(DELIMITED_EXTENSIONS):
@@ -123,7 +156,8 @@ def inspect_staged_file(db: Session, row: StagedSourceFile, data: bytes) -> Sour
                 f"Only {', '.join(DELIMITED_EXTENSIONS)} files are inspected",
                 {"container": "delimited", "extensions": list(DELIMITED_EXTENSIONS)},
             )
-        sheet = read_sheet(data)
+        _admit(row, PREVIEW_BYTES["delimited"])
+        sheet = read_sheet(path.read_bytes())
         proposal = propose_sheet(sheet)
     except LayoutRefusal as exc:
         return SourceFileInspection(
@@ -238,11 +272,20 @@ def preview_staged_file(
     The producer that ingestion runs reads every row, so a refusal anywhere in the file
     comes back with the code, message and cell the ingestion job would record. Readings
     are shown as the file states them, before any unit conversion; nothing is written.
+
+    Raises:
+        Refusal: ``preview_bound_exceeded`` when the file is over the preview's byte bound
+            for its container, or yields more than ``PREVIEW_RECORDS`` records.
     """
-    producer = record_producer(db, profiled_interpretation(profile, timezone), None, None)
+    _admit(row, PREVIEW_BYTES[profile.container.kind])
+    producer = ProfiledTableProducer(
+        db, profiled_interpretation(profile, timezone), max_records=PREVIEW_RECORDS
+    )
     result = producer.parse_to_raw(str(path))
     if not result["success"]:
         code, context = result["error_code"], result.get("error_context") or {}
+        if code == LAYOUT_BOUND_EXCEEDED and context.get("bound") == "records":
+            raise _past_bound("records", context["limit"], context["found"])
         return SourceFilePreview(
             id=row.id,
             sha256=row.sha256,

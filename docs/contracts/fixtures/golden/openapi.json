@@ -46577,6 +46577,57 @@
             },
             "description": "No staged source file in the active workspace has this id"
           },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "The file is over the preview's byte bound"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -46620,7 +46671,7 @@
     },
     "/api/source-files/{source_file_id}/preview": {
       "post": {
-        "description": "Read a staged file in full under a layout profile, writing nothing.\n\nThe response shows each series as ingestion would bind it, or the refusal ingestion\nwould record, and the digest of what it shows. A refused file is still a 200.",
+        "description": "Read a staged file in full under a layout profile, writing nothing.\n\nThe response shows each series as ingestion would bind it, or the refusal ingestion\nwould record, and the digest of what it shows. A file ingestion would refuse is still a\n200; a file over a preview bound is a 413, and can still be promoted.",
         "operationId": "preview_source_file",
         "parameters": [
           {
@@ -46758,12 +46809,52 @@
                         "detail"
                       ],
                       "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "bound": {
+                              "enum": [
+                                "bytes",
+                                "records"
+                              ],
+                              "type": "string"
+                            },
+                            "code": {
+                              "const": "preview_bound_exceeded",
+                              "type": "string"
+                            },
+                            "found": {
+                              "type": "integer"
+                            },
+                            "limit": {
+                              "type": "integer"
+                            },
+                            "message": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code",
+                            "message",
+                            "bound",
+                            "limit",
+                            "found"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
                     }
                   ]
                 }
               }
             },
-            "description": "The request body is over its bound"
+            "description": "The request body, or the file, is over a preview bound"
           },
           "422": {
             "content": {
