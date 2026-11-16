@@ -209,7 +209,7 @@ blocks) and checks an unbalanced blocked two-factor design against an independen
 another coding. `backend/tests/test_study_effects_pilot.py` reproduces the alpha pilot
 study's numbers in #2107 from its regenerated measurements, through the study read's unit
 rule. A published design with two factors and blocks and calibration on regenerated
-planted-effect campaigns are required before the model ships.
+planted-effect campaigns are required before a study page shows the model.
 
 ## Not covered
 
