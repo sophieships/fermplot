@@ -262,7 +262,7 @@ def replay_command(
     *,
     actor: Principal,
     minimum_role: str,
-    capability: CapabilityName,
+    capability: CapabilityName | None,
     request: CommandRequest,
 ) -> CommandOutcome | None:
     """Return an already-committed outcome for this scoped key, before any preparation.
@@ -270,17 +270,21 @@ def replay_command(
     A command whose preparation costs a scientific read resolves its capability gate and
     its retained receipt first, so a disabled capability or a repeated key never pays for
     work the command would discard. Nothing is committed here and every gate is taken
-    again inside the command transaction, which is what serializes two live callers.
+    again inside the command transaction, which is what serializes two live callers. A
+    null capability is only for ``UNGATED_OPERATIONS``.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         HTTPException: Live authority no longer covers the command (403/404), or the
             capability is disabled (404).
     """
+    if capability is None and request.operation not in UNGATED_OPERATIONS:
+        raise ValueError(f"{request.operation} must name its capability gate")
     workspace = active_workspace(actor)
     try:
         assert_live_workspace_authority(db, actor, minimum_role)
-        require_capability_enabled(capability)
+        if capability is not None:
+            require_capability_enabled(capability)
         existing = _committed_receipt(db, workspace.id, actor, request)
         if existing is None:
             return None
