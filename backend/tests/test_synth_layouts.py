@@ -7,7 +7,6 @@ import xml.etree.ElementTree as ElementTree
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from pathlib import Path
 
 import pytest
 
@@ -15,12 +14,11 @@ from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import Elapsed, LayoutProfile, TimeColumn
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.models import SyntheticRunManifest
-from scripts.synth_data.run_table import Clock, RunTable, read_corpus, split_unit
+from scripts.synth_data.run_table import Clock, RunTable, split_unit
+from tests.synth_layout_fixtures import PREVIEW_DIR, preview as preview
 from tests.workbook_fixtures import MAIN, part
 
 pytestmark = pytest.mark.synth
-
-PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 
 Readings = dict[tuple[str, str | None], list[tuple[float | datetime, float]]]
 
@@ -80,12 +78,6 @@ KEYS = {
     Layout.WORKBOOK_SHEETS: Key(hours_per_unit=1),
     Layout.WORKBOOK_FORMULAS: Key(hours_per_unit=1),
 }
-
-
-@pytest.fixture(scope="module")
-def preview() -> list[RunTable]:
-    """Return the known values of the committed preview corpus."""
-    return read_corpus(PREVIEW_DIR)
 
 
 def _expected(run: RunTable, key: Key, *, written: bool = False) -> Readings:
