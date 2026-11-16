@@ -209,6 +209,21 @@ def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(
         assert _groups(db, run_id) == {"safe": [[0, 1]]}
 
 
+def test_reviewed_points_either_side_of_rows_the_channel_lacks_share_one_range(api_key, client):
+    run_id = _unreviewed_source(
+        client, api_key, "blank-cells",
+        "Time (h),Glucose (mg/L),OD 600\n"
+        "0,1000,0.10\n1,,0.20\n2,1002,0.30\n3,,0.40\n4,1004,0.50\n",
+    )
+    _review_run(run_id)
+    with SessionLocal() as db:
+        assert _channel(db, run_id).row_index == [0, 2, 4]
+        assert _groups(db, run_id) == {"safe": [[0, 4]]}
+        stored, rows = point_reasons(db, run_id, unit_evidence_fingerprints(db))
+        assert stored == rows
+        assert [stored[(_channel(db, run_id).acquisition_source_segment_id, row)] for row in (0, 2, 4)] == [None] * 3
+
+
 def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):
     run_id = _unreviewed_run(client, api_key, "later-review", 4)
     with SessionLocal() as db:

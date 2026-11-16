@@ -103,7 +103,7 @@ def _channel_row(
         acquisition_source_segment_id=segment_id,
         chunk_no=chunk_no,
         **constants,
-        unit_review=with_point_reviews(None, reviews),
+        unit_review=with_point_reviews(None, reviews, rows),
         time_hours=times,
         value=values,
         row_index=rows,
@@ -234,24 +234,32 @@ def _without_rows(ranges: list[list[int]], rows: list[int]) -> list[list[int]]:
     return kept
 
 
-def _merged_ranges(ranges: list[list[int]]) -> list[list[int]]:
+def _merged_ranges(ranges: list[list[int]], held: Sequence[int]) -> list[list[int]]:
     merged: list[list[int]] = []
     for first, last in sorted(ranges):
-        if merged and first <= merged[-1][1] + 1:
-            merged[-1][1] = max(merged[-1][1], last)
+        start, end = bisect_left(held, first), bisect_right(held, last)
+        if start == end:
+            continue
+        if merged and bisect_right(held, merged[-1][1]) >= start:
+            merged[-1][1] = max(merged[-1][1], held[end - 1])
         else:
-            merged.append([first, last])
+            merged.append([held[start], held[end - 1]])
     return merged
 
 
-def with_point_reviews(stored: Mapping | None, reviews: Mapping[int, Mapping]) -> dict | None:
+def with_point_reviews(
+    stored: Mapping | None, reviews: Mapping[int, Mapping], held: Sequence[int]
+) -> dict | None:
     """Return a channel's ``unit_review`` once the points in ``reviews`` hold their documents.
 
-    ``reviews`` maps a row index to the review document its curated row holds. Points
-    that share every field but ``normalized_id`` and ``manifest_digest`` form one group,
-    which keeps their row-index ranges and each digest once, in the order first seen. A
-    point leaves the group an earlier review put it in, and a group left without points is
-    dropped. Groups are ordered by their first row index.
+    ``reviews`` maps a row index to the review document its curated row holds, and
+    ``held`` is the channel's row indices in ascending order. Points that share every
+    field but ``normalized_id`` and ``manifest_digest`` form one group, which keeps their
+    row-index ranges and each digest once, in the order first seen. A range starts and
+    ends on a row the channel holds and spans the rows it lacks, so two ranges of a group
+    stay apart only where a point between them is in another state. A point leaves the
+    group an earlier review put it in, and a group left without points is dropped. Groups
+    are ordered by their first row index.
     """
     named = sorted(reviews)
     groups: dict[tuple, dict] = {}
@@ -274,14 +282,12 @@ def with_point_reviews(stored: Mapping | None, reviews: Mapping[int, Mapping]) -
         if digest not in group["manifest_digests"]:
             group["manifest_digests"].append(digest)
         group["rows"].append([row, row])
-    if not groups:
-        return None
     for group in groups.values():
-        group["rows"] = _merged_ranges(group["rows"])
-    return {
-        "schema_version": 2,
-        "groups": sorted(groups.values(), key=lambda group: group["rows"][0]),
-    }
+        group["rows"] = _merged_ranges(group["rows"], held)
+    kept = [group for group in groups.values() if group["rows"]]
+    if not kept:
+        return None
+    return {"schema_version": 2, "groups": sorted(kept, key=lambda group: group["rows"][0])}
 
 
 def record_point_reviews(db: Session, points: Iterable[Measurement]) -> None:
@@ -323,13 +329,15 @@ def record_point_reviews(db: Session, points: Iterable[Measurement]) -> None:
         .with_for_update()
     ).all()
     for channel_id, job_id, segment_id, row_index, stored in channels:
-        held = set(row_index)
+        held = sorted(row_index)
         covered = {
-            row: review for row, review in reviewed[(job_id, segment_id)].items() if row in held
+            row: review
+            for row, review in reviewed[(job_id, segment_id)].items()
+            if held[bisect_left(held, row):bisect_left(held, row) + 1] == [row]
         }
         if covered:
             db.execute(
                 update(MeasurementChannel)
                 .where(MeasurementChannel.id == channel_id)
-                .values(unit_review=with_point_reviews(stored, covered))
+                .values(unit_review=with_point_reviews(stored, covered, held))
             )
