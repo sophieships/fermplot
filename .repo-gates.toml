@@ -176,7 +176,7 @@ target = 0
 tool = "vulture"
 paths = ["app"]
 whitelist = "vulture_whitelist.py"
-ignore_decorators = ["@cli.command", "@*router.*"]
+ignore_decorators = ["@cli.command", "@*router.*", "@field_validator", "@model_validator", "@validates"]
 cwd = "backend"
 target = 0
 
