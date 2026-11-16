@@ -27,7 +27,8 @@ releases; an unfinished capability remains unavailable rather than appearing com
 
 Study planning includes creation/editing, roles, separate planned and recorded
 conditions, existing-run binding and preserved history, alongside the other study
-planning requirements above. Descriptive methods are the pilot assumption; the actual
+planning requirements above. Descriptive methods and the study effects model are the
+pilot assumption; the actual
 study question, representative data and human scientist review must be obtained before
 scientific activation.
 
@@ -158,9 +159,10 @@ Migrations remain append-only and preserve populated data. Actual deployed repai
 restore state must be distinguished from source or local test success.
 
 Automatic refresh/subscriptions, private metrics/templates, generic ratios or
-expressions, AUC/slope/regression, inferential statistics, DoE generation, control
-charts, arbitrary instrument dialects/multi-run time-series imports, external datasets,
-hosted HTTP MCP/OAuth and unattended principals need separately accepted contracts and
+expressions, AUC/slope/regression, inferential statistics other than the
+[study effects model](study-effects.md), DoE generation, control charts, arbitrary
+instrument dialects/multi-run time-series imports, external datasets, hosted HTTP
+MCP/OAuth and unattended principals need separately accepted contracts and
 scientific/access evidence. They are not implied by the product areas above.
 
 ## Active response refresh and history amendment (2026-09-12)
@@ -229,7 +231,7 @@ database on 2026-10-14, posted on #934.
 | Normal workload | One user uploading one CSV at a time. The one tester upload (2026-10-09) is 20,255 bytes: 2,021 measurements, 17 metrics, 193 time points over 48 h |
 | Largest workload | The `alpha-studies` workspace as loaded on 2026-09-20 (generator revision `v4-mechanistic-2`): 180 runs, 10.9 MB of CSV, 1,582,755 measurements, 9 experiments and 370 response jobs recomputed in 22 minutes; largest file 143,892 bytes with 20,423 measurements; database 4,357 MB |
 
-Alpha pilot question: using fermplot's descriptive methods only, which induction
+Alpha pilot question: using fermplot's study summary and effects model, which induction
 temperature and IPTG concentration maximise FP-101 titer at harvest without acetate
 exceeding 2 g/L, and do the two interact (FP-101 induction temperature × IPTG DoE, both
 blocks)? A real-lab pilot names its own question before its data is activated.
