@@ -25,6 +25,35 @@ ABSENT_RUN = UUID("10000000-0000-4000-8000-000000000001")
 ABSENT_ACQUISITION = UUID("10000000-0000-4000-8000-000000000002")
 
 
+def create_aligned_marks(db, run, clock):
+    """Author the hour 1-3 exponential phase in hours and as instants, and an hour 2 event."""
+    db.add_all(
+        [
+            ProcessPhase(
+                id=uuid4(),
+                run_id=run.id,
+                phase_type="exponential",
+                start_time_hours=1.0,
+                end_time_hours=3.0,
+            ),
+            ProcessPhase(
+                id=uuid4(),
+                run_id=run.id,
+                phase_type="exponential-instants",
+                start_ts_utc=clock + timedelta(hours=1),
+                end_ts_utc=clock + timedelta(hours=3),
+            ),
+            RunEvent(
+                id=uuid4(),
+                run_id=run.id,
+                event_type="doubling",
+                event_ts_utc=clock + timedelta(hours=2),
+                time_source="manual",
+            ),
+        ]
+    )
+
+
 def create_manual_edges(db, run, metric):
     definition = json.loads((FIXTURES / "edge-input.json").read_text())
     phase = definition["phase"]

@@ -48,7 +48,8 @@ class Response(Closed):
 
 class Case(Closed):
     key: str
-    kind: Literal["preview", "quality", "edge", "rate"]
+    kind: Literal["preview", "quality", "edge", "rate", "aligned"]
+    run_origin: Literal["declared", "derived", "none"] = "declared"
     manifest_key: str | None = None
     model: str
     artifacts: tuple[Artifact, ...]
