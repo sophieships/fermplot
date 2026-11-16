@@ -197,6 +197,7 @@ def _prove_absence_before_release(monkeypatch, engine, seen: list):
     monkeypatch.setattr(job_consumers, "finalize_attempt", finalize)
 
 
+@pytest.mark.core
 def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study):
     engine = series_study.engine
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))

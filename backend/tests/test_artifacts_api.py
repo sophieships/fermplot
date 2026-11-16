@@ -149,6 +149,7 @@ def test_the_listing_counts_what_each_head_definition_covers(artifact_study):
     assert _detail(artifact_study, kpi_id)["artifact"]["scope"] == scopes[kpi_id]
 
 
+@pytest.mark.core
 def test_table_and_kpi_kinds_never_read_an_observation_table(artifact_study):
     from app.db import database as database_module
 
