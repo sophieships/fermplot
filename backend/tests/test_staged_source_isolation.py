@@ -18,6 +18,7 @@ from app.models.domain import (
     WorkspaceMembership,
 )
 from app.services.retained_storage import reserve_retained_upload
+from tests.layout_profile_fixtures import HOURS, document, value
 from tests.upload_fixtures import (
     PLAIN_CSV,
     _stage,
@@ -99,6 +100,33 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_dele
     assert own.status_code == 201, own.text
     owner_view = client.get("/api/source-files", headers=acting_as(owner_key)).json()["items"]
     assert [item["id"] for item in owner_view] == [staged_id]
+
+
+def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_or_preview(
+    two_workspaces, client
+):
+    acting_as, owner_key, _, _ = two_workspaces
+    staged = _stage(client, acting_as(owner_key))
+    assert staged.status_code == 201, staged.text
+    staged_id = staged.json()["result"]["id"]
+    layout = document(["Time (h)", "OD 600"], [HOURS, value()])
+
+    stranger = acting_as(OTHER_KEY)
+    inspected = client.get(f"/api/source-files/{staged_id}/inspection", headers=stranger)
+    previewed = client.post(
+        f"/api/source-files/{staged_id}/preview",
+        json={"layout_profile": layout},
+        headers=stranger,
+    )
+    owner = acting_as(owner_key)
+    own_preview = client.post(
+        f"/api/source-files/{staged_id}/preview", json={"layout_profile": layout}, headers=owner
+    )
+
+    assert (inspected.status_code, inspected.json()) == NOT_FOUND
+    assert (previewed.status_code, previewed.json()) == NOT_FOUND
+    assert own_preview.status_code == 200, own_preview.text
+    assert [series["record_count"] for series in own_preview.json()["series"]] == [2]
 
 
 def test_the_database_refuses_a_staged_file_charged_to_another_workspace(two_workspaces, tmp_path):
