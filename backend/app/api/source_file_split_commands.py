@@ -1,9 +1,10 @@
 """Splitting one staged file into runs, one series each, as one scoped command."""
 
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 from fastapi import Request, Response
 from sqlalchemy import func, select
@@ -40,6 +41,7 @@ from app.models.domain import (
     SourceFileSplitSeries,
 )
 from app.schemas.auth import Principal
+from app.schemas.upload_destination import UploadDestination
 from app.schemas.source_file_split import (
     RUN_NAME_CHARS,
     SourceFileSplitReceiptRead,
@@ -75,22 +77,45 @@ class SplitPlan:
     timezone: str | None
 
 
+class Placed(Protocol):
+    """A row that may name an existing run or a planned unit to read a file into."""
+
+    @property
+    def run_id(self) -> uuid.UUID | None:
+        """The existing run the row names."""
+
+    @property
+    def destination(self) -> UploadDestination | None:
+        """The planned unit the row names."""
+
+
 @dataclass(frozen=True)
-class _Locked:
+class Locked:
+    """The studies, planned units and runs a command's rows name, each locked for update."""
+
     experiments: dict[uuid.UUID, Experiment]
     units: dict[uuid.UUID, ExperimentDesignUnit]
     runs: dict[uuid.UUID, Run]
 
 
-def _lock(db: Session, workspace_id: uuid.UUID, plan: SplitPlan) -> _Locked:
-    destinations = [row.destination for row in plan.rows if row.destination is not None]
+def lock_places(
+    db: Session, workspace_id: uuid.UUID, rows: Sequence[Placed], etags: dict[uuid.UUID, str]
+) -> Locked:
+    """Lock each study at its ETag, then each planned unit and run the rows name.
+
+    Raises:
+        NotVisible: A study, unit or run is not in the workspace, or a unit not in its study.
+        PreconditionRequiredError: A study has no ETag.
+        PreconditionFailedError: A study's ETag is stale.
+    """
+    destinations = [row.destination for row in rows if row.destination is not None]
     experiments = {}
     for experiment_id in sorted({destination.experiment_id for destination in destinations}):
         experiment = visible_experiment(db, workspace_id, experiment_id, lock=True)
-        assert_experiment_revision(experiment, plan.etags.get(experiment_id))
+        assert_experiment_revision(experiment, etags.get(experiment_id))
         experiments[experiment_id] = experiment
     unit_ids = {destination.unit_id for destination in destinations}
-    run_ids = {row.run_id for row in plan.rows if row.run_id is not None}
+    run_ids = {row.run_id for row in rows if row.run_id is not None}
     units = {
         unit.id: unit
         for unit in db.scalars(
@@ -118,10 +143,11 @@ def _lock(db: Session, workspace_id: uuid.UUID, plan: SplitPlan) -> _Locked:
         raise workspace_not_found()
     if any(units[place.unit_id].experiment_id != place.experiment_id for place in destinations):
         raise workspace_not_found()
-    return _Locked(experiments, units, runs)
+    return Locked(experiments, units, runs)
 
 
-def _room(db: Session, workspace_id: uuid.UUID, experiment_id: uuid.UUID) -> int:
+def room_left(db: Session, workspace_id: uuid.UUID, experiment_id: uuid.UUID) -> int:
+    """Return how many more runs the study can home."""
     homes = db.scalar(
         select(func.count(Run.id)).where(
             Run.workspace_id == workspace_id,
@@ -132,14 +158,37 @@ def _room(db: Session, workspace_id: uuid.UUID, experiment_id: uuid.UUID) -> int
     return PLANNING_LIMITS["home_runs"] - (homes or 0)
 
 
-def _problems(
-    db: Session, workspace_id: uuid.UUID, plan: SplitPlan, locked: _Locked, checksum: str
-) -> list[dict[str, str]]:
-    names = {row.new_run_name.strip() for row in plan.rows if row.new_run_name is not None}
-    taken = set(
+def unit_problem(
+    locked: Locked, room: dict[uuid.UUID, int], destination: UploadDestination
+) -> str | None:
+    """Return why a file cannot be read into a planned unit, counting it against its room."""
+    unit = locked.units[destination.unit_id]
+    state = experiment_state_refusal(locked.experiments[destination.experiment_id])
+    if state is not None:
+        return state
+    if unit.retired_at is not None:
+        return "unit_retired"
+    if unit.current_run_id is not None:
+        return "unit_bound"
+    room[destination.experiment_id] -= 1
+    if room[destination.experiment_id] < 0:
+        return "experiment_capacity_exceeded"
+    return None
+
+
+def taken_names(db: Session, workspace_id: uuid.UUID, names: set[str]) -> set[str]:
+    """Return which of ``names`` a run of the workspace already has."""
+    return set(
         db.scalars(select(Run.name).where(Run.workspace_id == workspace_id, Run.name.in_(names)))
     )
-    room = {key: _room(db, workspace_id, key) for key in locked.experiments}
+
+
+def _problems(
+    db: Session, workspace_id: uuid.UUID, plan: SplitPlan, locked: Locked, checksum: str
+) -> list[dict[str, str]]:
+    names = {row.new_run_name.strip() for row in plan.rows if row.new_run_name is not None}
+    taken = taken_names(db, workspace_id, names)
+    room = {key: room_left(db, workspace_id, key) for key in locked.experiments}
     seen: set[tuple[str, object]] = set()
 
     def first(row: SplitRow) -> str | None:
@@ -163,18 +212,7 @@ def _problems(
             if ("unit", row.destination.unit_id) in seen:
                 return "unit_repeated"
             seen.add(("unit", row.destination.unit_id))
-            unit = locked.units[row.destination.unit_id]
-            state = experiment_state_refusal(locked.experiments[row.destination.experiment_id])
-            if state is not None:
-                return state
-            if unit.retired_at is not None:
-                return "unit_retired"
-            if unit.current_run_id is not None:
-                return "unit_bound"
-            room[row.destination.experiment_id] -= 1
-            if room[row.destination.experiment_id] < 0:
-                return "experiment_capacity_exceeded"
-            return None
+            return unit_problem(locked, room, row.destination)
         name = (row.new_run_name or "").strip()
         if not name:
             return "run_name_invalid"
@@ -233,7 +271,7 @@ def queue_split(
 
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
-        locked = _lock(db, workspace_id, plan)
+        locked = lock_places(db, workspace_id, plan.rows, plan.etags)
         problems = _problems(db, workspace_id, plan, locked, staged.checksum)
         if problems:
             raise BatchRefusal(SPLIT_INVALID, problems, error_total=len(problems))
