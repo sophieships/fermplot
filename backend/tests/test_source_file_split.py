@@ -212,6 +212,34 @@ def test_a_split_with_a_bad_row_is_refused_whole_naming_the_row_and_creates_noth
     assert client.get(f"/api/source-files/{staged_id}").status_code == 200
 
 
+def test_a_split_checks_each_studys_etag_and_what_its_runs_and_units_already_hold(splitting):
+    client, engine = splitting
+    plate = _plate(["A01", "A02"])
+    holder = _run(engine, "Holder")
+    experiment_id, _, units = _design_seed(client)
+    unit = {"experiment_id": experiment_id, "unit_id": units[0]["id"]}
+    rows = [{"series": "A01", "run_id": holder}, {"series": "A02", "destination": unit}]
+    staged_id = _staged(client, plate)
+    before = _counts(engine)
+
+    missing = _split(client, staged_id, rows)
+    stale = _split(client, staged_id, rows, etags={experiment_id: '"stale"'})
+
+    assert (missing.status_code, missing.json()["detail"]["code"]) == (428, "precondition_required")
+    assert (stale.status_code, stale.json()["detail"]["code"]) == (412, "precondition_failed")
+    assert _counts(engine) == before
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    assert _split(client, staged_id, rows, etags={experiment_id: etag}).status_code == 202
+    _drain(engine, 2)
+    etag = client.get(f"/api/experiments/{experiment_id}").headers["ETag"]
+    again = _split(client, _staged(client, plate), rows, etags={experiment_id: etag})
+    assert again.status_code == 422, again.text
+    assert [(error["pointer"], error["code"]) for error in again.json()["detail"]["errors"]] == [
+        ("/rows/0", "source_already_in_run"),
+        ("/rows/1", "unit_bound"),
+    ]
+
+
 def test_a_series_that_fails_a_check_fails_alone_and_the_outcome_groups_it(splitting):
     client, engine = splitting
     wells = ["A01", "A02", "A03", "A04"]
