@@ -52,9 +52,9 @@ export function splitLayout(profile: LayoutFields): LayoutFields | null {
   return profile.target === 'timeseries' && keyed ? { ...profile, series: null } : null;
 }
 
-function placeKey(place: SplitPlace): string | null {
+function placeKey(place: SplitPlace, runsShared: boolean): string | null {
   if (place.kind === 'new') return `new:${place.name.trim()}`;
-  if (place.kind === 'run') return place.run && `run:${place.run.id}`;
+  if (place.kind === 'run') return runsShared ? null : place.run && `run:${place.run.id}`;
   if (place.kind === 'unit') return place.unit && `unit:${place.unit.unitId}`;
   return null;
 }
@@ -73,16 +73,22 @@ const REPEATED: Readonly<Record<SplitPlace['kind'], string>> = {
   unit: SPLIT_ROW_MESSAGES.unit_repeated,
 };
 
-/** What keeps each row from being sent: an unfinished place, or one another row also names. */
-export function placeProblems(rows: readonly SplitRow[]): ReadonlyMap<string, string> {
+/**
+ * What keeps each row from being sent: an unfinished place, or one another row also names.
+ * With `runsShared`, several rows may read into one existing run.
+ */
+export function placeProblems(
+  rows: readonly Pick<SplitRow, 'label' | 'place'>[],
+  runsShared = false
+): ReadonlyMap<string, string> {
   const named = new Map<string, number>();
   for (const { place } of rows) {
-    const key = placeKey(place);
+    const key = placeKey(place, runsShared);
     if (key !== null) named.set(key, (named.get(key) ?? 0) + 1);
   }
   const problems = new Map<string, string>();
   for (const { label, place } of rows) {
-    const key = placeKey(place);
+    const key = placeKey(place, runsShared);
     const repeated = key !== null && (named.get(key) ?? 0) > 1;
     const problem = ownProblem(place) ?? (repeated ? REPEATED[place.kind] : null);
     if (problem !== null) problems.set(label, problem);

@@ -13,7 +13,7 @@ const READ_AS: { value: ReadAs; label: string }[] = [
   { value: 'layout', label: 'Another layout, reviewed' },
 ];
 
-const COMMON_TIMEZONES = [
+export const COMMON_TIMEZONES = [
   { value: 'UTC', label: 'UTC' },
   { value: 'America/New_York', label: 'Eastern Time (US)' },
   { value: 'America/Chicago', label: 'Central Time (US)' },

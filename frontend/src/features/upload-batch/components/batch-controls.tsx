@@ -1,0 +1,102 @@
+'use client';
+
+import { useEffect, useId, useState } from 'react';
+import { Alert, AlertDescription } from '@/components/ui/alert';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { COMMON_TIMEZONES } from '@/features/upload/components/upload-read-options';
+import { readStored, signedInStorageKey, writeStored } from '@/lib/storage';
+import { useCurrentUser } from '@/providers/auth-provider';
+import type { BatchPlan } from '../hooks/use-batch-plan';
+import { compileTemplate } from '../lib/file-name-template';
+
+const TEMPLATE_FORMAT = '{run} is the run name and {skip} matches anything, as in {run}_{skip}.csv';
+
+function ZoneOptions({ current }: { current: string | null }) {
+  const listed = COMMON_TIMEZONES.some((zone) => zone.value === current);
+  return (
+    <>
+      {current && !listed && <option value={current}>{current}</option>}
+      {COMMON_TIMEZONES.map(({ value, label }) => (
+        <option key={value} value={value}>
+          {label}
+        </option>
+      ))}
+    </>
+  );
+}
+
+/** Fills the batch's destinations from a file-name template, and sets its timezone. */
+export function BatchControls({
+  plan,
+  profileId,
+  disabled,
+}: {
+  plan: BatchPlan;
+  profileId: string;
+  disabled: boolean;
+}) {
+  const id = useId();
+  const { scopeKey } = useCurrentUser();
+  const key = signedInStorageKey(scopeKey, `batch-template.${profileId}`);
+  const [template, setTemplate] = useState('');
+  const [problem, setProblem] = useState<string | null>(null);
+  useEffect(() => setTemplate(readStored(key) ?? ''), [key]);
+  const busy = disabled || plan.filling;
+  const fill = () => {
+    const matcher = compileTemplate(template.trim());
+    setProblem(typeof matcher === 'string' ? matcher : null);
+    if (typeof matcher === 'string') return;
+    writeStored(key, template.trim());
+    void plan.fillFromTemplate(matcher);
+  };
+  return (
+    <div className="grid gap-4 md:grid-cols-2">
+      <div className="space-y-1">
+        <Label htmlFor={`${id}-template`}>File-name template</Label>
+        <div className="flex gap-2">
+          <Input
+            id={`${id}-template`}
+            value={template}
+            disabled={busy}
+            aria-describedby={`${id}-format`}
+            onChange={(event) => setTemplate(event.target.value)}
+            className="h-9 font-mono"
+          />
+          <Button type="button" variant="outline" disabled={busy || !template.trim()} onClick={fill}>
+            Fill
+          </Button>
+        </div>
+        <p id={`${id}-format`} className={problem ? 'text-destructive text-xs' : 'text-xs'}>
+          {problem ?? TEMPLATE_FORMAT}
+        </p>
+      </div>
+      {plan.zone !== null && (
+        <div className="space-y-1">
+          <Label htmlFor={`${id}-zone`}>Timezone</Label>
+          <select
+            id={`${id}-zone`}
+            className={designSelectClass}
+            value={plan.zone}
+            disabled={disabled}
+            onChange={(event) => plan.setZone(event.target.value)}
+          >
+            {plan.zone === '' && (
+              <option value="" disabled>
+                Choose a timezone
+              </option>
+            )}
+            <ZoneOptions current={plan.zone} />
+          </select>
+        </div>
+      )}
+      {plan.fillError && (
+        <Alert variant="error" className="md:col-span-2">
+          <AlertDescription>{plan.fillError}</AlertDescription>
+        </Alert>
+      )}
+    </div>
+  );
+}
