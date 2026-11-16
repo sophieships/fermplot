@@ -182,7 +182,25 @@ Rehearsal: the plan took 8 s and `--apply` 413 s. It made nine studies, bound 12
 125 design units (`bacillus-medium-ph` declares one unit without a run) and ran 370
 response jobs, all of which succeeded. `--verify` took 2 s.
 
-## 7. Checks and acceptance
+## 7. Demo artifacts and boards
+
+From the Mac, with the same credentials file and placeholder `DATABASE_URL` as step 6:
+
+```bash
+cd backend
+DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
+  uv run python -m app.db.author_demo_boards --base-url https://alpha.fermplot.com \
+  --credentials /private/operator/alpha-login.json --workspace alpha-studies
+```
+
+It plans from the workspace's live studies and prints the plan. Review it, then repeat
+with `--apply --journal /private/operator/alpha-board-journal.json`. `--apply` creates the
+lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
+artifact, and refuses while an older one exists. It ends with the check `--verify` runs
+alone: every planned artifact has rendered evidence, every board has its items and the
+oldest `timeseries:v1` artifact is the lead overlay.
+
+## 8. Checks and acceptance
 
 Run the invariant probes read-only, from the repo root on the Mac:
 
