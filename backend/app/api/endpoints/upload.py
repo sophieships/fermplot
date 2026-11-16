@@ -51,7 +51,6 @@ from app.core.authorization import (
     require_workspace_technician,
     workspace_not_found,
 )
-from app.core.cedex_bio_ht import bio_ht_interpretation
 from app.core.commands import require_idempotency_key
 from app.core.layout_profile.admission import (
     DELIMITED_EXTENSIONS,
@@ -109,7 +108,6 @@ AMBR_FILE_KIND = "ambr250_station"
 LAYOUT_PROFILE_EXTENSIONS = DELIMITED_EXTENSIONS + WORKBOOK_EXTENSIONS
 LAYOUT_PROFILE_MIME_TYPES = ALLOWED_MIME_TYPES | {"text/tab-separated-values"}
 _PROFILE_FILE_KINDS = {"timeseries": "timeseries", "samples": "assay"}
-ASSAY_READER_EXTENSIONS = (".txt",)
 UploadFileKind = Literal["timeseries", "assay", "ambr250_station"]
 
 
@@ -248,7 +246,7 @@ def upload_file(
     ``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,
     ``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under
     a workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object
-    that names an analyser reader and its analyte map, which then reads a ``.txt``
+    that names an analyser reader and its analyte map, which then reads that analyser's
     export.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     """
@@ -297,8 +295,10 @@ def upload_file(
             )
         )
     elif reader is not None:
-        if not file.filename.lower().endswith(ASSAY_READER_EXTENSIONS):
-            raise HTTPException(400, "Only .txt files are read with an assay_reader")
+        if not file.filename.lower().endswith(reader.extensions):
+            raise HTTPException(
+                400, f"Only {' and '.join(reader.extensions)} files are read with this reader"
+            )
     elif profile is None and not file.filename.lower().endswith(".csv"):
         raise HTTPException(400, "Only CSV files are supported")
 
@@ -362,7 +362,7 @@ def upload_file(
             elif profile is not None:
                 interpretation = profiled_interpretation(profile, effective_timezone)
             elif reader is not None:
-                interpretation = bio_ht_interpretation(reader, effective_timezone)
+                interpretation = reader.interpretation(effective_timezone)
             else:
                 interpretation = current_interpretation(file_kind, effective_timezone)
             staged = StagedUpload(

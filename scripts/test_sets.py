@@ -16,6 +16,11 @@ SCIENTIFIC_REGRESSION = "backend/tests/test_scientific_regression.py"
 GOLDEN_OPENAPI = REPO_ROOT / "docs/contracts/fixtures/golden/openapi.json"
 CONFORMANCE = BACKEND / "tests" / "contract_conformance"
 CONFORMANCE_SELECTION_CAP = 6
+ANALYSIS_SCORING_TESTS = (
+    "backend/tests/test_analysis_scoring.py",
+    "backend/tests/test_synth_analysis_scoring.py",
+)
+ANALYSIS_SCORING = "backend/scripts/analysis_scoring/"
 
 
 def script_tests(paths: list[str]) -> list[str]:
@@ -45,6 +50,19 @@ def scientific_regression_tests(paths: list[str]) -> list[str]:
     """Return the module that pins the scientific baselines when a diff can change them."""
     if any(path.startswith(SCIENTIFIC_INPUTS) for path in paths):
         return [SCIENTIFIC_REGRESSION]
+    return []
+
+
+def analysis_scoring_tests(paths: list[str], graph: dict[str, set[str]]) -> list[str]:
+    """Return the analysis scoring tests for a change to the harness or an app module it imports."""
+    scored = {
+        imported for name, imports in graph.items()
+        if name.split(".")[:2] == ["scripts", "analysis_scoring"]
+        for imported in imports if imported.startswith("app.") and imported in graph
+    }
+    for path in paths:
+        if path.startswith(ANALYSIS_SCORING) or module_name(REPO_ROOT / path) in scored:
+            return list(ANALYSIS_SCORING_TESTS)
     return []
 
 

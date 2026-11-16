@@ -4,23 +4,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Annotated, Literal
+from typing import Annotated, ClassVar, Literal
 
-from pydantic import (
-    AfterValidator,
-    BaseModel,
-    ConfigDict,
-    Field,
-    StringConstraints,
-    ValidationError,
-)
+from pydantic import AfterValidator, Field, StringConstraints
 
+from app.core.assay_reader_options import MAX_ANALYTES, MetricCode, ReaderOptions, stored_options
 from app.core.assay_rows import AssayRead, ParsedAssayRow
-from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.cells import CellRejected, read_value
 from app.core.layout_profile.container import NUL, decode, nul_refusal, split_lines
 from app.core.layout_profile.executor import MAX_RECORDS
-from app.core.layout_profile.grammar import METRIC_CODE_CHARS
 from app.core.layout_profile.refusal import (
     LAYOUT_IDENTIFIER_CHANGED,
     LAYOUT_SAMPLE_CODE_MISSING,
@@ -30,18 +22,12 @@ from app.core.layout_profile.refusal import (
     echo,
 )
 from app.core.layout_profile.samples import SAMPLE_CODE_CHARS
-from app.core.record_producers import implements
 from app.core.source_interpretation import CURRENT_TIMESTAMP_POLICY, SourceInterpretation
-from app.core.strict_timestamp import (
-    SOURCE_INTERPRETATION_UNSUPPORTED,
-    parse_iso,
-    place_timestamp,
-)
+from app.core.strict_timestamp import parse_iso, place_timestamp
 
 PARSER_VERSION = "fermplot_cedex_bio_ht_v1"
 # The width of assay_results.method, which keeps the test code.
 TEST_CODE_CHARS = 100
-MAX_ANALYTES = 1_000
 
 BIO_HT_TITLE_INVALID = "bio_ht_title_invalid"
 BIO_HT_VERSION_UNSUPPORTED = "bio_ht_version_unsupported"
@@ -52,7 +38,6 @@ BIO_HT_UNIT_MISSING = "bio_ht_unit_missing"
 BIO_HT_DILUTION_INVALID = "bio_ht_dilution_invalid"
 
 _TEST_CODE = re.compile(r"[^\s\x00-\x1f\x7f-\x9f]+")
-_METRIC_CODE = re.compile(r"[^\x00-\x1f\x7f-\x9f]+")
 
 
 def _test_code(text: str) -> str:
@@ -61,46 +46,26 @@ def _test_code(text: str) -> str:
     return text
 
 
-def _metric_code(text: str) -> str:
-    if _METRIC_CODE.fullmatch(text) is None:
-        raise ValueError(f"metric code {text!r} holds a control character")
-    return text
-
-
 TestCode = Annotated[
     str,
     StringConstraints(min_length=1, max_length=TEST_CODE_CHARS),
     AfterValidator(_test_code),
 ]
-MetricCode = Annotated[
-    str,
-    StringConstraints(min_length=1, max_length=METRIC_CODE_CHARS),
-    AfterValidator(_metric_code),
-]
 
 
-class CedexBioHtOptions(BaseModel):
+class CedexBioHtOptions(ReaderOptions):
     """The ``assay_reader`` form field that selects this reader.
 
     ``analytes`` maps each test code the file may hold to the metric code its results
     become, or to null for a test whose results are not read.
     """
 
-    model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
+    parser_version: ClassVar[str] = PARSER_VERSION
+    timestamp_policy: ClassVar[str] = CURRENT_TIMESTAMP_POLICY
+    extensions: ClassVar[tuple[str, ...]] = (".txt",)
 
     reader: Literal["cedex_bio_ht"]
     analytes: dict[TestCode, MetricCode | None] = Field(min_length=1, max_length=MAX_ANALYTES)
-
-
-def bio_ht_interpretation(options: CedexBioHtOptions, timezone: str | None) -> SourceInterpretation:
-    """Return the interpretation of an assay upload read as a Cedex Bio HT export."""
-    return SourceInterpretation(
-        kind="assay",
-        timezone=timezone,
-        timestamp_policy=CURRENT_TIMESTAMP_POLICY,
-        parser_version=PARSER_VERSION,
-        options=canonical_bytes(options.model_dump(mode="json"), UTF8_COMPACT).decode(),
-    )
 
 
 @dataclass(frozen=True)
@@ -214,18 +179,6 @@ def _refusal(
         text=text,
         cell=None,
         **extra,
-    )
-
-
-def _unsupported(interpretation: SourceInterpretation) -> LayoutRefusal:
-    return LayoutRefusal(
-        SOURCE_INTERPRETATION_UNSUPPORTED,
-        "Stored source interpretation requires unavailable parser profile "
-        f"{interpretation.parser_version!r}/{interpretation.timestamp_policy!r}",
-        {
-            "parser_version": interpretation.parser_version,
-            "timestamp_policy": interpretation.timestamp_policy,
-        },
     )
 
 
@@ -450,12 +403,7 @@ class CedexBioHtReader:
                 interpretation is not one this reader reproduces, or the code of the
                 first rule the file breaks.
         """
-        if not implements(cls, interpretation):
-            raise _unsupported(interpretation)
-        try:
-            options = CedexBioHtOptions.model_validate_json(interpretation.options or "")
-        except ValidationError as exc:
-            raise _unsupported(interpretation) from exc
+        options = stored_options(CedexBioHtOptions, interpretation)
         lines = split_lines(decode(data, "utf-8"))
         if any(NUL in line for line in lines):
             refusal = nul_refusal(((i, line.split("\t")) for i, line in enumerate(lines)), ())

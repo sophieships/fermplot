@@ -19,8 +19,9 @@ needs fixing.
   against the same base, including explicit DSNs, refuse before resetting it.
 - `CI success` on a pull request runs `make ci-pr`: static checks, the `core` set and
   the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
-  that cap, or one the selection cannot classify, runs static checks, `core` and the
-  contract-conformance pins of the routes it changes, and is validated on main. A
+  that cap, or one the selection cannot classify, runs static checks, `core`, the
+  contract-conformance pins of the routes it changes and the scientific regression and
+  analysis scoring tests it reaches, and is validated on main. A
   backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
   in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
   Main keeps one active run and the newest pending snapshot; every main run runs every

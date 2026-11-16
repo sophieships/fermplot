@@ -40,12 +40,11 @@ def test_scientific_regression(guarded_database, tmp_path, monkeypatch, case):
 
 
 @pytest.mark.integration
-def test_real_quality_decision_drift_reaches_detector(guarded_database, tmp_path, monkeypatch):
-    import json
-
+def test_real_quality_decision_drift_reaches_detector(
+    guarded_database, reset_guarded_database, tmp_path, monkeypatch
+):
     from app.core.quality import build_validation_flag
     from app.services.quality_rules.engine import RuleEngine
-    from tests.scientific_regression.profile import FIXTURES
     from tests.scientific_regression.report import (
         current,
         differences,
@@ -74,39 +73,42 @@ def test_real_quality_decision_drift_reaches_detector(guarded_database, tmp_path
             )
         return flags
 
+    def collect(root):
+        engine = create_engine(guarded_database.database_url)
+        try:
+            return collect_case(fixture_setup(engine, root, case, monkeypatch), case)
+        finally:
+            engine.dispose()
+
+    control, _, _, _ = collect(tmp_path / "control-sources")
+    reset_guarded_database()
     monkeypatch.setattr(RuleEngine, "evaluate", changed_decision)
-    engine = create_engine(guarded_database.database_url)
-    try:
-        fixture = fixture_setup(engine, tmp_path / "sources", case, monkeypatch)
-        actual, inputs, _, _ = collect_case(fixture, case)
-        expected = json.loads((FIXTURES / f"{case.key}.json").read_text())
-        response = case.responses[0].key
-        before, after = expected["responses"][response], actual["responses"][response]
-        assert before["result"]["value"] == after["result"]["value"]
-        assert before["result"]["origin_ids"] == after["result"]["origin_ids"]
-        changes = differences(before, after)
-        paths = {path for path, _, _ in changes}
-        assert paths == {
-            "prepared_input_digest",
-            "result.accounting.included",
-            "result.accounting.quality_excluded",
-        }
-        assert after["result"]["accounting"]["quality_excluded"] == 1
-        directory = current()
-        write_json(
-            directory / "pipeline-perturbation.proof.json",
-            {
-                **invocation_manifest(),
-                "status": "detected",
-                "case": case.key,
-                "response": response,
-                "unchanged_value": after["result"]["value"],
-                "changed_fields": sorted(paths),
-            },
-        )
-        write_json(directory / "pipeline-perturbation.inputs.json", inputs)
-        (directory / "pipeline-perturbation.diff.md").write_text(
-            render_diff(f"{case.key}/{response}", changes)
-        )
-    finally:
-        engine.dispose()
+    actual, inputs, _, _ = collect(tmp_path / "sources")
+    response = case.responses[0].key
+    before, after = control["responses"][response], actual["responses"][response]
+    assert before["result"]["value"] == after["result"]["value"]
+    assert before["result"]["origin_ids"] == after["result"]["origin_ids"]
+    changes = differences(before, after)
+    paths = {path for path, _, _ in changes}
+    assert paths == {
+        "prepared_input_digest",
+        "result.accounting.included",
+        "result.accounting.quality_excluded",
+    }
+    assert after["result"]["accounting"]["quality_excluded"] == 1
+    directory = current()
+    write_json(
+        directory / "pipeline-perturbation.proof.json",
+        {
+            **invocation_manifest(),
+            "status": "detected",
+            "case": case.key,
+            "response": response,
+            "unchanged_value": after["result"]["value"],
+            "changed_fields": sorted(paths),
+        },
+    )
+    write_json(directory / "pipeline-perturbation.inputs.json", inputs)
+    (directory / "pipeline-perturbation.diff.md").write_text(
+        render_diff(f"{case.key}/{response}", changes)
+    )

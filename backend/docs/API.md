@@ -221,6 +221,15 @@ on the same run are
 `409 source_interpretation_conflict` (`docs/contracts/source-interpretation.md`,
 "Cedex Bio HT reader").
 
+`{"reader": "vi_cell_xr", ...}` reads a `.txt` Beckman Vi-CELL XR 2.06.3 report and
+`{"reader": "nucleoview", ...}` a `.csv` ChemoMetec NucleoView NC-200 report, each into one
+sample's assay results. `analytes` maps each result line's key, such as
+`"Total viable cells / ml (x 10^6)"` or `"Live (cells/ml)"`, to a metric code or `null`, and
+must name every result the report holds. The unit is the one the key states; no value is
+scaled. A file the reader refuses fails the ingestion job permanently with a `report_*`,
+`value_not_numeric`, `timestamp_*` or plain CSV code naming the line
+(`docs/contracts/source-interpretation.md`, "Analyser report readers").
+
 `POST /api/upload/file-kind` (multipart `file`, the first 64 KiB of a CSV is enough) answers
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
 `null` when it fits both or neither. The upload form uses it to preselect the kind.

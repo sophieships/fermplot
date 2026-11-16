@@ -126,6 +126,12 @@ def guarded_database(requires_postgres):
 
 
 @pytest.fixture
+def reset_guarded_database(guarded_database):
+    """Return a function that restores the disposable database and uploads to the template."""
+    return _reset_database_and_uploads
+
+
+@pytest.fixture
 def backdate_row(guarded_database):
     """Return a function that moves the named timestamp columns of one row ``age`` back.
 

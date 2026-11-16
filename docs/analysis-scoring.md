@@ -125,7 +125,10 @@ enough to judge the median of each `ALL` row and the bound, not a model's row or
 coverage band; the test checks that each interval is centred on that run's truth-window
 rate and each coverage refusal carries the product's reason.
 `backend/tests/test_analysis_scoring.py` covers the scoring arithmetic on hand-made
-results, and the coverage quantity on hand-made runs.
+results, and the coverage quantity on hand-made runs. The pull-request gate runs both,
+over the selection cap or not, when a diff changes `scripts/analysis_scoring/` or an `app`
+module that package imports directly (`analysis_scoring_tests` in `scripts/test_sets.py`);
+other `synth` tests run there only when the generator or a `synth` test changes.
 
 ## Adding a quantity
 

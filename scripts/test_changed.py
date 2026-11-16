@@ -27,6 +27,7 @@ from ci_changed import (  # noqa: E402
     worktree_changed_files,
 )
 from test_sets import (  # noqa: E402
+    analysis_scoring_tests,
     conformance_tests,
     core_backend_tests,
     scientific_regression_tests,
@@ -196,12 +197,17 @@ def gate_plan(
     elif len(selected) > BACKEND_SELECTION_CAP:
         notes.append(f"{len(selected)} backend test files exceed the cap of {BACKEND_SELECTION_CAP}: core only")
         selected = []
-    # Over the cap or not, a scientific input change runs the baselines it can move, and a
-    # route change runs the strict-xfail pins it can flip.
+    # Over the cap or not, a scientific input change runs the baselines and analysis
+    # scoring it can move, and a route change runs the strict-xfail pins it can flip.
     conformance, note = conformance_tests(paths, backend)
     if note:
         notes.append(note)
-    selected = sorted({*selected, *scientific_regression_tests(paths), *conformance})
+    selected = sorted({
+        *selected,
+        *scientific_regression_tests(paths),
+        *analysis_scoring_tests(paths, backend),
+        *conformance,
+    })
     lanes += ["test-unit", "test-integration"]
     classified, unknown = classify_paths(paths)
     if paths and classified.frontend:
