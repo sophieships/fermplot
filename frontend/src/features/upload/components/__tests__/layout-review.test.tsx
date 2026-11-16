@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import { beforeEach, expect, it, vi } from 'vitest';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { createTestQueryClient } from '@/__tests__/query-client';
+import { APIError } from '@/lib/api/errors';
 import { LayoutReview } from '../layout-review';
 
 const api = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
@@ -155,6 +156,39 @@ it.each([
   expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
     'The file is refused under these answers.'
   );
+});
+
+const overBound = new APIError(413, 'Content Too Large', {
+  detail: {
+    code: 'preview_bound_exceeded',
+    message: 'Too big.',
+    bound: 'records',
+    limit: 200000,
+    found: 250000,
+  },
+});
+
+it('names the bound a file is over when its preview is refused as too large', async () => {
+  api.preview.mockRejectedValue(overBound);
+  openReview();
+  await chooseDayFirst();
+
+  const alert = await screen.findByRole('alert');
+  for (const text of ['Too large to preview', 'Too big.', 'records', '200,000', '250,000']) {
+    expect(within(alert).getByText(text)).toBeVisible();
+  }
+  expect(screen.getByRole('button', { name: 'Approve' })).toHaveAccessibleDescription(
+    'The file is too large to preview.'
+  );
+});
+
+it('names the bound a file is over when its inspection is refused as too large', async () => {
+  openReview();
+  api.inspect.mockRejectedValue(overBound);
+
+  const alert = await screen.findByRole('alert');
+  expect(within(alert).getByText('Too large to preview')).toBeVisible();
+  expect(within(alert).getByText('250,000')).toBeVisible();
 });
 
 it('shows why a workbook cannot be reviewed', async () => {

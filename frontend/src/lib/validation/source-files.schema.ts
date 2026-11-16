@@ -89,6 +89,16 @@ export const SourceFilePreviewSchema = z.object({
   refusal: RefusalSchema.nullable(),
 });
 
+export const PreviewBoundRefusalSchema = z.object({
+  detail: z.object({
+    code: z.literal('preview_bound_exceeded'),
+    message: z.string(),
+    bound: z.string(),
+    limit: CountSchema,
+    found: CountSchema,
+  }),
+});
+
 export type LayoutFields = z.infer<typeof FieldsSchema>;
 export type LayoutQuestion = z.infer<typeof QuestionSchema>;
 export type LayoutProposal = z.infer<typeof ProposalSchema>;

@@ -3,8 +3,13 @@
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import { isAPIError } from '@/lib/api/errors';
 import { getApiErrorMessage } from '@/lib/error-utils';
-import type { LayoutFields } from '@/lib/validation/source-files.schema';
+import {
+  type LayoutFields,
+  PreviewBoundRefusalSchema,
+  type SourceFileRefusal,
+} from '@/lib/validation/source-files.schema';
 import { useLayoutReview } from '../hooks/use-layout-review';
 import { type LayoutDraft, previewSpan, sampleSpan, timeColumns } from '../lib/layout-answers';
 import { LayoutReviewCells } from './layout-review-cells';
@@ -15,10 +20,22 @@ const REASON_ID = 'layout-review-reason';
 
 type Review = ReturnType<typeof useLayoutReview>;
 
+function boundRefusal(error: unknown): SourceFileRefusal | null {
+  if (!isAPIError(error)) return null;
+  const parsed = PreviewBoundRefusalSchema.safeParse(error.body);
+  if (!parsed.success) return null;
+  const { code, message, ...context } = parsed.data.detail;
+  return { code, message, context };
+}
+
 function approveReason(draft: LayoutDraft, preview: Review['preview']): string | null {
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
-  if (preview.isError) return getApiErrorMessage(preview.error);
+  if (preview.isError) {
+    return boundRefusal(preview.error)
+      ? 'The file is too large to preview.'
+      : getApiErrorMessage(preview.error);
+  }
   if (!preview.data || preview.isPlaceholderData || preview.isFetching) {
     return 'Reading the file under these answers…';
   }
@@ -93,7 +110,12 @@ export function LayoutReview({
   }
   if (inspection.isPending) return <Skeleton className="mt-6 h-40 w-full" />;
   if (inspection.isError) {
-    return (
+    const bound = boundRefusal(inspection.error);
+    return bound ? (
+      <div className="mt-6">
+        <LayoutRefusalAlert title="Too large to preview" refusal={bound} />
+      </div>
+    ) : (
       <Alert variant="error" className="mt-6">
         <AlertDescription>{getApiErrorMessage(inspection.error)}</AlertDescription>
       </Alert>
@@ -114,6 +136,7 @@ export function LayoutReview({
     (current && previewSpan(current.preview.series, column, draft.fields)) ??
     sampleSpan(sample, column, draft.fields);
   const reason = blockedReason ?? approveReason(draft, preview);
+  const previewBound = draft.profile && preview.isError ? boundRefusal(preview.error) : null;
   return (
     <section aria-labelledby="layout-review-heading" className="mt-6 space-y-5">
       <h3 id="layout-review-heading" className="text-lg font-medium">
@@ -141,6 +164,7 @@ export function LayoutReview({
           stale={current === null || preview.isFetching}
         />
       )}
+      {previewBound && <LayoutRefusalAlert title="Too large to preview" refusal={previewBound} />}
       <ReasonedButton
         label={busy ? 'Approving…' : 'Approve'}
         busy={busy}
