@@ -55,6 +55,11 @@ UNGATED_OPERATIONS = frozenset(
         "uploads.create",
         "source_files.stage",
         "source_files.delete",
+        "source_profiles.create",
+        "source_profiles.propose_revision",
+        "source_profiles.approve_revision",
+        "source_profiles.reject_revision",
+        "source_profiles.retire",
         "ingestion.retry",
         "ingestion.reprocess",
     }
@@ -262,7 +267,7 @@ def replay_command(
     *,
     actor: Principal,
     minimum_role: str,
-    capability: CapabilityName,
+    capability: CapabilityName | None,
     request: CommandRequest,
 ) -> CommandOutcome | None:
     """Return an already-committed outcome for this scoped key, before any preparation.
@@ -270,17 +275,21 @@ def replay_command(
     A command whose preparation costs a scientific read resolves its capability gate and
     its retained receipt first, so a disabled capability or a repeated key never pays for
     work the command would discard. Nothing is committed here and every gate is taken
-    again inside the command transaction, which is what serializes two live callers.
+    again inside the command transaction, which is what serializes two live callers. A
+    null capability is only for ``UNGATED_OPERATIONS``.
 
     Raises:
         IdempotencyKeyMismatchError: The key was committed for a different request.
         HTTPException: Live authority no longer covers the command (403/404), or the
             capability is disabled (404).
     """
+    if capability is None and request.operation not in UNGATED_OPERATIONS:
+        raise ValueError(f"{request.operation} must name its capability gate")
     workspace = active_workspace(actor)
     try:
         assert_live_workspace_authority(db, actor, minimum_role)
-        require_capability_enabled(capability)
+        if capability is not None:
+            require_capability_enabled(capability)
         existing = _committed_receipt(db, workspace.id, actor, request)
         if existing is None:
             return None
@@ -339,11 +348,12 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run, sample, upload, source file, curation, metric
-    mapping and ingestion queue commands of the core product, which no capability switches
-    off, and ``response_job.cancel``, the one control command that stays available while
-    responses are disabled, and ``delegated_credential.admin_revoke``, because a credential
-    an admin could not revoke while ``agent_access`` is off would work again once it is on.
+    for ``UNGATED_OPERATIONS``: the run, sample, upload, source file, source profile,
+    curation, metric mapping and ingestion queue commands of the core product, which no
+    capability switches off, and ``response_job.cancel``, the one control command that
+    stays available while responses are disabled, and ``delegated_credential.admin_revoke``,
+    because a credential an admin could not revoke while ``agent_access`` is off would work
+    again once it is on.
     Each keeps every other gate, including live authority, visibility, receipt replay,
     precondition and the final credential check.
 

@@ -110,13 +110,16 @@ def establish_scientific_read_fixture(
             source = db.get(
                 DataSource,
                 segment.data_source_id,
-                options=[defer(DataSource.interpretation_options)],
+                options=[
+                    defer(DataSource.interpretation_options),
+                    defer(DataSource.source_profile_revision_id),
+                ],
             )
             job = db.get(IngestionJob, previous[0].ingestion_job_id)
             origin_offset = max(row.observation_origin["row_index"] for row in previous) + 1
         else:
-            # A Core insert names only these columns and the load defers the options, so the
-            # fixture still loads at migration revisions before interpretation_options exists.
+            # A Core insert names only these columns and the load defers the later ones, so the
+            # fixture still loads at migration revisions before they exist.
             source_id = uuid4()
             db.execute(
                 insert(DataSource).values(
@@ -131,7 +134,12 @@ def establish_scientific_read_fixture(
                 )
             )
             source = db.get(
-                DataSource, source_id, options=[defer(DataSource.interpretation_options)]
+                DataSource,
+                source_id,
+                options=[
+                    defer(DataSource.interpretation_options),
+                    defer(DataSource.source_profile_revision_id),
+                ],
             )
             segment = ensure_source_segment(
                 db,

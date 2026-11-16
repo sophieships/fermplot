@@ -1,0 +1,106 @@
+"""Source profiles and their revisions as a workspace proposes, decides and reads them."""
+
+from datetime import datetime
+from typing import Any, Literal
+from uuid import UUID
+
+from pydantic import ConfigDict, Field, field_validator
+
+from app.core.timezone import validate_iana_timezone
+from app.schemas.common import Closed, CommandReceiptRead, Digest, Revision
+from app.schemas.experiments import Name
+from app.schemas.source_files import TIMEZONE_CHARS
+
+SOURCE_PROFILE_PAGE_MAX = 100
+
+
+class SourceProfileProposal(Closed):
+    """A layout to propose, the staged example file to preview it on, and the zone for it."""
+
+    source_file_id: UUID
+    timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
+    layout: dict[str, Any]
+
+    @field_validator("timezone")
+    @classmethod
+    def _zone(cls, value: str | None) -> str | None:
+        if value is not None:
+            validate_iana_timezone(value)
+        return value
+
+
+class SourceProfileCreate(SourceProfileProposal):
+    """A new profile's name, and the layout its first revision proposes."""
+
+    name: Name
+
+
+class SourceProfileApproval(Closed):
+    """The preview digest the approver saw, and the staged example file it was read from."""
+
+    preview_digest: Digest
+    source_file_id: UUID
+
+
+class SourceProfileRevisionSummary(Closed):
+    """A revision's number, state, digests and who proposed and decided it, when."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    revision_number: int
+    state: Literal["proposed", "approved", "rejected"]
+    body_digest: Digest
+    example_sha256: Digest
+    example_timezone: str | None
+    preview_digest: Digest | None
+    proposed_by: str
+    proposed_at: datetime
+    decided_by: str | None
+    decided_at: datetime | None
+    approved_preview_digest: Digest | None
+
+
+class SourceProfileRevisionRead(SourceProfileRevisionSummary):
+    """One revision with the layout its body holds."""
+
+    profile_id: UUID
+    layout: dict[str, Any]
+
+
+class SourceProfileSummary(Closed):
+    """A profile and the latest of its approved revisions, which an upload names."""
+
+    id: UUID
+    name: str
+    record_revision: int
+    created_by: str
+    created_at: datetime
+    retired_at: datetime | None
+    latest_approved_revision_id: UUID | None
+
+
+class SourceProfileRead(SourceProfileSummary):
+    """A profile with every revision, newest first."""
+
+    revisions: list[SourceProfileRevisionSummary]
+
+
+class SourceProfilePage(Closed):
+    """One page of the workspace's source profiles with a stable scoped cursor."""
+
+    schema_version: Literal[1] = 1
+    items: list[SourceProfileSummary]
+    next_cursor: str | None
+
+
+class SourceProfileResultRead(Closed):
+    """The profile or revision a command wrote, and the profile's record revision after it."""
+
+    kind: Literal["source_profile", "source_profile_revision"]
+    id: UUID
+    record_revision: Revision
+
+
+class SourceProfileReceiptRead(CommandReceiptRead[SourceProfileResultRead], Closed):
+    """Reference-only receipt shared by first execution and retained replay."""

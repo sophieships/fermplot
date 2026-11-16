@@ -1,0 +1,136 @@
+"""An upload read under an approved source profile revision instead of an inline layout (#2040)."""
+
+import json
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy.orm import Session
+
+from app.api import upload_options
+from app.core.layout_profile.grammar import canonical_json, parse_profile
+from app.db.database import engine
+from app.models.domain import DataSource, IngestionJob, MeasurementRaw
+from tests.unit_resolution_support import keyed
+from tests.upload_fixtures import (
+    PLAIN_CSV,
+    PROFILE_LAYOUT,
+    _approved_revision,
+    _decide,
+    _ingest,
+    _profile,
+    _propose,
+    _row_counts,
+    _staged,
+    previewing as previewing,
+    profiling as profiling,
+)
+
+pytestmark = pytest.mark.integration
+
+
+def _upload(client, headers, **form):
+    return client.post(
+        "/api/upload",
+        data={"timezone": "UTC", **form},
+        files={"file": ("reader.csv", PLAIN_CSV, "text/csv")},
+        headers=keyed(headers),
+    )
+
+
+def _ingested(job_id: str) -> tuple[dict, UUID | None]:
+    with Session(engine) as db:
+        job = db.get(IngestionJob, UUID(job_id))
+        source = db.get(DataSource, job.data_source_id)
+        records = db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job.id)
+        return {
+            "job": (job.status, job.error_message),
+            "interpretation": (
+                source.source_kind,
+                source.parser_version,
+                source.interpretation_options,
+                source.interpretation_fingerprint,
+            ),
+            "records": sorted(
+                (row.row_index, row.column_name, row.value_numeric, row.unit_raw) for row in records
+            ),
+        }, source.source_profile_revision_id
+
+
+def test_an_upload_under_an_approved_revision_ingests_as_its_inline_layout_and_names_it(
+    profiling, client
+):
+    headers = profiling.session()
+    _, revision_id = _approved_revision(
+        client, headers, _staged(client, headers, "reader.csv", PLAIN_CSV)
+    )
+    inline = _upload(
+        client, headers, layout_profile=canonical_json(parse_profile(json.dumps(PROFILE_LAYOUT)))
+    )
+    profiled = _upload(client, headers, source_profile_revision_id=revision_id)
+    assert inline.status_code == 202, inline.text
+    assert profiled.status_code == 202, profiled.text
+    _ingest()
+    _ingest()
+
+    inline_read, inline_revision = _ingested(inline.json()["job_id"])
+    profiled_read, profiled_revision = _ingested(profiled.json()["job_id"])
+    assert profiled_read == inline_read
+    assert profiled_read["job"] == ("completed", None)
+    assert len(profiled_read["records"]) == 2
+    assert (inline_revision, profiled_revision) == (None, UUID(revision_id))
+
+
+def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):
+    headers = profiling.session()
+    example = _staged(client, headers, "reader.csv", PLAIN_CSV)
+    retired_profile, retired = _approved_revision(client, headers, example)
+    assert client.post(
+        f"/api/source-profiles/{retired_profile}/retire", headers=keyed(headers)
+    ).status_code == 200
+    proposed_profile = _propose(client, headers, example, name="Pending").json()["result"]["id"]
+    proposed = _profile(client, headers, proposed_profile)["revisions"][0]["id"]
+    rejected_profile = _propose(client, headers, example, name="Refused").json()["result"]["id"]
+    rejected = _profile(client, headers, rejected_profile)["revisions"][0]["id"]
+    assert _decide(client, headers, rejected_profile, rejected, "reject").status_code == 200
+    before = _row_counts(engine)
+
+    refusals = [
+        _upload(
+            client, headers, source_profile_revision_id=proposed,
+            layout_profile=json.dumps(PROFILE_LAYOUT),
+        ),
+        _upload(client, headers, source_profile_revision_id=proposed),
+        _upload(client, headers, source_profile_revision_id=rejected),
+        _upload(client, headers, source_profile_revision_id=retired),
+        _upload(client, headers, source_profile_revision_id=str(uuid4())),
+    ]
+    assert [(row.status_code, row.json()["detail"]) for row in refusals] == [
+        (422, {"code": "upload_layout_conflict"}),
+        (409, {"code": "source_profile_revision_not_approved", "state": "proposed"}),
+        (409, {"code": "source_profile_revision_not_approved", "state": "rejected"}),
+        (409, {"code": "source_profile_retired"}),
+        (404, {"code": "not_found"}),
+    ]
+    assert _row_counts(engine) == before
+
+
+def test_a_profile_retired_after_admission_refuses_the_upload_in_its_command(
+    profiling, client, monkeypatch
+):
+    headers = profiling.session()
+    profile_id, revision_id = _approved_revision(
+        client, headers, _staged(client, headers, "reader.csv", PLAIN_CSV)
+    )
+    layout = parse_profile(json.dumps(PROFILE_LAYOUT))
+    assert client.post(
+        f"/api/source-profiles/{profile_id}/retire", headers=keyed(headers)
+    ).status_code == 200
+    before = _row_counts(engine)
+    monkeypatch.setattr(upload_options, "approved_layout", lambda *_, **__: layout)
+
+    refused = _upload(client, headers, source_profile_revision_id=revision_id)
+
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409, {"code": "source_profile_retired"}
+    )
+    assert _row_counts(engine) == before

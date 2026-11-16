@@ -83,6 +83,7 @@ def _new_source(
     workspace_id: uuid.UUID,
     source_kind: str,
     interpretation: SourceInterpretation,
+    source_profile_revision_id: uuid.UUID | None,
 ) -> DataSource:
     return DataSource(
         id=uploaded_file.id,
@@ -95,6 +96,7 @@ def _new_source(
         timestamp_policy=interpretation.timestamp_policy,
         parser_version=interpretation.parser_version,
         interpretation_options=interpretation.options,
+        source_profile_revision_id=source_profile_revision_id,
         source_name=safe_name,
         checksum=checksum,
         ingested_at=utc_now(),
@@ -110,6 +112,7 @@ def create_run_and_datasource(
     checksum: str,
     workspace_id: uuid.UUID,
     source_kind: str,
+    source_profile_revision_id: uuid.UUID | None,
 ) -> tuple[Run, DataSource]:
     """Create a new run and attached data source for an uploaded file."""
     db_run = Run(
@@ -130,6 +133,7 @@ def create_run_and_datasource(
         workspace_id=workspace_id,
         source_kind=source_kind,
         interpretation=interpretation,
+        source_profile_revision_id=source_profile_revision_id,
     )
     db.add(db_data_source)
     db.flush()
@@ -146,6 +150,7 @@ def attach_to_existing_run(
     workspace_id: uuid.UUID,
     source_kind: str,
     interpretation: SourceInterpretation,
+    source_profile_revision_id: uuid.UUID | None,
 ) -> DataSource:
     """Create a new data source attached to an existing run the caller has locked."""
     reinterpreted = _find_reinterpreted_source(db, run.id, checksum, interpretation.fingerprint)
@@ -169,6 +174,7 @@ def attach_to_existing_run(
         workspace_id=workspace_id,
         source_kind=source_kind,
         interpretation=interpretation,
+        source_profile_revision_id=source_profile_revision_id,
     )
     db.add(db_data_source)
     db.flush()

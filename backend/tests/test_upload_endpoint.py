@@ -11,7 +11,7 @@ from fastapi import HTTPException, Response
 from sqlalchemy.exc import IntegrityError
 from starlette.datastructures import Headers, UploadFile
 
-from app.api import upload_files, upload_responses, upload_sources
+from app.api import upload_files, upload_options, upload_responses, upload_sources
 from app.api.endpoints import upload as upload_endpoint
 from app.core.csv_processor import CSVProcessor
 from app.models.domain import Run
@@ -59,7 +59,7 @@ def _call_upload(
         timezone=timezone,
         file_kind=file_kind,
         ambr_options=None,
-        layout_profile=None,
+        layout=upload_options.UploadLayout(None, None),
         assay_reader=None,
         destination=None,
         idempotency_key=str(uuid4()),

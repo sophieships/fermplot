@@ -1,6 +1,7 @@
 """Shared plain-upload setup, requests, durable-state readers and ingested channel lineage.
 
-It also holds the staging, preview and promotion requests the staged-file preview tests share.
+It also holds the staging, preview and promotion requests the staged-file preview tests share,
+and the signed-in technician and source profile requests the source profile suites share.
 """
 
 import json
@@ -14,6 +15,7 @@ from sqlalchemy.orm import Session
 import pytest
 
 from app.api.endpoints import upload
+from app.core.digests import sha256_hex
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json
 from app.db.database import SessionLocal, engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
@@ -28,15 +30,27 @@ from app.models.domain import (
     MeasurementChannel,
     MeasurementNormalized,
     RetainedStorageCapacity,
+    Role,
     Run,
     ScientificStorageReservation,
+    ServicePrincipal,
+    ServicePrincipalRole,
     TargetType,
     UploadedFile,
+    User,
+    WorkspaceMembership,
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.scientific_eligibility import EVIDENCE_KEY
 from app.workers.ingestion import IngestionWorker
-from tests.unit_resolution_support import adopt_default_units, keyed, prepare_ingest_env
+from tests.layout_profile_fixtures import HOURS, document, value
+from tests.password_fixtures import suite_password_hash
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    adopt_default_units,
+    keyed,
+    prepare_ingest_env,
+)
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
 NAIVE_CSV = b"Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
@@ -357,3 +371,109 @@ def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
     )
     assert response.status_code == 202, response.text
     return response.json()["job_id"]
+
+
+def catalogue_admin(headers: dict[str, str]) -> None:
+    """Give the service principal behind ``headers`` the platform admin role."""
+    with Session(engine) as db:
+        service = db.scalars(
+            select(ServicePrincipal).where(
+                ServicePrincipal.api_key_hash == sha256_hex(headers["X-Api-Key"].encode())
+            )
+        ).one()
+        admin = db.scalar(select(Role.id).where(Role.name == "admin"))
+        db.add(ServicePrincipalRole(service_principal_id=service.id, role_id=admin))
+        db.commit()
+
+
+PROFILE_PASSWORD = "source-profile-suite-password"
+PROFILE_TECHNICIAN = "profile-technician@fermplot.local"
+PROFILE_VIEWER = "profile-viewer@fermplot.local"
+PROFILE_LAYOUT = document(["Time (h)", "OD 600"], [HOURS, value()])
+
+
+@pytest.fixture
+def profiling(previewing, client, monkeypatch):
+    """Seed a technician and a viewer in the ingest workspace beside its API key.
+
+    ``session(email)`` signs that member in and returns its headers; ``api_key()`` returns
+    the key's headers. Each switches the deployment's auth mode to its own.
+    """
+    with Session(engine) as db:
+        for email, role in ((PROFILE_TECHNICIAN, "technician"), (PROFILE_VIEWER, "viewer")):
+            user = User(
+                id=uuid4(),
+                email=email,
+                display_name=email.split("@")[0],
+                password_hash=suite_password_hash(PROFILE_PASSWORD),
+                is_active=True,
+            )
+            db.add(user)
+            db.flush()
+            db.add(
+                WorkspaceMembership(
+                    id=uuid4(),
+                    workspace_id=INGEST_WORKSPACE_ID,
+                    user_id=user.id,
+                    role_id=db.scalar(select(Role.id).where(Role.name == role)),
+                    is_active=True,
+                )
+            )
+        db.commit()
+    monkeypatch.setenv("ENV", "development")
+    monkeypatch.setenv("JWT_SECRET", "source-profile-suite-secret-of-enough-length")
+
+    def session(email: str = PROFILE_TECHNICIAN) -> dict[str, str]:
+        monkeypatch.setenv("AUTH_MODE", "jwt")
+        client.cookies.clear()
+        response = client.post(
+            "/api/auth/login", json={"email": email, "password": PROFILE_PASSWORD}
+        )
+        assert response.status_code == 200, response.text
+        return {"X-Workspace-ID": str(INGEST_WORKSPACE_ID)}
+
+    def api_key() -> dict[str, str]:
+        monkeypatch.setenv("AUTH_MODE", "api_key")
+        return dict(previewing)
+
+    return SimpleNamespace(session=session, api_key=api_key)
+
+
+def _propose(client, headers, staged_id, layout=PROFILE_LAYOUT, *, profile_id=None, **fields):
+    body = {"source_file_id": staged_id, "timezone": "UTC", "layout": layout}
+    if profile_id is None:
+        return client.post(
+            "/api/source-profiles", json={"name": "Plate reader", **body, **fields},
+            headers=keyed(headers),
+        )
+    return client.post(
+        f"/api/source-profiles/{profile_id}/revisions", json={**body, **fields},
+        headers=keyed(headers),
+    )
+
+
+def _profile(client, headers, profile_id) -> dict:
+    response = client.get(f"/api/source-profiles/{profile_id}", headers=headers)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _decide(client, headers, profile_id, revision_id, verdict="approve", **body):
+    return client.post(
+        f"/api/source-profiles/{profile_id}/revisions/{revision_id}/{verdict}",
+        json=body if verdict == "approve" else None,
+        headers=keyed(headers),
+    )
+
+
+def _approved_revision(client, headers, staged_id, layout=PROFILE_LAYOUT) -> tuple[str, str]:
+    created = _propose(client, headers, staged_id, layout)
+    assert created.status_code == 201, created.text
+    profile_id = created.json()["result"]["id"]
+    revision = _profile(client, headers, profile_id)["revisions"][0]
+    approved = _decide(
+        client, headers, profile_id, revision["id"],
+        preview_digest=revision["preview_digest"], source_file_id=staged_id,
+    )
+    assert approved.status_code == 200, approved.text
+    return profile_id, revision["id"]

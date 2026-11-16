@@ -27,11 +27,12 @@ from app.api.upload_commands import queue_plain_upload
 from app.api.upload_destination_commands import queue_destination_upload
 from app.api.upload_options import (
     LAYOUT_PROFILE_MAX_BYTES,
+    UploadLayout,
     ambr_interpretation,
     coded_refusal,
     parse_ambr_options,
     parse_assay_reader,
-    parse_layout_profile,
+    upload_layout,
 )
 from app.api.upload_files import (
     StagedUpload,
@@ -44,7 +45,7 @@ from app.api.upload_files import (
     validate_zip_upload,
 )
 from app.api import refusals
-from app.api.refusals import coded_validation_responses, refusal_responses
+from app.api.refusals import refusal_responses, validation_responses
 from app.api.upload_sources import get_run_or_404
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -254,7 +255,10 @@ def _upload_source(
             {"type": "string"},
             {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}},
         ),
-        **coded_validation_responses("upload_source_invalid"),
+        **validation_responses(
+            refusals.coded_refusal("upload_source_invalid"),
+            refusals.coded_refusal("upload_layout_conflict"),
+        ),
     },
     dependencies=[
         Depends(_check_upload_destination_visibility),
@@ -271,7 +275,7 @@ def upload_file(
     timezone: str | None = Form(None),
     file_kind: UploadFileKind = Form("timeseries"),
     ambr_options: str | None = Form(None),
-    layout_profile: str | None = Form(None),
+    layout: UploadLayout = Depends(upload_layout),
     assay_reader: str | None = Form(None),
     destination: UploadDestination | None = Depends(_parse_upload_destination),
     idempotency_key: str | None = Header(None, alias=IDEMPOTENCY_KEY_HEADER),
@@ -290,7 +294,8 @@ def upload_file(
     ``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under
     a workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object
     that names an analyser reader and its analyte map, which then reads that analyser's
-    export.
+    export. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under
+    an approved revision's layout.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
     ``staged_file_id`` in place of ``file`` promotes a staged source file under the same
     admission, consuming it in the upload's command.
@@ -303,7 +308,7 @@ def upload_file(
     key = require_idempotency_key(idempotency_key)
     if file.filename is None:
         raise HTTPException(400, "Filename is required")
-    profile = None if layout_profile is None else parse_layout_profile(layout_profile)
+    profile = layout.profile
     if profile is not None and _PROFILE_FILE_KINDS[profile.target] != file_kind:
         raise coded_refusal(
             LayoutRefusal(
@@ -425,6 +430,7 @@ def upload_file(
                 storage_root=UPLOAD_STORAGE_DIR,
                 created_paths=created_paths,
                 staged_file_id=None if staged_source is None else staged_source.id,
+                source_profile_revision_id=layout.revision_id,
             )
 
             if destination is not None:

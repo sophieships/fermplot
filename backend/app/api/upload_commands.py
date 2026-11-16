@@ -36,6 +36,7 @@ from app.services.command_receipts import (
     CommandResult,
     is_command_busy_error,
 )
+from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
 from app.services.upload_storage import build_durable_upload_path
 
@@ -80,7 +81,7 @@ def queue_plain_upload(
             "interpretation": interpretation.as_dict(),
             "file_kind": staged.file_kind,
             "force_reprocess": force_reprocess,
-            **staged.promotion(),
+            **staged.references(),
         },
     )
 
@@ -147,6 +148,8 @@ def queue_plain_upload(
 
     def handler(context: CommandContext) -> CommandResult:
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
+        if staged.source_profile_revision_id is not None:
+            approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
         run: Run | None = None
         if run_id is not None:
             run = (
@@ -205,6 +208,7 @@ def queue_plain_upload(
                     checksum=checksum,
                     workspace_id=workspace_id,
                     source_kind=staged.source_kind,
+                    source_profile_revision_id=staged.source_profile_revision_id,
                 )
                 new_run = True
             else:
@@ -216,6 +220,7 @@ def queue_plain_upload(
                     checksum=checksum,
                     workspace_id=workspace_id,
                     source_kind=staged.source_kind,
+                    source_profile_revision_id=staged.source_profile_revision_id,
                     interpretation=interpretation,
                 )
                 new_run = False

@@ -9,13 +9,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.layout_profile.admission import DELIMITED_EXTENSIONS
+from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
 from app.core.layout_profile.grammar import DelimitedContainer, LayoutProfile, profile_digest
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.proposer import propose_sheet
 from app.core.layout_profile.refusal import (
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_CONTAINER_MISMATCH,
+    LAYOUT_PROFILE_INVALID,
     LayoutRefusal,
     echo,
 )
@@ -400,6 +401,23 @@ def _read_preview(
         ),
         refusal=refusal,
     )
+
+
+def admit_preview(row: StagedSourceFile, profile: LayoutProfile) -> None:
+    """Refuse a profile the preview does not read the staged file under.
+
+    Raises:
+        LayoutRefusal: ``layout_profile_invalid`` for a profile whose target is not
+            ``timeseries``, or the admission refusal of a container the file's name does not
+            fit.
+    """
+    if profile.target != "timeseries":
+        raise LayoutRefusal(
+            LAYOUT_PROFILE_INVALID,
+            f"A {profile.target} layout_profile is not previewed",
+            {"target": profile.target},
+        )
+    admit_name(row.original_name, profile)
 
 
 def preview_staged_file(
