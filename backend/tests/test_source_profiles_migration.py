@@ -9,7 +9,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "analyser_units_20261115_01"
+PREVIOUS_REVISION = "assay_acquisition_20261115_01"
 PROFILES_REVISION = "source_profiles_20261115_01"
 
 _RUN = (

@@ -34,7 +34,10 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
    database without error, because the deploy applies it to alpha as it stands.
 3. **Never edit the baseline files or a merged revision.** The pinned hashes and the
    deployed `alembic_version` both assume every file is exactly what shipped. Fix a bad
-   revision with another revision.
+   revision with another revision. The one exception is two revisions on one parent that
+   both reach main. Re-point the one that no green main run has published onto the other
+   and renumber its file. A merge revision would break the single line, and a published
+   revision may already stamp a deployed database.
 4. **Never rewrite `alembic_version` by hand on a deployed database.** A database stamped
    with a revision the checkout does not know is refused by `alembic/env.py` with the
    history rule, not migrated.
