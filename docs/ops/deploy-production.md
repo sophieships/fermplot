@@ -263,6 +263,7 @@ rsync -av --relative \
   ./docker-compose.prod.yml \
   ./docker/nginx/nginx.conf.template \
   ./docker/nginx/entrypoint.sh \
+  ./docker/nginx/maintenance.html \
   ./scripts/ops/pg-backup-to-s3.sh \
   ./scripts/ops/stuck-states-to-cloudwatch.sh \
   ./scripts/ops/stuck_states_metrics.py \
@@ -617,10 +618,14 @@ ssh fermplot-alpha '
 
 `nginx -t` before every reload: a reload with a broken config leaves the old workers up.
 The reload is graceful: open connections finish on the old workers, so it costs no downtime.
-Install the page before the vhost, or the error page has nothing to serve.
+Without the page file the 503 still goes out, with nginx's default 503 body.
 
-`scripts/ops/maintenance-page-rehearsal.sh` runs the vhost in Docker against a dead and a
-stub upstream and checks both behaviours; rerun it after changing the vhost.
+The compose nginx serves the same page when it cannot reach the backend or the frontend
+(its own 502 only), so an in-place deploy that restarts the backend shows the page too. It
+does not map 504: the backend sends its own 504s.
+
+`scripts/ops/maintenance-page-rehearsal.sh` runs the vhost and the compose nginx template in
+Docker against dead and stub upstreams; rerun it after changing either.
 
 ### DNS and zone mode
 
