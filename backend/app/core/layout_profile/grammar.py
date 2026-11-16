@@ -383,6 +383,24 @@ def parse_profile(text: str | bytes) -> LayoutProfile:
         ) from exc
 
 
+def require_splittable(profile: LayoutProfile) -> None:
+    """Refuse a profile a split cannot divide: one that selects a series, or names none.
+
+    Raises:
+        LayoutRefusal: ``layout_profile_invalid`` when the profile does not target
+            timeseries, selects a series, or has neither a series key nor series labels.
+    """
+    if profile.target != "timeseries":
+        problem = f"A {profile.target} layout_profile is not split into series"
+    elif profile.series is not None:
+        problem = "A layout_profile that selects a series is not split"
+    elif not profile.labels() and not profile.positions("series_key"):
+        problem = "A layout_profile with no series_key column or series label has no series"
+    else:
+        return
+    raise LayoutRefusal(LAYOUT_PROFILE_INVALID, problem, {})
+
+
 def canonical_json(profile: LayoutProfile) -> str:
     """Return the profile's canonical JSON: sorted keys, no whitespace, non-ASCII kept."""
     return canonical_bytes(profile.model_dump(mode="json"), UTF8_COMPACT).decode()

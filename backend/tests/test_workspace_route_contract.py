@@ -101,6 +101,7 @@ def test_every_read_operation_has_one_scope_classification():
         "POST /api/artifacts/preview",
         "POST /api/templates/{key}/preview",
         "POST /api/source-files/{source_file_id}/preview",
+        "POST /api/source-files/{source_file_id}/series",
     }
 
     assert set(read_scopes) == read_operations

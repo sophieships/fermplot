@@ -102,7 +102,7 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_read_promote_or_dele
     assert [item["id"] for item in owner_view] == [staged_id]
 
 
-def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_or_preview(
+def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_preview_or_list(
     two_workspaces, client
 ):
     acting_as, owner_key, _, _ = two_workspaces
@@ -118,6 +118,11 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_or_preview(
         json={"layout_profile": layout},
         headers=stranger,
     )
+    listed = client.post(
+        f"/api/source-files/{staged_id}/series",
+        json={"layout_profile": document(["Time (h)", "Well"], [HOURS, {"role": "series_key"}])},
+        headers=stranger,
+    )
     owner = acting_as(owner_key)
     own_preview = client.post(
         f"/api/source-files/{staged_id}/preview", json={"layout_profile": layout}, headers=owner
@@ -125,6 +130,7 @@ def test_a_staged_file_in_another_workspace_is_not_found_to_inspect_or_preview(
 
     assert (inspected.status_code, inspected.json()) == NOT_FOUND
     assert (previewed.status_code, previewed.json()) == NOT_FOUND
+    assert (listed.status_code, listed.json()) == NOT_FOUND
     assert own_preview.status_code == 200, own_preview.text
     assert [series["record_count"] for series in own_preview.json()["series"]] == [2]
 

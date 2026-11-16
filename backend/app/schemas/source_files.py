@@ -236,3 +236,26 @@ class SourceFilePreview(Closed):
     series: list[SeriesRead]
     accounting: AccountingRead | None
     refusal: SourceFileRefusalRead | None
+
+
+class SourceFileSeriesRequest(Closed):
+    """A layout profile that names a series key or series labels and selects none."""
+
+    layout_profile: dict[str, Any]
+
+
+class SeriesCountRead(Closed):
+    """One series of the file, as a split would select it, and the data rows it holds."""
+
+    label: str
+    row_count: int
+
+
+class SourceFileSeriesRead(Closed):
+    """The file's series in file order, or the refusal ingestion would record for its rows."""
+
+    id: UUID
+    sha256: Digest
+    profile_digest: Digest
+    series: list[SeriesCountRead]
+    refusal: SourceFileRefusalRead | None

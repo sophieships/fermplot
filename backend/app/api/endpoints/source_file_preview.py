@@ -11,6 +11,8 @@ from app.api.command_routes import BodyLimit, no_store_route
 from app.api.endpoints import upload as upload_endpoint
 from app.api.refusals import coded_refusal, refusal_responses, validation_responses
 from app.core.authorization import active_workspace, require_workspace_technician
+from app.core.layout_profile.admission import admit_name
+from app.core.layout_profile.grammar import require_splittable
 from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusal
 from app.core.rate_limit import QUERY_LIMIT, limiter
 from app.db.database import get_db
@@ -22,12 +24,15 @@ from app.schemas.source_files import (
     SourceFileInspection,
     SourceFilePreview,
     SourceFilePreviewRequest,
+    SourceFileSeriesRead,
+    SourceFileSeriesRequest,
 )
 from app.services.source_file_preview import (
     PREVIEW_BOUND_EXCEEDED,
     admit_preview,
     inspect_staged_file,
     preview_staged_file,
+    series_listing,
 )
 from app.services.staged_source_files import visible_staged_file
 
@@ -124,5 +129,52 @@ def preview_source_file(
         raise upload_options.coded_refusal(exc) from exc
     try:
         return preview_staged_file(db, row, path, profile, body.timezone)
+    except FileNotFoundError as exc:
+        raise NotVisible() from exc
+
+
+@router.post(
+    "/source-files/{source_file_id}/series",
+    response_model=SourceFileSeriesRead,
+    operation_id="list_source_file_series",
+    responses={
+        **_NOT_FOUND,
+        **refusal_responses(
+            413,
+            "The request body, or the file, is over a preview bound",
+            coded_refusal(TOO_LARGE_CODE),
+            PAST_BOUND,
+        ),
+        **validation_responses(
+            _INVALID,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
+            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+        ),
+    },
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(QUERY_LIMIT)
+def list_source_file_series(
+    request: Request,
+    source_file_id: UUID,
+    body: SourceFileSeriesRequest,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """List the series a staged file holds under a profile that selects none, writing nothing.
+
+    Each series key value, or each series label, comes in file order with the data rows
+    it holds. A row the file's ingestion would refuse, such as one with no series key, is a
+    200 with that refusal and no series.
+    """
+    row, path = _staged(db, actor, source_file_id)
+    profile = upload_options.parse_layout_document(body.layout_profile)
+    try:
+        require_splittable(profile)
+        admit_name(row.original_name, profile)
+    except LayoutRefusal as exc:
+        raise upload_options.coded_refusal(exc) from exc
+    try:
+        return series_listing(row, path, profile)
     except FileNotFoundError as exc:
         raise NotVisible() from exc
