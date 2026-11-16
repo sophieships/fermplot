@@ -73,8 +73,13 @@ def _storage_reservations(cursor: psycopg.Cursor) -> list[dict[str, object]]:
         """
         SELECT id, purpose, workspace_id, request_id, attempt_id, byte_ceiling,
                remaining_bytes, created_at
-        FROM scientific_storage_reservations
+        FROM scientific_storage_reservations AS reservation
         WHERE state = 'active' AND created_at < now() - %(deadline)s
+          AND NOT EXISTS (
+              SELECT 1 FROM staged_source_files AS staged
+              WHERE staged.reservation_id = reservation.id
+                AND staged.expires_at > now() - %(deadline)s
+          )
         ORDER BY created_at, id
         """,
         {"deadline": reservation_deadline()},

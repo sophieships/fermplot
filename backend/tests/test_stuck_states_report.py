@@ -15,6 +15,7 @@ from app.models.domain import (
     ResponseJobAttempt,
     RetainedStorageCapacity,
     ScientificStorageReservation,
+    StagedSourceFile,
 )
 from tests.response_fixtures import HOST, _queued_jobs, claim_under, responses as responses
 
@@ -40,6 +41,17 @@ def _reservation_aged(engine, workspace_id, age):
         capacity.reserved_bytes += 100
         db.commit()
         return reservation.id
+
+
+def _staged_against(engine, workspace_id, reservation_id):
+    with Session(engine) as db:
+        db.add(StagedSourceFile(
+            id=uuid4(), workspace_id=workspace_id, reservation_id=reservation_id,
+            original_name="staged.csv", file_path=f"{uuid4()}_staged", size_bytes=100,
+            sha256="0" * 64, media_type="text/csv", staged_by="tester",
+            expires_at=func.now() + timedelta(days=5),
+        ))
+        db.commit()
 
 
 def _snapshot(engine):
@@ -73,6 +85,7 @@ def test_report_lists_an_overdue_reservation_and_leaves_attempts_inside_their_bo
     workspace_id = actor.active_workspace.id
     overdue = _reservation_aged(engine, workspace_id, timedelta(days=2))
     _reservation_aged(engine, workspace_id, timedelta(0))
+    _staged_against(engine, workspace_id, _reservation_aged(engine, workspace_id, timedelta(days=2)))
     before = _snapshot(engine)
 
     report = _report(guarded_database.database_url, monkeypatch, capsys)

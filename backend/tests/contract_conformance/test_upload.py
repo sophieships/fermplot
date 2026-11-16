@@ -1,10 +1,12 @@
 """Golden-contract coverage for file uploads."""
 
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from hypothesis import given
 
+from app.api.endpoints import upload as upload_endpoint
 from tests.contract_conformance._harness import (
     authorized_headers,
     body_is_invalid,
@@ -19,6 +21,14 @@ from tests.unit_resolution_support import keyed
 
 pytestmark = pytest.mark.integration
 OPERATIONS = operations(tag="upload")
+
+
+def _staged_source(client):
+    response = client.post(
+        "/api/source-files", headers=keyed({}), files={"file": ("staged.csv", PLAIN_CSV, "text/csv")}
+    )
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
 
 
 @pytest.fixture
@@ -59,7 +69,8 @@ def uploaded_sources(upload_environment, ambr_station_zip, write_csv):
 @pytest.mark.parametrize("operation", [registered(op) for op in OPERATIONS])
 def test_upload(operation, series_study, upload_environment, ids, request):
     client = upload_environment
-    identifiers = ids(series_study)
+    staged = _staged_source(client)
+    identifiers = ids(series_study, source_file_id=staged)
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
@@ -68,13 +79,15 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         if response.status_code not in (400, 404, 409):
             return False
         detail = response.json().get("detail")
+        malformed = (case.media_type == "multipart/form-data" and body_is_invalid(case)
+                     and response.status_code == 400 and detail == "There was an error parsing the body")
         if operation.path == "/api/upload/file-kind":
-            return (case.media_type == "multipart/form-data" and body_is_invalid(case)
-                    and response.status_code == 400 and detail == "There was an error parsing the body")
-        return (operation.path == "/api/upload" and response.status_code == 400
-                and detail == "Only CSV files are supported" and isinstance(case.body, dict)
-                and case.body.get("file_kind", "timeseries") != "ambr250_station"
-                and "file" in case.body)
+            return malformed
+        return operation.path == "/api/upload" and (malformed or (
+            response.status_code == 400
+            and detail == "Only CSV files are supported" and isinstance(case.body, dict)
+            and case.body.get("file_kind", "timeseries") != "ambr250_station"
+            and "file" in case.body))
 
     def known_body(case, response):
         if response.status_code != 422:
@@ -97,6 +110,8 @@ def test_upload(operation, series_study, upload_environment, ids, request):
 
     def prepare(case, client):
         case.headers = keyed(case.headers or {})
+        if case.method == "DELETE" and case.path_parameters["source_file_id"] == staged:
+            case.path_parameters["source_file_id"] = _staged_source(client)
 
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
@@ -139,8 +154,52 @@ def test_pin_upload_refusals(upload_environment, body):
 
 
 @pytest.mark.xfail(strict=True, reason="contract-conformance undeclared-status: malformed multipart; #1561")
-def test_pin_file_kind_malformed_multipart(upload_environment, series_study):
-    operation = next(op for op in OPERATIONS if op.path == "/api/upload/file-kind")
+@pytest.mark.parametrize("path", ["/api/upload/file-kind", "/api/upload"])
+def test_pin_malformed_multipart(upload_environment, series_study, path):
+    operation = next(op for op in OPERATIONS if op.path == path)
     check_case(operation.Case(
         headers=keyed(authorized_headers(series_study.actor)),
         body=[], media_type="multipart/form-data"), upload_environment, invalid_body=True)
+
+
+STAGED_PINS = {
+    "stage-type": ("POST", "/api/source-files", {"file": b"%PDF-1.7"}, 422, "source_file_type_unsupported"),
+    "stage-signature": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 415, None),
+    "stage-too-large": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 413, "upload_too_large"),
+    "stage-malformed": ("POST", "/api/source-files", [], 400, None),
+    "list-cursor": ("GET", "/api/source-files", None, 422, "invalid_cursor"),
+    "read-missing": ("GET", "/api/source-files/{source_file_id}", None, 404, "not_found"),
+    "delete-missing": ("DELETE", "/api/source-files/{source_file_id}", None, 404, "not_found"),
+    "promote-missing": ("POST", "/api/upload", {"staged_file_id": "missing"}, 404, "not_found"),
+    "promote-both": ("POST", "/api/upload", {"staged_file_id": "staged", "file": PLAIN_CSV}, 422,
+                     "upload_source_invalid"),
+    "promote-consumed": ("POST", "/api/upload", {"staged_file_id": "consumed"}, 409, "staged_file_consumed"),
+}
+
+
+@pytest.mark.parametrize("kind", sorted(STAGED_PINS))
+def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
+    client = upload_environment
+    method, path, body, status, code = STAGED_PINS[kind]
+    operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
+    staged = {"missing": str(uuid4()), "staged": _staged_source(client), "consumed": _staged_source(client)}
+    promoted = client.post("/api/upload", headers=keyed({}), files={
+        "staged_file_id": (None, staged["consumed"]), "timezone": (None, "UTC")})
+    assert promoted.status_code == 202, promoted.text
+    if kind == "stage-too-large":
+        monkeypatch.setattr(upload_endpoint, "MAX_FILE_SIZE", 2)
+    kwargs = {"headers": keyed({})}
+    if isinstance(body, dict) and "staged_file_id" in body:
+        body = {**body, "staged_file_id": staged[body["staged_file_id"]], "timezone": "UTC"}
+    if body is not None:
+        kwargs.update(body=body, media_type="multipart/form-data")
+    if operation.path_parameters:
+        kwargs["path_parameters"] = {"source_file_id": str(uuid4())}
+    if kind == "list-cursor":
+        kwargs["query"] = {"cursor": ""}
+
+    response = check_case(operation.Case(**kwargs), client, invalid_body=body == [])
+
+    assert response.status_code == status, response.text
+    if code is not None:
+        assert response.json()["detail"]["code"] == code

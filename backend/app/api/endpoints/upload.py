@@ -3,8 +3,9 @@
 import logging
 import tempfile
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal, NamedTuple
 
 from fastapi import (
     APIRouter,
@@ -20,7 +21,7 @@ from fastapi import (
 )
 from sqlalchemy.orm import Session
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, WithJsonSchema
 
 from app.api.upload_commands import queue_plain_upload
 from app.api.upload_destination_commands import queue_destination_upload
@@ -42,6 +43,8 @@ from app.api.upload_files import (
     validate_mime_type,
     validate_zip_upload,
 )
+from app.api import refusals
+from app.api.refusals import coded_validation_responses, refusal_responses
 from app.api.upload_sources import get_run_or_404
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.auth import require_auth
@@ -67,7 +70,7 @@ from app.core.source_interpretation import (
 )
 from app.core.timezone import validate_iana_timezone
 from app.db.database import get_db
-from app.kernel.refusals import Refusal
+from app.kernel.refusals import NotVisible, Refusal
 from app.kernel.wire import IDEMPOTENCY_KEY_HEADER
 from app.models.domain import Run
 from app.schemas.auth import Principal
@@ -80,6 +83,7 @@ from app.services.retained_storage import (
     reserve_retained_upload,
     abandon_retained_upload,
 )
+from app.services.staged_source_files import StagedBytes, staged_bytes
 from app.services.upload_destination import check_destination_visibility
 from app.services.upload_storage import (
     resolve_upload_path as resolve_stored_upload_path,
@@ -209,10 +213,49 @@ def _check_upload_destination_visibility(
         check_destination_visibility(db, active_workspace(actor).id, destination)
 
 
+class _UploadSource(NamedTuple):
+    file: UploadFile
+    staged: StagedBytes | None
+
+
+# An absent file part must not turn a present one into a plain field for generated clients.
+_FILE_PART = WithJsonSchema({"type": "string", "contentMediaType": "application/octet-stream"})
+
+
+def _upload_source(
+    file: Annotated[UploadFile | None, File(), _FILE_PART] = None,
+    staged_file_id: uuid.UUID | None = Form(None),
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+) -> Iterator[_UploadSource]:
+    if file is not None and staged_file_id is None:
+        yield _UploadSource(file, None)
+        return
+    if file is not None or staged_file_id is None:
+        raise HTTPException(422, detail={"code": "upload_source_invalid"})
+    staged = staged_bytes(db, active_workspace(actor).id, staged_file_id)
+    try:
+        handle = (UPLOAD_STORAGE_DIR / staged.file_path).open("rb")
+    except FileNotFoundError as exc:
+        raise NotVisible() from exc
+    with handle:
+        yield _UploadSource(UploadFile(handle, size=staged.size, filename=staged.name), staged)
+
+
 @router.post(
     "/upload",
     response_model=UploadDestinationAccepted | FileUploadAcceptedResponse | FileUploadResponse,
     status_code=status.HTTP_202_ACCEPTED,
+    responses={
+        **refusal_responses(404, "Not in this workspace", refusals.coded_refusal("not_found")),
+        **refusal_responses(
+            409,
+            "Conflicts with a stored upload, a receipt or a promoted staged source file",
+            {"type": "string"},
+            {"type": "object", "required": ["code"], "properties": {"code": {"type": "string"}}},
+        ),
+        **coded_validation_responses("upload_source_invalid"),
+    },
     dependencies=[
         Depends(_check_upload_destination_visibility),
         Depends(require_workspace_technician),
@@ -222,7 +265,7 @@ def _check_upload_destination_visibility(
 def upload_file(
     request: Request,
     response: Response,
-    file: UploadFile = File(...),
+    source: _UploadSource = Depends(_upload_source),
     run_id: str | None = Form(None),
     force_reprocess: bool = Form(False),
     timezone: str | None = Form(None),
@@ -249,7 +292,10 @@ def upload_file(
     that names an analyser reader and its analyte map, which then reads that analyser's
     export.
     ``force_reprocess`` reprocesses an existing matching checksum in the target run.
+    ``staged_file_id`` in place of ``file`` promotes a staged source file under the same
+    admission, consuming it in the upload's command.
     """
+    file, staged_source = source
     is_ambr = file_kind == AMBR_FILE_KIND
     source_kind = "timeseries" if is_ambr else file_kind
     if destination is not None and (run_id is not None or force_reprocess):
@@ -320,7 +366,7 @@ def upload_file(
             detail=f"Cannot determine upload actor identity: {exc}",
         ) from exc
     workspace_id = active_workspace(actor).id
-    file_id = str(uuid.uuid4())
+    file_id = str(uuid.uuid4() if staged_source is None else staged_source.id)
     temp_file_path: Path | None = None
     published = False
     created_paths: list[Path] = []
@@ -334,13 +380,16 @@ def upload_file(
 
     with upload_file_exclusion(UPLOAD_STORAGE_DIR):
         try:
-            reservation_id = reserve_retained_upload(
-                db.get_bind(),
-                workspace_id=workspace_id,
-                request_id=uuid.UUID(file_id),
-                max_bytes=file.size if file.size is not None else MAX_FILE_SIZE,
-                storage_root=UPLOAD_STORAGE_DIR,
-            )
+            if staged_source is None:
+                reservation_id = reserve_retained_upload(
+                    db.get_bind(),
+                    workspace_id=workspace_id,
+                    request_id=uuid.UUID(file_id),
+                    max_bytes=file.size if file.size is not None else MAX_FILE_SIZE,
+                    storage_root=UPLOAD_STORAGE_DIR,
+                )
+            else:
+                reservation_id = staged_source.reservation_id
             with tempfile.NamedTemporaryFile(
                 dir=UPLOAD_STORAGE_DIR,
                 prefix=f"{file_id}_",
@@ -375,6 +424,7 @@ def upload_file(
                 source_kind=source_kind,
                 storage_root=UPLOAD_STORAGE_DIR,
                 created_paths=created_paths,
+                staged_file_id=None if staged_source is None else staged_source.id,
             )
 
             if destination is not None:
@@ -406,6 +456,13 @@ def upload_file(
                 )
             published = stored_file_path is not None
             if published:
+                if staged_source is not None:
+                    cleanup_upload_file(
+                        UPLOAD_STORAGE_DIR / staged_source.file_path,
+                        workspace_id,
+                        file_id,
+                        UPLOAD_STORAGE_DIR,
+                    )
                 finish_upload_accounting(db, reservation_id, stored_file_path, UPLOAD_STORAGE_DIR)
             return payload
         except RetainedStorageError as exc:
@@ -420,7 +477,7 @@ def upload_file(
             raise HTTPException(500, "Upload failed") from exc
         finally:
             cleanup_upload_file(temp_file_path, workspace_id, file_id, UPLOAD_STORAGE_DIR)
-            if not published:
+            if not published and staged_source is None:
                 try:
                     abandon_retained_upload(
                         db.get_bind(),

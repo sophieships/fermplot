@@ -54,15 +54,17 @@ def _late():
 
 def test_bundle_scope_is_admitted_against_explicit_bounds_before_materialising():
     db = MagicMock()
-    db.execute.return_value.scalar_one.side_effect = [10, 5, 2, 1, 100, 20, 4096]
+    db.execute.return_value.scalar_one.side_effect = [10, 5, 2, 4, 1, 100, 20, 4096]
     admitted = admit_bundle_scope(db)
-    assert admitted["projected_files"] == 10 + 5 + 3 * 2
+    assert admitted["projected_files"] == 10 + 5 + 3 * 2 + 4
 
-    db.execute.return_value.scalar_one.side_effect = [service.MAX_BUNDLE_FILES, 1, 0, 0, 0, 0, 0]
+    db.execute.return_value.scalar_one.side_effect = [
+        service.MAX_BUNDLE_FILES, 0, 0, 1, 0, 0, 0, 0,
+    ]
     with pytest.raises(RetainedBackupError, match="too_many_files"):
         admit_bundle_scope(db)
     db.execute.return_value.scalar_one.side_effect = [
-        0, 0, 0, 0, 1, 1, service.MAX_CATALOGUE_BYTES + 1,
+        0, 0, 0, 0, 0, 1, 1, service.MAX_CATALOGUE_BYTES + 1,
     ]
     with pytest.raises(RetainedBackupError, match="catalogue_too_large"):
         admit_bundle_scope(db)

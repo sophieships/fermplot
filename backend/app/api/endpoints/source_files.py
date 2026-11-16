@@ -1,0 +1,354 @@
+"""Staging a source file unparsed, reading the staged files and deleting one."""
+
+import logging
+import tempfile
+import uuid
+from pathlib import Path
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile
+from sqlalchemy.orm import Session
+
+from app.api.command_routes import command_receipt, no_store_route, run_scoped_command
+from app.api.endpoints import upload as upload_endpoint
+from app.api.refusals import coded_refusal, refusal_responses, validation_responses
+from app.api.upload_files import (
+    cleanup_upload_file,
+    publish_staged_upload,
+    stream_upload_to_disk,
+    sync_staged_upload,
+    upload_file_exclusion,
+    validate_mime_type,
+    validate_zip_upload,
+)
+from app.api import upload_options
+from app.core.authorization import active_workspace, require_workspace_technician
+from app.core.clock import transaction_time
+from app.core.commands import apply_receipt_headers, require_idempotency_key
+from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
+from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, LayoutRefusal
+from app.core.rate_limit import DATA_LIMIT, UPLOAD_LIMIT, limiter
+from app.db.database import get_db
+from app.kernel.refusals import Refusal, RefusalKind
+from app.models.domain import AuditAction, CommandReceipt, StagedSourceFile, TargetType
+from app.schemas.auth import Principal
+from app.schemas.source_files import (
+    SOURCE_FILE_PAGE_MAX,
+    SourceFilePage,
+    SourceFileRead,
+    SourceFileReceiptRead,
+    SourceFileResultRead,
+)
+from app.services.audit import log_event
+from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
+from app.services.retained_storage import (
+    RetainedStorageError,
+    abandon_retained_upload,
+    reserve_retained_upload,
+)
+from app.services.staged_source_files import (
+    STAGED_FILE_LIFETIME,
+    read_staged_files,
+    release_staged_file,
+    visible_staged_file,
+)
+
+logger = logging.getLogger(__name__)
+router = APIRouter(route_class=no_store_route("invalid_source_file_request"))
+
+RESULT_KIND = "staged_source_file"
+ARCHIVE_MEDIA_TYPES = {
+    ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    ".zip": "application/zip",
+}
+STAGED_EXTENSIONS = (*DELIMITED_EXTENSIONS, *ARCHIVE_MEDIA_TYPES)
+
+_TEXT: dict[str, object] = {"type": "string"}
+_CODED: dict[str, object] = {
+    "type": "object", "required": ["code"], "properties": {"code": _TEXT}
+}
+_INVALID = coded_refusal("invalid_source_file_request")
+_KEY = (coded_refusal("idempotency_key_required"), coded_refusal("idempotency_key_invalid"))
+_NOT_FOUND = refusal_responses(
+    404, "No staged source file in the active workspace has this id", coded_refusal("not_found")
+)
+_KEY_REUSED = refusal_responses(
+    409, "The key was used for another request", coded_refusal("idempotency_key_mismatch")
+)
+_STAGE_RESPONSES = {
+    **refusal_responses(400, "The multipart body cannot be read", _TEXT),
+    **refusal_responses(409, "The upload volume cannot hold it, or the key was reused", _CODED),
+    **refusal_responses(413, "The file is over the size bound", coded_refusal("upload_too_large")),
+    **refusal_responses(415, "The leading bytes are not the format the name says", _TEXT),
+    **validation_responses(
+        _INVALID,
+        *_KEY,
+        coded_refusal("source_file_type_unsupported", extensions={"type": "array", "items": _TEXT}),
+        coded_refusal("layout_workbook_format_unsupported", message=_TEXT, extension=_TEXT),
+    ),
+}
+
+
+def _admitted(file: UploadFile) -> tuple[str, str]:
+    """Return the name and media type of a file some upload reads, refusing it otherwise.
+
+    Refused by name, size or leading bytes as the upload route refuses them; an ``.xlsx``
+    needs no layout profile until it is promoted.
+    """
+    name = file.filename
+    if not name:
+        raise HTTPException(400, "Filename is required")
+    try:
+        admit_name(name, None)
+    except LayoutRefusal as exc:
+        if exc.code != LAYOUT_WORKBOOK_PROFILE_REQUIRED:
+            raise upload_options.coded_refusal(exc) from exc
+    suffix = Path(name.lower()).suffix
+    if suffix not in STAGED_EXTENSIONS:
+        raise Refusal(
+            RefusalKind.INVALID, "source_file_type_unsupported", extensions=list(STAGED_EXTENSIONS)
+        )
+    if file.size is not None and file.size > upload_endpoint.MAX_FILE_SIZE:
+        raise HTTPException(413, detail={"code": "upload_too_large"})
+    if suffix in ARCHIVE_MEDIA_TYPES:
+        validate_zip_upload(file)
+        return name, ARCHIVE_MEDIA_TYPES[suffix]
+    return name, validate_mime_type(file, upload_endpoint.LAYOUT_PROFILE_MIME_TYPES)
+
+
+def _receipt(
+    response: Response, receipt: CommandReceipt, *, replayed: bool, location: str | None = None
+) -> SourceFileReceiptRead:
+    apply_receipt_headers(response, receipt, replayed=replayed, location=location)
+    return command_receipt(
+        receipt,
+        SourceFileReceiptRead,
+        result=SourceFileResultRead.model_validate({"kind": RESULT_KIND, "id": receipt.result_id}),
+    )
+
+
+@router.post(
+    "/source-files",
+    response_model=SourceFileReceiptRead,
+    operation_id="stage_source_file",
+    status_code=201,
+    responses=_STAGE_RESPONSES,
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(UPLOAD_LIMIT)
+def stage_source_file(
+    request: Request,
+    response: Response,
+    file: UploadFile = File(...),
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Depends(require_idempotency_key),
+):
+    """Store a file some upload reads, unparsed, for a later upload to promote.
+
+    The file counts against the volume's upload reservation until it is promoted, deleted
+    or expires, seven days after it is staged.
+    """
+    original_name, media_type = _admitted(file)
+    root = upload_endpoint.UPLOAD_STORAGE_DIR
+    workspace_id = active_workspace(actor).id
+    staged_id = uuid.uuid4()
+    safe_name = Path(original_name).name
+    path = root / f"{staged_id}_staged"
+    created: list[Path] = []
+    stored: list[Path] = []
+    temp_path: Path | None = None
+    reservation_id = None
+    committed = False
+    with upload_file_exclusion(root):
+        try:
+            reservation_id = reserve_retained_upload(
+                db.get_bind(),
+                workspace_id=workspace_id,
+                request_id=staged_id,
+                max_bytes=file.size if file.size is not None else upload_endpoint.MAX_FILE_SIZE,
+                storage_root=root,
+            )
+            with tempfile.NamedTemporaryFile(
+                dir=root, prefix=f"{staged_id}_", suffix=".tmp", delete=False
+            ) as buffer:
+                temp_path = Path(buffer.name)
+                created.append(temp_path)
+                checksum = stream_upload_to_disk(
+                    file, buffer, max_bytes=upload_endpoint.MAX_FILE_SIZE
+                )
+            sync_staged_upload(temp_path)
+
+            def handler(context: CommandContext) -> CommandResult:
+                created.append(path)
+                stored.append(path)
+                publish_staged_upload(temp_path, path, root)
+                db.add(
+                    StagedSourceFile(
+                        id=staged_id,
+                        workspace_id=workspace_id,
+                        reservation_id=reservation_id,
+                        original_name=original_name,
+                        file_path=path.name,
+                        size_bytes=path.stat().st_size,
+                        sha256=checksum,
+                        media_type=media_type,
+                        staged_by=context.audit.actor_name,
+                        expires_at=transaction_time() + STAGED_FILE_LIFETIME,
+                    )
+                )
+                log_event(
+                    db,
+                    ctx=context.audit,
+                    action=AuditAction.CREATE,
+                    target_type=TargetType.UPLOAD,
+                    target_id=str(staged_id),
+                    after={"staged": True, "filename": safe_name, "checksum": checksum},
+                    workspace_id=workspace_id,
+                    strict=True,
+                )
+                return CommandResult(201, RESULT_KIND, staged_id, None, None)
+
+            outcome = run_scoped_command(
+                request,
+                db,
+                actor,
+                CommandRequest(
+                    operation="source_files.stage",
+                    idempotency_key=idempotency_key,
+                    path={},
+                    body={"checksum": checksum, "filename": safe_name},
+                ),
+                handler=handler,
+                check_visibility=lambda: None,
+                minimum_role="technician",
+                capability=None,
+            )
+            committed = not outcome.replayed
+            return _receipt(
+                response,
+                outcome.receipt,
+                replayed=outcome.replayed,
+                location=f"/api/source-files/{outcome.receipt.result_id}",
+            )
+        except RetainedStorageError as exc:
+            db.rollback()
+            raise HTTPException(409, detail={"code": exc.code}) from exc
+        finally:
+            cleanup_upload_file(temp_path, workspace_id, str(staged_id), root)
+            if not committed:
+                for published in stored:
+                    cleanup_upload_file(published, workspace_id, str(staged_id), root)
+                try:
+                    abandon_retained_upload(
+                        db.get_bind(),
+                        reservation_id,
+                        cleaned_paths=tuple(created),
+                        storage_root=root,
+                    )
+                except Exception:  # noqa: BLE001 - accounting runs after the refusal and must not replace it
+                    logger.warning(
+                        "Unstaged source file reservation %s requires reconciliation",
+                        reservation_id,
+                        exc_info=True,
+                    )
+
+
+@router.get(
+    "/source-files",
+    response_model=SourceFilePage,
+    operation_id="list_source_files",
+    responses=validation_responses(_INVALID, coded_refusal("invalid_cursor")),
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(DATA_LIMIT)
+def list_source_files(
+    request: Request,
+    limit: int = Query(25, ge=1, le=SOURCE_FILE_PAGE_MAX),
+    cursor: str | None = Query(None, max_length=512),
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """List this workspace's unexpired staged source files newest first."""
+    rows, next_cursor = read_staged_files(
+        db, active_workspace(actor).id, limit=limit, cursor=cursor
+    )
+    return SourceFilePage(
+        items=[SourceFileRead.model_validate(row) for row in rows], next_cursor=next_cursor
+    )
+
+
+@router.get(
+    "/source-files/{source_file_id}",
+    response_model=SourceFileRead,
+    operation_id="get_source_file",
+    responses={**_NOT_FOUND, **validation_responses(_INVALID)},
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(DATA_LIMIT)
+def get_source_file(
+    request: Request,
+    source_file_id: UUID,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+):
+    """Read one unexpired staged source file."""
+    return SourceFileRead.model_validate(
+        visible_staged_file(db, active_workspace(actor).id, source_file_id)
+    )
+
+
+@router.delete(
+    "/source-files/{source_file_id}",
+    response_model=SourceFileReceiptRead,
+    operation_id="delete_source_file",
+    responses={**_NOT_FOUND, **_KEY_REUSED, **validation_responses(_INVALID, *_KEY)},
+    dependencies=[Depends(require_workspace_technician)],
+)
+@limiter.limit(DATA_LIMIT)
+def delete_source_file(
+    request: Request,
+    response: Response,
+    source_file_id: UUID,
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+    idempotency_key: str = Depends(require_idempotency_key),
+):
+    """Delete a staged source file and return its charge on the upload volume."""
+    workspace_id = active_workspace(actor).id
+    removed: list[tuple[str, UUID | None]] = []
+
+    def handler(context: CommandContext) -> CommandResult:
+        row = visible_staged_file(db, workspace_id, source_file_id, for_update=True)
+        removed.append((row.file_path, row.reservation_id))
+        db.delete(row)
+        log_event(
+            db,
+            ctx=context.audit,
+            action=AuditAction.DELETE,
+            target_type=TargetType.UPLOAD,
+            target_id=str(row.id),
+            before={"staged": True, "filename": row.original_name, "checksum": row.sha256},
+            workspace_id=workspace_id,
+            strict=True,
+        )
+        return CommandResult(200, RESULT_KIND, row.id, None, None)
+
+    outcome = run_scoped_command(
+        request,
+        db,
+        actor,
+        CommandRequest(
+            operation="source_files.delete",
+            idempotency_key=idempotency_key,
+            path={"source_file_id": str(source_file_id)},
+            body={},
+        ),
+        handler=handler,
+        check_visibility=lambda: None,
+        minimum_role="technician",
+        capability=None,
+    )
+    if removed and not outcome.replayed:
+        release_staged_file(db.get_bind(), upload_endpoint.UPLOAD_STORAGE_DIR, *removed[0])
+    return _receipt(response, outcome.receipt, replayed=outcome.replayed)

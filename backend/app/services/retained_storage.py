@@ -15,7 +15,7 @@ from time import monotonic, sleep
 from typing import TYPE_CHECKING, Literal
 from uuid import UUID, uuid4
 
-from sqlalchemy import Connection, Engine, or_, select
+from sqlalchemy import Connection, Engine, exists, or_, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import clock_time, transaction_time
@@ -30,6 +30,7 @@ from app.models.domain import (
     ScientificBlob,
     ScientificStorageBudget,
     ScientificStorageReservation,
+    StagedSourceFile,
     TargetType,
     UploadedFile,
 )
@@ -590,10 +591,10 @@ def _refuse_owned_leftovers(
 ) -> None:
     """Refuse removal when the database names an owner for a row-less writer's leftovers.
 
-    An uploaded file or a corpus data source with the request's id owns its directory in
-    any workspace, and a row naming one of the paths owns that path.
+    An uploaded file, a corpus data source or a staged source file with the request's id
+    owns its directory in any workspace, and a row naming one of the paths owns that path.
     """
-    for model in (UploadedFile, DataSource):
+    for model in (UploadedFile, DataSource, StagedSourceFile):
         if db.scalar(select(model.id).where(model.id == request_id).limit(1)) is not None:
             raise RetainedStorageError("retained_cleanup_referenced")
     _refuse_referenced_paths(db, leftovers, storage_root)
@@ -698,7 +699,8 @@ def reconcile_upload_reservations(
     """Publish or abandon active upload reservations whose finish or abandon never ran.
 
     Only reservations older than ``older_than`` are considered, so their writers have
-    closed. An abandon first removes the files a row-less writer left in its own paths.
+    closed, and none a staged source file holds, whose own expiry releases it. An abandon
+    first removes the files a row-less writer left in its own paths.
     A dry run reports the same outcomes and paths without changing anything. A refusal
     from the removal or the release leaves the reservation for the operator.
     """
@@ -709,6 +711,9 @@ def reconcile_upload_reservations(
                 ScientificStorageReservation.purpose == "upload",
                 ScientificStorageReservation.state == "active",
                 ScientificStorageReservation.created_at < transaction_time() - older_than,
+                ~exists().where(
+                    StagedSourceFile.reservation_id == ScientificStorageReservation.id
+                ),
             )
             .order_by(ScientificStorageReservation.created_at)
             .limit(UPLOAD_RECONCILE_BATCH)

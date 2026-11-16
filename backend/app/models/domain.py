@@ -164,6 +164,7 @@ from app.models.retained import (
     ScientificManifestChunk as ScientificManifestChunk,
     ScientificManifestSource as ScientificManifestSource,
 )
+from app.models.staged_sources import StagedSourceFile as StagedSourceFile
 from app.models.artifacts import (
     ArtifactKind as ArtifactKind,
     ArtifactManifestKind as ArtifactManifestKind,

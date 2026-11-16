@@ -13,6 +13,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.core.env import env_float, env_int
 from app.services.retained_scalar_reconcile import reconcile_scalar_reservations
 from app.services.retained_storage import ReservationReconciliation, reconcile_upload_reservations
+from app.services.staged_source_files import sweep_expired_staged_files
 
 logger = logging.getLogger(__name__)
 
@@ -41,9 +42,14 @@ def reservation_deadline() -> timedelta:
 def sweep_once(
     bind: Engine, *, storage_root: Path, older_than: timedelta
 ) -> list[ReservationReconciliation]:
-    """Run the reconcile ``make retained-reconcile RECONCILE_ARGS='--apply'`` runs, and log it."""
+    """Remove expired staged source files, then apply the reconcile, and log both.
+
+    The reconcile is the one ``make retained-reconcile RECONCILE_ARGS='--apply'`` runs.
+    """
     settings = {"storage_root": storage_root, "older_than": older_than, "apply": True}
     try:
+        for path in sweep_expired_staged_files(bind, storage_root):
+            logger.info("Expired staged source file %s removed", path)
         results = [
             *reconcile_upload_reservations(bind, **settings),
             *reconcile_scalar_reservations(bind, **settings),

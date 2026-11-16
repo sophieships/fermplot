@@ -9,7 +9,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import BinaryIO
+from typing import IO
 
 import magic
 from fastapi import HTTPException, UploadFile
@@ -40,7 +40,8 @@ class StagedUpload:
 
     ``file_id`` names the reservation, the uploaded file, the data source and the owner
     directory at once. ``created_paths`` collects every path written for the upload so
-    an abandoned reservation can name what was cleaned up.
+    an abandoned reservation can name what was cleaned up. ``staged_file_id`` is the staged
+    source file a promotion consumes in the upload's command.
     """
 
     file_id: str
@@ -52,6 +53,11 @@ class StagedUpload:
     source_kind: str
     storage_root: Path
     created_paths: list[Path] = field(default_factory=list)
+    staged_file_id: uuid.UUID | None = None
+
+    def promotion(self) -> dict[str, str]:
+        """Return the staged file this upload consumes, as it enters the request hash."""
+        return {} if self.staged_file_id is None else {"staged_file_id": str(self.staged_file_id)}
 
 
 def sync_staged_upload(staged: Path) -> None:
@@ -67,8 +73,8 @@ def publish_staged_upload(staged: Path, destination: Path, storage_root: Path) -
     fsync_directory(storage_root)
 
 
-def validate_mime_type(file: UploadFile, allowed_mime_types: set[str]) -> None:
-    """Validate file MIME type using libmagic."""
+def validate_mime_type(file: UploadFile, allowed_mime_types: set[str]) -> str:
+    """Return the file's MIME type as libmagic detects it, refusing one not allowed."""
     header = file.file.read(2048)
     file.file.seek(0)
 
@@ -78,6 +84,7 @@ def validate_mime_type(file: UploadFile, allowed_mime_types: set[str]) -> None:
             status_code=415,
             detail=f"Unsupported media type: {detected_mime}. Expected CSV file.",
         )
+    return detected_mime
 
 
 def validate_zip_upload(file: UploadFile) -> None:
@@ -138,7 +145,7 @@ def cleanup_upload_file(
 class _HashingWriter:
     """Write-through file wrapper that updates a hash as bytes stream to disk."""
 
-    def __init__(self, destination: BinaryIO, hasher: Sha256Stream, max_bytes: int):
+    def __init__(self, destination: IO[bytes], hasher: Sha256Stream, max_bytes: int):
         self._destination = destination
         self._hasher = hasher
         self._max_bytes = max_bytes
@@ -155,7 +162,7 @@ class _HashingWriter:
         self._destination.flush()
 
 
-def stream_upload_to_disk(file: UploadFile, destination: BinaryIO, *, max_bytes: int) -> str:
+def stream_upload_to_disk(file: UploadFile, destination: IO[bytes], *, max_bytes: int) -> str:
     """Stream an uploaded file to disk while computing a SHA-256 checksum."""
     hasher = Sha256Stream()
     file.file.seek(0)

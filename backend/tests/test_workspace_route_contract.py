@@ -45,7 +45,12 @@ PERMISSIONS_BY_SCOPE = {
     "identity": {"authenticated"},
     "global": {"authenticated"},
     "platform_admin": {"platform_admin"},
-    "workspace": {"workspace_viewer", "workspace_scientist", "workspace_admin"},
+    "workspace": {
+        "workspace_viewer",
+        "workspace_technician",
+        "workspace_scientist",
+        "workspace_admin",
+    },
 }
 HIDDEN_SEMANTICS_BY_SCOPE = {
     "public": "public",

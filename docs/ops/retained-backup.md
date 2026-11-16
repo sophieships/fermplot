@@ -19,11 +19,11 @@ is terminated and waited for, and when Docker owns it the named tool container i
 the failure message records what was observed and no completion manifest is written.
 
 Before anything is materialised the snapshot is admitted against explicit bounds: at
-most 100,000 files (blobs, pins and up to three files per upload), 1,000 budget rows, and a
-catalogue of at most 20,000 rows or 64 MiB. Every blob and manifest-pinned source is
-required: a missing or digest-mismatched file fails the bundle. Uploaded originals, source
-markers and synthetic truth files that no manifest pins are copied when present and listed
-under `unavailable_unpinned` otherwise. Files are copied in 64 KiB blocks, hashed while
+most 100,000 files (blobs, pins, staged source files and up to three files per upload),
+1,000 budget rows, and a catalogue of at most 20,000 rows or 64 MiB. Every blob and
+manifest-pinned source is required: a missing or digest-mismatched file fails the bundle.
+Uploaded originals, staged source files, source markers and synthetic truth files that no
+manifest pins are copied when present and listed under `unavailable_unpinned` otherwise. Files are copied in 64 KiB blocks, hashed while
 copying, fsynced, and listed one per line in `files.jsonl` as they complete. Before the
 atomic rename every directory in the staging tree is fsynced, the dump is fsynced once more
 (PostgreSQL 16 already fsyncs its custom archive), and `backup.json` is written last with
