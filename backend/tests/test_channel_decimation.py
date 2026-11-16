@@ -137,6 +137,18 @@ def test_decimation_refuses_input_the_selector_cannot_hold(times, max_points):
         decimate_series(times, [1.0, 2.0], max_points)
 
 
+@pytest.mark.parametrize(
+    ("values", "unavailable"),
+    [
+        pytest.param([1.0, 2.0, 3.0], None, id="values"),
+        pytest.param([1.0, 2.0], [False], id="unavailable"),
+    ],
+)
+def test_decimation_refuses_arrays_of_different_lengths(values, unavailable):
+    with pytest.raises(ValueError, match="differ in length"):
+        decimate_series([0.0, 1.0], values, 10, unavailable=unavailable)
+
+
 def test_a_series_with_no_plottable_point_returns_nothing():
     result = decimate_series([0.0, 1.0], [np.nan, np.nan], 10, unavailable=[True, False])
 

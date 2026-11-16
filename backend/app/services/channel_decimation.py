@@ -7,9 +7,7 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-GAP_FACTOR = 4
-CADENCE_GAP = "cadence"
-SOURCE_UNAVAILABLE_GAP = "source_unavailable"
+from app.services.retained_measurements import CADENCE_GAP, GAP_FACTOR, SOURCE_UNAVAILABLE_GAP
 
 
 @dataclass(frozen=True)
@@ -109,20 +107,25 @@ def decimate_series(
         unavailable: Which points the source reported without a usable value.
 
     Raises:
-        ValueError: If `max_points` is below 2, or a time is not finite or precedes
-            the one before it.
+        ValueError: If `max_points` is below 2, the arrays differ in length, or a time
+            is not finite or precedes the one before it.
     """
     time_array = np.asarray(times, dtype=np.float64)
     value_array = np.asarray(values, dtype=np.float64)
+    unavailable_mask = None if unavailable is None else np.asarray(unavailable, dtype=np.bool_)
+    lengths = [
+        array.size for array in (time_array, value_array, unavailable_mask) if array is not None
+    ]
+    if len(set(lengths)) > 1:
+        raise ValueError(f"times, values and unavailable differ in length: {lengths}")
     if not np.isfinite(time_array).all() or (np.diff(time_array) < 0).any():
         raise ValueError("times must be finite and in stored order")
 
     plottable = ~np.isnan(value_array)
-    if unavailable is None:
+    if unavailable_mask is None:
         unavailable_total = 0
         unavailable_before = np.zeros(int(plottable.sum()), dtype=np.int64)
     else:
-        unavailable_mask = np.asarray(unavailable, dtype=np.bool_)
         plottable &= ~unavailable_mask
         unavailable_total = int(unavailable_mask.sum())
         unavailable_before = np.cumsum(unavailable_mask)[plottable]
