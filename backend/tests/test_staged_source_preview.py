@@ -349,6 +349,21 @@ def test_a_preview_refuses_a_profile_the_upload_route_would_refuse(
     assert {key: detail[key] for key in named} == named
 
 
+def test_a_preview_refuses_a_profile_holding_text_utf8_cannot_encode(previewing, client):
+    staged_id = _staged(client, previewing, *CASES["csv"][:2])
+    header = {**CONTROLLER_GERMAN["header"], "find": ["Datum", "Temp \ud800", "pH", "DO (%)"]}
+    body = {"layout_profile": {**CONTROLLER_GERMAN, "header": header}, "timezone": "UTC"}
+
+    response = client.post(
+        f"/api/source-files/{staged_id}/preview",
+        content=json.dumps(body).encode(),
+        headers={**previewing, "content-type": "application/json"},
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"]["code"] == "layout_profile_invalid"
+
+
 def test_an_expired_staged_file_is_not_found_to_inspect_or_preview(
     previewing, client, backdate_row
 ):

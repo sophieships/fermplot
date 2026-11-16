@@ -1,6 +1,7 @@
 """Inspecting a staged source file, and previewing it under a layout profile, with no write."""
 
 from pathlib import Path
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
@@ -53,6 +54,19 @@ def _read(path: Path) -> bytes:
         raise NotVisible() from exc
 
 
+def _document(layout_profile: dict[str, Any]) -> str:
+    try:
+        return canonical_bytes(layout_profile, UTF8_COMPACT).decode()
+    except UnicodeEncodeError as exc:
+        raise upload_options.coded_refusal(
+            LayoutRefusal(
+                LAYOUT_PROFILE_INVALID,
+                "layout_profile holds a lone surrogate, which UTF-8 cannot encode",
+                {},
+            )
+        ) from exc
+
+
 @router.get(
     "/source-files/{source_file_id}/inspection",
     response_model=SourceFileInspection,
@@ -103,8 +117,7 @@ def preview_source_file(
     would record, and the digest of what it shows. A refused file is still a 200.
     """
     row, path = _staged(db, actor, source_file_id)
-    document = canonical_bytes(body.layout_profile, UTF8_COMPACT).decode()
-    profile = upload_options.parse_layout_profile(document)
+    profile = upload_options.parse_layout_profile(_document(body.layout_profile))
     try:
         if profile.target != "timeseries":
             raise LayoutRefusal(
