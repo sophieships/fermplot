@@ -37,8 +37,10 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
+from app.services.acquisitions import ensure_source_segment, source_cell_origin
 from app.services.analysis_results import METHOD_VERSION
 from app.services.derived_metrics import DerivedMetricService
+from app.services.measurement_channels import write_generation_channels
 
 pytestmark = pytest.mark.core
 
@@ -114,11 +116,20 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 )
                 db.add_all([job, mapping, sample, event, analysis])
                 db.flush()
+                segment = ensure_source_segment(
+                    db,
+                    source,
+                    channel_key=mapping.column_name,
+                    channel_kind="parser_column",
+                    coordinate_frame="source_relative",
+                )
 
                 raw = MeasurementRaw(
                     id=uuid4(),
                     job_id=job.id,
                     data_source_id=source.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
                     row_index=0,
                     column_name=mapping.column_name,
                     time_raw="1",
@@ -131,6 +142,10 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     workspace_id=workspace_id,
                     file_id=uploaded_file.id,
                     run_id=run.id,
+                    ingestion_job_id=job.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
+                    observation_origin=source_cell_origin(source.id, 0, mapping.column_name),
                     measurement_type_id=metric.id,
                     measurement_type_version=1,
                     time_hours=1.0,
@@ -177,6 +192,8 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     raw_measurement_id=raw.id,
                     job_id=job.id,
                     data_source_id=source.id,
+                    acquisition_id=segment.acquisition_id,
+                    acquisition_source_segment_id=segment.id,
                     measurement_type_id=metric.id,
                     measurement_type_version=1,
                     metric_mapping_id=mapping.id,
@@ -185,6 +202,10 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     original_value=1.5,
                     quality="good",
                 )
+                db.add(normalized)
+                db.flush()
+                measurement.normalized_measurement_id = normalized.id
+                write_generation_channels(db, job.id, [measurement], [normalized])
                 lineage_hash = DerivedMetricService().current_lineage_hash(
                     db,
                     run_id=run.id,
@@ -205,7 +226,7 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     stale=False,
                     created_by="workspace-read-test",
                 )
-                db.add_all([normalized, derived])
+                db.add(derived)
                 bundles[label] = {
                     "run": run, "file": uploaded_file, "source": source,
                     "job": job,
@@ -305,7 +326,7 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/samples/{sample}/assay-results": ("total", 1),
             "/api/runs/{run}/derived-metrics": ("total", 1),
             "/api/runs/{run}/curation-actions": ("total", 1),
-            "/api/runs/{run}/curation-metrics": ("metrics", 0),
+            "/api/runs/{run}/curation-metrics": ("metrics", 1),
         }
         for label, headers in (("sandbox", {}), ("company", {"X-Dev-Persona": "company-scientist"})):
             selected = {name: ids[f"{label}_{name}"] for name in ("run", "file", "source", "sample")}

@@ -5,6 +5,7 @@ from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementNormalized, MeasurementType, Unit
+from app.services.measurement_channels import follow_restamped_evidence
 from tests.unit_resolution_support import (
     activate_ph_plan,
     create_run,
@@ -30,12 +31,17 @@ def api_key(requires_postgres, monkeypatch, tmp_path):
 
 def _unconfirmed_fuzzy(run_id: str, column: str) -> None:
     with SessionLocal() as db:
-        for row in normalized_rows(run_id, column):
+        rows = normalized_rows(run_id, column)
+        for row in rows:
             normalized = db.get(MeasurementNormalized, row.id)
             evidence = {**normalized.norm_metadata["scientific_unit_evidence"],
                         "mapping_resolution_method": "fuzzy", "mapping_confirmed": False}
             normalized.norm_metadata = {**normalized.norm_metadata,
                                         "scientific_unit_evidence": evidence}
+        db.flush()
+        follow_restamped_evidence(
+            db, {(row.job_id, row.acquisition_source_segment_id) for row in rows}
+        )
         db.commit()
 
 
