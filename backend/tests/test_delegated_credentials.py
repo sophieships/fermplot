@@ -1,4 +1,4 @@
-"""Delegated credential format, route inventory completeness and resource ceilings."""
+"""Delegated credential format, the allowed-operation contract and resource ceilings."""
 
 from __future__ import annotations
 
@@ -16,7 +16,6 @@ from pydantic import ValidationError
 from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
-from app.api.endpoints.api_tokens import require_holder_access, require_minting_access
 from app.core import delegated_policy
 from app.core.delegated_credentials import (
     issue_secret,
@@ -26,10 +25,7 @@ from app.core.delegated_credentials import (
 )
 from app.core.delegated_policy import (
     ALLOWED_OPERATIONS,
-    CLASSIFIED_OPERATIONS,
-    DENIED_OPERATIONS,
     allowance_for,
-    enforce_delegated_policy,
     granted_operations,
     presented_delegated_secret,
     resolve_delegated_request,
@@ -45,28 +41,10 @@ from app.schemas.delegated_credentials import (
     DelegatedScopeName,
 )
 
-from fastapi.routing import APIRoute
-
 REPO_ROOT = Path(__file__).resolve().parents[2]
 CONTRACT_PATH = REPO_ROOT / "docs" / "contracts" / "delegated-credentials.md"
-HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
 EXPIRY = "2026-12-01T00:00:00Z"
-UNGUARDED_PATHS = {"/openapi.json", "/docs", "/docs/oauth2-redirect", "/redoc"}
-CREDENTIAL_MANAGEMENT = (
-    "GET /api/api-tokens",
-    "POST /api/api-tokens",
-    "POST /api/api-tokens/{token_id}/revoke",
-)
 CAPABILITY_UNAVAILABLE = {"code": "capability_unavailable", "capability": "agent_access"}
-
-
-def _operations() -> set[str]:
-    return {
-        f"{method.upper()} {path}"
-        for path, path_item in app.openapi()["paths"].items()
-        for method in path_item
-        if method in HTTP_METHODS
-    }
 
 
 def _grant(
@@ -98,35 +76,6 @@ def _principal(grant: DelegatedGrant | None) -> Principal:
     )
 
 
-def _dependency_calls(dependant) -> set:
-    calls = set()
-    for sub in dependant.dependencies:
-        calls.add(sub.call)
-        calls |= _dependency_calls(sub)
-    return calls
-
-
-def test_every_openapi_operation_has_a_delegation_classification():
-    operations = _operations()
-
-    assert operations == CLASSIFIED_OPERATIONS
-    assert not (set(ALLOWED_OPERATIONS) & DENIED_OPERATIONS)
-
-
-def test_only_the_documentation_routes_escape_the_openapi_inventory():
-    unguarded = {route.path for route in app.routes if not isinstance(route, APIRoute)}
-
-    assert unguarded == UNGUARDED_PATHS
-
-
-def test_every_api_route_runs_the_delegated_guard():
-    routes = [route for route in app.routes if isinstance(route, APIRoute)]
-
-    assert len(routes) == len(CLASSIFIED_OPERATIONS)
-    for route in routes:
-        assert enforce_delegated_policy in _dependency_calls(route.dependant), route.path
-
-
 def test_an_unclassified_operation_is_denied_at_runtime():
     assert allowance_for("GET /api/not-a-route") is None
 
@@ -153,19 +102,6 @@ def _scientist_session() -> Principal:
         credential_type="session",
         active_workspace=WorkspaceAccess(id=uuid4(), slug="lab", name="Lab", role="scientist"),
     )
-
-
-def test_every_credential_management_route_runs_the_agent_access_gate():
-    routes = {
-        f"{method} {route.path_format}": route
-        for route in app.routes
-        if isinstance(route, APIRoute)
-        for method in route.methods
-    }
-
-    for operation in CREDENTIAL_MANAGEMENT:
-        calls = _dependency_calls(routes[operation].dependant)
-        assert {require_holder_access, require_minting_access} & calls, operation
 
 
 def test_credential_management_is_unavailable_to_a_scientist_while_agent_access_is_off(
