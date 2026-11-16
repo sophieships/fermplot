@@ -33,10 +33,8 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
-from app.db.corpus.loader import (
-    _assay_metrics,
-    load_corpus,
-)
+from app.db.corpus.assays import assay_metrics
+from app.db.corpus.loader import load_corpus
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
@@ -498,7 +496,7 @@ def test_company_history_preview_csvs_parse_with_assay_metrics():
     assert manifest
     for entry in manifest:
         truth = json.loads((base / entry["truth_path"]).read_text())
-        assert _assay_metrics(truth), entry["csv_path"]
+        assert assay_metrics(truth), entry["csv_path"]
         parsed = CSVProcessor(db=None, require_db=False).parse_to_raw(str(base / entry["csv_path"]))
         assert parsed["success"], entry["csv_path"]
 
