@@ -12,7 +12,10 @@ import { useState } from 'react';
 import { commandSignature } from '@/hooks/use-command-replay';
 import { useReceiptCommand } from '@/hooks/use-receipt-command';
 import { type TableChoice, sourceFilesAPI } from '@/lib/api/endpoints/source-files';
-import type { StagedSourceFileReceipt } from '@/lib/validation/source-files.schema';
+import type {
+  LayoutFields,
+  StagedSourceFileReceipt,
+} from '@/lib/validation/source-files.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { type LayoutAnswers, draftLayout } from '../lib/layout-answers';
 import { fileIdentity } from '../lib/upload-destination';
@@ -32,6 +35,7 @@ export function useLayoutReview(file: File, timezone: string) {
   const stagedId = stage.receipt?.result.id ?? null;
   const [choice, setChoice] = useState<TableChoice>(PROPOSED);
   const [answered, setAnswered] = useState<Readonly<Record<string, LayoutAnswers>>>({});
+  const [splitting, setSplitting] = useState<LayoutFields | null>(null);
 
   const inspectionOf = (target: TableChoice) =>
     queryOptions({
@@ -113,5 +117,7 @@ export function useLayoutReview(file: File, timezone: string) {
     answers,
     answer,
     preview,
+    splitting,
+    split: setSplitting,
   };
 }
