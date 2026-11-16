@@ -162,6 +162,7 @@ def _apply_review_fields(
     method = "manual" if identity_changed else payload.resolution_method
     if method is not MISSING and mapping.resolution_method != method:
         mapping.resolution_method = method
+        mapping.ignore_reason = None
         changed = True
     if payload.confidence is not MISSING and mapping.confidence != payload.confidence:
         mapping.confidence = payload.confidence

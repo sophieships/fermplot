@@ -12,6 +12,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Null
 
 from app.models.domain import (
+    ChannelIgnoreReason,
     DataSource,
     DerivedMetric,
     IngestionJob,
@@ -75,6 +76,7 @@ class MappingSnapshot(TypedDict):
     confidence: float | None
     candidates: Sequence[JsonValue]
     is_confirmed: bool
+    ignore_reason: ChannelIgnoreReason | None
 
 
 class MeasurementListState(TypedDict):
@@ -334,6 +336,7 @@ def mapping_snapshot(
         "confidence": mapping.confidence,
         "candidates": cast(Sequence[JsonValue], mapping.candidates_json or []),
         "is_confirmed": mapping.is_confirmed,
+        "ignore_reason": mapping.ignore_reason,
     }
 
 
@@ -368,6 +371,7 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
     mapping.confidence = snapshot["confidence"]
     mapping.candidates_json = snapshot.get("candidates") or []
     mapping.is_confirmed = snapshot["is_confirmed"]
+    mapping.ignore_reason = snapshot.get("ignore_reason")
 
 
 def mapping_counts(db: Session, mapping: MetricMapping) -> MappingCounts:

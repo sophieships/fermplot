@@ -11298,7 +11298,7 @@
         "type": "object"
       },
       "MetricMappingRead": {
-        "description": "Reviewable column-to-metric mapping row.",
+        "description": "Reviewable column-to-metric mapping row.\n\n``ignore_reason`` is set on a ``profile`` mapping whose channel rule ignores the column.",
         "properties": {
           "candidates": {
             "items": {
@@ -11341,6 +11341,22 @@
             "title": "Id",
             "type": "string"
           },
+          "ignore_reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "setpoint",
+                  "controller_output",
+                  "not_wanted"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ignore Reason"
+          },
           "is_confirmed": {
             "title": "Is Confirmed",
             "type": "boolean"
@@ -11357,7 +11373,8 @@
               "auto_created",
               "manual",
               "fallback",
-              "unresolved"
+              "unresolved",
+              "profile"
             ],
             "title": "Resolution Method",
             "type": "string"
@@ -33912,7 +33929,8 @@
                     "auto_created",
                     "manual",
                     "fallback",
-                    "unresolved"
+                    "unresolved",
+                    "profile"
                   ],
                   "type": "string"
                 },
@@ -45348,7 +45366,8 @@
                     "auto_created",
                     "manual",
                     "fallback",
-                    "unresolved"
+                    "unresolved",
+                    "profile"
                   ],
                   "type": "string"
                 },

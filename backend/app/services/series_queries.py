@@ -389,6 +389,7 @@ def no_curated_measurement_diagnostics(
         .filter(
             DataSource.run_id.in_(empty_run_ids),
             MetricMapping.measurement_type_id.is_(None),
+            MetricMapping.ignore_reason.is_(None),
         )
         .group_by(DataSource.run_id)
         .all()

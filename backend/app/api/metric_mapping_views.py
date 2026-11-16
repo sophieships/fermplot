@@ -304,6 +304,7 @@ def _build_mapping_response(
         confidence=mapping.confidence,
         candidates=_candidate_summaries(mapping, candidate_metrics_by_code),
         is_confirmed=mapping.is_confirmed,
+        ignore_reason=mapping.ignore_reason,
         data_source=_data_source_summary(data_source, uploaded_file),
         source_data_context=context,
         created_at=mapping.created_at,
