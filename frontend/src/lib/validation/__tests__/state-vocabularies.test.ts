@@ -58,6 +58,10 @@ import {
   RunSummarySchema,
   RunUpdateSchema,
 } from '../runs.schema';
+import {
+  SourceFileBatchSchema,
+  StagedSourceFilePageSchema,
+} from '../source-file-batches.schema';
 import { expectSnapshotVocabulary, fieldSchema, type SnapshotLocation } from './openapi-snapshot';
 
 const field = (schema: string, property: string): SnapshotLocation => ({ schema, property });
@@ -127,6 +131,21 @@ const vocabularies: [string, z.ZodType, SnapshotLocation][] = [
     field('PublicationSourceStatus', 'evidence_state'),
   ],
   ['board state', fieldSchema(BoardReadSchema, 'state'), field('BoardRead', 'state')],
+  [
+    'batch file status',
+    fieldSchema(SourceFileBatchSchema, 'files', 'status'),
+    field('BatchFileRead', 'status'),
+  ],
+  [
+    'batch reason status',
+    fieldSchema(SourceFileBatchSchema, 'reasons', 'status'),
+    field('BatchReasonRead', 'status'),
+  ],
+  [
+    'staged source file duplicate',
+    fieldSchema(StagedSourceFilePageSchema, 'items', 'duplicate'),
+    field('SourceFileRead', 'duplicate'),
+  ],
   [
     'board citation state',
     fieldSchema(BoardDetailSchema, 'items', 'citations', 'state'),

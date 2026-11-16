@@ -1,4 +1,12 @@
 import {
+  type SourceFileBatch,
+  type SourceFileBatchReceipt,
+  SourceFileBatchReceiptSchema,
+  SourceFileBatchSchema,
+  type StagedSourceFilePage,
+  StagedSourceFilePageSchema,
+} from '@/lib/validation/source-file-batches.schema';
+import {
   type SourceFileSplit,
   type SourceFileSplitReceipt,
   SourceFileSplitReceiptSchema,
@@ -38,6 +46,25 @@ export interface SourceFileSplitBody {
   timezone: string | null;
   rows: SplitRowBody[];
   experiment_etags: Record<string, string>;
+}
+
+/** One staged file, the zone of its naive times, and at most one place it is read into. */
+export interface BatchRowBody {
+  source_file_id: string;
+  timezone: string | null;
+  run_id?: string;
+  destination?: UploadDestination;
+  new_run_name?: string;
+}
+
+export interface SourceFileBatchBody {
+  source_profile_revision_id: string;
+  rows: BatchRowBody[];
+  experiment_etags: Record<string, string>;
+}
+
+function batchPath(batchId: string, ...rest: string[]): string {
+  return ['/source-file-batches', ...[batchId, ...rest].map(encodeURIComponent)].join('/');
 }
 
 function path(id: string, action: string): string {
@@ -95,5 +122,39 @@ export const sourceFilesAPI = {
     apiClient.get<SourceFileSplit>(`/source-file-splits/${encodeURIComponent(splitId)}`, {
       ...config,
       schema: SourceFileSplitSchema,
+    }),
+
+  list: (
+    params: { source_profile_revision_id: string; limit: number; cursor?: string },
+    config: RequestConfig = {}
+  ) =>
+    apiClient.get<StagedSourceFilePage>('/source-files', {
+      ...config,
+      params,
+      cache: 'no-store',
+      schema: StagedSourceFilePageSchema,
+    }),
+
+  planBatch: (body: SourceFileBatchBody, key: string, config: RequestConfig = {}) =>
+    apiClient.post<SourceFileBatchReceipt>('/source-file-batches', body, {
+      ...config,
+      headers: {
+        ...(config.headers as Record<string, string> | undefined),
+        'Idempotency-Key': key,
+      },
+      schema: SourceFileBatchReceiptSchema,
+    }),
+
+  ingestBatch: (batchId: string, config: RequestConfig = {}) =>
+    apiClient.post<SourceFileBatch>(batchPath(batchId, 'ingest'), undefined, {
+      ...config,
+      schema: SourceFileBatchSchema,
+    }),
+
+  readBatch: (batchId: string, config: RequestConfig = {}) =>
+    apiClient.get<SourceFileBatch>(batchPath(batchId), {
+      ...config,
+      cache: 'no-store',
+      schema: SourceFileBatchSchema,
     }),
 };
