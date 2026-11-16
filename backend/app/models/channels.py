@@ -24,7 +24,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.quality import QUALITY_VALUES
 from app.models.base import Base
-from app.models.core import ValueCondition, unit_resolution_check
+from app.models.core import ValueCondition, unit_resolution_check, vocabulary_check
 
 CHANNEL_QUALITY_CODES: tuple[str, ...] = QUALITY_VALUES
 CHANNEL_VALUE_CONDITION_CODES: tuple[str, ...] = tuple(ValueCondition)
@@ -86,10 +86,15 @@ class MeasurementChannel(Base):
         unit_evidence: Scientific unit evidence document of the generation.
         unit_review: Scientific unit reviews of the channel's points: ``groups`` of sorted
             row-index ranges (``rows``) that share one review and its ``manifest_digests``.
+        metric_mapping_id: Column mapping of the same source the generation was normalized by;
+            the mapping cannot be deleted while a committed channel row names it.
         time_source: Where the time basis came from; ``projected`` leaves ``ts_utc`` NULL.
         timezone: IANA timezone of the source timestamps.
         time_hours: Elapsed hours of every point.
         value: Value of every point in the canonical unit; NaN or NULL when not finite.
+        source_value: Value of every point as the source reported it, in ``source_unit_id``,
+            NULL where the cell held no number. The whole array is NULL unless
+            ``source_unit_id`` and ``unit_id`` are both set and differ.
         row_index: Source row of every point.
         ts_utc: Observed UTC instant of every point, NULL when time is projected.
         quality: Automatic quality code of every point, NULL when all are good.
@@ -143,6 +148,15 @@ class MeasurementChannel(Base):
             ],
             name="measurement_channels_acquisition_source_segment_id_fkey",
         ),
+        ForeignKeyConstraint(
+            ["metric_mapping_id", "data_source_id"],
+            ["metric_mappings.id", "metric_mappings.data_source_id"],
+            name="measurement_channels_metric_mapping_id_fkey",
+            # Deferred: a reprocess deletes the source's unconfirmed mappings before it
+            # replaces the generation that names them, in one transaction.
+            deferrable=True,
+            initially="DEFERRED",
+        ),
         CheckConstraint("chunk_no >= 0", name="chk_measurement_channels_chunk_no"),
         CheckConstraint(
             "point_count >= 1",
@@ -177,6 +191,14 @@ class MeasurementChannel(Base):
             f"value_condition IS NOT NULL OR ({_no_null_elements('value')} "
             "AND NOT 'NaN'::float8 = ANY(value))",
             name="chk_measurement_channels_finite_values",
+        ),
+        CheckConstraint(
+            f"source_value IS NULL OR ({_point_array('source_value', required=True)} "
+            "AND source_unit_id IS NOT NULL AND unit_id IS NOT NULL "
+            "AND source_unit_id <> unit_id "
+            f"AND {_no_infinite_elements('source_value')} "
+            "AND NOT 'NaN'::float8 = ANY(source_value))",
+            name="chk_measurement_channels_source_value",
         ),
         CheckConstraint(
             "ts_utc IS NULL OR time_source IS DISTINCT FROM 'projected'",
@@ -243,10 +265,12 @@ class MeasurementChannel(Base):
     unit_resolution: Mapped[str] = mapped_column(String(20), nullable=False)
     unit_evidence: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
     unit_review: Mapped[Any | None] = mapped_column(JSONB(none_as_null=True), nullable=True)
+    metric_mapping_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     time_source: Mapped[str | None] = mapped_column(String(20), nullable=True)
     timezone: Mapped[str | None] = mapped_column(String(64), nullable=True)
     time_hours: Mapped[list[float]] = mapped_column(ARRAY(Float), nullable=False)
     value: Mapped[list[float]] = mapped_column(ARRAY(Float), nullable=False)
+    source_value: Mapped[list[float | None] | None] = mapped_column(ARRAY(Float), nullable=True)
     row_index: Mapped[list[int]] = mapped_column(ARRAY(Integer), nullable=False)
     ts_utc: Mapped[list[datetime] | None] = mapped_column(
         ARRAY(TIMESTAMP(timezone=True)), nullable=True
@@ -263,4 +287,68 @@ class MeasurementChannel(Base):
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
+
+
+class MeasurementPointOverride(Base):
+    """What one curation action set on one source cell, applied over channel rows at read.
+
+    The cell is (``data_source_id``, ``column_name``, ``row_index``), so a row names no
+    generation and outlives a reprocess. A NULL ``quality`` or ``value`` leaves that field
+    of the point as it was (``docs/contracts/measurement-rw.md``, "Point overrides").
+
+    Attributes:
+        curation_action_id: Curation action that set the override; deleting it deletes the row.
+        workspace_id: Required direct workspace owner, shared with the action and the source.
+        data_source_id: Source whose retained file holds the cell.
+        column_name: Persisted parser column token of the cell.
+        row_index: Source row of the cell.
+        quality: Quality the action set, NULL when it set none.
+        value: Finite value the action set in the channel's canonical unit, NULL when it set none.
+    """
+
+    __tablename__ = "measurement_point_overrides"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["curation_action_id", "workspace_id"],
+            ["curation_actions.id", "curation_actions.workspace_id"],
+            name="measurement_point_overrides_curation_action_id_fkey",
+            ondelete="CASCADE",
+        ),
+        ForeignKeyConstraint(
+            ["data_source_id", "workspace_id"],
+            ["data_sources.id", "data_sources.workspace_id"],
+            name="measurement_point_overrides_data_source_id_fkey",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint("row_index >= 0", name="chk_measurement_point_overrides_row_index"),
+        CheckConstraint(
+            "quality IS NOT NULL OR value IS NOT NULL",
+            name="chk_measurement_point_overrides_sets_a_field",
+        ),
+        CheckConstraint(
+            f"quality IS NULL OR {vocabulary_check('quality', QUALITY_VALUES)}",
+            name="chk_measurement_point_overrides_quality",
+        ),
+        CheckConstraint(
+            "value IS NULL OR value NOT IN "
+            "('NaN'::float8, 'Infinity'::float8, '-Infinity'::float8)",
+            name="chk_measurement_point_overrides_value_finite",
+        ),
+        Index(
+            "idx_measurement_point_overrides_source_cell",
+            "data_source_id",
+            "column_name",
+            "row_index",
+        ),
+    )
+
+    curation_action_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    data_source_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
+    column_name: Mapped[str] = mapped_column(String(255), primary_key=True)
+    row_index: Mapped[int] = mapped_column(Integer, primary_key=True)
+    quality: Mapped[str | None] = mapped_column(String(20), nullable=True)
+    value: Mapped[float | None] = mapped_column(Float, nullable=True)
 

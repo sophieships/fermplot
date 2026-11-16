@@ -100,6 +100,7 @@ from app.models.channels import (
     CHANNEL_QUALITY_CODES as CHANNEL_QUALITY_CODES,
     CHANNEL_VALUE_CONDITION_CODES as CHANNEL_VALUE_CONDITION_CODES,
     MeasurementChannel as MeasurementChannel,
+    MeasurementPointOverride as MeasurementPointOverride,
 )
 from app.models.analysis import (
     AnalysisResult as AnalysisResult,
