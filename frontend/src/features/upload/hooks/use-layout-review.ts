@@ -21,7 +21,7 @@ import { plainUploadRefusal } from './use-plain-upload';
 const PROPOSED: TableChoice = { sheet: null, headerRow: null };
 const NO_ANSWERS: LayoutAnswers = {};
 
-/** Stages one file, drafts its layout from the table and answers chosen, and previews each complete draft. */
+/** Stages a file, drafts its layout from the chosen table and answers, and previews each draft. */
 export function useLayoutReview(file: File, timezone: string) {
   const { scopeKey } = useCurrentUser();
   const client = useQueryClient();
@@ -43,9 +43,10 @@ export function useLayoutReview(file: File, timezone: string) {
       staleTime: Number.POSITIVE_INFINITY,
     });
   const inspection = useQuery(inspectionOf(choice));
-  // The table shown changes only once its inspection is in hand: a refused choice keeps the last one.
+  // The table shown changes only once its inspection is in: a refused choice keeps the last one.
   const reinspect = useMutation({
-    mutationFn: (target: TableChoice) => client.fetchQuery({ ...inspectionOf(target), retry: false }),
+    mutationFn: (target: TableChoice) =>
+      client.fetchQuery({ ...inspectionOf(target), retry: false }),
   });
 
   const choiceKey = JSON.stringify([choice.sheet, choice.headerRow]);
@@ -73,7 +74,23 @@ export function useLayoutReview(file: File, timezone: string) {
   });
 
   const answer = (key: string, optionId: string) =>
-    setAnswered((current) => ({ ...current, [choiceKey]: { ...current[choiceKey], [key]: optionId } }));
+    setAnswered((current) => ({
+      ...current,
+      [choiceKey]: { ...current[choiceKey], [key]: optionId },
+    }));
+  const choose = (target: TableChoice) =>
+    reinspect.mutate(target, { onSuccess: () => setChoice(target) });
+  const tableQuestion = proposal?.questions.find((question) => question.kind === 'table') ?? null;
+  const drafted = tableQuestion?.options.find((option) => Object.keys(option.sets).length > 0);
+  const chooseTable = (sheet: string | null, headerRow: number) => {
+    const at = drafted?.table;
+    if (tableQuestion && drafted && at?.sheet === sheet && at.header_row === headerRow) {
+      reinspect.reset();
+      answer(tableQuestion.id, drafted.id);
+    } else {
+      choose({ sheet, headerRow });
+    }
+  };
 
   return {
     stage: () =>
@@ -87,7 +104,10 @@ export function useLayoutReview(file: File, timezone: string) {
     choice,
     choosing: reinspect.isPending ? reinspect.variables : null,
     choiceError: reinspect.error,
-    choose: (target: TableChoice) => reinspect.mutate(target, { onSuccess: () => setChoice(target) }),
+    choose,
+    chooseTable,
+    tableQuestion,
+    tableConfirmed: tableQuestion === null || answers[tableQuestion.id] !== undefined,
     proposal,
     draft,
     answers,

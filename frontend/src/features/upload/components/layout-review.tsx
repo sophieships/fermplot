@@ -32,6 +32,7 @@ function boundRefusal(error: unknown): SourceFileRefusal | null {
 function approveReason(review: Review, draft: LayoutDraft): string | null {
   const { preview } = review;
   if (review.choosing !== null) return 'Reading the chosen table…';
+  if (!review.tableConfirmed) return 'Choose the table to read.';
   if (draft.unreadable !== null) return `No layout reads the file as “${draft.unreadable}”.`;
   if (draft.profile === null) return 'Answer every question to read the file.';
   if (preview.isError) {
@@ -125,19 +126,21 @@ export function LayoutReview({
     );
   }
   const { sample, refusal } = inspection.data;
-  const table = (
-    <LayoutReviewTable
-      inspection={inspection.data}
-      choice={review.choice}
-      error={review.choiceError}
-      onChoose={review.choose}
-    />
-  );
+  const table = <LayoutReviewTable review={review} inspection={inspection.data} />;
   if (proposal === null || draft === null) {
     return (
       <div className="mt-6 space-y-5">
         {table}
-        {refusal && <LayoutRefusalAlert title="This file cannot be reviewed" refusal={refusal} />}
+        {refusal && (
+          <LayoutRefusalAlert
+            title={
+              inspection.data.sheets.length > 0
+                ? 'This sheet cannot be reviewed'
+                : 'This file cannot be reviewed'
+            }
+            refusal={refusal}
+          />
+        )}
       </div>
     );
   }
@@ -157,19 +160,23 @@ export function LayoutReview({
       {table}
       <LayoutReviewCells
         sample={sample}
+        headerRow={inspection.data.header_row}
         unitsRow={header && draft.fields.units === 'row_below_header' ? header.row + 1 : null}
         timeColumns={timeColumns(draft, proposal)}
       />
-      {proposal.questions.map((question) => (
-        <LayoutReviewQuestion
-          key={question.id}
-          question={question}
-          header={header?.cells ?? []}
-          answers={review.answers}
-          onAnswer={review.answer}
-          spanOf={spanOf}
-        />
-      ))}
+      {review.tableConfirmed &&
+        proposal.questions
+          .filter((question) => question.kind !== 'table')
+          .map((question) => (
+            <LayoutReviewQuestion
+              key={question.id}
+              question={question}
+              header={header?.cells ?? []}
+              answers={review.answers}
+              onAnswer={review.answer}
+              spanOf={spanOf}
+            />
+          ))}
       {draft.profile && preview.data && (
         <LayoutReviewPreview
           preview={preview.data.preview}
