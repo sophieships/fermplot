@@ -44,6 +44,7 @@ def _channel_constants(point: Measurement, normalized: MeasurementNormalized) ->
         "source_unit_id": normalized.original_unit_id,
         "unit_resolution": normalized.unit_resolution,
         "unit_evidence": (normalized.norm_metadata or {}).get(EVIDENCE_KEY),
+        "metric_mapping_id": normalized.metric_mapping_id,
         "time_source": point.time_source,
         "timezone": point.timezone,
     }
@@ -97,6 +98,8 @@ def _channel_row(
     ]
     finite_values = [value for _, _, value in finite]
     projected = constants["time_source"] == "projected"
+    unit, source_unit = constants["unit_id"], constants["source_unit_id"]
+    converted = unit is not None and source_unit is not None and unit != source_unit
     return MeasurementChannel(
         id=uuid4(),
         ingestion_job_id=job_id,
@@ -106,6 +109,9 @@ def _channel_row(
         unit_review=with_point_reviews(None, reviews, rows),
         time_hours=times,
         value=values,
+        source_value=[normalized.original_value for _, normalized in points]
+        if converted
+        else None,
         row_index=rows,
         ts_utc=None if projected or all(stamp is None for stamp in stamps) else stamps,
         quality=qualities if any(qualities) else None,
@@ -129,7 +135,9 @@ def write_generation_channels(
     """Insert one channel row per segment and chunk of a generation's curated rows.
 
     Every curated row must name the normalized row it was built from. A chunk holds
-    ``CHUNK_POINTS`` points, extended so a source row never straddles two chunks.
+    ``CHUNK_POINTS`` points, extended so a source row never straddles two chunks. A channel
+    whose source unit differs from its canonical unit also holds the value each normalized
+    row kept from before normalization.
 
     Returns:
         The number of channel rows written.
@@ -148,10 +156,11 @@ def write_generation_channels(
         points.sort(key=_row)
         constants = _channel_constants(*points[0])
         for point in points[1:]:
-            varying = sorted(
-                key for key, value in _channel_constants(*point).items()
+            varying = [
+                f"{key} ({constants[key]!r} and {value!r})"
+                for key, value in sorted(_channel_constants(*point).items())
                 if value != constants[key]
-            )
+            ]
             if varying:
                 raise ValueError(
                     f"Channel {constants['column_name']!r} of job {job_id} varies in "
