@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import math
 from collections.abc import Callable, Iterator
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from pydantic import JsonValue, TypeAdapter, ValidationError
@@ -16,8 +19,6 @@ from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     Acquisition,
     AssayResult,
-    Measurement,
-    MeasurementNormalized,
     ProcessPhase,
     Run,
     RunEvent,
@@ -26,6 +27,7 @@ from app.models.domain import (
 )
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.retained_inputs import (
+    ResolverReason,
     RetainedNumber,
     RetainedObservation,
     RetainedUnit,
@@ -46,10 +48,7 @@ from app.services.catalogue_readiness import (
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
-from app.services.scientific_eligibility import (
-    assay_ineligibility_reason,
-    measurement_ineligibility_reason,
-)
+from app.services.scientific_eligibility import assay_ineligibility_reason
 from app.services.scientific_methods import ReasonCode
 from app.services.unit_conversion import normalize_value
 
@@ -102,78 +101,36 @@ def retained_units(units: dict[UUID, Unit]) -> tuple[RetainedUnit, ...]:
     )
 
 
-def observation_query(
+def assay_query(
     workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, unit_fingerprints: dict[str, str]
 ):
-    """Select the full candidate domain independently of quality and numeric availability."""
-    if spec.input.source_kind == "measurements":
-        model, normalized = Measurement, MeasurementNormalized
-        evidence = normalized.norm_metadata["scientific_unit_evidence"]
-        review = model.measurement_metadata["scientific_unit_review"]
-        reason = measurement_ineligibility_reason(
-            model, normalized, unit_fingerprints=unit_fingerprints
-        )
-        source = normalized.data_source_id
-        canonical, source_unit = model.unit_id, normalized.original_unit_id
-        value, native, timestamp = model.value_numeric, model.time_hours, model.ts_utc
-        normalized_id, unit_resolution = normalized.id, normalized.unit_resolution
-        raw_id, mapping_id = normalized.raw_measurement_id, normalized.metric_mapping_id
-        reported_value, normalized_value = normalized.original_value, normalized.value_numeric
-        sample_id, assay_method = cast(null(), model.id.type), cast(null(), String)
-        join = model.__table__.outerjoin(
-            normalized, normalized.id == model.normalized_measurement_id
-        )
-        job = model.ingestion_job_id
-        projection = literal(False)
-        nonnumeric = case(
-            (model.value_text.is_not(None), "text"),
-            (model.value_json.is_not(None), "json"),
-            (model.binary_data.is_not(None), "binary"),
-            else_=null(),
-        )
-        scope = [model.workspace_id == workspace_id, model.run_id == run_id]
-    else:
-        model = AssayResult
-        evidence = model.result_metadata["scientific_unit_evidence"]
-        review = model.result_metadata["scientific_unit_review"]
-        reason = assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints)
-        source = model.data_source_id
-        canonical = func.coalesce(
-            model.canonical_unit_id,
-            cast(evidence["canonical_unit_id"].astext, model.canonical_unit_id.type),
-            cast(review["declared_canonical_unit_id"].astext, model.canonical_unit_id.type),
-        )
-        source_unit = model.unit_id
-        value, native, timestamp = (
-            model.canonical_value_numeric,
-            Sample.sample_time_hours,
-            Sample.sample_ts_utc,
-        )
-        normalized_id, unit_resolution = (
-            cast(null(), model.id.type),
-            evidence["unit_resolution"].astext,
-        )
-        raw_id, mapping_id = cast(null(), model.id.type), cast(null(), model.id.type)
-        reported_value, normalized_value = model.value_numeric, model.canonical_value_numeric
-        sample_id, assay_method = model.sample_id, model.method
-        join = (
-            model.__table__.join(Sample, Sample.id == model.sample_id)
-            .join(Run, Run.id == model.run_id)
-            .outerjoin(Acquisition, Acquisition.id == model.acquisition_id)
-        )
-        job = model.ingestion_job_id
-        projection = model.measurement_id.is_not(None) | and_(
-            Acquisition.source_kind == "timeseries",
-            model.observation_origin["kind"].astext == "source_cell",
-        )
-        nonnumeric = case(
-            (model.value_text.is_not(None), "text"),
-            (model.value_json.is_not(None), "json"),
-            else_=null(),
-        )
-        scope = [Run.workspace_id == workspace_id, model.run_id == run_id]
-        if spec.input.assay_method is not None:
-            scope.append(model.method == spec.input.assay_method)
+    """Select every assay result of the metric independently of quality and numeric availability."""
+    model = AssayResult
+    evidence = model.result_metadata["scientific_unit_evidence"]
+    review = model.result_metadata["scientific_unit_review"]
+    source = model.data_source_id
+    canonical = func.coalesce(
+        model.canonical_unit_id,
+        cast(evidence["canonical_unit_id"].astext, model.canonical_unit_id.type),
+        cast(review["declared_canonical_unit_id"].astext, model.canonical_unit_id.type),
+    )
+    join = (
+        model.__table__.join(Sample, Sample.id == model.sample_id)
+        .join(Run, Run.id == model.run_id)
+        .outerjoin(Acquisition, Acquisition.id == model.acquisition_id)
+    )
+    projection = model.measurement_id.is_not(None) | and_(
+        Acquisition.source_kind == "timeseries",
+        model.observation_origin["kind"].astext == "source_cell",
+    )
+    nonnumeric = case(
+        (model.value_text.is_not(None), "text"),
+        (model.value_json.is_not(None), "json"),
+        else_=null(),
+    )
+    scope = [Run.workspace_id == workspace_id, model.run_id == run_id]
+    if spec.input.assay_method is not None:
+        scope.append(model.method == spec.input.assay_method)
     proof = func.jsonb_build_object(
         "origin",
         model.observation_origin,
@@ -186,26 +143,13 @@ def observation_query(
     )
     bounded, size = bounded_json(proof)
     origin = model.observation_origin
-    source_origin = (
-        and_(
-            origin["kind"].astext == "source_cell",
-            origin["data_source_id"].astext == cast(source, String),
-            func.jsonb_typeof(origin["row_index"]) == "number",
-            origin["row_index"].astext.op("~")("^[0-9]+$"),
-            func.jsonb_typeof(origin["column_name"]) == "string",
-            func.length(origin["column_name"].astext) > 0,
-            origin.op("-")(array(["kind", "data_source_id", "row_index", "column_name"]))
-            == cast(literal("{}"), JSONB),
-        )
-        if spec.input.source_kind == "measurements"
-        else and_(
-            origin["kind"].astext == "assay_result",
-            origin["data_source_id"].astext == cast(source, String),
-            origin["sample_id"].astext == cast(sample_id, String),
-            origin["measurement_type_id"].astext == cast(model.measurement_type_id, String),
-            origin.op("-")(array(["kind", "data_source_id", "sample_id", "measurement_type_id"]))
-            == cast(literal("{}"), JSONB),
-        )
+    source_origin = and_(
+        origin["kind"].astext == "assay_result",
+        origin["data_source_id"].astext == cast(source, String),
+        origin["sample_id"].astext == cast(model.sample_id, String),
+        origin["measurement_type_id"].astext == cast(model.measurement_type_id, String),
+        origin.op("-")(array(["kind", "data_source_id", "sample_id", "measurement_type_id"]))
+        == cast(literal("{}"), JSONB),
     )
     manual_origin = and_(
         origin["kind"].astext == "manual_entry",
@@ -217,27 +161,26 @@ def observation_query(
     )
     return (
         select(
-            model.id.label("id"),
+            model.id.label("assay_result_id"),
             model.acquisition_id.label("acquisition_id"),
             source.label("data_source_id"),
-            source_unit.label("source_unit_id"),
+            model.unit_id.label("source_unit_id"),
             canonical.label("canonical_unit_id"),
-            value.label("value"),
-            native.label("native_time"),
-            timestamp.label("timestamp"),
+            model.canonical_value_numeric.label("value"),
+            Sample.sample_time_hours.label("native_time"),
+            Sample.sample_ts_utc.label("timestamp"),
             model.quality.label("quality"),
             model.measurement_type_version.label("metric_version"),
-            normalized_id.label("normalized_id"),
-            raw_id.label("raw_measurement_id"),
-            mapping_id.label("metric_mapping_id"),
-            reported_value.label("reported_value"),
-            normalized_value.label("normalized_value"),
-            sample_id.label("sample_id"),
-            assay_method.label("assay_method"),
-            job.label("job_id"),
-            unit_resolution.label("unit_resolution"),
+            model.value_numeric.label("reported_value"),
+            model.canonical_value_numeric.label("normalized_value"),
+            model.sample_id.label("sample_id"),
+            model.method.label("assay_method"),
+            model.ingestion_job_id.label("job_id"),
+            evidence["unit_resolution"].astext.label("unit_resolution"),
             nonnumeric.label("nonnumeric_kind"),
-            reason.label("unit_reason"),
+            assay_ineligibility_reason(model, unit_fingerprints=unit_fingerprints).label(
+                "unit_reason"
+            ),
             projection.label("projection"),
             (source_origin | manual_origin).label("origin_valid"),
             func.coalesce(origin, cast(literal("{}"), JSONB)).label("origin_order"),
@@ -269,11 +212,14 @@ def eligibility(base, approval, unavailable: set[UUID], *, log_incompatible=()):
 
 
 def select_acquisition(
-    db: Session, workspace_id: UUID, run_id: UUID, spec: ScientificSpecV1, base, reason
+    db: Session,
+    workspace_id: UUID,
+    run_id: UUID,
+    spec: ScientificSpecV1,
+    count: int,
+    sole: UUID | None,
 ):
-    """Count actual eligible identities without loading an unbounded identity list."""
-    candidates = select(base.c.acquisition_id).where(reason.is_(None)).distinct().subquery()
-    count = db.execute(select(func.count()).select_from(candidates)).scalar_one()
+    """Choose the acquisition from the ``count`` that hold an admitted observation."""
     selector = spec.input.acquisition_selection
     if selector.policy == "explicit_per_run:v1":
         binding = next((item for item in selector.bindings if item.run_id == run_id), None)
@@ -285,7 +231,7 @@ def select_acquisition(
     elif count > 1:
         return None, ReasonCode.ACQUISITION_AMBIGUOUS, count
     else:
-        selected_id = db.scalar(select(candidates.c.acquisition_id))
+        selected_id = sole
     native, size = bounded_json(Acquisition.native_origin)
     acquisition = db.execute(
         select(
@@ -445,114 +391,182 @@ def output_reason(spec, approval, units, rate_relation=None):
     return None if compatible else ReasonCode.OUTPUT_UNIT_INCOMPATIBLE
 
 
-def observation_records(
-    db: Session,
-    base,
-    reason,
-    *,
-    acquisition,
-    context_unresolved: bool,
-    spec,
-    units,
-    run,
-    checkpoint: Callable[[], None],
-) -> Iterator[RetainedObservation]:
-    """Stream complete records in deterministic identity order with a bounded driver buffer."""
-    basis = evaluator_input_basis(spec)
-    statement = (
-        select(
-            *(column for column in base.c if column.key != "origin_order"),
-            reason.label("exclusion"),
+@dataclass(frozen=True)
+class RecordContext:
+    """What every observation of one snapshot is resolved against."""
+
+    acquisition: AcquisitionRead | None
+    context_unresolved: bool
+    spec: ScientificSpecV1
+    units: dict
+    run: Any
+    checkpoint: Callable[[], None]
+
+    def record(
+        self,
+        *,
+        exclusion: ResolverReason | None,
+        origin: ObservationOrigin | None,
+        value: float | None,
+        native: float | None,
+        timestamp: datetime | None,
+        **fields: Any,
+    ) -> RetainedObservation:
+        """Complete one observation with its last exclusions, output value and evaluation time."""
+        if exclusion is None and origin is None:
+            exclusion = "observation_origin_unresolved"
+        if (
+            exclusion is None
+            and self.acquisition is not None
+            and fields["acquisition_id"] != self.acquisition.id
+        ):
+            exclusion = "acquisition_not_selected"
+        if exclusion is None and self.context_unresolved:
+            exclusion = "context_unconsumed"
+        basis = evaluator_input_basis(self.spec)
+        converted = value
+        overflow = False
+        if (
+            exclusion is None
+            and value is not None
+            and math.isfinite(value)
+            and not basis.dimensionless
+        ):
+            try:
+                converted = normalize_value(
+                    value, self.units[fields["canonical_unit_id"]], self.units[basis.unit_id]
+                )
+            except OverflowError:
+                overflow = True
+        evaluation_time = native
+        frame = self.acquisition.native_origin.kind if self.acquisition else None
+        if (
+            frame in {"absolute_utc", "sample_collection"}
+            and self.spec.selection.window.kind in {"phase", "event"}
+            and self.run.origin_ts_utc is not None
+        ):
+            if timestamp is not None:
+                evaluation_time = elapsed_hours(timestamp, self.run.origin_ts_utc)
+            elif frame == "absolute_utc":
+                evaluation_time = None
+        return RetainedObservation(
+            origin=origin,
+            canonical_value=RetainedNumber.encode(value),
+            output_value=None
+            if exclusion
+            else (
+                RetainedNumber(kind="overflow") if overflow else RetainedNumber.encode(converted)
+            ),
+            native_time_hours=RetainedNumber.encode(native),
+            evaluation_time_hours=RetainedNumber.encode(evaluation_time),
+            timestamp_utc=timestamp,
+            exclusion=exclusion,
+            **fields,
         )
-        .order_by(base.c.origin_order, base.c.id)
-        .execution_options(yield_per=1, stream_results=True)
-    )
-    with db.execute(statement) as cursor:
-        for row in cursor.mappings():
-            checkpoint()
-            if row["proof_size"] > MAX_RECORD_BYTES:
-                raise RetainedStorageError("retained_record_limit")
-            proof = row["proof"]
-            origin = None
-            if proof["origin"] is not None:
-                try:
-                    origin = ORIGIN_ADAPTER.validate_python(proof["origin"])
-                except ValidationError:
-                    # origin_valid and ORIGIN_ADAPTER encode the same rule in SQL and in
-                    # Python; disagreement means they have drifted and the snapshot is
-                    # untrustworthy. A row origin_valid already rejected has an exclusion.
-                    if row["origin_valid"]:
-                        raise
-            exclusion = row["exclusion"]
-            if exclusion is None and origin is None:
-                exclusion = "observation_origin_unresolved"
-            if (
-                exclusion is None
-                and acquisition is not None
-                and row["acquisition_id"] != acquisition.id
-            ):
-                exclusion = "acquisition_not_selected"
-            if exclusion is None and context_unresolved:
-                exclusion = "context_unconsumed"
-            value = row["value"]
-            converted = value
-            overflow = False
-            if (
-                exclusion is None
-                and value is not None
-                and math.isfinite(value)
-                and not basis.dimensionless
-            ):
-                try:
-                    converted = normalize_value(
-                        value, units[row["canonical_unit_id"]], units[basis.unit_id]
-                    )
-                except OverflowError:
-                    overflow = True
-            native = row["native_time"]
-            evaluation_time = native
-            if (
-                acquisition
-                and acquisition.native_origin.kind in {"absolute_utc", "sample_collection"}
-                and spec.selection.window.kind in {"phase", "event"}
-                and run.origin_ts_utc is not None
-            ):
-                if row["timestamp"] is not None:
-                    evaluation_time = elapsed_hours(row["timestamp"], run.origin_ts_utc)
-                elif acquisition.native_origin.kind == "absolute_utc":
-                    evaluation_time = None
-            yield RetainedObservation(
-                observation_id=row["id"],
-                acquisition_id=row["acquisition_id"],
-                origin=origin,
-                reported_value=RetainedNumber.encode(row["reported_value"]),
-                normalized_value=RetainedNumber.encode(row["normalized_value"]),
-                canonical_value=RetainedNumber.encode(value),
-                output_value=None
-                if exclusion
-                else (
-                    RetainedNumber(kind="overflow")
-                    if overflow
-                    else RetainedNumber.encode(converted)
-                ),
-                native_time_hours=RetainedNumber.encode(native),
-                evaluation_time_hours=RetainedNumber.encode(evaluation_time),
-                timestamp_utc=row["timestamp"],
-                quality=row["quality"],
-                nonnumeric_kind=row["nonnumeric_kind"],
-                value_text=proof["value_text"],
-                exclusion=exclusion,
-                normalized_id=row["normalized_id"],
-                raw_measurement_id=row["raw_measurement_id"],
-                metric_mapping_id=row["metric_mapping_id"],
-                sample_id=row["sample_id"],
-                assay_method=row["assay_method"],
-                ingestion_job_id=row["job_id"],
-                data_source_id=row["data_source_id"],
-                metric_version=row["metric_version"],
-                source_unit_id=row["source_unit_id"],
-                canonical_unit_id=row["canonical_unit_id"],
-                unit_resolution=row["unit_resolution"],
-                unit_evidence=proof["evidence"],
-                unit_review=proof["review"],
+
+
+class AssayInputs:
+    """The assay results of one run's metric, selected and excluded in SQL."""
+
+    def __init__(
+        self,
+        db: Session,
+        workspace_id: UUID,
+        run_id: UUID,
+        spec: ScientificSpecV1,
+        unit_fingerprints: dict[str, str],
+    ) -> None:
+        self._db = db
+        self._base = assay_query(workspace_id, run_id, spec, unit_fingerprints)
+        self._reason = null()
+
+    def source_ids(self, limit: int) -> list[UUID]:
+        """Return the data sources the results come from, in order, at most ``limit``."""
+        column = self._base.c.data_source_id
+        return list(
+            self._db.scalars(
+                select(column).where(column.is_not(None)).distinct().order_by(column).limit(limit)
             )
+        )
+
+    def acquisition_ids(self):
+        """Select the acquisitions the results belong to."""
+        column = self._base.c.acquisition_id
+        return select(column).where(column.is_not(None)).distinct()
+
+    def mapping_ids(self) -> tuple[UUID, ...]:
+        """Name no metric mapping: an assay result is not normalized by one."""
+        return ()
+
+    def exceeds(self, limit: int) -> bool:
+        """Whether there are more than ``limit`` results, counted before any is read."""
+        bounded = select(self._base.c.assay_result_id).limit(limit + 1).subquery()
+        return self._db.execute(select(func.count()).select_from(bounded)).scalar_one() > limit
+
+    def exclude(self, approval, unavailable: set[UUID], log_incompatible=()) -> None:
+        """Choose each result's primary resolver exclusion."""
+        self._reason = eligibility(
+            self._base, approval, unavailable, log_incompatible=log_incompatible
+        )
+
+    def eligible_acquisitions(self) -> tuple[int, UUID | None]:
+        """Count the acquisitions holding an admitted result, and name the only one."""
+        candidates = (
+            select(self._base.c.acquisition_id).where(self._reason.is_(None)).distinct().subquery()
+        )
+        count = self._db.execute(select(func.count()).select_from(candidates)).scalar_one()
+        sole = self._db.scalar(select(candidates.c.acquisition_id)) if count == 1 else None
+        return count, sole
+
+    def records(self, context: RecordContext) -> Iterator[RetainedObservation]:
+        """Stream complete records in origin order with a bounded driver buffer."""
+        base = self._base
+        statement = (
+            select(
+                *(column for column in base.c if column.key != "origin_order"),
+                self._reason.label("exclusion"),
+            )
+            .order_by(base.c.origin_order, base.c.assay_result_id)
+            .execution_options(yield_per=1, stream_results=True)
+        )
+        with self._db.execute(statement) as cursor:
+            for row in cursor:
+                context.checkpoint()
+                if row.proof_size > MAX_RECORD_BYTES:
+                    raise RetainedStorageError("retained_record_limit")
+                proof = row.proof
+                origin = None
+                if proof["origin"] is not None:
+                    try:
+                        origin = ORIGIN_ADAPTER.validate_python(proof["origin"])
+                    except ValidationError:
+                        # origin_valid and ORIGIN_ADAPTER encode the same rule in SQL and in
+                        # Python; disagreement means they have drifted and the snapshot is
+                        # untrustworthy. A row origin_valid already rejected has an exclusion.
+                        if row.origin_valid:
+                            raise
+                yield context.record(
+                    exclusion=row.exclusion,
+                    origin=origin,
+                    value=row.value,
+                    native=row.native_time,
+                    timestamp=row.timestamp,
+                    assay_result_id=row.assay_result_id,
+                    acquisition_id=row.acquisition_id,
+                    reported_value=RetainedNumber.encode(row.reported_value),
+                    normalized_value=RetainedNumber.encode(row.normalized_value),
+                    quality=row.quality,
+                    nonnumeric_kind=row.nonnumeric_kind,
+                    value_text=proof["value_text"],
+                    metric_mapping_id=None,
+                    sample_id=row.sample_id,
+                    assay_method=row.assay_method,
+                    ingestion_job_id=row.job_id,
+                    data_source_id=row.data_source_id,
+                    metric_version=row.metric_version,
+                    source_unit_id=row.source_unit_id,
+                    canonical_unit_id=row.canonical_unit_id,
+                    unit_resolution=row.unit_resolution,
+                    unit_evidence=proof["evidence"],
+                    unit_review=proof["review"],
+                )

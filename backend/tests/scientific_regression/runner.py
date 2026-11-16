@@ -446,20 +446,6 @@ def identities_for(fixture, case):
                 mapping.id,
                 f"mapping:{identities.canonical(mapping.data_source_id)}/{mapping.column_name}",
             )
-        for raw in db.scalars(select(MeasurementRaw)):
-            identities.add(
-                raw.id,
-                f"raw:{identities.canonical(raw.data_source_id)}/row:{raw.row_index}/column:{raw.column_name}",
-            )
-        for normalized in db.scalars(select(MeasurementNormalized)):
-            identities.add(
-                normalized.id, f"normalized:{identities.canonical(normalized.raw_measurement_id)}"
-            )
-        for measurement in db.scalars(select(Measurement)):
-            identities.add(
-                measurement.id,
-                f"observation:{identities.canonical(measurement.normalized_measurement_id)}",
-            )
         for sample in db.scalars(select(Sample)):
             identities.add(sample.id, f"sample:{case.key}:{sample.sample_code}")
         for assay in db.scalars(select(AssayResult)):
@@ -507,7 +493,11 @@ def collect_case(fixture, case):
                             record["unit_evidence"], fingerprints
                         )
                     records.append(identities.canonical(record))
-        records.sort(key=lambda record: record["observation_id"])
+        records.sort(
+            key=lambda record: json.dumps(
+                [record["origin"], record["assay_result_id"]], sort_keys=True
+            )
+        )
         science = science_fields(type(prepared.context), context)
         science["plan"] = {
             key: context["plan"][key]

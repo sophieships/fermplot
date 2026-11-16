@@ -101,11 +101,15 @@ class RetainedNumber(_RetainedModel):
 
 
 class RetainedObservation(_RetainedModel):
-    """One complete selected-domain observation, including primary exclusion evidence."""
+    """One complete selected-domain observation, including primary exclusion evidence.
 
-    schema_version: Literal[1] = 1
+    A measured observation is identified by its ingestion job and its source-cell origin;
+    an assay observation also by its assay result.
+    """
+
+    schema_version: Literal[2] = 2
     kind: Literal["observation"] = "observation"
-    observation_id: UUID
+    assay_result_id: UUID | None
     acquisition_id: UUID | None
     origin: ObservationOrigin | None
     reported_value: RetainedNumber
@@ -121,8 +125,6 @@ class RetainedObservation(_RetainedModel):
     nonnumeric_kind: Literal["text", "json", "binary"] | None
     value_text: str | None
     exclusion: ResolverReason | None
-    normalized_id: UUID | None
-    raw_measurement_id: UUID | None
     metric_mapping_id: UUID | None
     sample_id: UUID | None
     assay_method: str | None

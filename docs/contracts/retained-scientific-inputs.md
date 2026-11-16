@@ -182,6 +182,33 @@ results are reserialized. Historical missing fit evidence means unavailable/not 
 never zero n or zero R². No manifest backfill, global exclude-defaults policy or plan-digest
 rewrite is permitted. Non-rate context gains no rate block or nonpositive count.
 
+## Retained observations (2026-11-16)
+
+A measured observation is one source cell of one ingestion generation. Its record names
+the ingestion job, and its `source_cell` origin names the data source, column and row
+index. An assay observation is named by its assay result. No record names a measurement
+row; `RetainedObservation` is schema version 2.
+
+Retained execution reads a run's measured observations from its `measurement_channels`
+rows through the channel reader (`services/channel_fetch.py`), after point overrides, and
+never from the measurement row tables. Records follow source-cell order: row index, then
+column in the database collation, then data source. Every point of a channel row carries
+the row's acquisition, ingestion job, metric mapping, metric version, units, unit
+resolution and unit evidence, and its unit review is the row's review group whose row
+ranges hold it, without the ranges. A channel row always names its acquisition, so a
+measured observation is never `acquisition_unresolved`.
+
+`canonical_value` is the point's value after overrides and `normalized_value` the value
+ingestion stored, null where the cell held no number. `reported_value` is the value in the
+source unit: the row's `source_value` element where `source_unit_id` and `unit_id` are both
+set and differ, and otherwise the value ingestion stored, null where the cell held no number
+(`measurement-rw.md`, "Source values and the mapping on a channel row").
+
+A channel row whose units differ but whose `source_value` is NULL, or whose unit evidence
+names a mapping while its `metric_mapping_id` is NULL, predates the writer of those
+columns. A scalar over such a row refuses with `retained_channel_predates_writer`;
+reprocessing its source rewrites the row.
+
 ## Default workspace allowance amendment (2026-10-08)
 
 A deployment may configure one default workspace allowance in bytes. Approving an access

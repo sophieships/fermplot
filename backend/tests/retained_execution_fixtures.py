@@ -8,13 +8,16 @@ from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
+from sqlalchemy import create_engine, inspect, select, text
 from sqlalchemy.orm import Session
 
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
+    Acquisition,
     DataSource,
+    MeasurementNormalized,
+    MeasurementRaw,
     MeasurementType,
     RetainedStorageCapacity,
     Run,
@@ -27,6 +30,7 @@ from app.schemas.auth import Principal, WorkspaceAccess
 from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_execution as execution
+from app.services.acquisitions import ensure_source_segment
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.retained_storage import reserve_scientific_storage, retained_file_exclusion
 
@@ -136,6 +140,59 @@ def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"
         )
     )
     return path
+
+
+def _copied(db, row, **changes):
+    mapper = inspect(row).mapper
+    values = {
+        attr.key: getattr(row, attr.key)
+        for attr in mapper.column_attrs
+        if getattr(row, attr.key) is not None
+    }
+    copy = mapper.class_(**{**values, "id": uuid4(), **changes})
+    db.add(copy)
+    db.flush()
+    return copy
+
+
+def shifted_column(db, point, source_unit_id, original_value=None):
+    """Replace one curated reading with a copy in a column of its own on its acquisition.
+
+    The copy's source reported ``original_value`` in ``source_unit_id``.
+    """
+    normalized = db.get(MeasurementNormalized, point.normalized_measurement_id)
+    raw = db.get(MeasurementRaw, normalized.raw_measurement_id)
+    acquisition = db.get(Acquisition, point.acquisition_id)
+    segment = ensure_source_segment(
+        db,
+        db.get(DataSource, normalized.data_source_id),
+        channel_key="shifted_source_unit",
+        channel_kind="parser_column",
+        coordinate_frame=acquisition.native_origin["kind"],
+        acquisition_id=acquisition.id,
+        declared_native_origin=acquisition.native_origin,
+    )
+    moved = {"acquisition_source_segment_id": segment.id}
+    raw_copy = _copied(db, raw, column_name=segment.channel_key, **moved)
+    normalized_copy = _copied(
+        db,
+        normalized,
+        raw_measurement_id=raw_copy.id,
+        original_unit_id=source_unit_id,
+        original_value=original_value,
+        **moved,
+    )
+    copy = _copied(
+        db,
+        point,
+        normalized_measurement_id=normalized_copy.id,
+        observation_origin={**point.observation_origin, "column_name": segment.channel_key},
+        **moved,
+    )
+    for row in (point, normalized, raw):
+        db.delete(row)
+        db.flush()
+    return copy
 
 
 @pytest.fixture

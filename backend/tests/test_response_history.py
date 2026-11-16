@@ -26,6 +26,7 @@ from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.services.retained_storage import RetainedStorageError
 from app.workers import response_child
 from app.workers.response_control import PUBLISHED, finalize_attempt
+from tests.channel_eligibility_fixtures import rewrite_run_channels
 from tests.response_fixtures import _claim, _etag, _put_responses, _versions, run_claimed
 from tests.planning_fixtures import _transition
 from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
@@ -195,6 +196,7 @@ def test_history_retains_old_results_and_detects_changed_inputs_with_equal_scala
         measurement.value_numeric = 2.0
         normalized = db.get(MeasurementNormalized, measurement.normalized_measurement_id)
         normalized.value_numeric = 2.0
+        rewrite_run_channels(db, fixture.run_id)
         db.get(Run, fixture.run_id).data_revision += 1
         db.commit()
     _admit(fixture)

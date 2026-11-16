@@ -36,7 +36,7 @@ CLASSIFICATION = {
     },
     RetainedObservation: {
         "science": "schema_version kind origin reported_value normalized_value canonical_value output_value native_time_hours evaluation_time_hours timestamp_utc quality nonnumeric_kind value_text exclusion metric_version assay_method unit_resolution unit_evidence unit_review",
-        "identity": "observation_id acquisition_id normalized_id raw_measurement_id metric_mapping_id sample_id data_source_id source_unit_id canonical_unit_id",
+        "identity": "assay_result_id acquisition_id metric_mapping_id sample_id data_source_id source_unit_id canonical_unit_id",
         "metadata": "ingestion_job_id",
     },
 }
