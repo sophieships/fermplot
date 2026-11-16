@@ -6,8 +6,10 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field, field_validator
 
-from app.core.layout_profile.grammar import DelimitedContainer
+from app.core.layout_profile.grammar import Container
 from app.core.layout_profile.proposal import QuestionKind
+from app.core.layout_profile.workbook_survey import HeaderRows, Unlikely
+from app.core.layout_profile.xlsx_parts import SheetKind
 from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Closed, CommandReceiptRead, Digest
 
@@ -65,13 +67,25 @@ class SampleRowRead(Closed):
     cells: list[str]
 
 
+class TableChoiceRead(Closed):
+    """A table to inspect again from: its sheet, when the file has sheets, and header row."""
+
+    sheet: str | None
+    header_row: int
+
+
 class OptionRead(Closed):
-    """One answer to a question and the profile fields, by path, it sets."""
+    """One answer to a question and the profile fields, by path, it sets.
+
+    A ``table`` option that sets nothing is another table: the file is inspected again
+    with its ``sheet`` and ``header_row``.
+    """
 
     id: str
     label: str
     sets: dict[str, Any]
     explains: int | None
+    table: TableChoiceRead | None
 
 
 class QuestionRead(Closed):
@@ -136,13 +150,53 @@ class SourceFileRefusalRead(Closed):
     context: dict[str, Any]
 
 
+class TableRead(Closed):
+    """A table a sheet may hold: where its header starts and how far its readings reach.
+
+    Rows are one-based and columns are letters; ``timed`` says a column reads as times.
+    """
+
+    header_row: int
+    header_rows: HeaderRows
+    units_row: bool
+    last_row: int
+    first_column: str
+    last_column: str
+    timed: bool
+
+
+class SheetRead(Closed):
+    """One sheet of a workbook, why it is unlikely to hold run data, and its tables.
+
+    ``unlikely`` is ``name`` for a readme, notes, description, calibration or settings
+    sheet, ``text`` for a few rows of mostly text, ``empty``, or ``unreadable`` with the
+    ``refusal`` that kept it from being read.
+    """
+
+    name: str
+    kind: SheetKind
+    hidden: bool
+    rows: int
+    columns: int
+    unlikely: Unlikely | None
+    tables: list[TableRead]
+    refusal: SourceFileRefusalRead | None
+
+
 class SourceFileInspection(Closed):
-    """A staged delimited file's table, its draft layout profile and catalogue suggestions."""
+    """A staged file's table, its draft layout profile and catalogue suggestions.
+
+    A workbook lists every sheet and the sets of sheets that share one layout;
+    ``header_row`` is the one-based row the drafted header starts at.
+    """
 
     schema_version: Literal[1] = 1
     id: UUID
     sha256: Digest
-    container: DelimitedContainer | None
+    container: Container | None
+    header_row: int | None
+    sheets: list[SheetRead]
+    groups: list[list[str]]
     sample: list[SampleRowRead]
     proposal: ProposalRead | None
     channels: list[ChannelCandidatesRead]

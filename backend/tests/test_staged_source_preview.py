@@ -322,10 +322,10 @@ def test_an_inspection_drafts_the_profile_and_suggests_metrics_it_never_applies(
 @pytest.mark.parametrize(
     ("filename", "content", "code"),
     [
-        ("Run 7.xlsx", one_sheet([VESSEL, *VESSEL_ROWS]), "layout_container_mismatch"),
+        ("Run 7.zip", one_sheet([VESSEL, *VESSEL_ROWS]), "layout_container_mismatch"),
         ("notes.txt", b"just a sentence\nand another\n", "layout_not_tabular"),
     ],
-    ids=["workbook", "not_tabular"],
+    ids=["archive", "not_tabular"],
 )
 def test_an_inspection_of_a_file_the_proposer_cannot_draft_names_why(
     previewing, client, filename, content, code

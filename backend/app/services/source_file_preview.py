@@ -1,6 +1,5 @@
-"""Reading a staged file without writing: a draft profile for it, and a full read under one."""
+"""Reading a staged file in full under a layout profile, writing nothing."""
 
-from collections import defaultdict
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -9,19 +8,14 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
-from app.core.layout_profile.admission import DELIMITED_EXTENSIONS, admit_name
+from app.core.layout_profile.admission import admit_name
 from app.core.layout_profile.executor import list_series
-from app.core.layout_profile.grammar import DelimitedContainer, LayoutProfile, profile_digest
-from app.core.layout_profile.proposal import Proposal
-from app.core.layout_profile.proposer import propose_sheet
+from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.layout_profile.refusal import (
     LAYOUT_BOUND_EXCEEDED,
-    LAYOUT_CONTAINER_MISMATCH,
     LAYOUT_PROFILE_INVALID,
     LayoutRefusal,
-    echo,
 )
-from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.profiled_table import (
     PARSER_VERSION,
     TIMESTAMP_POLICY,
@@ -35,15 +29,10 @@ from app.models.domain import MeasurementType, StagedSourceFile, Unit
 from app.schemas.source_files import (
     AccountingRead,
     ChannelBindingRead,
-    ChannelCandidatesRead,
-    MetricCandidateRead,
     MetricRef,
-    ProposalRead,
     ReadingRead,
-    SampleRowRead,
     SeriesCountRead,
     SeriesRead,
-    SourceFileInspection,
     SourceFilePreview,
     SourceFileRefusalRead,
     SourceFileSeriesRead,
@@ -66,9 +55,6 @@ from app.services.scientific_catalog import (
 from app.services.scientific_eligibility import UnitFingerprints, channel_ineligibility_reason
 from app.services.unit_resolution import UnitResolver, load_unit_resolver
 
-SAMPLE_ROWS = 20
-CANDIDATES = 5
-CANDIDATE_CHANNELS = 256
 PREVIEW_KIND = "layout_preview"
 PREVIEW_BOUND_EXCEEDED = "preview_bound_exceeded"
 MIB = 1024 * 1024
@@ -77,66 +63,18 @@ PREVIEW_RECORDS = 300_000
 _RECORDED = frozenset({"step", "code", "message"})
 
 
-def _metric(metric: MeasurementType) -> MetricRef:
+def metric_ref(metric: MeasurementType) -> MetricRef:
+    """Return a catalogue metric by identity, code and name."""
     return MetricRef(id=metric.id, code=metric.code, name=metric.name)
 
 
-def _unit(unit: Unit | None) -> UnitRef | None:
+def unit_ref(unit: Unit | None) -> UnitRef | None:
+    """Return a catalogue unit by identity and symbol, or None."""
     return None if unit is None else UnitRef(id=unit.id, symbol=unit.symbol)
 
 
-def _sample(sheet: Sheet) -> list[SampleRowRead]:
-    rows = [(sheet.header_index, list(sheet.header))]
-    if sheet.units is not None:
-        rows.append((sheet.header_index + 1, list(sheet.units)))
-    rows.extend(sheet.rows[:SAMPLE_ROWS])
-    return [
-        SampleRowRead(row=index + 1, cells=[echo(cell) for cell in cells]) for index, cells in rows
-    ]
-
-
-def _channels(sheet: Sheet, proposal: Proposal) -> list[tuple[str, int]]:
-    """Name each channel the draft reads or offers to read, with the column it is named in."""
-    roles: dict[int, set[str]] = defaultdict(set)
-    offered = [proposal.fields, *(o.sets for q in proposal.questions for o in q.options)]
-    for sets in offered:
-        for path, role in sets.items():
-            head, _, position = path.partition(".")
-            if head == "columns" and isinstance(role, Mapping):
-                roles[int(position)].add(role["role"])
-    long = proposal.fields.get("shape") == "long"
-    channels: dict[str, int] = {}
-    for position in sorted(roles):
-        if "value" in roles[position] and not long:
-            channels.setdefault(sheet.header[position], position)
-        if "tag" in roles[position]:
-            for _, text in sheet.cells(position):
-                if text.strip():
-                    channels.setdefault(text.strip(), position)
-    return list(channels.items())[:CANDIDATE_CHANNELS]
-
-
-def _candidates(db: Session, channels: list[tuple[str, int]]) -> list[ChannelCandidatesRead]:
-    resolver = MetricResolver(db)
-    units = {unit.id: unit for unit in db.scalars(select(Unit))}
-    return [
-        ChannelCandidatesRead(
-            channel=echo(name),
-            column_position=position,
-            candidates=[
-                MetricCandidateRead(
-                    metric=_metric(metric),
-                    score=score,
-                    canonical_unit=_unit(units.get(metric.default_unit_id)),
-                )
-                for metric, score in resolver.ranked(name, CANDIDATES)
-            ],
-        )
-        for name, position in channels
-    ]
-
-
-def _refusal(code: str, message: str, context: Mapping[str, Any]) -> SourceFileRefusalRead:
+def refusal_read(code: str, message: str, context: Mapping[str, Any]) -> SourceFileRefusalRead:
+    """Return a refusal as a response carries it."""
     return SourceFileRefusalRead(code=code, message=message, context=dict(context))
 
 
@@ -156,45 +94,13 @@ def _admit(size: int, limit: int) -> None:
         raise _past_bound("bytes", limit, size)
 
 
-def inspect_staged_file(db: Session, row: StagedSourceFile, path: Path) -> SourceFileInspection:
-    """Return a staged file's table, its draft profile and the metrics each channel resembles.
-
-    Nothing is applied: each channel's candidates are suggestions. A name no delimited
-    profile reads, or bytes the proposer finds no table in, come back with the refusal
-    in place of the draft.
+def admit_size(row: StagedSourceFile, container: str) -> None:
+    """Refuse a staged file over the preview's byte bound for its container.
 
     Raises:
-        Refusal: ``preview_bound_exceeded`` when the file is over the delimited byte bound.
+        Refusal: ``preview_bound_exceeded`` naming the ``bytes`` bound.
     """
-    try:
-        if not row.original_name.lower().endswith(DELIMITED_EXTENSIONS):
-            raise LayoutRefusal(
-                LAYOUT_CONTAINER_MISMATCH,
-                f"Only {', '.join(DELIMITED_EXTENSIONS)} files are inspected",
-                {"container": "delimited", "extensions": list(DELIMITED_EXTENSIONS)},
-            )
-        _admit(row.size_bytes, PREVIEW_BYTES["delimited"])
-        sheet = read_sheet(path.read_bytes())
-        proposal = propose_sheet(sheet)
-    except LayoutRefusal as exc:
-        return SourceFileInspection(
-            id=row.id,
-            sha256=row.sha256,
-            container=None,
-            sample=[],
-            proposal=None,
-            channels=[],
-            refusal=_refusal(exc.code, str(exc), exc.context),
-        )
-    return SourceFileInspection(
-        id=row.id,
-        sha256=row.sha256,
-        container=sheet.container if isinstance(sheet.container, DelimitedContainer) else None,
-        sample=_sample(sheet),
-        proposal=ProposalRead.model_validate(proposal, from_attributes=True),
-        channels=_candidates(db, _channels(sheet, proposal)),
-        refusal=None,
-    )
+    _admit(row.size_bytes, PREVIEW_BYTES[container])
 
 
 def _reading(record: RawRecord) -> ReadingRead:
@@ -231,12 +137,12 @@ def _binding(
     if resolved is None:
         return None
     return ChannelBindingRead(
-        metric=None if resolved.metric is None else _metric(resolved.metric),
+        metric=None if resolved.metric is None else metric_ref(resolved.metric),
         method=resolved.method,
         confidence=resolved.confidence,
         candidates=resolved.candidates,
         unit_resolution=resolved.unit_state.value,
-        unit=_unit(units.get(resolved.unit_id)),
+        unit=unit_ref(units.get(resolved.unit_id)),
     )
 
 
@@ -336,7 +242,7 @@ def _empty_refusal(
             column_noun=producer.column_noun,
         )
     context = {key: value for key, value in detail.items() if key not in _RECORDED}
-    return _refusal(code, safe_failure_message(code, context), context)
+    return refusal_read(code, safe_failure_message(code, context), context)
 
 
 def _read_preview(
@@ -356,7 +262,7 @@ def _read_preview(
             preview_digest=_preview_digest(db, row.sha256, profile, timezone, {}, {}),
             series=[],
             accounting=None,
-            refusal=_refusal(code, safe_failure_message(code, context), context),
+            refusal=refusal_read(code, safe_failure_message(code, context), context),
         )
     gathered: dict[str, _Channel] = {}
     for record in result["raw_records"]:
@@ -437,7 +343,7 @@ def preview_staged_file(
             for its container, or yields more than ``PREVIEW_RECORDS`` records.
         ScientificReadUnavailable: When the catalogue snapshot exhausts its budget.
     """
-    _admit(row.size_bytes, PREVIEW_BYTES[profile.container.kind])
+    admit_size(row, profile.container.kind)
     interpretation = profiled_interpretation(profile, timezone)
     result = ProfiledTableProducer(
         None, interpretation, max_records=PREVIEW_RECORDS
@@ -477,7 +383,7 @@ def series_listing(
             found = staged_series(row.size_bytes, source, profile)
     except LayoutRefusal as exc:
         listed: list[SeriesCountRead] = []
-        refusal = _refusal(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
+        refusal = refusal_read(exc.code, safe_failure_message(exc.code, exc.context), exc.context)
     else:
         listed = [SeriesCountRead(label=label, row_count=count) for label, count in found]
         refusal = None

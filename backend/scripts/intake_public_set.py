@@ -8,7 +8,9 @@ runs it under ``python -I``; it never runs in CI.
 ``intake_public_workbooks.jsonl`` names every sheet of the ledger's workbooks with the
 profile in ``intake_public_profiles/`` it is read under, or why no profile fits it; a sheet
 of several vessels is named once for each, under a profile that selects its series. The
-profiles are fermPlot's own, written for this report.
+profiles are fermPlot's own, written for this report. For each profile the report says
+whether the workbook proposer drafted its table, or a person moves the draft to it: to
+another sheet of the drafted sheet's group, or to a table the table question offers.
 """
 
 from __future__ import annotations
@@ -32,6 +34,9 @@ from app.core.layout_profile.grammar import LayoutProfile, WorkbookContainer, pa
 from app.core.layout_profile.proposal import answer
 from app.core.layout_profile.proposer import propose
 from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.workbook_proposer import propose_workbook
+from app.core.layout_profile.workbook_survey import Survey, survey_workbook
+from tests.layout_profile_fixtures import reach
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 LEDGER = Path(__file__).with_name("intake_public_set.jsonl")
@@ -179,19 +184,33 @@ def plain_parser(path: Path) -> str:
 
 
 def proposer(path: Path) -> str:
-    """Return what the layout proposer makes of a file: a refusal, its questions or records."""
+    """Return what the layout proposer makes of a file: a refusal, its questions or records.
+
+    For a workbook it first names the sheet and header row the proposer drafted from.
+    """
     data = path.read_bytes()
+    drafted = ""
     try:
-        proposal = propose(data)
+        if path.suffix.lower() == ".xlsx":
+            draft = propose_workbook(data, survey_workbook(data))
+            proposal, top = draft.proposal, draft.candidate.header_row + 1
+            rows = f"row {top}" if draft.candidate.header_rows == 1 else f"rows {top}–{top + 1}"
+            drafted = f"drafts {_table_text(draft.sheet)!r}, header in {rows}; "
+        else:
+            proposal = propose(data)
         if not proposal.questions:
             result = execute(data, answer(proposal, {}), timezone="UTC")
             if not result["success"]:
-                return f"no question; refused `{result.get('error_code')}`"
-            return f"no question; {len(result['raw_records'])} records"
+                return f"{drafted}no question; refused `{result.get('error_code')}`"
+            return f"{drafted}no question; {len(result['raw_records'])} records"
     except LayoutRefusal as refusal:
         reason = refusal.context.get("reason")
         return f"refused `{refusal.code}`" + (f" ({reason})" if reason else "")
-    return "asks " + ", ".join(f"{q.kind} ({len(q.columns)})" for q in proposal.questions)
+    counts = (
+        (q.kind, len(q.options if q.kind == "table" else q.columns)) for q in proposal.questions
+    )
+    asked = (f"{kind} ({count})" for kind, count in counts)
+    return drafted + "asks " + ", ".join(asked)
 
 
 def _table_text(text: str) -> str:
@@ -219,17 +238,44 @@ def workbook_reader(data: bytes, plan: SheetPlan) -> str:
     return f"refused `{result.get('error_code')}`: {_table_text(rule + where)}"
 
 
+def reached(data: bytes, survey: Survey | LayoutRefusal, plan: SheetPlan) -> str:
+    """Return how a person reaches a profile's table from the workbook proposer's draft."""
+    if plan.profile is None:
+        return ""
+    if isinstance(survey, LayoutRefusal):
+        return f"refused `{survey.code}`"
+    container = plan.profile.container
+    found = survey.sheet(container.sheet) if isinstance(container, WorkbookContainer) else None
+    if found is not None and found.kind != "worksheet":
+        return f"no table: a {found.kind} tab"
+    how, drafted = reach(data, survey, plan.profile)
+    return f"refused `{drafted.code}`" if isinstance(drafted, LayoutRefusal) else how
+
+
+def _survey(data: bytes) -> Survey | LayoutRefusal:
+    try:
+        return survey_workbook(data)
+    except LayoutRefusal as refusal:
+        return refusal
+
+
 def _report_workbooks(plans: list[SheetPlan], paths: dict[str, Path]) -> None:
     print()
-    print("| Workbook | Sheet | Series | Workbook reader |")
-    print("| --- | --- | --- | --- |")
+    print("| Workbook | Sheet | Series | Workbook reader | Table reached |")
+    print("| --- | --- | --- | --- | --- |")
+    surveys: dict[str, Survey | LayoutRefusal] = {}
     for plan in plans:
         path = paths.get(plan.file)
-        outcome = "not verified" if path is None else workbook_reader(path.read_bytes(), plan)
+        outcome = table = "not verified"
+        if path is not None:
+            data = path.read_bytes()
+            survey = surveys.setdefault(plan.file, _survey(data))
+            outcome, table = workbook_reader(data, plan), reached(data, survey, plan)
         name = PurePosixPath(plan.file).name
         series = plan.profile.series if plan.profile else None
         select = "" if series is None else _table_text(series.select)
-        print(f"| {name} | {_table_text(plan.sheet)} | {select} | {outcome} |", flush=True)
+        row = f"| {name} | {_table_text(plan.sheet)} | {select} | {outcome} | {table} |"
+        print(row, flush=True)
 
 
 def main() -> int:

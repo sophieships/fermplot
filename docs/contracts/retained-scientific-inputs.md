@@ -275,15 +275,25 @@ and visibility: a technician of the owning workspace, and the generic `404` othe
 Neither writes a row, a receipt or an audit event, and neither applies a suggestion.
 
 `GET /api/source-files/{source_file_id}/inspection` runs the proposer
-(`layout-profiles.md`, "Proposer") over the whole file. It returns the encoding and
-delimiter, a sample of the header row, the units row and the first 20 data rows with
-their one-based physical rows and each cell cut to 200 characters, the draft's fields,
-questions and evidence, and for each of the first 256 channels the draft reads or a
-question offers (a value column's header, or each distinct text of a tag column) the
-five metrics `MetricResolver` scores highest against it, below the fuzzy threshold
-too, with each metric's canonical unit. A name that is not `.csv`, `.tsv` or `.txt`
-returns `layout_container_mismatch`, and bytes the proposer refuses return its refusal,
-in place of the draft and still with `200`.
+(`layout-profiles.md`, "Proposer") over the whole file. It returns the draft's
+container and the one-based row its header starts at, a sample of the header row, the
+units row and the first 20 data rows with their one-based rows and each cell cut to 200
+characters, the draft's fields, questions and evidence, and for each of the first 256
+channels the draft reads or a question offers (a value column's header, or each
+distinct text of a tag column) the five metrics `MetricResolver` scores highest against
+it, below the fuzzy threshold too, with each metric's canonical unit. A `.xlsx` also
+lists every sheet (name, kind of `worksheet`, `chart` or `other`, hidden, rows and
+columns, `unlikely` with its reason, the refusal of one that cannot be read, and its
+candidate tables: header row, one or two header rows, units row, last row, first and
+last column, and whether a column reads as times) and `groups`, the sheets whose
+tables share one header and units row. `sheet=<name>` drafts from that worksheet and
+`header_row=<n>` from the header starting at that one-based row; a delimited file takes
+`header_row` too. A sheet the workbook lacks, a chart tab, or any `sheet` of a delimited
+file is `422 layout_sheet_not_found`; a blank row or one past the sheet or file is
+`422 layout_header_row_out_of_range` with the row and the row count. A name that is
+not `.csv`, `.tsv`, `.txt` or `.xlsx` returns `layout_container_mismatch`, and bytes
+the proposer refuses return its refusal, in place of the draft and still with `200`; a
+workbook's refusal still lists its sheets and groups.
 
 `POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
 "timezone": ...}`, at most 520 KiB. A profile that is not grammar 1, has the `samples`
