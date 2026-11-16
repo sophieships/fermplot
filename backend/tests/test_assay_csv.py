@@ -431,13 +431,17 @@ def test_assay_csv_rejects_an_overwide_blank_record(write_csv):
         ("fermplot_csv_v3", "strict_iso8601_v9"),
     ],
 )
-def test_plain_assay_csv_refuses_a_timestamp_under_an_unavailable_profile(
-    parser_version, timestamp_policy, write_csv
+@pytest.mark.parametrize(
+    "csv_text",
+    [
+        "sample_code,sample_timestamp,analyte,value,unit\nS-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n",
+        "sample_code,sample_time_hours,analyte,value,unit\nS-1,1.5,glucose,4.2,g/L\n",
+    ],
+    ids=["timestamp", "hours_only"],
+)
+def test_plain_assay_csv_under_an_unavailable_profile_refuses_before_any_row(
+    parser_version, timestamp_policy, csv_text, write_csv
 ):
-    path = write_csv(
-        "sample_code,sample_timestamp,analyte,value,unit\n"
-        "S-1,2025-01-01T08:00:00Z,glucose,4.2,g/L\n"
-    )
     profile = replace(
         current_interpretation("assay", "UTC"),
         parser_version=parser_version,
@@ -445,15 +449,10 @@ def test_plain_assay_csv_refuses_a_timestamp_under_an_unavailable_profile(
     )
 
     with pytest.raises(AssayCSVError) as refused:
-        parse_assay_csv(path, profile)
+        parse_assay_csv(write_csv(csv_text), profile)
 
     assert refused.value.code == "source_interpretation_unsupported"
     assert refused.value.context == {
-        "row": 2,
-        "column": "sample_timestamp",
-        "value": "2025-01-01T08:00:00Z",
-        "rule": (
-            "requires unavailable parser profile "
-            f"{parser_version!r}/{timestamp_policy!r}"
-        ),
+        "parser_version": parser_version,
+        "timestamp_policy": timestamp_policy,
     }

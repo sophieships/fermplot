@@ -13,9 +13,9 @@ from app.core.quality import QUALITY_VALUES
 from app.core.record_producer_registry import is_current, sample_reader_type
 from app.core.source_interpretation import SourceInterpretation, current_interpretation
 from app.core.strict_timestamp import (
+    SOURCE_INTERPRETATION_UNSUPPORTED,
     TimestampParseError,
     parse_timestamp,
-    unsupported_profile,
 )
 from app.kernel.refusals import CodedError
 from app.services.csv_reader import CsvStructureError, read_csv_document
@@ -147,13 +147,6 @@ def _parse_time_anchor(
         raw_ts = row["sample_timestamp"].strip()
         if raw_ts:
             try:
-                if not is_current(interpretation):
-                    raise unsupported_profile(
-                        interpretation,
-                        raw_ts,
-                        row_number=row_number,
-                        column_name="sample_timestamp",
-                    )
                 parsed = parse_timestamp(
                     raw_ts,
                     interpretation,
@@ -473,6 +466,16 @@ def parse_assay_csv(
     profile = interpretation or current_interpretation("assay", None)
     reader = sample_reader_type(profile)
     if reader is None:
+        if not is_current(profile):
+            raise AssayCSVError(
+                "Stored source interpretation requires unavailable parser profile "
+                f"{profile.parser_version!r}/{profile.timestamp_policy!r}",
+                code=SOURCE_INTERPRETATION_UNSUPPORTED,
+                context={
+                    "parser_version": profile.parser_version,
+                    "timestamp_policy": profile.timestamp_policy,
+                },
+            )
         original_columns, columns, records = _read_assay_rows(_decoded(payload))
         rows = _rows_from_records(columns, records, profile)
     else:
