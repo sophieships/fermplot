@@ -226,7 +226,7 @@ describe('BatchView planning', () => {
 });
 
 describe('BatchView ingest', () => {
-  it('retries a lost plan under its key, then steps until nothing is pending', async () => {
+  it('retries a lost plan under its key through a rate limit, then steps until nothing is pending', async () => {
     const receipt = {
       receipt_id: BATCH,
       operation: 'source_files.batch',
@@ -236,6 +236,7 @@ describe('BatchView ingest', () => {
       result: { kind: 'source_file_batch', id: BATCH },
     };
     files.planBatch.mockRejectedValueOnce(new NetworkError('Response lost'));
+    files.planBatch.mockRejectedValueOnce(new APIError(429, 'Too Many Requests', {}));
     files.planBatch.mockResolvedValueOnce(receipt);
     files.ingestBatch
       .mockResolvedValueOnce(batchRead({ pending: 1, ingesting: 1 }))
@@ -247,11 +248,16 @@ describe('BatchView ingest', () => {
     fireEvent.click(ingestButton());
     await screen.findByText(/could not be confirmed/);
     fireEvent.click(ingestButton());
+    await waitFor(() => expect(files.planBatch).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(ingestButton()).toBeEnabled());
+    fireEvent.click(ingestButton());
 
     await waitFor(() => expect(files.ingestBatch).toHaveBeenCalledTimes(2));
-    const [[firstBody, firstKey], [secondBody, secondKey]] = files.planBatch.mock.calls;
-    expect(secondKey).toBe(firstKey);
-    expect(secondBody).toEqual(firstBody);
+    const [[firstBody, firstKey], ...retries] = files.planBatch.mock.calls;
+    expect(retries.map(([body, key]) => [body, key])).toEqual([
+      [firstBody, firstKey],
+      [firstBody, firstKey],
+    ]);
     expect(firstBody).toMatchObject({
       source_profile_revision_id: REVISION,
       experiment_etags: {},
