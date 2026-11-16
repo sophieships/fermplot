@@ -1,4 +1,4 @@
-"""Evaluate the five scalar methods over resolved inputs without HTTP or database access.
+"""Evaluate the six scalar methods over resolved inputs without HTTP or database access.
 
 The caller resolves acquisition, time frame and output-unit conversion before evaluation.
 Unresolved context produces a non-value outcome. Reducers consume observations once and
@@ -577,8 +577,8 @@ class MethodDefinition:
     """A method's executable policies, parameter schema and replay identity.
 
     ``parameter_schema`` validates and normalizes effective parameters, including exact
-    event tolerance. ``fixture_nodes`` are runnable pytest references. The source digest
-    identifies the evaluator and spec implementation, not a deployment or catalogue.
+    event tolerance. ``fixture_nodes`` are runnable pytest references. The implementation
+    digest is the evaluator's version digest, not a deployment or catalogue identity.
     """
 
     name: MethodName

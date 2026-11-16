@@ -27,11 +27,12 @@ input resolution; the pure evaluator does not infer them.
 
 `RunEvaluationInput` accepts one resolved acquisition and full-resolution
 `Observation` values already expressed in the spec's output unit. Every observation
-must name that acquisition. All five methods accept measurements or assays and any
+must name that acquisition. All six methods accept measurements or assays and any
 approved dimension or approved dimensionless identity whose values can be expressed
-in the requested output unit. Their shared registry `output_unit_rule` requires
-that declared unit identity to match the spec, or returns a supplied incompatible
-unit outcome. It does not establish catalogue approval or perform conversion.
+in the requested output unit (the input basis for `rate:v1`). Their shared registry
+`output_unit_rule` requires that declared unit identity to match the spec, or returns a
+supplied incompatible unit outcome. It does not establish catalogue approval or perform
+conversion.
 
 The input resolver must select the metric, source, assay method and native series;
 prove unit/basis and time-frame compatibility; convert through the shared exact-ratio
@@ -53,6 +54,7 @@ as exact rationals; no interpolation, resampling or display rounding is applied.
 | `sample_mean:v1` | Arithmetic observation mean, with exact rational accumulation and one final binary64 rounding; not time-weighted or a replicate mean. |
 | `last:v1` | Maximum native time. Multiple observations at that time are ambiguous even when their values agree. An otherwise eligible untimed all-window observation makes the result incompatible. |
 | `event_value:v1` | Exact requires equality and defaults tolerance to zero. Prior selects the latest time at or before the event; next selects the earliest at or after it; nearest minimizes absolute distance. Non-exact tolerance is finite, positive and inclusive. Only ties at the winning instant/distance are ambiguous. |
+| `rate:v1` | Least-squares slope over native hours, from at least three observations ("Windowed rates and separate input basis" below). |
 
 NULL/NaN values are missing markers. A selected infinity returns incompatible.
 Time coordinates must be finite; observations and resolved times reject booleans.
@@ -74,11 +76,10 @@ kinds, minimum observation count, time/empty/tie rules, the output-unit validato
 reducer and runnable independent-fixture pytest references. GF-07, GF-08 and GF-11
 fixtures have manual or rational expected results independent of reducer calls.
 
-Each result carries method/evaluator versions and an `implementation_digest`: SHA-256
-of the evaluator source bytes, a NUL separator and the specification source bytes,
-computed when the module loads. It identifies those two source implementations, not
-the deployment, runtime dependencies, catalogue or observation content. Future
-manifests must retain those additional identities separately.
+Each result carries method/evaluator versions and an `implementation_digest`, the
+version digest of `EVALUATOR_VERSION` ("Hand-bumped implementation versions" below). It
+identifies the evaluator version, not the deployment, runtime dependencies, catalogue or
+observation content. Future manifests must retain those additional identities separately.
 
 Reducers consume an iterable once. Origin samples are bounded; exact accumulators grow
 with numeric magnitude and count, not a list of rows. Only `rate:v1` retains
@@ -94,7 +95,7 @@ requires explicitly true. Missing unit IDs, null alone, contradictory pairs and
 coerced boolean values fail validation. Effective specs retain both fields.
 
 `RunEvaluationInput` carries the matching `values_unit_id` and
-`values_dimensionless` pair. All five methods compare the complete input/output
+`values_dimensionless` pair. All six methods compare the complete input/output
 identity before reading observations. A contradictory identity is a caller error;
 an unresolved unit remains an incompatible outcome even when the requested output
 is dimensionless. No reducer or conversion arithmetic changes.
@@ -106,7 +107,8 @@ unit is never evidence of dimensionlessness. This pure contract does not broaden
 database assay/measurement eligibility or establish catalogue approval.
 
 The independent dimensionless fixture uses values 1.25, 2.5 and 3.75 at native times
-0, 1 and 2. The five methods produce min 1.25, max 3.75, sample mean 2.5, last 3.75
+0, 1 and 2. The five methods other than `rate:v1`, which needs a catalogue result unit,
+produce min 1.25, max 3.75, sample mean 2.5, last 3.75
 and exact event value 2.5 at time 1, with recorded origins and complete accounting.
 
 ## Physical window frame amendment (2026-09-05)
