@@ -13,6 +13,7 @@ from tests.ops_host_fixtures import (
     current,
     databases,
     DEPLOY_SCRIPT,
+    hold_lock,
     image_tag,
     run_script,
     running,
@@ -158,13 +159,11 @@ def test_a_stop_after_the_rename_says_to_deploy_and_not_to_undo_again(host: Path
 
 def test_undo_refuses_while_a_deploy_holds_the_lock(host: Path):
     _migrated_host(host)
-    lock = host / "deploy" / ".deploy.lock"
-    lock.mkdir()
-    (lock / "pid").write_text(f"{os.getpid()}\n")
+    hold_lock(host, os.getpid())
 
     completed = run_script(host, UNDO_SCRIPT, "--yes")
 
     assert completed.returncode == 1
-    assert "a deploy or an undo is running" in completed.stdout + completed.stderr
+    assert f"process {os.getpid()} holds" in completed.stdout + completed.stderr
     assert calls(host) == []
     assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]

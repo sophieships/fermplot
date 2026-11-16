@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import os
 from pathlib import Path
-import subprocess
 
 import pytest
 
@@ -148,29 +146,6 @@ def test_a_copy_of_a_migration_that_never_started_is_replaced(host: Path):
     assert f"Dropped the older copy {OLD_COPY}" in completed.stdout
     assert OLD_COPY not in (host / "state" / "databases").read_text()
     assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
-
-
-def test_a_deploy_refuses_while_another_holds_the_lock_and_takes_over_a_dead_one(host: Path):
-    set_revisions(host, head="rev_01", current="rev_01")
-    lock = host / "deploy" / ".deploy.lock"
-    lock.mkdir()
-    (lock / "pid").write_text(f"{os.getpid()}\n")
-
-    held = deploy(host)
-
-    assert held.returncode == 1
-    assert "a deploy or an undo is running" in held.stderr
-    assert calls(host) == []
-
-    ended = subprocess.Popen(["true"])
-    ended.wait()
-    (lock / "pid").write_text(f"{ended.pid}\n")
-
-    taken_over = deploy(host)
-
-    assert taken_over.returncode == 0, taken_over.stderr
-    assert running(host) == STACK
-    assert not lock.exists()
 
 
 def test_a_copy_that_may_not_fit_is_refused_before_anything_stops(host: Path):

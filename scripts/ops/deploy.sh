@@ -40,9 +40,9 @@ case "$mode" in
         ;;
 esac
 
+# shellcheck source=scripts/ops/deploy-lock.sh
+. "$(dirname "$(readlink -f "$0")")/deploy-lock.sh"
 cd "$DEPLOY_DIR"
-LOCK="$DEPLOY_DIR/.deploy.lock"
-LOCK_TAKEN=""
 
 compose() {
     docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
@@ -50,26 +50,6 @@ compose() {
 
 env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
-}
-
-# One deploy or undo runs on the box at a time. undo-migration.sh holds the lock for the
-# deploy.sh it runs.
-take_lock() {
-    local holder
-    if [ -n "${FERMPLOT_DEPLOY_LOCK_HELD:-}" ]; then
-        return
-    fi
-    if ! mkdir "$LOCK" 2> /dev/null; then
-        holder="$(cat "$LOCK/pid" 2> /dev/null || true)"
-        if [ -z "$holder" ] || kill -0 "$holder" 2> /dev/null; then
-            echo "deploy.sh: process ${holder:-unknown} holds $LOCK, so a deploy or an undo is running; nothing was changed. Remove that directory if no such process runs." >&2
-            exit 1
-        fi
-        echo "Taking $LOCK over: process $holder, which held it, is gone."
-    fi
-    echo $$ > "$LOCK/pid"
-    export FERMPLOT_DEPLOY_LOCK_HELD=1
-    LOCK_TAKEN=1
 }
 
 # The image entrypoint would migrate and seed; these runs must only read or migrate.
@@ -192,8 +172,8 @@ if [ -z "${IMAGE_TAG:-}" ]; then
     fi
 fi
 if [ -z "$mode" ]; then
-    take_lock
-    trap '[ -z "$LOCK_TAKEN" ] || { rm -f "${LOCK:?}/pid"; rmdir "${LOCK:?}"; }' EXIT
+    take_deploy_lock "$DEPLOY_DIR" deploy.sh || exit 1
+    trap release_deploy_lock EXIT
 fi
 
 if [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then

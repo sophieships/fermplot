@@ -268,6 +268,7 @@ rsync -av --relative \
   ./scripts/ops/stuck-states-to-cloudwatch.sh \
   ./scripts/ops/stuck_states_metrics.py \
   ./scripts/ops/deploy.sh \
+  ./scripts/ops/deploy-lock.sh \
   ./scripts/ops/detached.sh \
   ./scripts/ops/undo-migration.sh \
   ./scripts/ops/alpha-slot.sh \

@@ -15,6 +15,7 @@ from tests.ops_host_fixtures import (
     calls,
     current,
     databases,
+    hold_lock,
     image_tag,
     OLD_COPY,
     OPS,
@@ -101,7 +102,13 @@ def releases(host: Path) -> Releases:
     (repo / "backend").mkdir()
     (repo / "backend" / "pyproject.toml").write_text("")
     (repo / "docker-compose.base.yml").write_text("")
-    for name in ("alpha-deploy.sh", "deploy.sh", "detached.sh", "undo-migration.sh"):
+    for name in (
+        "alpha-deploy.sh",
+        "deploy.sh",
+        "deploy-lock.sh",
+        "detached.sh",
+        "undo-migration.sh",
+    ):
         shutil.copy(OPS / name, repo / "scripts" / "ops" / name)
     subprocess.run(["git", "init", "-q", str(repo)], check=True)
     live = _commit(repo, "live")
@@ -323,13 +330,12 @@ def test_a_tag_from_before_the_newest_migration_is_refused(releases: Releases):
 
 
 def test_a_deploy_is_refused_while_a_deploy_or_an_undo_runs_on_the_box(releases: Releases):
-    lock = releases.host / "deploy" / ".deploy.lock"
-    lock.mkdir()
-    (lock / "pid").write_text(f"{os.getpid()}\n")
+    hold_lock(releases.host, os.getpid())
 
     completed = releases.deploy(releases.new)
 
     assert completed.returncode == 1
-    assert "a deploy or an undo is running" in completed.stderr
+    assert f"process {os.getpid()} on " in completed.stderr
+    assert "rm -r " in completed.stderr
     assert calls(releases.host) == []
     assert image_tag(releases.host) == releases.live

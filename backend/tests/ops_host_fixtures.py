@@ -10,6 +10,7 @@ import subprocess
 OPS = Path(__file__).resolve().parents[2] / "scripts" / "ops"
 DEPLOY_SCRIPT = OPS / "deploy.sh"
 UNDO_SCRIPT = OPS / "undo-migration.sh"
+SLOT_SCRIPT = OPS / "alpha-slot.sh"
 UPGRADE = "run alembic upgrade head"
 GENERATION = "run app.core.data_generation"
 STACK = ["backend", "db", "frontend", "nginx", "worker"]
@@ -224,6 +225,21 @@ def add_copy(host: Path, name: str, note: str) -> None:
     with (host / "state" / "databases").open("a") as listing:
         listing.write(f"{name}\n")
     (host / "state" / f"note-{name}").write_text(f"{note}\n")
+
+
+def hold_lock(host: Path, pid: int, *, started: str | None = None) -> Path:
+    """Leave the deploy lock as a run of process ``pid`` holds it."""
+    if started is None:
+        started = subprocess.run(
+            ["bash", "-c", '. "$0" && process_start "$1"', str(OPS / "deploy-lock.sh"), str(pid)],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.strip()
+    lock = host / "deploy" / ".deploy.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(f"{pid} {started}\n")
+    return lock
 
 
 def image_tag(host: Path) -> str:

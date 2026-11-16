@@ -3,7 +3,8 @@
 # swap (docs/ops/empty-database-bootstrap.md). Run on the box from the deploy directory:
 #   alpha-slot.sh prepare <image-tag> | up | swap | rollback | retry | finish --yes | status
 # swap and rollback detach from the terminal and log to ~/alpha-slot-<command>-<time>.log,
-# so a dropped ssh session does not stop them halfway.
+# so a dropped ssh session does not stop them halfway. They hold the deploy lock
+# (deploy-lock.sh) from before live stops until they end.
 # FERMPLOT_NEXT_PORT (default 8081) is the slot's loopback port. FERMPLOT_SUDO (default
 # sudo) prefixes every command that touches the root-owned data directories.
 
@@ -25,6 +26,8 @@ die() {
     exit 1
 }
 
+# shellcheck source=scripts/ops/deploy-lock.sh
+. "$(dirname "$SCRIPT")/deploy-lock.sh"
 cd "$DEPLOY_DIR"
 [ -f .env.prod ] || die "no .env.prod in $DEPLOY_DIR"
 
@@ -243,7 +246,7 @@ swap() {
     printf '%s\n' "$live_tag" | $SUDO tee "$prev/image-tag" > /dev/null
 
     started=$SECONDS
-    trap '[ $? -eq 0 ] || echo "alpha-slot: the swap stopped before it finished; run alpha-slot.sh rollback" >&2' EXIT
+    advice="the swap stopped before it finished; run alpha-slot.sh rollback"
     compose .env.next down
     compose .env.prod stop
     move_data "$LIVE_ROOT" "$prev"
@@ -252,7 +255,7 @@ swap() {
     set_env_value .env.prod IMAGE_TAG "$next_tag"
     FERMPLOT_SKIP_PULL=1 deploy .env.prod
     health "$LIVE_PORT"
-    trap - EXIT
+    advice=""
     echo "Swapped in $next_tag; the previous data and tag $live_tag are in $prev."
     echo "Downtime: $((SECONDS - started)) s"
 }
@@ -343,11 +346,24 @@ status() {
     df -h "$LIVE_ROOT"
 }
 
+advice=""
+leave() {
+    local status=$?
+    release_deploy_lock
+    if [ "$status" -ne 0 ] && [ -n "$advice" ]; then
+        echo "alpha-slot: $advice" >&2
+    fi
+}
+
 command="${1:-}"
 shift || true
 case "$command" in
     swap | rollback)
         [ -n "${ALPHA_SLOT_DETACHED:-}" ] || detach "$command"
+        # Taken before live stops: a deploy.sh that refused a held lock at the last step
+        # would leave live down.
+        take_deploy_lock "$DEPLOY_DIR" alpha-slot || exit 1
+        trap leave EXIT
         "$command"
         ;;
     prepare) prepare "$@" ;;

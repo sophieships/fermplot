@@ -22,9 +22,9 @@ die() {
     exit 1
 }
 
+# shellcheck source=scripts/ops/deploy-lock.sh
+. "$(dirname "$SCRIPT")/deploy-lock.sh"
 cd "$DEPLOY_DIR"
-LOCK="$DEPLOY_DIR/.deploy.lock"
-LOCK_TAKEN=""
 
 compose() {
     docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
@@ -32,26 +32,6 @@ compose() {
 
 env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
-}
-
-# One deploy or undo runs on the box at a time. The deploy.sh this script runs sees
-# FERMPLOT_DEPLOY_LOCK_HELD and does not take the lock again.
-take_lock() {
-    local holder
-    if [ -n "${FERMPLOT_DEPLOY_LOCK_HELD:-}" ]; then
-        return
-    fi
-    if ! mkdir "$LOCK" 2> /dev/null; then
-        holder="$(cat "$LOCK/pid" 2> /dev/null || true)"
-        if [ -z "$holder" ] || kill -0 "$holder" 2> /dev/null; then
-            echo "undo-migration: process ${holder:-unknown} holds $LOCK, so a deploy or an undo is running; nothing was changed. Remove that directory if no such process runs." >&2
-            exit 1
-        fi
-        echo "Taking $LOCK over: process $holder, which held it, is gone."
-    fi
-    echo $$ > "$LOCK/pid"
-    export FERMPLOT_DEPLOY_LOCK_HELD=1
-    LOCK_TAKEN=1
 }
 
 sql() {
@@ -131,15 +111,12 @@ if [ -n "$(missing_images "$tag")" ]; then
     IMAGE_TAG="$tag" compose pull
 fi
 
-take_lock
+take_deploy_lock "$DEPLOY_DIR" undo-migration || exit 1
 started=$SECONDS
 advice="stopped before it finished; the writers may be stopped. Read the lines above, then run it again or run ./scripts/ops/deploy.sh."
 finish() {
     local status=$?
-    if [ -n "$LOCK_TAKEN" ]; then
-        rm -f "${LOCK:?}/pid"
-        rmdir "${LOCK:?}"
-    fi
+    release_deploy_lock
     [ "$status" -eq 0 ] || echo "undo-migration: $advice" >&2
 }
 trap finish EXIT

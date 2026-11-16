@@ -40,6 +40,7 @@ DEPLOY_FILES=(
     scripts/ops/stuck-states-to-cloudwatch.sh
     scripts/ops/stuck_states_metrics.py
     scripts/ops/deploy.sh
+    scripts/ops/deploy-lock.sh
     scripts/ops/detached.sh
     scripts/ops/undo-migration.sh
     scripts/ops/alpha-slot.sh
@@ -69,15 +70,26 @@ commit_of() {
 push_tools() {
     local tool
     remote "mkdir -p $TOOLS"
-    for tool in deploy.sh detached.sh; do
+    for tool in deploy.sh deploy-lock.sh detached.sh; do
         remote "cat > $TOOLS/$tool && chmod +x $TOOLS/$tool" < "$REPO/scripts/ops/$tool"
     done
 }
 
-# Prints the env file's tag, then the tag of the backend container, then busy when a
-# deploy or an undo runs on the box.
+# Prints the env file's tag, then the tag of the backend container, then busy=<process>
+# when a deploy, an undo or a slot swap runs on the box. deploy-lock.sh goes with the
+# commands, so the box needs no file of this checkout before the first push.
 box_state() {
-    remote "sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1; prefix=\$(sed -n 's/^CONTAINER_PREFIX=//p' .env.prod | tail -n 1); image=\$(docker inspect --format '{{.Config.Image}}' \"\${prefix:-fermplot}-backend\" 2> /dev/null || true); echo \"running=\${image##*:}\"; holder=\$(cat .deploy.lock/pid 2> /dev/null || true); if [ -n \"\$holder\" ] && kill -0 \"\$holder\" 2> /dev/null; then echo busy; fi"
+    {
+        cat "$REPO/scripts/ops/deploy-lock.sh"
+        cat << 'STATE'
+sed -n 's/^IMAGE_TAG=//p' .env.prod | tail -n 1
+prefix="$(sed -n 's/^CONTAINER_PREFIX=//p' .env.prod | tail -n 1)"
+image="$(docker inspect --format '{{.Config.Image}}' "${prefix:-fermplot}-backend" 2> /dev/null || true)"
+echo "running=${image##*:}"
+holder="$(deploy_lock_holder .)"
+[ -z "$holder" ] || echo "busy=$holder"
+STATE
+    } | remote "bash -s"
 }
 
 sync_files() {
@@ -189,8 +201,9 @@ state="$(box_state)" || die "$HOST did not answer, or $REMOTE_DIR/.env.prod is m
 env_tag="$(sed -n '1p' <<< "$state")"
 running_tag="$(sed -n 's/^running=//p' <<< "$state")"
 [[ -n "$env_tag" && "$env_tag" != running=* ]] || die "$HOST:$REMOTE_DIR/.env.prod sets no IMAGE_TAG"
-if grep -qx busy <<< "$state"; then
-    die "a deploy or an undo is running on $HOST ($REMOTE_DIR/.deploy.lock). Wait for it to end; nothing was changed."
+holder="$(sed -n 's/^busy=//p' <<< "$state")"
+if [ -n "$holder" ]; then
+    die "process $holder on $HOST holds $REMOTE_DIR/.deploy.lock, so a deploy, an undo or a slot swap is running there. Wait for it to end; nothing was changed. If process $holder is none of these, remove the lock with: ssh $HOST rm -r $REMOTE_DIR/.deploy.lock"
 fi
 # The tag to go back to is the one that runs. The env file names another tag after a
 # deploy that stopped before it started its containers.
