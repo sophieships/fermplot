@@ -53,6 +53,8 @@ UNGATED_OPERATIONS = frozenset(
         "metric_mapping.update",
         "metric_mapping.confirm",
         "uploads.create",
+        "source_files.stage",
+        "source_files.delete",
         "ingestion.retry",
         "ingestion.reprocess",
     }
@@ -337,12 +339,12 @@ def _execute_command(
     ``handler`` stages every domain, history and audit row for the command and returns
     the result reference. Any failure, including an unstaged audit, aborts publication.
     The command is refused while ``capability`` is disabled. A null capability is only
-    for ``UNGATED_OPERATIONS``: the run, sample, upload, curation, metric mapping and
-    ingestion queue commands of the core product, which no capability switches off, and
-    ``response_job.cancel``, the one control command that stays available while responses
-    are disabled, and ``delegated_credential.admin_revoke``, because a credential an admin
-    could not revoke while ``agent_access`` is off would work again once it is on. Each
-    keeps every other gate, including live authority, visibility, receipt replay,
+    for ``UNGATED_OPERATIONS``: the run, sample, upload, source file, curation, metric
+    mapping and ingestion queue commands of the core product, which no capability switches
+    off, and ``response_job.cancel``, the one control command that stays available while
+    responses are disabled, and ``delegated_credential.admin_revoke``, because a credential
+    an admin could not revoke while ``agent_access`` is off would work again once it is on.
+    Each keeps every other gate, including live authority, visibility, receipt replay,
     precondition and the final credential check.
 
     Raises:

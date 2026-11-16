@@ -38,12 +38,26 @@ def coded_refusal(code: str, **fields: dict[str, object]) -> dict[str, object]:
     }
 
 
+def _refused(detail: dict[str, object]) -> dict[str, object]:
+    return {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
+
+
+def refusal_responses(
+    status_code: int, description: str, *details: dict[str, object]
+) -> dict[int | str, dict[str, Any]]:
+    """Declare a refusal status whose body's ``detail`` is one of these."""
+    schema = {"anyOf": [_refused(detail) for detail in details]}
+    return {
+        status_code: {
+            "description": description,
+            "content": {"application/json": {"schema": schema}},
+        }
+    }
+
+
 def validation_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
     """Declare a 422 that is FastAPI's validation error or a refusal with one of these details."""
-    refusals = [
-        {"type": "object", "required": ["detail"], "properties": {"detail": detail}}
-        for detail in details
-    ]
+    refusals = [_refused(detail) for detail in details]
     schema = {"anyOf": [{"$ref": "#/components/schemas/HTTPValidationError"}, *refusals]}
     return {
         422: {

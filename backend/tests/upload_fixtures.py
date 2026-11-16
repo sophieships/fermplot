@@ -272,3 +272,20 @@ def channel_parity(db: Session, job_id: UUID) -> tuple[dict, dict]:
         entry["points"].sort()
         entry["summary"] = _summary(entry["points"])
     return stored, rows
+
+
+def _stage(client, headers, *, content=PLAIN_CSV, filename="staged.csv", media="text/csv"):
+    return client.post(
+        "/api/source-files", headers=keyed(headers), files={"file": (filename, content, media)}
+    )
+
+
+def _staged_reservation(engine, staged_id):
+    with Session(engine) as db:
+        reservation = db.scalar(
+            select(ScientificStorageReservation).where(
+                ScientificStorageReservation.request_id == UUID(str(staged_id))
+            )
+        )
+        capacity = db.get(RetainedStorageCapacity, 1)
+        return reservation.state, reservation.remaining_bytes, capacity.reserved_bytes
