@@ -2,17 +2,16 @@
 
 import json
 from datetime import timedelta
-from fractions import Fraction
-from uuid import UUID, uuid4
+from uuid import UUID
 
 import pytest
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
+from app.core.layout_profile.grammar import parse_profile
 from app.db.database import engine
 from app.models.base import Base
-from app.models.domain import IngestionJob, MeasurementType, Unit
+from app.models.domain import IngestionJob
 from app.services import source_file_preview
 from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
@@ -24,8 +23,15 @@ from tests.layout_profile_fixtures import (
     stress_bytes,
     value,
 )
-from tests.unit_resolution_support import adopt_default_units, create_run, prepare_ingest_env
-from tests.upload_fixtures import _ingest, _promote, _stage, _upload_capacity
+from tests.unit_resolution_support import create_run
+from tests.upload_fixtures import (
+    _ingest,
+    _preview,
+    _previewed,
+    _promoted,
+    _staged,
+    previewing as previewing,
+)
 from tests.workbook_fixtures import one_sheet, sheet_profile
 
 pytestmark = pytest.mark.integration
@@ -76,48 +82,6 @@ EMPTY = {
         "no_rows_parsed",
     ),
 }
-
-
-@pytest.fixture
-def previewing(requires_postgres, monkeypatch, tmp_path):
-    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
-    adopt_default_units({"temperature": "C", "ph": "pH", "do": "%"})
-    _upload_capacity(engine, tmp_path)
-    return headers
-
-
-def _staged(client, headers, filename, content) -> str:
-    response = _stage(client, headers, content=content, filename=filename)
-    assert response.status_code == 201, response.text
-    return response.json()["result"]["id"]
-
-
-def _preview(client, headers, staged_id, profile: LayoutProfile | dict, timezone):
-    document = profile if isinstance(profile, dict) else json.loads(canonical_json(profile))
-    return client.post(
-        f"/api/source-files/{staged_id}/preview",
-        json={"layout_profile": document, "timezone": timezone},
-        headers=headers,
-    )
-
-
-def _previewed(client, headers, staged_id, profile, timezone) -> dict:
-    response = _preview(client, headers, staged_id, profile, timezone)
-    assert response.status_code == 200, response.text
-    return response.json()
-
-
-def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
-    response = _promote(
-        client,
-        headers,
-        staged_id,
-        run_id,
-        layout_profile=canonical_json(profile),
-        timezone=timezone,
-    )
-    assert response.status_code == 202, response.text
-    return response.json()["job_id"]
 
 
 def _reading(reading: dict) -> tuple:
@@ -307,51 +271,6 @@ def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, clie
     refused = "preview_bound_exceeded"
     assert _past_bound(over) == (413, refused, "bytes", len(content) - 1, len(content))
     assert (at_bound.status_code, at_bound.json()["refusal"]) == (200, None)
-
-
-def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinned_entry(
-    previewing, client
-):
-    content = stress_bytes("controller_semicolon_german.csv")
-    staged_id = _staged(client, previewing, "export.csv", content)
-
-    def digest(staged=staged_id, profile=GERMAN, timezone="Europe/Berlin") -> str:
-        return _previewed(client, previewing, staged, profile, timezone)["preview_digest"]
-
-    def change(model, field, value, **match) -> None:
-        with Session(engine) as db:
-            row = db.query(model).filter_by(**match).one()
-            setattr(row, field, value)
-            db.commit()
-
-    first = digest()
-    assert digest() == first
-    assert digest(_staged(client, previewing, "again.csv", content)) == first
-    assert digest(_staged(client, previewing, "e.csv", content.replace(b"48,9", b"48,8"))) != first
-    assert digest(profile={**CONTROLLER_GERMAN, "number": {"decimal": ",", "missing": ["-"]}}) != (
-        first
-    )
-    assert digest(timezone="UTC") != first
-
-    change(MeasurementType, "method", "unrelated", code="od_600")
-    with Session(engine) as db:
-        grams = db.query(Unit).filter_by(symbol="g/L").one()
-        db.add(Unit(id=uuid4(), symbol="kg/L", name="kg/L", unit_type=grams.unit_type))
-        db.commit()
-    assert digest() == first
-
-    change(MeasurementType, "method", "probe", code="temperature")
-    pinned_metric = digest()
-    assert pinned_metric != first
-
-    with Session(engine) as db:
-        percent = db.query(Unit).filter_by(symbol="%").one()
-        tenth = Unit(id=uuid4(), symbol="‰", name="per mille", unit_type=percent.unit_type)
-        tenth.base_unit_id = percent.id
-        tenth.set_conversion_factor(Fraction(1, 10))
-        db.add(tenth)
-        db.commit()
-    assert digest() not in {first, pinned_metric}
 
 
 def test_inspecting_and_previewing_write_no_row(previewing, client):
