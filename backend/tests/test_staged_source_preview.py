@@ -18,6 +18,7 @@ from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
     HOURS,
     SAMPLE_CODE,
+    STRESS_ANSWERS,
     analyte,
     document,
     stress_bytes,
@@ -51,6 +52,28 @@ REFUSED = {
         VESSEL_PROFILE,
         "UTC",
         "Cell 'Vessel 1'!C37, column 'pH': 'seven' is not a number.",
+    ),
+}
+UNMATCHED = ["Time (h)", "Qzx widget", "Vrk gauge"]
+BLANK = ["Time (h)", "Temp (°C)"]
+EMPTY = {
+    "long table of no metric": (
+        "long.csv",
+        stress_bytes("long_distinct_times.csv"),
+        STRESS_ANSWERS["long_distinct_times.csv"][0],
+        "no_columns_matched_metric_catalog",
+    ),
+    "wide table of no metric": (
+        "unmatched.csv",
+        b"Time (h),Qzx widget,Vrk gauge\n0,1,2\n1,2,3\n",
+        parse_profile(json.dumps(document(UNMATCHED, [HOURS, value(), value()]))),
+        "no_columns_matched_metric_catalog",
+    ),
+    "no reading": (
+        "blank.csv",
+        "Time (h),Temp (°C)\n0,-\n1,-\n".encode(),
+        parse_profile(json.dumps(document(BLANK, [HOURS, value()], missing=("-",)))),
+        "no_rows_parsed",
     ),
 }
 
@@ -207,6 +230,34 @@ def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(
     assert (preview["series"], preview["accounting"]) == ([], None)
     assert preview["refusal"] == {"code": code, "message": message, "context": detail}
     assert (job["error_code"], job["safe_error_message"]) == ("value_not_numeric", message)
+
+
+@pytest.mark.parametrize("case", sorted(EMPTY))
+def test_a_file_ingestion_reads_or_normalises_nothing_of_is_refused_by_the_preview_alike(
+    previewing, client, case
+):
+    filename, content, profile, code = EMPTY[case]
+    staged_id = _staged(client, previewing, filename, content)
+
+    preview = _previewed(client, previewing, staged_id, profile, "UTC")
+    run_id = create_run(f"empty {case}")
+    job_id = _promoted(client, previewing, staged_id, profile, "UTC", run_id)
+    _ingest()
+
+    with Session(engine) as db:
+        detail = dict(db.get(IngestionJob, UUID(job_id)).error_detail)
+    job = client.get(f"/api/ingestions/{job_id}", headers=previewing).json()
+    assert (detail.pop("step"), detail.pop("code")) == (
+        "parse" if code == "no_rows_parsed" else "normalize",
+        code,
+    )
+    del detail["message"], detail["worker_failure"]
+    assert (job["error_code"], preview["series"]) == (code, [])
+    assert preview["refusal"] == {
+        "code": code,
+        "message": job["safe_error_message"],
+        "context": detail,
+    }
 
 
 def _past_bound(response) -> tuple:

@@ -45,6 +45,12 @@ from app.schemas.source_files import (
     UnitRef,
 )
 from app.services.column_resolution import ColumnResolution, resolve_column
+from app.services.empty_ingestion import (
+    EMPTY_PARSE_CODE,
+    empty_ingestion_code,
+    unnormalized_failure,
+    unparsed_failure,
+)
 from app.services.ingestion_failure_messages import safe_failure_message
 from app.services.metric_resolver import MetricResolver
 from app.services.scientific_catalog import unit_evidence_fingerprints, unit_tree_fingerprints
@@ -58,6 +64,7 @@ PREVIEW_BOUND_EXCEEDED = "preview_bound_exceeded"
 MIB = 1024 * 1024
 PREVIEW_BYTES = {"delimited": 5 * MIB, "workbook": 3 * MIB}
 PREVIEW_RECORDS = 300_000
+_RECORDED = frozenset({"step", "code", "message"})
 
 
 def _metric(metric: MeasurementType) -> MetricRef:
@@ -264,6 +271,50 @@ def _preview_digest(
     }, ARTIFACT_V1)
 
 
+def _empty_refusal(
+    db: Session,
+    producer: ProfiledTableProducer,
+    metadata: Mapping[str, Any],
+    gathered: Mapping[str, _Channel],
+    bindings: Mapping[str, ColumnResolution | None],
+) -> SourceFileRefusalRead | None:
+    """Return the refusal ingestion records for a file it reads none, or normalises none, of.
+
+    A channel's records normalise exactly when its binding names a metric, as in the
+    normalisation loop.
+    """
+    rows_parsed = sum(channel.count for channel in gathered.values())
+    rows_normalized = sum(
+        gathered[name].count
+        for name, bound in bindings.items()
+        if bound is not None and bound.metric is not None
+    )
+    code = empty_ingestion_code(rows_parsed, rows_normalized)
+    if code is None:
+        return None
+    if code == EMPTY_PARSE_CODE:
+        _, detail = unparsed_failure(
+            int(metadata.get("total_rows") or 0),
+            rows_parsed,
+            metadata.get("original_columns") or [],
+        )
+    else:
+        _, detail = unnormalized_failure(
+            rows_parsed,
+            db.query(MeasurementType).count(),
+            [
+                name
+                for name, bound in bindings.items()
+                if bound is not None and bound.metric is None
+            ],
+            {name: producer.column_label(name) for name in gathered},
+            source_format=producer.source_format,
+            column_noun=producer.column_noun,
+        )
+    context = {key: value for key, value in detail.items() if key not in _RECORDED}
+    return _refusal(code, safe_failure_message(code, context), context)
+
+
 def preview_staged_file(
     db: Session, row: StagedSourceFile, path: Path, profile: LayoutProfile, timezone: str | None
 ) -> SourceFilePreview:
@@ -308,12 +359,13 @@ def preview_staged_file(
     }
     catalogue = {unit.id: unit for unit in db.scalars(select(Unit))}
     metadata = result["metadata"]
+    refusal = _empty_refusal(db, producer, metadata, gathered, bindings)
     return SourceFilePreview(
         id=row.id,
         sha256=row.sha256,
         profile_digest=profile_digest(profile),
         preview_digest=_preview_digest(db, row.sha256, profile, timezone, bindings),
-        series=[
+        series=[] if refusal is not None else [
             SeriesRead(
                 channel=name,
                 column_position=gathered[name].position,
@@ -333,5 +385,5 @@ def preview_staged_file(
                 if key != "records_per_channel"
             },
         ),
-        refusal=None,
+        refusal=refusal,
     )

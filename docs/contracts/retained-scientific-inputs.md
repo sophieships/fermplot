@@ -296,8 +296,11 @@ axis, instant when the file has one, value and text as written, before any unit
 conversion) and its binding (metric, method, confidence, candidates, unit resolution and
 unit), and the accounting. A file the producer refuses is still a `200`, with the code,
 the message the ingestion job would show, and the context naming the row, column and
-cell. The ingestion that follows a promotion executes the file again; the preview skips
-no check.
+cell. A file it reads that yields no record, or no record of a channel bound to a metric,
+is refused the same way, with no series, the accounting, and the code and context the
+ingestion job records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both
+built in `services/empty_ingestion.py`). The ingestion that follows a promotion executes
+the file again; the preview skips no check.
 
 Both reads run in the API process, so they admit less than the upload route: at most
 5 MiB of delimited text or a 3 MiB workbook, and for the preview at most 300,000
