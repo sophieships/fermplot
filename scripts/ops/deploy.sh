@@ -111,9 +111,11 @@ copy_note() {
     sql "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$1'"
 }
 
-# A copy whose migration stopped partway is the only clean one from before it.
+# A copy whose migration stopped partway is the only clean one from before it. A
+# pending copy of a migration that reached its revision is not one: the run stopped
+# after the migration, and the copy is from before a migration that is done.
 unfinished() {
-    [[ "$1" == *" state=pending" && "$1" != *" from=$current "* ]]
+    [[ "$1" == *" state=pending" && "$1" != *" from=$current "* && "$1" != *" to=$current "* ]]
 }
 
 running_tag() {
@@ -243,6 +245,9 @@ if [ "$head" != "$current" ]; then
         # the migration can be another one than the release that started it.
         if unfinished "$note"; then
             echo "Keeping $copy, the copy from before a migration that stopped partway."
+            # A run that stops after this migration must find the revision it went to.
+            note="${note% to=*} to=$head state=pending"
+            sql "COMMENT ON DATABASE $copy IS '$note'"
         else
             copy=""
             previous_tag="$(running_tag)"
@@ -273,7 +278,19 @@ if [ "$head" != "$current" ]; then
         exit 1
     fi
     if [ -n "$copy" ]; then
-        sql "COMMENT ON DATABASE $copy IS '${note% to=*} to=$head state=migrated'"
+        sql "COMMENT ON DATABASE $copy IS '${note% state=*} state=migrated'"
+    fi
+elif [ -n "$current" ]; then
+    database="$(env_value POSTGRES_DB)"
+    if [[ "$database" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+        copy="$(copies | tail -n 1)"
+        if [ -n "$copy" ]; then
+            note="$(copy_note "$copy")"
+            if [[ "$note" == *" to=$current state=pending" ]]; then
+                sql "COMMENT ON DATABASE $copy IS '${note% state=*} state=migrated'"
+                echo "Marked $copy migrated: an earlier run stopped after its migration reached $current."
+            fi
+        fi
     fi
 fi
 

@@ -95,6 +95,11 @@ stamp="$(sql "SELECT version_num FROM alembic_version" "$database" 2> /dev/null 
 if [[ "$note" != *" state=pending" && "$stamp" != "$to" ]]; then
     die "$copy is from the migration from $from to $to, and $database is now at ${stamp:-no revision}. The copy is not from the newest migration, so the undo would also remove what later releases wrote; nothing was changed."
 fi
+# deploy.sh marks the copy when the migration is done. A pending copy at the revision the
+# migration went to is from a run that stopped before that mark, now or releases ago.
+if [[ "$note" == *" state=pending" && "$stamp" == "$to" ]]; then
+    die "$database is at $to, the revision the migration went to, but deploy.sh did not finish that run, so $copy is not marked as the copy of the newest migration. Run ./scripts/ops/deploy.sh first: it marks the copy. Then run the undo; nothing was changed."
+fi
 live_tag="$(env_value IMAGE_TAG)"
 failed="${database}_failed_$(date -u +%Y%m%d_%H%M%S)"
 

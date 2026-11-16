@@ -148,6 +148,48 @@ def test_a_copy_of_a_migration_that_never_started_is_replaced(host: Path):
     assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
 
 
+def test_a_run_that_stopped_after_its_migration_does_not_lend_its_copy_to_the_next_one(
+    host: Path,
+):
+    stopped_after_the_migration = "image_tag=sha-old from=rev_01 to=rev_02 state=pending"
+    set_revisions(host, head="rev_02", current="rev_02")
+    add_copy(host, OLD_COPY, stopped_after_the_migration)
+    note = host / "state" / f"note-{OLD_COPY}"
+
+    rerun = deploy(host)
+
+    assert rerun.returncode == 0, rerun.stderr
+    assert f"Marked {OLD_COPY} migrated" in rerun.stdout
+    assert note.read_text().strip() == "image_tag=sha-old from=rev_01 to=rev_02 state=migrated"
+
+    note.write_text(f"{stopped_after_the_migration}\n")
+    (host / "state" / "head").write_text("rev_03")
+    (host / "state" / "running-image").write_text("ghcr.io/sophieships/fermplot-backend:sha-r1\n")
+
+    next_migration = deploy(host)
+
+    assert next_migration.returncode == 0, next_migration.stderr
+    assert "Keeping" not in next_migration.stdout
+    assert f"Dropped the older copy {OLD_COPY}" in next_migration.stdout
+    copy = (host / "state" / "databases").read_text().split()[-1]
+    assert copy != OLD_COPY
+    assert (host / "state" / f"note-{copy}").read_text().strip() == (
+        "image_tag=sha-r1 from=rev_02 to=rev_03 state=migrated"
+    )
+
+
+def test_a_kept_copy_names_the_revision_the_finishing_release_goes_to(host: Path):
+    set_revisions(host, head="rev_04", current="rev_02")
+    add_copy(host, OLD_COPY, "image_tag=sha-older from=rev_01 to=rev_03 state=pending")
+    (host / "state" / "crash-upgrade").write_text("")
+
+    assert deploy(host).returncode == 1
+
+    assert (host / "state" / f"note-{OLD_COPY}").read_text().strip() == (
+        "image_tag=sha-older from=rev_01 to=rev_04 state=pending"
+    )
+
+
 def test_a_copy_that_may_not_fit_is_refused_before_anything_stops(host: Path):
     set_revisions(host, head="rev_02", current="rev_01")
     (host / "state" / "free-kb").write_text("1535\n")

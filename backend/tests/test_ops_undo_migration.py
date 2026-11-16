@@ -157,6 +157,31 @@ def test_a_stop_after_the_rename_says_to_deploy_and_not_to_undo_again(host: Path
     assert running(host) == STACK
 
 
+def test_undo_waits_for_the_deploy_that_marks_a_copy_whose_run_stopped_after_the_migration(
+    host: Path,
+):
+    copy = _migrated_host(host)
+    note = host / "state" / f"note-{copy}"
+    note.write_text("image_tag=sha-old from=rev_01 to=rev_02 state=pending\n")
+
+    refused = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert refused.returncode == 1
+    assert "Run ./scripts/ops/deploy.sh first" in refused.stderr
+    assert calls(host) == []
+    assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
+
+    (host / "state" / "head").write_text("rev_02")
+    assert run_script(host, DEPLOY_SCRIPT).returncode == 0
+    (host / "state" / "head").write_text("rev_01")
+
+    completed = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert current(host) == "rev_01"
+    assert image_tag(host) == "sha-old"
+
+
 def test_undo_refuses_while_a_deploy_holds_the_lock(host: Path):
     _migrated_host(host)
     hold_lock(host, os.getpid())
