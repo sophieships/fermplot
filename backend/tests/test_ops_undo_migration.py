@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -11,6 +12,7 @@ from tests.ops_host_fixtures import (
     calls,
     current,
     databases,
+    DEPLOY_SCRIPT,
     image_tag,
     run_script,
     running,
@@ -96,9 +98,73 @@ def test_undo_starts_nothing_when_the_old_tag_does_not_match_the_copy(host: Path
     completed = run_script(host, UNDO_SCRIPT, "--yes")
 
     assert completed.returncode == 1
-    assert "sha-old is a migration release against the database that was put back" in (
+    assert "sha-old classifies as 'behind' against the database that was put back" in (
         completed.stdout + completed.stderr
     )
     assert UPGRADE not in calls(host)
     assert "up -d --remove-orphans" not in calls(host)
     assert running(host) == ["db", "frontend", "nginx"]
+
+
+def test_undo_refuses_a_copy_from_an_earlier_migration(host: Path):
+    _migrated_host(host)
+    (host / "state" / "current").write_text("rev_03")
+
+    completed = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert completed.returncode == 1
+    assert "is not from the newest migration" in completed.stderr
+    assert calls(host) == []
+    assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
+    assert image_tag(host) == "sha-new"
+
+
+def test_undo_puts_back_the_copy_of_a_migration_that_stopped_partway(host: Path):
+    set_revisions(host, head="rev_01", current="rev_02")
+    add_copy(
+        host,
+        "fermplot_premigration_20261116_120000",
+        "image_tag=sha-old from=rev_01 to=rev_03 state=pending",
+    )
+    with (host / "deploy" / ".env.prod").open("a") as env_file:
+        env_file.write("IMAGE_TAG=sha-new\n")
+
+    completed = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert completed.returncode == 0, completed.stdout + completed.stderr
+    assert current(host) == "rev_01"
+    assert image_tag(host) == "sha-old"
+    assert running(host) == STACK
+
+
+def test_a_stop_after_the_rename_says_to_deploy_and_not_to_undo_again(host: Path):
+    _migrated_host(host)
+    (host / "state" / "crash-up").write_text("")
+
+    completed = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert completed.returncode == 1
+    assert "Do not run the undo again." in completed.stdout + completed.stderr
+    assert "then run ./scripts/ops/deploy.sh" in completed.stdout + completed.stderr
+    assert "run it again" not in completed.stdout + completed.stderr
+    assert databases(host) == ["fermplot", "fermplot_failed_<time>"]
+
+    again = run_script(host, DEPLOY_SCRIPT)
+
+    assert again.returncode == 0, again.stdout + again.stderr
+    assert image_tag(host) == "sha-old"
+    assert running(host) == STACK
+
+
+def test_undo_refuses_while_a_deploy_holds_the_lock(host: Path):
+    _migrated_host(host)
+    lock = host / "deploy" / ".deploy.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+
+    completed = run_script(host, UNDO_SCRIPT, "--yes")
+
+    assert completed.returncode == 1
+    assert "a deploy or an undo is running" in completed.stdout + completed.stderr
+    assert calls(host) == []
+    assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]

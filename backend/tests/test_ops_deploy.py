@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
+import subprocess
 
 import pytest
 
@@ -116,6 +118,59 @@ def test_a_rerun_of_a_half_finished_migration_keeps_the_copy_from_before_it(host
         "image_tag=sha-older from=rev_01 to=rev_03 state=migrated"
     )
     assert current(host) == "rev_03"
+
+
+def test_a_new_release_that_finishes_a_stopped_migration_keeps_the_copy_from_before_it(
+    host: Path,
+):
+    set_revisions(host, head="rev_04", current="rev_02")
+    add_copy(host, OLD_COPY, "image_tag=sha-older from=rev_01 to=rev_03 state=pending")
+
+    completed = deploy(host)
+
+    assert completed.returncode == 0, completed.stderr
+    assert f"Keeping {OLD_COPY}" in completed.stdout
+    assert not [call for call in calls(host) if call.startswith("copy ")]
+    assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
+    assert (host / "state" / f"note-{OLD_COPY}").read_text().strip() == (
+        "image_tag=sha-older from=rev_01 to=rev_04 state=migrated"
+    )
+    assert current(host) == "rev_04"
+
+
+def test_a_copy_of_a_migration_that_never_started_is_replaced(host: Path):
+    set_revisions(host, head="rev_02", current="rev_01")
+    add_copy(host, OLD_COPY, "image_tag=sha-older from=rev_01 to=rev_02 state=pending")
+
+    completed = deploy(host)
+
+    assert completed.returncode == 0, completed.stderr
+    assert f"Dropped the older copy {OLD_COPY}" in completed.stdout
+    assert OLD_COPY not in (host / "state" / "databases").read_text()
+    assert databases(host) == ["fermplot", "fermplot_premigration_<time>"]
+
+
+def test_a_deploy_refuses_while_another_holds_the_lock_and_takes_over_a_dead_one(host: Path):
+    set_revisions(host, head="rev_01", current="rev_01")
+    lock = host / "deploy" / ".deploy.lock"
+    lock.mkdir()
+    (lock / "pid").write_text(f"{os.getpid()}\n")
+
+    held = deploy(host)
+
+    assert held.returncode == 1
+    assert "a deploy or an undo is running" in held.stderr
+    assert calls(host) == []
+
+    ended = subprocess.Popen(["true"])
+    ended.wait()
+    (lock / "pid").write_text(f"{ended.pid}\n")
+
+    taken_over = deploy(host)
+
+    assert taken_over.returncode == 0, taken_over.stderr
+    assert running(host) == STACK
+    assert not lock.exists()
 
 
 def test_a_copy_that_may_not_fit_is_refused_before_anything_stops(host: Path):
@@ -297,6 +352,7 @@ def test_image_generation_prints_the_release_generation_and_changes_nothing(host
         ("rev_01", "rev_01", None, "code-only"),
         ("rev_02", "rev_01", None, "migration"),
         ("rev_01", "", None, "migration"),
+        ("rev_01", "rev_02", None, "behind"),
         ("rev_01", "rev_01", "2", "rebuild"),
     ],
 )
@@ -311,6 +367,7 @@ def test_classify_names_the_release_kind_and_changes_nothing(
 
     assert completed.returncode == 0, completed.stderr
     assert completed.stdout.splitlines()[-1] == kind
+    assert calls(host)[0] == "pull backend"
     assert not {call.split()[0] for call in calls(host)} - {"pull", "run"}
     assert UPGRADE not in calls(host)
     assert running(host) == STACK

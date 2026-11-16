@@ -39,7 +39,7 @@ command="$1"
 shift
 case "$command" in
     pull)
-        echo "pull" >> "$state/calls" ;;
+        echo "pull${1:+ $1}" >> "$state/calls" ;;
     config)
         echo "ghcr.io/sophieships/fermplot-backend:$tag" ;;
     restart)
@@ -57,6 +57,10 @@ case "$command" in
             heads) echo "$(cat "$head") (head)" ;;
             current)
                 echo "INFO  [alembic.runtime.migration] Context impl PostgresqlImpl." >&2
+                if [[ "$(cat "$state/current")" > "$(cat "$head")" ]]; then
+                    echo "RuntimeError: Database is stamped with a revision this checkout does not know" >&2
+                    exit 1
+                fi
                 if [ -s "$state/current" ]; then echo "$(cat "$state/current") (head)"; fi ;;
             upgrade)
                 if [ -e "$state/crash-upgrade" ]; then rm "$state/crash-upgrade"; exit 1; fi
@@ -127,7 +131,14 @@ STUBS = {
     "df": 'echo "Filesystem 1024-blocks Used Available Capacity Mounted on"\n'
     'echo "/dev/stub 0 0 $(cat "$STUB_STATE/free-kb") 0% /"\n',
     "setsid": 'exec "$@"\n',
-    "ssh": 'shift\nexec bash -c "$*"\n',
+    "ssh": "shift\n"
+    'if [ -e "$STUB_STATE/ssh-drops" ] && [[ "$*" == *"detached.sh alpha-deploy-"* ]]; then\n'
+    '    name="$(sed -n "s/.*detached\\.sh \\([^ ]*\\) .*/\\1/p" <<< "$*")"\n'
+    '    if [ "$(cat "$STUB_STATE/ssh-drops")" = after-the-deploy ]; then bash -c "$*" || true\n'
+    '    else : > "$HOME/$name.log"; fi\n'
+    "    exit 255\n"
+    "fi\n"
+    'exec bash -c "$*"\n',
     "curl": 'case "${!#}" in */api/auth/me) printf 401 ;; *) printf 200 ;; esac\n',
     "uv": 'echo smoke >> "$STUB_STATE/calls"\n'
     'result="$(head -n 1 "$STUB_STATE/smoke")"\n'

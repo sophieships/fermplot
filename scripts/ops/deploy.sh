@@ -8,8 +8,9 @@
 # Before that migration the database is copied, so scripts/ops/undo-migration.sh can put it
 # back. A rerun after a failure at any step resumes from the database's stamp.
 # `deploy.sh --image-generation` pulls and prints the release's generation, changing nothing.
-# `deploy.sh --classify [image-tag]` pulls and prints code-only, migration or rebuild for
-# that tag (default: the env file's), changing nothing.
+# `deploy.sh --classify [image-tag]` pulls the backend image and prints the kind of that tag
+# (default: the env file's), changing nothing: code-only, migration, rebuild, or behind when
+# the image does not know the revision the database is at.
 # FERMPLOT_SKIP_PULL=1 skips the pull, for a deploy whose images are already on the box.
 
 set -euo pipefail
@@ -40,6 +41,8 @@ case "$mode" in
 esac
 
 cd "$DEPLOY_DIR"
+LOCK="$DEPLOY_DIR/.deploy.lock"
+LOCK_TAKEN=""
 
 compose() {
     docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
@@ -47,6 +50,26 @@ compose() {
 
 env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
+}
+
+# One deploy or undo runs on the box at a time. undo-migration.sh holds the lock for the
+# deploy.sh it runs.
+take_lock() {
+    local holder
+    if [ -n "${FERMPLOT_DEPLOY_LOCK_HELD:-}" ]; then
+        return
+    fi
+    if ! mkdir "$LOCK" 2> /dev/null; then
+        holder="$(cat "$LOCK/pid" 2> /dev/null || true)"
+        if [ -z "$holder" ] || kill -0 "$holder" 2> /dev/null; then
+            echo "deploy.sh: process ${holder:-unknown} holds $LOCK, so a deploy or an undo is running; nothing was changed. Remove that directory if no such process runs." >&2
+            exit 1
+        fi
+        echo "Taking $LOCK over: process $holder, which held it, is gone."
+    fi
+    echo $$ > "$LOCK/pid"
+    export FERMPLOT_DEPLOY_LOCK_HELD=1
+    LOCK_TAKEN=1
 }
 
 # The image entrypoint would migrate and seed; these runs must only read or migrate.
@@ -108,6 +131,11 @@ copy_note() {
     sql "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$1'"
 }
 
+# A copy whose migration stopped partway is the only clean one from before it.
+unfinished() {
+    [[ "$1" == *" state=pending" && "$1" != *" from=$current "* ]]
+}
+
 running_tag() {
     local prefix image
     prefix="$(env_value CONTAINER_PREFIX)"
@@ -142,14 +170,39 @@ take_copy() {
     sql "COMMENT ON DATABASE $copy IS '$note'"
     echo "Copied $database to $copy in $((SECONDS - started)) s"
     for old in $(copies); do
-        if [ "$old" != "$copy" ]; then
+        if [ "$old" = "$copy" ]; then
+            continue
+        fi
+        if unfinished "$(copy_note "$old")"; then
+            echo "Keeping the older copy $old: the migration it was taken for did not finish."
+        else
             sql "DROP DATABASE $old"
             echo "Dropped the older copy $old"
         fi
     done
 }
 
-if [ "${FERMPLOT_SKIP_PULL:-}" != 1 ]; then
+# One run deploys one tag, also when the env file changes while it runs.
+if [ -z "${IMAGE_TAG:-}" ]; then
+    IMAGE_TAG="$(env_value IMAGE_TAG)"
+    if [ -n "$IMAGE_TAG" ]; then
+        export IMAGE_TAG
+    else
+        unset IMAGE_TAG
+    fi
+fi
+if [ -z "$mode" ]; then
+    take_lock
+    trap '[ -z "$LOCK_TAKEN" ] || { rm -f "${LOCK:?}/pid"; rmdir "${LOCK:?}"; }' EXIT
+fi
+
+if [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
+    :
+elif [ "$mode" = "--classify" ]; then
+    # A pull of every service could bring a newer postgres or nginx image, and the next
+    # compose command would then recreate that container.
+    compose pull backend
+else
     compose pull
 fi
 release_generation="$(image_generation)"
@@ -164,7 +217,18 @@ if [ "$mode" = "--classify" ]; then
         exit 0
     fi
     head="$(revision heads)"
-    current="$(revision current)"
+    errors="$(mktemp)"
+    if current="$(revision current 2> "$errors")"; then
+        rm -f "$errors"
+    elif grep -q -e "revision this checkout does not know" -e "Can't locate revision" "$errors"; then
+        rm -f "$errors"
+        echo behind
+        exit 0
+    else
+        cat "$errors" >&2
+        rm -f "$errors"
+        exit 1
+    fi
     if [ "$head" = "$current" ]; then
         echo code-only
     else
@@ -195,10 +259,10 @@ if [ "$head" != "$current" ]; then
         if [ -n "$copy" ]; then
             note="$(copy_note "$copy")"
         fi
-        # A run of this release that stopped partway through its migration left the only
-        # copy from before it; a copy taken now would hold a half-migrated database.
-        if [[ "$note" == *" to=$head state=pending" && "$note" != *" from=$current "* ]]; then
-            echo "Keeping $copy, the copy an earlier run of this release took."
+        # A copy taken now would hold a half-migrated database. The release that finishes
+        # the migration can be another one than the release that started it.
+        if unfinished "$note"; then
+            echo "Keeping $copy, the copy from before a migration that stopped partway."
         else
             copy=""
             previous_tag="$(running_tag)"
@@ -229,7 +293,7 @@ if [ "$head" != "$current" ]; then
         exit 1
     fi
     if [ -n "$copy" ]; then
-        sql "COMMENT ON DATABASE $copy IS '${note% state=pending} state=migrated'"
+        sql "COMMENT ON DATABASE $copy IS '${note% to=*} to=$head state=migrated'"
     fi
 fi
 

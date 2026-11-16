@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Undo the newest migration on the box (docs/ops/migration-release.md): put back the
+# Undo the newest migration on the box (docs/ops/alpha-release.md): put back the
 # database copy that deploy.sh took before it migrated, and the tag that copy ran.
 #   undo-migration.sh [--yes]
 # Without --yes it prints what it would do and changes nothing. The migrated database is
@@ -23,6 +23,8 @@ die() {
 }
 
 cd "$DEPLOY_DIR"
+LOCK="$DEPLOY_DIR/.deploy.lock"
+LOCK_TAKEN=""
 
 compose() {
     docker compose --env-file "$FERMPLOT_ENV_FILE" -f docker-compose.base.yml -f docker-compose.prod.yml "$@"
@@ -30,6 +32,26 @@ compose() {
 
 env_value() {
     awk -F= -v key="$1" '$1 == key { value = substr($0, length(key) + 2) } END { print value }' "$FERMPLOT_ENV_FILE"
+}
+
+# One deploy or undo runs on the box at a time. The deploy.sh this script runs sees
+# FERMPLOT_DEPLOY_LOCK_HELD and does not take the lock again.
+take_lock() {
+    local holder
+    if [ -n "${FERMPLOT_DEPLOY_LOCK_HELD:-}" ]; then
+        return
+    fi
+    if ! mkdir "$LOCK" 2> /dev/null; then
+        holder="$(cat "$LOCK/pid" 2> /dev/null || true)"
+        if [ -z "$holder" ] || kill -0 "$holder" 2> /dev/null; then
+            echo "undo-migration: process ${holder:-unknown} holds $LOCK, so a deploy or an undo is running; nothing was changed. Remove that directory if no such process runs." >&2
+            exit 1
+        fi
+        echo "Taking $LOCK over: process $holder, which held it, is gone."
+    fi
+    echo $$ > "$LOCK/pid"
+    export FERMPLOT_DEPLOY_LOCK_HELD=1
+    LOCK_TAKEN=1
 }
 
 sql() {
@@ -83,9 +105,16 @@ copy="$(databases_named "${database}_premigration_" | tail -n 1)"
 note="$(sql "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$copy'")"
 tag="$(sed -n 's/^image_tag=\([^ ]*\) .*/\1/p' <<< "$note")"
 from="$(sed -n 's/.* from=\([^ ]*\) .*/\1/p' <<< "$note")"
+to="$(sed -n 's/.* to=\([^ ]*\) .*/\1/p' <<< "$note")"
 [[ "$tag" =~ ^[A-Za-z0-9._-]+$ ]] || die "$copy does not record the tag it ran; nothing was changed"
 stamp="$(sql "SELECT version_num FROM alembic_version" "$database" 2> /dev/null || true)"
 [ "$stamp" != "$from" ] || die "$database is at $from, the revision $copy holds, so there is no migration to undo. Deploy $tag again instead; nothing was changed."
+# After the migration that the copy is from, each later migration release replaces the
+# copy. A copy that is not from the newest migration is one whose replacement failed, and
+# it holds the database as it was before releases that ran since.
+if [[ "$note" != *" state=pending" && "$stamp" != "$to" ]]; then
+    die "$copy is from the migration from $from to $to, and $database is now at ${stamp:-no revision}. The copy is not from the newest migration, so the undo would also remove what later releases wrote; nothing was changed."
+fi
 live_tag="$(env_value IMAGE_TAG)"
 failed="${database}_failed_$(date -u +%Y%m%d_%H%M%S)"
 
@@ -102,21 +131,34 @@ if [ -n "$(missing_images "$tag")" ]; then
     IMAGE_TAG="$tag" compose pull
 fi
 
+take_lock
 started=$SECONDS
-trap '[ $? -eq 0 ] || echo "undo-migration: stopped before it finished; the writers may be stopped. Read the lines above, then run it again or run ./scripts/ops/deploy.sh." >&2' EXIT
+advice="stopped before it finished; the writers may be stopped. Read the lines above, then run it again or run ./scripts/ops/deploy.sh."
+finish() {
+    local status=$?
+    if [ -n "$LOCK_TAKEN" ]; then
+        rm -f "${LOCK:?}/pid"
+        rmdir "${LOCK:?}"
+    fi
+    [ "$status" -eq 0 ] || echo "undo-migration: $advice" >&2
+}
+trap finish EXIT
 compose stop "${WRITERS[@]}"
 running="$(compose ps --status running --services "${WRITERS[@]}")"
 [ -z "$running" ] || die "still running: $running"
 sql "SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname IN ('$database', '$copy') AND pid <> pg_backend_pid()" > /dev/null
 # One transaction: a stop between the two renames would leave no database under the live name.
 sql "ALTER DATABASE $database RENAME TO $failed; ALTER DATABASE $copy RENAME TO $database; COMMENT ON DATABASE $database IS NULL"
+advice="stopped after the databases were renamed: $database is the copy now, $failed is the migrated database, and the writers are stopped. Do not run the undo again. Read the lines above, set IMAGE_TAG=$tag in $FERMPLOT_ENV_FILE if it is not set, then run ./scripts/ops/deploy.sh."
 set_env_value "$FERMPLOT_ENV_FILE" IMAGE_TAG "$tag"
 
 kind="$(FERMPLOT_SKIP_PULL=1 "$(dirname "$SCRIPT")/deploy.sh" --classify | tail -n 1)"
-[ "$kind" = code-only ] || die "$tag is a $kind release against the database that was put back, so nothing was started. $failed holds the migrated database and $live_tag ran it."
+if [ "$kind" != code-only ]; then
+    advice="$tag classifies as '$kind' against the database that was put back, not as code-only, so nothing was started. $failed holds the migrated database and $live_tag ran it. Do not run the undo again."
+    exit 1
+fi
 FERMPLOT_SKIP_PULL=1 "$(dirname "$SCRIPT")/deploy.sh"
 health
-trap - EXIT
 
 for old in $(databases_named "${database}_failed_"); do
     if [ "$old" != "$failed" ]; then
