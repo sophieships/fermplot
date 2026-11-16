@@ -4,7 +4,8 @@ from collections import defaultdict
 from itertools import pairwise
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, type_coerce
+from sqlalchemy.dialects.postgresql import JSON
 from sqlalchemy.orm import Session, attributes
 
 from app.kernel.refusals import Refusal, RefusalKind
@@ -26,7 +27,11 @@ _UNIT_FIELDS = (
     "conversion_offset_numerator", "conversion_offset_denominator", "base_unit_id",
 )
 
-_FINGERPRINT = MeasurementNormalized.norm_metadata[EVIDENCE_KEY]["catalogue_fingerprint"].astext
+# Read as JSON so the key renders as `->`: the fingerprint indexes are built on the arrow
+# form, and the planner does not match the JSONB subscript form to them.
+_FINGERPRINT = type_coerce(MeasurementNormalized.norm_metadata, JSON)[EVIDENCE_KEY][
+    "catalogue_fingerprint"
+].astext
 
 
 class CatalogueEpochChanged(Refusal, RuntimeError):
