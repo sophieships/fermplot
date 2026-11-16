@@ -27,6 +27,8 @@ QA_NAMES = (
     "run_1007_dropout",
 )
 COMPARISON_NAMES = tuple(f"run_{2000 + i}_comparison_run_{i:02}" for i in range(1, 4))
+# The server's default RATE_LIMIT_WRITE is 30 per minute per principal.
+WRITE_INTERVAL_S = 60 / 30
 
 
 class StudyApi:
@@ -131,13 +133,14 @@ class Journal:
         path: str,
         body: dict,
         experiment_id: str | None = None,
+        idempotency_key: str | None = None,
     ) -> dict:
         """Send or replay one unchanged authored command, preserving its original If-Match."""
         saved = self.data["steps"].get(step)
         if saved is None:
             headers = {
-                "Idempotency-Key": "alpha-study-"
-                + canonical_digest([self.data["identity"], step], ASCII_COMPACT)
+                "Idempotency-Key": idempotency_key
+                or "alpha-study-" + canonical_digest([self.data["identity"], step], ASCII_COMPACT)
             }
             if experiment_id is not None:
                 detail = api.request("GET", f"/api/experiments/{experiment_id}")
@@ -464,6 +467,81 @@ def resolve_corpus_runs(api: StudyApi, sidecar: StudiesSidecar) -> dict[str, dic
     if missing:
         raise ValueError(f"Corpus runs not loaded in this workspace: {missing}")
     return resolved
+
+
+def elapsed_time_sources(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
+    """Return every relative-frame source of the resolved corpus runs and whether it is aligned."""
+    sources = []
+    for key, run in sorted(runs.items()):
+        for source in api.page(f"/api/runs/{run['id']}/data-sources", "data_sources"):
+            if source["origin_provenance"] == "relative_frame":
+                sources.append(
+                    {
+                        "corpus_run_key": key,
+                        "run_id": run["id"],
+                        "data_source_id": source["id"],
+                        "aligned": source["clock_alignment"] is not None,
+                    }
+                )
+    return sources
+
+
+def plan_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> list[dict]:
+    """List the run-zero declarations the corpus's unaligned elapsed-time sources need."""
+    return [
+        {key: source[key] for key in ("corpus_run_key", "run_id", "data_source_id")}
+        for source in elapsed_time_sources(api, runs)
+        if not source["aligned"]
+    ]
+
+
+def apply_clock_alignments(
+    api: StudyApi,
+    declarations: list[dict],
+    journal: Journal,
+    *,
+    interval_s: float = WRITE_INTERVAL_S,
+    budget_s: float = 120.0,
+) -> int:
+    """Declare run-zero alignment on each planned source and return how many were sent."""
+    sent = 0
+    for declaration in declarations:
+        source_id = declaration["data_source_id"]
+        step = f"clock-alignment:{source_id}"
+        if "receipt" in journal.data["steps"].get(step, {}):
+            continue
+        deadline = time.monotonic() + budget_s
+        delay = 1.0
+        while True:
+            try:
+                journal.command(
+                    api,
+                    step,
+                    "PUT",
+                    f"/api/data-sources/{source_id}/clock-alignment",
+                    {"kind": "run_zero"},
+                    idempotency_key=str(
+                        uuid.uuid5(uuid.NAMESPACE_URL, f"fermplot:clock-alignment:{source_id}")
+                    ),
+                )
+                break
+            except RuntimeError as exc:
+                if "HTTP 429" not in str(exc) or time.monotonic() >= deadline:
+                    raise
+            time.sleep(delay)
+            delay = min(delay * 2, 30.0)
+        sent += 1
+        time.sleep(interval_s)
+    return sent
+
+
+def verify_clock_alignments(api: StudyApi, runs: dict[str, dict]) -> int:
+    """Refuse unless every relative-frame source of the corpus runs is aligned; return the count."""
+    sources = elapsed_time_sources(api, runs)
+    unaligned = [s["data_source_id"] for s in sources if not s["aligned"]]
+    if unaligned:
+        raise RuntimeError(f"Corpus sources without a clock alignment: {unaligned}")
+    return len(sources)
 
 
 def _condition_value(value) -> dict:
@@ -923,11 +1001,18 @@ def main() -> None:
     )
     try:
         if args.verify:
-            print(json.dumps(verify_studies(api, load_sidecar(args.studies))))
+            sidecar = load_sidecar(args.studies)
+            print(json.dumps(verify_studies(api, sidecar)))
+            aligned = verify_clock_alignments(api, resolve_corpus_runs(api, sidecar))
+            print(json.dumps({"clock_alignments": aligned}))
             return
+        declarations: list[dict] = []
+        corpus_runs: dict[str, dict] = {}
         if args.studies is not None:
             sidecar = load_sidecar(args.studies)
-            plan = build_study_plan(sidecar, resolve_corpus_runs(api, sidecar), load_catalog(api))
+            corpus_runs = resolve_corpus_runs(api, sidecar)
+            plan = build_study_plan(sidecar, corpus_runs, load_catalog(api))
+            declarations = plan_clock_alignments(api, corpus_runs)
             mode = "studies"
         else:
             entries = read_manifest(args.manifest)
@@ -944,19 +1029,30 @@ def main() -> None:
         if mode == "studies":
             # Retrospective journals predate this key; leave their identity unchanged.
             identity["mode"] = mode
-        args.output.write_text(json.dumps({**identity, "studies": plan}, indent=2) + "\n")
+        output = {**identity, "studies": plan}
+        if mode == "studies":
+            output["clock_alignments"] = declarations
+        args.output.write_text(json.dumps(output, indent=2) + "\n")
         if args.apply:
             journal = Journal(args.journal, identity)
             if mode == "studies":
+                apply_clock_alignments(api, declarations, journal)
                 apply_study_plan(api, plan, journal)
                 print(json.dumps(verify_studies(api, sidecar)))
+                aligned = verify_clock_alignments(api, corpus_runs)
+                print(json.dumps({"clock_alignments": aligned}))
             else:
                 apply_plan(api, plan, journal)
                 refresh_existing_study(api, journal)
         else:
             print(
                 json.dumps(
-                    {**identity, "studies": len(plan), "runs": sum(len(s["runs"]) for s in plan)}
+                    {
+                        **identity,
+                        "studies": len(plan),
+                        "runs": sum(len(s["runs"]) for s in plan),
+                        "clock_alignments": len(declarations),
+                    }
                 )
             )
     finally:

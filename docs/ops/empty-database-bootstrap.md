@@ -168,6 +168,8 @@ The adapter talks only HTTP, but it imports a module that refuses to load withou
 `DATABASE_URL`, so the placeholder above is enough and is never connected to.
 
 Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
+Before the first study, `--apply` declares run-zero clock alignment on every elapsed-time
+corpus source that has none, and `--verify` fails while one is unaligned.
 After the last study, `--apply` checks that every declared study exists with all its runs
 bound and fails otherwise. Repeat with `--verify` in place of `--output` to run that check
 alone.
