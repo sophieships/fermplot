@@ -56,6 +56,7 @@ class Layout(StrEnum):
     ELAPSED_SECONDS = "elapsed_seconds"
     VENDOR = "vendor"
     STACKED = "stacked"
+    VESSELS_SIDE_BY_SIDE = "vessels_side_by_side"
     WORKBOOK_TITLE_BLOCK = "workbook_title_block"
     WORKBOOK_MERGED_HEADER = "workbook_merged_header"
     WORKBOOK_TYPED_DATES = "workbook_typed_dates"
@@ -285,11 +286,64 @@ class _Vendor:
         return Answer(run, answer_profile(self.container, find, columns), self.zone)
 
 
+class _Vessels:
+    """Several runs side by side, each run's name inside every column name of its vessel.
+
+    Each vessel writes each of its series groups as a time column of its own followed by
+    the group's metrics, so no vessel's clock is another's.
+    """
+
+    container = DelimitedContainer(kind="delimited", encoding="utf-8", delimiter="comma")
+
+    def _groups(self, runs: Sequence[RunTable]) -> list[tuple[RunTable, Clock]]:
+        return [(run, clock) for run in runs for clock in run.clocks]
+
+    def _header(self, runs: Sequence[RunTable]) -> list[str]:
+        header = []
+        for run, clock in self._groups(runs):
+            header.append(f"{clock.time_column} {run.name}")
+            for metric in clock.metrics:
+                name, unit = split_unit(metric)
+                header.append(_bracketed(f"{name} {run.name}", unit))
+        return header
+
+    def rows(self, runs: Sequence[RunTable]) -> list[list[str]]:
+        """Return the header and one row per reading index, blank where a group has ended."""
+        groups = self._groups(runs)
+        rows = [self._header(runs)]
+        for index in range(max(len(clock.times) for _, clock in groups)):
+            row: list[str] = []
+            for _, clock in groups:
+                if index >= len(clock.times):
+                    row.extend([""] * (1 + len(clock.metrics)))
+                    continue
+                row.append(_number(clock.times[index]))
+                row.extend(_number(value) for value in clock.rows[index])
+            rows.append(row)
+        return rows
+
+    def answers(self, runs: Sequence[RunTable]) -> list[Answer]:
+        """Return, for each run, the profile that reads its vessel's columns of the file."""
+        columns: list[Column] = []
+        for run, clock in self._groups(runs):
+            position = len(columns)
+            columns.append(TimeColumn(role="time", time=_elapsed("h")))
+            columns.extend(
+                ValueColumn(role="value", time_column=position, series=run.name)
+                for _ in clock.metrics
+            )
+        find = self._header(runs)
+        return [
+            Answer(run, answer_profile(self.container, find, columns, select=run.name), None)
+            for run in runs
+        ]
+
+
 def _elapsed(unit: ElapsedUnit) -> Elapsed:
     return Elapsed(kind="elapsed", unit=unit)
 
 
-_WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | WorkbookLayout] = {
+_WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | _Vessels | WorkbookLayout] = {
     Layout.TIDY: _SideBySide("utf-8", "comma", _elapsed("h"), lambda c: c.time_column),
     Layout.EUROPEAN: _SideBySide(
         "cp1252",
@@ -313,6 +367,7 @@ _WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | WorkbookLayout] = {
     Layout.STACKED: _SideBySide(
         "utf-8", "comma", _elapsed("h"), lambda c: c.time_column, key="Vessel"
     ),
+    Layout.VESSELS_SIDE_BY_SIDE: _Vessels(),
     Layout.WORKBOOK_TITLE_BLOCK: workbook_layouts.TITLE_BLOCK,
     Layout.WORKBOOK_MERGED_HEADER: workbook_layouts.MERGED_HEADER,
     Layout.WORKBOOK_TYPED_DATES: workbook_layouts.TYPED_DATES,
@@ -323,19 +378,19 @@ _WRITERS: dict[Layout, _SideBySide | _Long | _Vendor | WorkbookLayout] = {
 WORKBOOK_LAYOUTS = frozenset(
     layout for layout, writer in _WRITERS.items() if isinstance(writer, WorkbookLayout)
 )
-_SEVERAL = (Layout.STACKED, Layout.WORKBOOK_SHEETS)
+_SEVERAL = (Layout.STACKED, Layout.VESSELS_SIDE_BY_SIDE, Layout.WORKBOOK_SHEETS)
 
 
 def _held(runs: Sequence[RunTable], layout: Layout) -> Sequence[RunTable]:
     if not runs or (len(runs) > 1 and layout not in _SEVERAL):
-        raise ValueError(f"layout {layout} holds one run; only stacked and sheets hold several")
+        raise ValueError(f"layout {layout} holds one run; only {', '.join(_SEVERAL)} hold several")
     return runs
 
 
 def render(runs: Sequence[RunTable], layout: Layout) -> bytes:
     """Return the file a layout writes for the runs it holds.
 
-    Only ``stacked`` and ``workbook_sheets`` hold several runs.
+    Only ``stacked``, ``vessels_side_by_side`` and ``workbook_sheets`` hold several runs.
     """
     writer = _WRITERS[layout]
     held = _held(runs, layout)
@@ -346,15 +401,19 @@ def render(runs: Sequence[RunTable], layout: Layout) -> bytes:
 
 def answers(runs: Sequence[RunTable], layout: Layout) -> list[Answer]:
     """Return the answer key for each run of the file ``render`` writes for the same runs."""
-    return [_WRITERS[layout].answer(run) for run in _held(runs, layout)]
+    writer, held = _WRITERS[layout], _held(runs, layout)
+    if isinstance(writer, _Vessels):
+        return writer.answers(held)
+    return [writer.answer(run) for run in held]
 
 
 def files(runs: Sequence[RunTable], layout: Layout) -> list[list[RunTable]]:
     """Return the runs each file holds when a corpus is written in a layout.
 
-    ``stacked`` and ``workbook_sheets`` write the runs that share their series groups into
-    one file, so a file of stacked vessels, or a workbook of one sheet per vessel, holds
-    every run of one process model; every other layout writes one run a file.
+    ``stacked``, ``vessels_side_by_side`` and ``workbook_sheets`` write the runs that share
+    their series groups into one file, so a file of stacked or side-by-side vessels, or a
+    workbook of one sheet per vessel, holds every run of one process model; every other
+    layout writes one run a file.
     """
     if layout not in _SEVERAL:
         return [[run] for run in runs]

@@ -508,9 +508,9 @@ layout_workbook_format_unsupported`, whose detail carries the `extension`. `GET
 delimited media types as `layout_profile_media_types`, and `layout_profile_max_bytes`.
 
 **Interpretation identity.** `interpretation_options` holds the profile's
-`canonical_json`, defaults included, and the fingerprint covers it, so a profile that
-differs in any field is a different interpretation. The same bytes under the same
-profile take the duplicate response; under another profile, on the same run, they are
+`canonical_json` (`layout-profiles.md`, "Grammar version 1"), and the fingerprint covers
+it, so a profile that differs in any field is a different interpretation. The same bytes
+under the same profile take the duplicate response; under another profile, on the same run, they are
 refused with `409 source_interpretation_conflict` under "Reinterpreted upload
 amendment". The interpretation timezone, the upload's `timezone`, places naive
 timestamps, and the rules of "Timestamp interpretation" apply to every timestamp the

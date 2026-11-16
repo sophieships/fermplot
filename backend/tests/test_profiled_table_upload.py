@@ -22,6 +22,7 @@ from tests.layout_profile_fixtures import (
     PREAMBLE_UNITS_ROW,
     HOURS,
     document,
+    labelled,
     stress_bytes,
     timestamp,
     value,
@@ -227,6 +228,30 @@ def test_a_long_table_read_with_select_keeps_only_the_selected_vessel(ingest_env
         "Temp": {"header": "Value", "tag": "Temp", "unit": "°C"},
         "DO": {"header": "Value", "tag": "DO", "unit": "%"},
     }
+
+
+def test_a_vessel_selected_by_its_column_labels_is_the_only_one_stored(ingest_env, client):
+    run_id = create_run("profiled-labels")
+    data = b"Time (h),pH,DO (%),Time R2 (h),pH R2\n0,7.0,50,0,6.8\n1,7.1,49,x,abc\n"
+    find = ["Time (h)", "pH", "DO (%)", "Time R2 (h)", "pH R2"]
+    columns = [HOURS, labelled("R1"), labelled("R1"), HOURS, labelled("R2", 3)]
+    layout = document(find, columns, series="R1")
+
+    response = _upload(client, ingest_env, run_id, data, layout)
+    assert response.status_code == 202, response.text
+    _run_worker()
+    detail = _job(client, ingest_env, response.json()["job_id"])
+
+    assert detail["status"] == "completed", detail
+    assert _records(detail["id"]) == [
+        (1, "DO (%)", 50.0, "%", None),
+        (1, "pH", 7.0, None, None),
+        (2, "DO (%)", 49.0, "%", None),
+        (2, "pH", 7.1, None, None),
+    ]
+    assert set(_descriptors(detail)) == {"pH", "DO (%)"}
+    (source,) = _sources(run_id)
+    assert source.interpretation_options == canonical_json(parse_profile(json.dumps(layout)))
 
 
 def test_reprocess_reads_the_stored_profile_into_the_same_records(ingest_env, client):

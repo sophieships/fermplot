@@ -6,7 +6,8 @@ differs from the ledger's is deleted and reported as refused. ``make intake-publ
 runs it under ``python -I``; it never runs in CI.
 
 ``intake_public_workbooks.jsonl`` names every sheet of the ledger's workbooks with the
-profile in ``intake_public_profiles/`` it is read under, or why no profile fits it. The
+profile in ``intake_public_profiles/`` it is read under, or why no profile fits it; a sheet
+of several vessels is named once for each, under a profile that selects its series. The
 profiles are fermPlot's own, written for this report.
 """
 
@@ -56,7 +57,7 @@ class Sample:
 
 @dataclass(frozen=True)
 class SheetPlan:
-    """One sheet of a ledger workbook and the profile it is read under, or why there is none.
+    """One sheet of a ledger workbook, or one series of it, and its profile or why it has none.
 
     Attributes:
         file: The workbook's ledger file name.
@@ -220,13 +221,15 @@ def workbook_reader(data: bytes, plan: SheetPlan) -> str:
 
 def _report_workbooks(plans: list[SheetPlan], paths: dict[str, Path]) -> None:
     print()
-    print("| Workbook | Sheet | Workbook reader |")
-    print("| --- | --- | --- |")
+    print("| Workbook | Sheet | Series | Workbook reader |")
+    print("| --- | --- | --- | --- |")
     for plan in plans:
         path = paths.get(plan.file)
         outcome = "not verified" if path is None else workbook_reader(path.read_bytes(), plan)
         name = PurePosixPath(plan.file).name
-        print(f"| {name} | {_table_text(plan.sheet)} | {outcome} |", flush=True)
+        series = plan.profile.series if plan.profile else None
+        select = "" if series is None else _table_text(series.select)
+        print(f"| {name} | {_table_text(plan.sheet)} | {select} | {outcome} |", flush=True)
 
 
 def main() -> int:

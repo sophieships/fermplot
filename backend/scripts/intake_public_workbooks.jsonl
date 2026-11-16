@@ -1,5 +1,8 @@
 {"file": "02-vicell-xr-xlsx/Beckman_Vi-Cell-XR_example01_instrumentOutput.xlsx", "sheet": "Run data summary", "profile": "02-vicell-xr-xlsx-1.json"}
-{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1-flscn11.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1-flscn8-aox1.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1-muts.json"}
+{"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Regime 2 data file", "profile": "08-dasgip-xlsx-1-xump.json"}
 {"file": "08-dasgip-xlsx/DASGIP_DATAFILE_RS.xlsx", "sheet": "Readme", "unprofiled": "Strain names and set points; no time column."}
 {"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "Description", "unprofiled": "A description and a strain list; no time column."}
 {"file": "10-xylitol-fedbatch/FedBatch_xylitol_in_YP.xlsx", "sheet": "S. cerevisiae (plasmid)", "profile": "10-xylitol-fedbatch-2.json"}

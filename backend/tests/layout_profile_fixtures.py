@@ -30,6 +30,11 @@ def value(time_column: int = 0) -> dict[str, Any]:
     return {"role": "value", "time_column": time_column}
 
 
+def labelled(series: Any, time_column: int = 0) -> dict[str, Any]:
+    """Return a value column of the series labelled ``series``."""
+    return {**value(time_column), "series": series}
+
+
 def timestamp(form: str = "iso8601") -> dict[str, Any]:
     """Return a timestamp time column in ``form``."""
     return {"role": "time", "time": {"kind": "timestamp", "format": form}}

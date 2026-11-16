@@ -37,6 +37,7 @@ class Key:
             where the file writes timestamps, which are compared as UTC instants.
         label: A column's name from a metric's name and its unit as written; a metric
             with no unit is named by its name alone.
+        named: The name a metric's column gives it, from the metric's name and the run's.
         units: The run's units the file spells differently.
         clock: The metric whose clock is the only one the file writes; None for every clock.
         reading: The suffix a column of a metric's own readings adds to its name.
@@ -46,6 +47,7 @@ class Key:
 
     hours_per_unit: float | None
     label: str = "{name} ({unit})"
+    named: str = "{name}"
     units: Mapping[str, str] = field(default_factory=dict)
     clock: str | None = None
     reading: str = ""
@@ -70,6 +72,7 @@ KEYS = {
         outputs={"Base Weight (kg)": "pH", "Agitation (RPM)": "DO (%)"},
     ),
     Layout.STACKED: Key(hours_per_unit=1),
+    Layout.VESSELS_SIDE_BY_SIDE: Key(hours_per_unit=1, named="{name} {run}"),
     Layout.WORKBOOK_TITLE_BLOCK: Key(hours_per_unit=1),
     Layout.WORKBOOK_MERGED_HEADER: Key(hours_per_unit=1, label="Readings ({unit}) / {name}"),
     Layout.WORKBOOK_TYPED_DATES: Key(hours_per_unit=None),
@@ -96,7 +99,8 @@ def _expected(run: RunTable, key: Key, *, written: bool = False) -> Readings:
         for metric in clock.metrics:
             name, unit = split_unit(metric)
             spelled = None if unit is None else key.units.get(unit, unit)
-            columns = [(name + key.reading, clock.readings(metric))]
+            named = key.named.format(name=name, run=run.name)
+            columns = [(named + key.reading, clock.readings(metric))]
             if metric in key.outputs:
                 columns = [(split_unit(key.outputs[metric])[0] + ".Out", clock.readings(metric))]
             elif metric in key.setpoints:
@@ -229,7 +233,9 @@ def test_elapsed_layout_counts_time_in_its_own_unit(
             _assert_reads_back(observed, _expected(answer.run, KEYS[layout], written=True))
 
 
-@pytest.mark.parametrize("layout", [Layout.STACKED, Layout.WORKBOOK_SHEETS])
+@pytest.mark.parametrize(
+    "layout", [Layout.STACKED, Layout.VESSELS_SIDE_BY_SIDE, Layout.WORKBOOK_SHEETS]
+)
 def test_several_run_files_hold_every_run_and_share_files_between_vessels(
     preview: list[RunTable], layout: Layout
 ) -> None:
@@ -248,6 +254,6 @@ def test_tidy_layout_writes_the_generators_csv(preview: list[RunTable]) -> None:
 
 
 def test_a_file_holds_one_run_unless_it_stacks_vessels(preview: list[RunTable]) -> None:
-    """Only the stacked layout and the workbook of sheets write several runs into one file."""
-    with pytest.raises(ValueError, match="only stacked and sheets hold several"):
+    """Only the layouts of several vessels write several runs into one file."""
+    with pytest.raises(ValueError, match="holds one run"):
         render(preview[:2], Layout.TIDY)
