@@ -13,6 +13,7 @@ from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse
 from app.db.database import engine
 from app.models.base import Base
 from app.models.domain import IngestionJob, MeasurementType, Unit
+from app.services import source_file_preview
 from tests.layout_profile_fixtures import (
     CONTROLLER_GERMAN,
     HOURS,
@@ -206,6 +207,55 @@ def test_a_file_the_worker_refuses_is_refused_by_the_preview_at_the_same_cell(
     assert (preview["series"], preview["accounting"]) == ([], None)
     assert preview["refusal"] == {"code": code, "message": message, "context": detail}
     assert (job["error_code"], job["safe_error_message"]) == ("value_not_numeric", message)
+
+
+def _past_bound(response) -> tuple:
+    detail = response.json()["detail"]
+    return response.status_code, detail["code"], detail["bound"], detail["limit"], detail["found"]
+
+
+@pytest.mark.parametrize("case", sorted(CASES))
+def test_a_file_over_a_preview_bound_is_refused_the_preview_and_still_ingests(
+    previewing, client, monkeypatch, case
+):
+    filename, content, profile, timezone = CASES[case]
+    staged_id = _staged(client, previewing, filename, content)
+    shown = _previewed(client, previewing, staged_id, profile, timezone)
+    records = sum(series["record_count"] for series in shown["series"])
+
+    def preview_within(size: int, count: int):
+        monkeypatch.setitem(source_file_preview.PREVIEW_BYTES, profile.container.kind, size)
+        monkeypatch.setattr(source_file_preview, "PREVIEW_RECORDS", count)
+        return _preview(client, previewing, staged_id, profile, timezone)
+
+    over_bytes = preview_within(len(content) - 1, records)
+    over_records = preview_within(len(content), records - 1)
+    at_bounds = preview_within(len(content), records)
+    run_id = create_run(f"bounded {case}")
+    _promoted(client, previewing, staged_id, profile, timezone, run_id)
+    _ingest()
+
+    refused = "preview_bound_exceeded"
+    assert _past_bound(over_bytes) == (413, refused, "bytes", len(content) - 1, len(content))
+    assert _past_bound(over_records) == (413, refused, "records", records - 1, records)
+    assert at_bounds.status_code == 200, at_bounds.text
+    assert at_bounds.json() == shown
+    assert _stored(client, previewing, run_id)[0] == _shown(shown)[0]
+
+
+def test_an_inspection_of_a_file_over_its_byte_bound_is_refused(previewing, client, monkeypatch):
+    content = CASES["csv"][1]
+    staged_id = _staged(client, previewing, "export.csv", content)
+    url = f"/api/source-files/{staged_id}/inspection"
+
+    monkeypatch.setitem(source_file_preview.PREVIEW_BYTES, "delimited", len(content) - 1)
+    over = client.get(url, headers=previewing)
+    monkeypatch.setitem(source_file_preview.PREVIEW_BYTES, "delimited", len(content))
+    at_bound = client.get(url, headers=previewing)
+
+    refused = "preview_bound_exceeded"
+    assert _past_bound(over) == (413, refused, "bytes", len(content) - 1, len(content))
+    assert (at_bound.status_code, at_bound.json()["refusal"]) == (200, None)
 
 
 def test_the_preview_digest_follows_the_file_the_profile_the_zone_and_each_pinned_entry(

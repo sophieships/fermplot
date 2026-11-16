@@ -8,6 +8,7 @@ from hypothesis import given
 
 from app.api.endpoints import upload as upload_endpoint
 from app.schemas.source_files import PREVIEW_BODY_BYTES
+from app.services import source_file_preview
 from tests.contract_conformance._harness import (
     authorized_headers,
     body_is_invalid,
@@ -17,6 +18,7 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
+from tests.layout_profile_fixtures import CONTROLLER_GERMAN
 from tests.upload_fixtures import PLAIN_CSV, _plain_upload, _upload_capacity
 from tests.unit_resolution_support import keyed
 
@@ -207,8 +209,12 @@ def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
 
 
 PREVIEW = "/api/source-files/{source_file_id}/preview"
+INSPECTION = "/api/source-files/{source_file_id}/inspection"
 PREVIEW_PINS = {
-    "inspect-missing": ("GET", "/api/source-files/{source_file_id}/inspection", False, None, 404, "not_found"),
+    "inspect-missing": ("GET", INSPECTION, False, None, 404, "not_found"),
+    "inspect-bound": ("GET", INSPECTION, True, None, 413, "preview_bound_exceeded"),
+    "preview-bound": ("POST", PREVIEW, True, {"layout_profile": CONTROLLER_GERMAN}, 413,
+                      "preview_bound_exceeded"),
     "preview-missing": ("POST", PREVIEW, False, {"layout_profile": {}}, 404, "not_found"),
     "preview-profile": ("POST", PREVIEW, True, {"layout_profile": {"grammar_version": 1}}, 422,
                         "layout_profile_invalid"),
@@ -218,9 +224,10 @@ PREVIEW_PINS = {
 
 
 @pytest.mark.parametrize("kind", sorted(PREVIEW_PINS))
-def test_pin_staged_source_preview_refusals(upload_environment, kind):
+def test_pin_staged_source_preview_refusals(upload_environment, monkeypatch, kind):
     client = upload_environment
     method, path, staged, body, status, code = PREVIEW_PINS[kind]
+    monkeypatch.setattr(source_file_preview, "PREVIEW_BYTES", {"delimited": 1, "workbook": 1})
     operation = next(op for op in OPERATIONS if (op.method.upper(), op.path) == (method, path))
     source_file_id = _staged_source(client) if staged else str(uuid4())
     kwargs = {"headers": keyed({}), "path_parameters": {"source_file_id": source_file_id}}
