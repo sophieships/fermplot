@@ -121,6 +121,7 @@ function draft(key: string, label: string): ResponseDraft {
     rangeLow: '',
     rangeHigh: '',
     isPrimary: true,
+    analysisScale: 'raw',
     spec: { ...spec },
     retire: false,
   };

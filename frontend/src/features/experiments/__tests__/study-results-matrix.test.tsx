@@ -85,6 +85,7 @@ const definition = {
   range_low: null,
   range_high: null,
   is_primary: true,
+  analysis_scale: 'raw' as const,
   retired_at: null,
   active_spec: {
     id: ids.specVersion,
