@@ -4,7 +4,6 @@ from datetime import UTC, datetime
 
 import pytest
 
-from app.core.layout_profile import executor
 from app.core.layout_profile.container import MAX_BYTES, MAX_LINE_CHARS
 from app.core.layout_profile.executor import execute
 from app.core.layout_profile.grammar import MAX_COLUMNS
@@ -36,8 +35,8 @@ LONG_UNITS = profile(
 )
 
 
-def _refusal(data, layout, timezone=None):
-    result = execute(data, layout, timezone=timezone)
+def _refusal(data, layout, timezone=None, **options):
+    result = execute(data, layout, timezone=timezone, **options)
     assert not result["success"]
     assert result["raw_records"] == []
     return result["error_code"], result["error_context"]
@@ -271,10 +270,8 @@ def test_a_file_past_a_bound_refuses(data, bound):
     assert (code, context["bound"]) == ("layout_bound_exceeded", bound)
 
 
-def test_a_file_past_the_record_ceiling_refuses(monkeypatch):
-    monkeypatch.setattr(executor, "MAX_RECORDS", 1)
-
-    code, context = _refusal(b"Time (h),T\n0,1\n1,2\n", TIDY)
+def test_a_file_past_the_record_ceiling_refuses():
+    code, context = _refusal(b"Time (h),T\n0,1\n1,2\n", TIDY, max_records=1)
 
     assert (code, context["bound"], context["row"]) == ("layout_bound_exceeded", "records", 3)
 

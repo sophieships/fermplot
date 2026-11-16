@@ -54,11 +54,16 @@ class _Execution:
     """One pass over one file: its clocks, first values, row counts and records."""
 
     def __init__(
-        self, profile: LayoutProfile, table: Table | SheetTable, timezone: str | None
+        self,
+        profile: LayoutProfile,
+        table: Table | SheetTable,
+        timezone: str | None,
+        max_records: int = MAX_RECORDS,
     ) -> None:
         self.profile = profile
         self.table = table
         self.timezone = timezone
+        self.max_records = max_records
         self.find = profile.header.find
         self.missing = frozenset(marker.casefold() for marker in profile.number.missing)
         self.long = profile.shape == "long"
@@ -283,8 +288,8 @@ class _Execution:
                     ts_utc=when.utc.isoformat(),
                     previous_row=first + 1,
                 )
-        if len(self.records) >= MAX_RECORDS:
-            raise bound_refusal("records", MAX_RECORDS, len(self.records) + 1, row=index + 1)
+        if len(self.records) >= self.max_records:
+            raise bound_refusal("records", self.max_records, len(self.records) + 1, row=index + 1)
         unit = self.units[position]
         if tag is not None and self.unit_position is not None:
             unit = self._unit(cell_text(cells[self.unit_position]))
@@ -415,6 +420,7 @@ def execute(
     timezone: str | None,
     origin_ts_utc: datetime | None = None,
     origin_kind: OriginKind | None = None,
+    max_records: int = MAX_RECORDS,
 ) -> ParseResult:
     """Read an export under a layout profile into raw records, or refuse it whole.
 
@@ -424,13 +430,14 @@ def execute(
         timezone: The upload's IANA zone, which places naive timestamps.
         origin_ts_utc: The run's origin, if one is known.
         origin_kind: Whether that origin was declared or derived.
+        max_records: The most records the file may yield before it is refused.
 
     Returns:
         A successful result with a record for every finite value cell, or a failure whose
         ``error_code`` names the rule and whose ``error_context`` names the cell.
     """
     try:
-        execution = _Execution(profile, read_file(data, profile), timezone)
+        execution = _Execution(profile, read_file(data, profile), timezone, max_records)
         execution.run()
         return execution.result(origin_ts_utc, origin_kind)
     except LayoutRefusal as exc:

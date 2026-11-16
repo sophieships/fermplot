@@ -9,7 +9,7 @@ from typing import Self
 from sqlalchemy.orm import Session
 
 from app.core.csv_processor import CSVProcessor
-from app.core.layout_profile.executor import execute
+from app.core.layout_profile.executor import MAX_RECORDS, execute
 from app.core.layout_profile.grammar import LayoutProfile, canonical_json, parse_profile
 from app.core.layout_profile.refusal import LayoutRefusal, bound_refusal, cell_refusal, echo
 from app.core.record_producers import (
@@ -133,11 +133,13 @@ class ProfiledTableProducer:
         interpretation: SourceInterpretation,
         origin_ts_utc: datetime | None = None,
         origin_kind: OriginKind | None = None,
+        max_records: int = MAX_RECORDS,
     ) -> None:
         self.db = db
         self.interpretation = interpretation
         self.origin_ts_utc = origin_ts_utc
         self.origin_kind = origin_kind
+        self.max_records = max_records
 
     @classmethod
     def for_interpretation(
@@ -169,6 +171,7 @@ class ProfiledTableProducer:
             timezone=self.interpretation.timezone,
             origin_ts_utc=self.origin_ts_utc,
             origin_kind=self.origin_kind,
+            max_records=self.max_records,
         )
         if not result["success"]:
             return result
