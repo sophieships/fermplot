@@ -3,7 +3,7 @@
 import uuid
 from datetime import datetime
 from decimal import Decimal
-from typing import Any
+from typing import Any, Literal
 
 from enum import StrEnum
 
@@ -18,6 +18,7 @@ from sqlalchemy import (
     Numeric,
     SmallInteger,
     String,
+    Text,
     UniqueConstraint,
 )
 from sqlalchemy.dialects.postgresql import (
@@ -167,6 +168,7 @@ class ExperimentResponseDefinition(Base):
         range_low: Finite lower bound for ``within_range`` only.
         range_high: Finite upper bound for ``within_range`` only.
         is_primary: Whether this is the experiment's primary response.
+        analysis_scale: ``raw`` or ``log``, the scale its effects are fitted on; set at creation.
         retired_at: When the response was retired, else null.
         created_at: Timestamp of creation.
         updated_at: Timestamp of last modification.
@@ -203,6 +205,10 @@ class ExperimentResponseDefinition(Base):
         CheckConstraint(
             "NOT is_primary OR retired_at IS NULL",
             name="chk_experiment_response_definitions_primary_active",
+        ),
+        CheckConstraint(
+            "analysis_scale IN ('raw', 'log')",
+            name="chk_experiment_response_definitions_analysis_scale",
         ),
         ForeignKeyConstraint(
             ["experiment_id", "workspace_id"],
@@ -244,6 +250,9 @@ class ExperimentResponseDefinition(Base):
     range_low: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     range_high: Mapped[Decimal | None] = mapped_column(Numeric, nullable=True)
     is_primary: Mapped[bool] = mapped_column(Boolean, nullable=False, server_default=text("false"))
+    analysis_scale: Mapped[Literal["raw", "log"]] = mapped_column(
+        Text, nullable=False, server_default=text("'raw'")
+    )
     retired_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
@@ -490,16 +499,7 @@ class ScientificPreviewAttempt(Base):
             name="chk_scientific_preview_attempts_principal",
         ),
         CheckConstraint(
-            "(credential_kind = 'session' AND principal_type = 'user' "
-            "AND session_id IS NOT NULL AND credential_expires_at IS NOT NULL "
-            "AND api_key_fingerprint IS NULL) OR "
-            "(credential_kind = 'api_key' AND principal_type = 'service' "
-            "AND session_id IS NULL AND credential_expires_at IS NULL "
-            "AND api_key_fingerprint IS NOT NULL "
-            "AND api_key_fingerprint ~ '^[0-9a-f]{64}$') OR "
-            "(credential_kind = 'development' AND session_id IS NULL "
-            "AND credential_expires_at IS NULL AND api_key_fingerprint IS NULL)",
-            name="chk_scientific_preview_attempts_authority",
+            INITIATING_AUTHORITY_CHECK, name="chk_scientific_preview_attempts_authority"
         ),
         CheckConstraint(
             "(claimed_at IS NULL) = (service_instance_id IS NULL) "

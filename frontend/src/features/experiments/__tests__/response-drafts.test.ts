@@ -49,6 +49,7 @@ function definition(overrides: Partial<ResponseDefinition> = {}): ResponseDefini
     range_low: null,
     range_high: null,
     is_primary: true,
+    analysis_scale: 'raw',
     retired_at: null,
     active_spec: {
       id: 'ffffffff-1111-4222-8333-444444444444',

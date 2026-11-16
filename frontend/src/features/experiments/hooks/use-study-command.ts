@@ -55,6 +55,7 @@ const diagnosticMessages: Record<string, string> = {
   range_required: 'Enter both bounds for the range objective.',
   range_order: 'The lower bound must not exceed the upper bound.',
   range_objective_mismatch: 'Use bounds only with the within-range objective.',
+  response_scale_immutable: 'An existing response cannot change its analysis scale.',
   metric_unknown: 'Choose a metric from the current catalogue.',
   unit_unknown: 'Choose a unit from the current catalogue.',
 };

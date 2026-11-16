@@ -62,6 +62,7 @@ const definition: ResponseDefinition = {
   range_low: null,
   range_high: null,
   is_primary: true,
+  analysis_scale: 'raw',
   retired_at: null,
   active_spec: {
     id: 'dddddddd-1111-4222-8333-444444444444',
@@ -252,6 +253,27 @@ describe('Responses section', () => {
     await screen.findByText('Response changes saved.');
     const [first, retry] = save.mock.calls;
     expect(retry.slice(0, 4)).toEqual(first.slice(0, 4));
+  });
+
+  it('declares the analysis scale of a new response and locks it on an existing one', async () => {
+    const user = userEvent.setup();
+    render();
+    await user.click(await screen.findByRole('button', { name: 'Add response' }));
+    const [existing, added] = screen.getAllByLabelText('Analysis scale');
+    expect(existing).toBeDisabled();
+    expect(existing).toHaveValue('raw');
+    expect(added).toHaveValue('raw');
+    await user.selectOptions(added, 'log');
+    await user.type(screen.getAllByLabelText('Label')[1], 'Peak acetate');
+    await user.click(screen.getAllByLabelText('Metric')[1]);
+    await user.click(await screen.findByRole('option', { name: /Titer/ }));
+    await user.selectOptions(screen.getAllByLabelText('Output unit')[1], unit);
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await screen.findByText('Response changes saved.');
+    const [, body] = save.mock.calls[0];
+    expect(body.responses).toEqual([
+      expect.objectContaining({ label: 'Peak acetate', analysis_scale: 'log' }),
+    ]);
   });
 
   it('lets a viewer inspect definitions without any authoring control', async () => {

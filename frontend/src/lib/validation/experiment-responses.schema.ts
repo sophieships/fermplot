@@ -189,6 +189,7 @@ export const ResponseObjectiveSchema = z.enum([
   'within_range',
 ]);
 export const ResponseDecimalSchema = ConditionDecimalSchema;
+export const AnalysisScaleSchema = z.enum(['raw', 'log']);
 
 const SpecVersionReadSchema = z
   .object({
@@ -214,6 +215,7 @@ export const ResponseDefinitionSchema = z
     range_low: ResponseDecimalSchema.nullable(),
     range_high: ResponseDecimalSchema.nullable(),
     is_primary: z.boolean(),
+    analysis_scale: AnalysisScaleSchema,
     retired_at: z.string().nullable(),
     active_spec: SpecVersionReadSchema,
   })
@@ -241,6 +243,7 @@ const ResponseUpsertSchema = z
     range_low: ResponseDecimalSchema.nullable().optional(),
     range_high: ResponseDecimalSchema.nullable().optional(),
     is_primary: z.boolean().optional(),
+    analysis_scale: AnalysisScaleSchema.optional(),
     spec: ScientificSpecV1Schema.optional(),
   })
   .strict()
@@ -268,6 +271,7 @@ export type SourceKind = z.infer<typeof SourceKindSchema>;
 export type EventSelection = z.infer<typeof EventSelectionSchema>;
 export type ScientificSpecV1 = z.infer<typeof ScientificSpecV1Schema>;
 export type ResponseObjective = z.infer<typeof ResponseObjectiveSchema>;
+export type AnalysisScale = z.infer<typeof AnalysisScaleSchema>;
 export type ResponseDefinition = z.infer<typeof ResponseDefinitionSchema>;
 export type ResponsePage = z.infer<typeof ResponsePageSchema>;
 export type ResponseBatch = z.infer<typeof ResponseBatchSchema>;

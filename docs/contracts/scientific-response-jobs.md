@@ -36,7 +36,10 @@ label or position edits advance only `record_revision`; objective, target/range,
 flag, retirement, creation and spec changes advance `context_revision` once per batch.
 Among active responses exactly one is primary, enforced by a deferred database trigger
 as well as the batch check. Used definitions retire; the experiment cascade is the only
-deletion. `Run.data_revision` never changes.
+deletion. `Run.data_revision` never changes. A response's `analysis_scale`, `raw` unless
+declared `log`, is set when it is created and lies outside the spec; an upsert that changes
+it on an existing response is refused with `response_scale_immutable`
+([study effects](study-effects.md#the-study-read)).
 
 ## Recompute admission
 

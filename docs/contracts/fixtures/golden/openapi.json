@@ -17775,6 +17775,14 @@
           "active_spec": {
             "$ref": "#/components/schemas/SpecVersionRead"
           },
+          "analysis_scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Analysis Scale",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -17850,6 +17858,7 @@
           "range_low",
           "range_high",
           "is_primary",
+          "analysis_scale",
           "retired_at",
           "active_spec"
         ],
@@ -19411,6 +19420,14 @@
         "additionalProperties": false,
         "description": "Create a response or patch its definition; a changed spec creates a new version.",
         "properties": {
+          "analysis_scale": {
+            "enum": [
+              "raw",
+              "log"
+            ],
+            "title": "Analysis Scale",
+            "type": "string"
+          },
           "id": {
             "anyOf": [
               {

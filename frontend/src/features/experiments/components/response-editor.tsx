@@ -4,13 +4,17 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import type { DesignCatalogUnit } from '@/lib/validation/experiment-design.schema';
-import { ResponseObjectiveSchema } from '@/lib/validation/experiment-responses.schema';
+import {
+  AnalysisScaleSchema,
+  ResponseObjectiveSchema,
+} from '@/lib/validation/experiment-responses.schema';
 import { designSelectClass } from '../lib/design-utils';
 import {
   type MetricChoice,
   moveDraft,
   OBJECTIVE_LABELS,
   type ResponseDraft,
+  SCALE_LABELS,
 } from '../lib/response-drafts';
 import { useResponsePreview } from '../hooks/use-response-preview';
 import { ResponsePreviewControl } from './response-preview';
@@ -135,6 +139,26 @@ export function ResponseEditor({
                       {ResponseObjectiveSchema.options.map((objective) => (
                         <option key={objective} value={objective}>
                           {OBJECTIVE_LABELS[objective]}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor={`${id}-scale`}>Analysis scale</Label>
+                    <select
+                      id={`${id}-scale`}
+                      className={designSelectClass}
+                      value={draft.analysisScale}
+                      disabled={Boolean(draft.original)}
+                      onChange={(event) =>
+                        update(draft.key, {
+                          analysisScale: AnalysisScaleSchema.parse(event.target.value),
+                        })
+                      }
+                    >
+                      {AnalysisScaleSchema.options.map((scale) => (
+                        <option key={scale} value={scale}>
+                          {SCALE_LABELS[scale]}
                         </option>
                       ))}
                     </select>

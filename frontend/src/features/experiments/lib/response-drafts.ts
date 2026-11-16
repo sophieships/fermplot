@@ -1,4 +1,5 @@
 import {
+  type AnalysisScale,
   type EventSelection,
   type MethodName,
   type RateChoice,
@@ -40,6 +41,7 @@ export const OBJECTIVE_LABELS: Record<ResponseObjective, string> = {
   target: 'Target value',
   within_range: 'Within range',
 };
+export const SCALE_LABELS: Record<AnalysisScale, string> = { raw: 'Raw', log: 'Log' };
 export const SOURCE_LABELS: Record<SourceKind, string> = {
   measurements: 'Time-series measurements',
   assay_results: 'Assay results',
@@ -88,6 +90,7 @@ export type ResponseDraft = {
   rangeLow: string;
   rangeHigh: string;
   isPrimary: boolean;
+  analysisScale: AnalysisScale;
   spec: SpecDraft;
   retire: boolean;
 };
@@ -160,6 +163,7 @@ export function responseDraft(definition?: ResponseDefinition, position = 1): Re
     rangeLow: definition?.range_low ?? '',
     rangeHigh: definition?.range_high ?? '',
     isPrimary: definition?.is_primary ?? false,
+    analysisScale: definition?.analysis_scale ?? 'raw',
     spec: specDraft(definition?.active_spec.spec),
     retire: false,
   };
@@ -466,7 +470,11 @@ export function prepareResponses(
       if (!Object.keys(changes).length) return;
       rows.push({ id: previous.id, ...changes });
     } else {
-      rows.push({ ...values, spec: built.ok ? built.spec : undefined });
+      rows.push({
+        ...values,
+        analysis_scale: draft.analysisScale,
+        spec: built.ok ? built.spec : undefined,
+      });
     }
     labels.push(label);
   });

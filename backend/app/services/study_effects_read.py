@@ -6,7 +6,7 @@ nothing is stored: each response carries a digest of its inputs instead
 """
 
 from collections import Counter
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 from uuid import UUID
@@ -159,10 +159,12 @@ def _cell(run: PreparedRun, response_id: UUID) -> PreparedCell:
     return next(cell for cell in run.cells if cell.response_id == response_id)
 
 
-def _digest(units: list[_Unit], factors: Sequence[ActiveFactor], response_id: UUID) -> str:
+def _digest(
+    units: list[_Unit], factors: Sequence[ActiveFactor], response_id: UUID, scale: Scale
+) -> str:
     return canonical_digest({
         "model_version": STUDY_MODEL_VERSION,
-        "scale": Scale.RAW.value,
+        "scale": scale.value,
         "factors": [{"id": factor.id, "version": factor.version} for factor in factors],
         "units": [{
             "id": unit.unit_id,
@@ -242,14 +244,14 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
 
 
 def _response_effects(
-    response: PreparedResponse, design: _Design, factors: Sequence[ActiveFactor]
+    response: PreparedResponse, design: _Design, factors: Sequence[ActiveFactor], scale: Scale
 ) -> ResponseEffects:
     def entry(**outcome) -> ResponseEffects:
         return ResponseEffects(
             response_id=response.id,
             label=response.label,
-            scale=Scale.RAW.value,
-            inputs_digest=None if units is None else _digest(units, factors, response.id),
+            scale=scale.value,
+            inputs_digest=None if units is None else _digest(units, factors, response.id, scale),
             exclusions=dict(design.exclusions),
             **outcome,
         )
@@ -268,14 +270,16 @@ def _response_effects(
         StudyUnit(unit.unit_id, unit.block, dict(zip(names, unit.levels, strict=True)), row,
                   unit.declared)
         for unit, row in zip(units, values, strict=True)
-    ], names, Scale.RAW)
+    ], names, scale)
     if isinstance(result, Refusal):
         return entry(outcome="refused", refusal=_refusal(result))
     return entry(outcome="fitted", fit=_fit(result, units))
 
 
-def study_effects(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> StudyEffectsRead:
-    """Fit each response of a complete prepared study on the raw scale.
+def study_effects(
+    study: PreparedStudy, factors: Sequence[ActiveFactor], scales: Mapping[UUID, Scale]
+) -> StudyEffectsRead:
+    """Fit each response of a complete prepared study on its declared scale.
 
     Raises:
         ExperimentRefused: the cohort is incomplete, or the result exceeds the
@@ -290,7 +294,9 @@ def study_effects(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> Stud
         context_revision=study.context_revision,
         model_version=STUDY_MODEL_VERSION,
         active_responses=study.totals.active_responses,
-        responses=[_response_effects(item, design, factors) for item in study.responses],
+        responses=[
+            _response_effects(item, design, factors, scales[item.id]) for item in study.responses
+        ],
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:
         raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
@@ -321,16 +327,17 @@ def read_study_effects(
     db: Session, workspace_id: UUID, experiment_id: UUID, selection: PreparedSelection
 ) -> StudyEffectsRead:
     """Read a complete study and fit its selected responses, every active one by default."""
+    active = db.execute(
+        select(ExperimentResponseDefinition.id, ExperimentResponseDefinition.analysis_scale)
+        .where(
+            ExperimentResponseDefinition.workspace_id == workspace_id,
+            ExperimentResponseDefinition.experiment_id == experiment_id,
+            ExperimentResponseDefinition.retired_at.is_(None),
+        )
+        .order_by(ExperimentResponseDefinition.position, ExperimentResponseDefinition.id)
+    ).all()
+    scales = {identity: Scale(scale) for identity, scale in active}
     if selection.response_ids is None:
-        active = db.scalars(
-            select(ExperimentResponseDefinition.id)
-            .where(
-                ExperimentResponseDefinition.workspace_id == workspace_id,
-                ExperimentResponseDefinition.experiment_id == experiment_id,
-                ExperimentResponseDefinition.retired_at.is_(None),
-            )
-            .order_by(ExperimentResponseDefinition.position, ExperimentResponseDefinition.id)
-        ).all()
-        selection = selection.model_copy(update={"response_ids": list(active) or None})
+        selection = selection.model_copy(update={"response_ids": list(scales) or None})
     study = prepare_study(db, workspace_id, experiment_id, selection)
-    return study_effects(study, active_factors(db, workspace_id, experiment_id))
+    return study_effects(study, active_factors(db, workspace_id, experiment_id), scales)
