@@ -272,7 +272,7 @@ rsync -av --relative \
 ```
 
 `--relative` preserves `docker/nginx/...` and `scripts/ops/...` under the destination;
-the compose file bind-mounts the two nginx files by relative path, so a flattened copy
+the compose file bind-mounts the nginx files by relative path, so a flattened copy
 starts an nginx container with no config.
 
 Re-run this after every merge that changes a compose file, the nginx template or
