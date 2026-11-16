@@ -267,3 +267,42 @@ consumed id replays the promotion's receipt; under another key it is refused
 the generic `404`.
 
 Staging and deletion are audited under target `upload` with `staged: true`.
+
+### Inspecting and previewing a staged file
+
+Decided for #2036. Two reads of an unexpired staged file, with the staged routes' role
+and visibility: a technician of the owning workspace, and the generic `404` otherwise.
+Neither writes a row, a receipt or an audit event, and neither applies a suggestion.
+
+`GET /api/source-files/{source_file_id}/inspection` runs the proposer
+(`layout-profiles.md`, "Proposer") over the whole file. It returns the encoding and
+delimiter, a sample of the header row, the units row and the first 20 data rows with
+their one-based physical rows and each cell cut to 200 characters, the draft's fields,
+questions and evidence, and for each of the first 256 channels the draft reads or a
+question offers (a value column's header, or each distinct text of a tag column) the
+five metrics `MetricResolver` scores highest against it, below the fuzzy threshold
+too, with each metric's canonical unit. A name that is not `.csv`, `.tsv` or `.txt`
+returns `layout_container_mismatch`, and bytes the proposer refuses return its refusal,
+in place of the draft and still with `200`.
+
+`POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
+"timezone": ...}`, at most 520 KiB. A profile that is not grammar 1, has the `samples`
+target, or whose container does not read the staged name is refused `422` as the upload
+route refuses it. Otherwise the producer ingestion runs reads every row of the file, and
+each channel is bound through `resolve_column`, the function normalisation calls before
+it writes a mapping. The response lists each channel, sorted by name, with its column,
+unit symbol, record count, earliest and latest readings (row, hours on the file's own
+axis, instant when the file has one, value and text as written, before any unit
+conversion) and its binding (metric, method, confidence, candidates, unit resolution and
+unit), and the accounting. A file the producer refuses is still a `200`, with the code,
+the message the ingestion job would show, and the context naming the row, column and
+cell. The ingestion that follows a promotion executes the file again; the preview skips
+no check.
+
+`preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
+`layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
+producer's parser version and timestamp policy, the timezone, each channel's binding
+(metric id, unit id, unit resolution and method), and for each metric and unit a binding
+names, the metric's unit-evidence fingerprint and the unit's conversion-tree
+fingerprint (`services/scientific_catalog.py`). A change to any other metric or unit
+leaves it as it was. The digest is only returned; no approval binds to it yet.
