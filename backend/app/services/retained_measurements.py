@@ -135,7 +135,7 @@ def _domain_filters(
 
 
 def display_name_expression(variable_name):
-    """Public display name per `measurement_metric_identity`; `nullif` mirrors `"" or next`."""
+    """Public display name: metadata display name, metric name, then code; empty is absent."""
     return func.coalesce(
         func.nullif(Measurement.measurement_metadata["variable_display_name"].astext, ""),
         func.nullif(MeasurementType.name, ""),

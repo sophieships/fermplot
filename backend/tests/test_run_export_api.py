@@ -15,7 +15,7 @@ from app.api.endpoints import runs
 from app.api.endpoints.runs import _PreparedBundleResponse
 from app.models.domain import Run
 
-from tests.run_export_fixtures import FakeExportDB, _measurement_row
+from tests.run_export_fixtures import FakeExportDB, _channel, use_channel_doubles
 from tests.db_doubles import FakeQuery
 
 
@@ -26,6 +26,7 @@ def _catalog_fingerprint(monkeypatch, request):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
         if request.node.get_closest_marker("integration") is None:
             monkeypatch.setattr(f"{module}.unit_evidence_fingerprints", lambda db: {})
+    use_channel_doubles(monkeypatch)
     monkeypatch.setattr(
         "app.api.endpoints.runs.scientific_read_session", lambda db: nullcontext(db)
     )
@@ -85,7 +86,7 @@ def test_export_streams_a_zip_bundle_with_attachment_name(principal_factory, api
     run = _run()
     db = FakeExportRequestDB(
         run,
-        measurements=[_measurement_row(0.0, value_numeric=0.1)],
+        channels=[_channel([0.0], [0.1])],
         metric_versions=[("od600", 1)],
     )
 
@@ -158,7 +159,7 @@ def test_export_default_include_carries_the_documented_members(principal_factory
     run = _run()
     db = FakeExportRequestDB(
         run,
-        measurements=[],
+        channels=[],
         metric_versions=[],
         assays=[],
         events=[],

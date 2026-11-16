@@ -14,25 +14,24 @@ from pathlib import Path
 from time import monotonic
 from typing import Any
 
+import numpy as np
 from sqlalchemy import DateTime, String, and_, cast, false, func, or_, tuple_
 from sqlalchemy.orm import Session, aliased
 
+from app.core.authorization import active_workspace
 from app.core.clock import utc_now
-from app.core.authorization import scope_workspace_query
 from app.core.digests import Sha256Stream
-from app.core.measurement_identity import (
-    measurement_metric_identity,
-)
 from app.core.quality import QUALITY_VALUES
 from app.db.database import ScientificReadUnavailable
 from app.kernel.roles import role_at_least
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     Acquisition,
     AssayResult,
     AuditLog,
     CurationAction,
     DataSource,
-    Measurement,
+    MeasurementChannel,
     MeasurementType,
     ProcessPhase,
     Run,
@@ -43,13 +42,15 @@ from app.models.domain import (
 )
 from app.schemas.auth import Principal
 from app.schemas.series import SERIES_REPRESENTATION, AcquisitionRead, SeriesDescriptor, SeriesView
+from app.services.acquisitions import source_cell_origin
 from app.services.audit import AUDIT_EXPORT_FIELDS, audit_log_export_payload
+from app.services.channel_fetch import StoredChannel, fetch_stored_channels
+from app.services.channel_series import point_reasons
 from app.services.csv_safety import (
     ESCAPE_PREFIX,
     FORMULA_TRIGGERS,
     SafeCsvWriter,
 )
-from app.services.retained_measurements import measurement_series_statement
 from app.services.scientific_catalog import (
     scientific_catalog_fingerprint,
     unit_evidence_fingerprints,
@@ -565,89 +566,128 @@ def _manifest(
     return manifest
 
 
+def _channel_metrics(db: Session, run: Run) -> list[tuple[str, int | None]]:
+    """List the metric codes and versions of the run's channel rows, ordered by code."""
+    return [
+        (code, version)
+        for code, version in db.query(
+            MeasurementType.code, MeasurementChannel.measurement_type_version
+        )
+        .select_from(MeasurementChannel)
+        .join(MeasurementType, MeasurementChannel.measurement_type_id == MeasurementType.id)
+        .filter(MeasurementChannel.run_id == run.id)
+        .distinct()
+        .order_by(MeasurementType.code, MeasurementChannel.measurement_type_version)
+    ]
+
+
 def _metric_versions(db: Session, run: Run) -> list[dict[str, Any]]:
     """List the metric definition versions the run's measurements were written with."""
-    rows = (
-        db.query(MeasurementType.code, Measurement.measurement_type_version)
-        .select_from(Measurement)
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .filter(Measurement.run_id == run.id)
-        .distinct()
-        .all()
-    )
     return [
         {"metric_code": code, "metric_version": version}
-        for code, version in sorted(rows, key=lambda row: (str(row[0]), str(row[1])))
+        for code, version in sorted(
+            _channel_metrics(db, run), key=lambda row: (str(row[0]), str(row[1]))
+        )
     ]
 
 
 def _timeseries_rows(db: Session, actor: Principal, run: Run) -> Iterator[tuple[Any, ...]]:
-    """Export full native series with origin identity and explicit eligibility."""
+    """Export full native series with origin identity and explicit eligibility.
+
+    Channel rows are fetched one metric at a time, so memory holds one metric's points.
+    """
     catalog = scientific_catalog_fingerprint(db)
-    domain = measurement_series_statement(
-        [Measurement.run_id == run.id], unit_fingerprints=unit_evidence_fingerprints(db)
-    ).subquery()
-    query = (
-        scope_workspace_query(
-            db.query(
-                Measurement,
-                MeasurementType,
-                Acquisition,
-                domain.c.ineligibility_reason,
-                domain.c.unit,
-            ),
-            Measurement.workspace_id,
-            actor,
-        )
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .outerjoin(
-            Acquisition,
-            Acquisition.id == Measurement.acquisition_id,
-        )
-        .join(domain, domain.c.measurement_id == Measurement.id)
-        .filter(Measurement.run_id == run.id)
-    )
+    unit_fingerprints = unit_evidence_fingerprints(db)
+    workspace_id = active_workspace(actor).id
     view = SeriesView(
         frame="run_relative", run_origin_ts_utc=run.origin_ts_utc, run_origin_kind=run.origin_kind
     )
-    for measurement, metric, acquisition, reason, effective_unit in _keyset_rows(
-        query,
-        MeasurementType.code,
-        func.coalesce(
-            Measurement.acquisition_id,
-            cast("00000000-0000-0000-0000-000000000000", Measurement.acquisition_id.type),
-        ),
-        Measurement.time_hours,
-        Measurement.id,
-    ):
-        identity = measurement_metric_identity((measurement, metric))
-        descriptor = None
-        if acquisition is not None and metric is not None:
-            descriptor = SeriesDescriptor(
-                acquisition=AcquisitionRead.model_validate(acquisition),
-                metric_id=metric.id,
-                metric_version=measurement.measurement_type_version,
-                unit_id=measurement.unit_id,
-                unit_symbol=effective_unit,
-                method=metric.method,
-                basis=metric.basis,
-                catalog_fingerprint=catalog,
-                view=view,
+    for code in dict.fromkeys(code for code, _ in _channel_metrics(db, run)):
+        channels = fetch_stored_channels(db, workspace_id, run_ids=[run.id], metric_codes=[code])
+        yield from _metric_rows(channels, unit_fingerprints, catalog, view)
+
+
+def _metric_rows(
+    channels: list[StoredChannel],
+    unit_fingerprints: dict[str, str],
+    catalog: str,
+    view: SeriesView,
+) -> Iterator[tuple[Any, ...]]:
+    """Yield one metric's points ordered by acquisition, time, data source, row and column."""
+    if not channels:
+        return
+    sizes = [stored.row_index.size for stored in channels]
+    owner = np.repeat(np.arange(len(channels), dtype=np.intp), sizes)
+    position = np.concatenate([np.arange(size, dtype=np.intp) for size in sizes])
+    acquisitions = sorted({stored.channel.acquisition_id for stored in channels})
+    sources = sorted({str(stored.channel.data_source_id) for stored in channels})
+    columns = sorted({stored.channel.column_name for stored in channels})
+    rank = np.array(
+        [
+            (
+                acquisitions.index(stored.channel.acquisition_id),
+                sources.index(str(stored.channel.data_source_id)),
+                columns.index(stored.channel.column_name),
             )
-        value = measurement.value_numeric if reason is None else None
+            for stored in channels
+        ],
+        dtype=np.intp,
+    )[owner]
+    order = np.lexsort(
+        (
+            rank[:, 2],
+            np.concatenate([stored.row_index for stored in channels]),
+            rank[:, 1],
+            np.concatenate([stored.time_hours for stored in channels]),
+            rank[:, 0],
+        )
+    )
+    reasons = [point_reasons(stored, unit_fingerprints) for stored in channels]
+    series = [_channel_columns(stored, catalog, view) for stored in channels]
+    for index, place in zip(owner[order].tolist(), position[order].tolist(), strict=True):
+        stored = channels[index]
+        channel = stored.channel
+        reason = reasons[index][place]
+        display_name, series_id, descriptor = series[index]
         yield (
-            measurement.time_hours,
-            identity.variable_name,
-            identity.variable_display_name,
-            effective_unit,
-            value,
-            measurement.quality,
-            measurement.acquisition_id,
-            descriptor.series_id() if descriptor else None,
-            descriptor.model_dump_json() if descriptor else None,
-            json.dumps(measurement.observation_origin, sort_keys=True),
+            float(stored.time_hours[place]),
+            stored.metric_code,
+            display_name,
+            stored.unit,
+            float(stored.value[place]) if reason is None else None,
+            CHANNEL_QUALITY_CODES[int(stored.quality[place])],
+            channel.acquisition_id,
+            series_id,
+            descriptor,
+            json.dumps(
+                source_cell_origin(
+                    channel.data_source_id, int(stored.row_index[place]), channel.column_name
+                ),
+                sort_keys=True,
+            ),
             reason,
         )
+
+
+def _channel_columns(stored: StoredChannel, catalog: str, view: SeriesView) -> tuple[str, str, str]:
+    """Return the display name, series id and descriptor every point of a channel shares."""
+    channel = stored.channel
+    descriptor = SeriesDescriptor(
+        acquisition=AcquisitionRead.model_validate(stored.acquisition),
+        metric_id=channel.measurement_type_id,
+        metric_version=channel.measurement_type_version,
+        unit_id=channel.unit_id,
+        unit_symbol=stored.unit,
+        method=stored.method,
+        basis=stored.basis,
+        catalog_fingerprint=catalog,
+        view=view,
+    )
+    return (
+        channel.variable_display_name or stored.metric_name or stored.metric_code,
+        descriptor.series_id(),
+        descriptor.model_dump_json(),
+    )
 
 
 def _keyset_rows(query, *keys):

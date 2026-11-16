@@ -768,11 +768,23 @@ The bundle selects full-resolution data with all three qualities and a
 run-relative view. Assay aliases are counted in the manifest and never duplicated
 in the independent-assay CSV.
 
+`timeseries.csv` and the manifest's `metric_versions` read channel rows
+(`backend/app/services/channel_fetch.py`) with the applied point overrides laid over
+them (`measurement-rw.md`, "Point overrides"), so a curated quality or value is the
+one exported; no row table is read. Each row is one stored point, eligible or not,
+with its unit-ineligibility reason from the channel's evidence and reviews. An
+unavailable point keeps its row, quality and NaN value. Rows are ordered by metric
+code, acquisition, time, then data source, source row index and column. A channel row
+always names its acquisition and metric, so `timeseries.csv` carries no
+`acquisition_unresolved` or `metric_identity_unresolved` row and `metric_versions`
+no null metric code.
+
 The complete ZIP is prepared in a fresh repeatable-read scientific snapshot into
 a private mode-0600 temporary file. Preparation permits at most 64 MiB cumulative
 uncompressed member bytes, 64 MiB final ZIP bytes, and ten seconds of work, with
-the existing five-second SQL and 250-millisecond lock limits. Database rows are
-fetched in keyset batches of 1,000, and retained source bytes are copied in
+the existing five-second SQL and 250-millisecond lock limits. Channel rows are
+fetched one metric at a time, other database rows in keyset batches of 1,000, and
+retained source bytes are copied in
 64-KiB chunks with deadline checks. Size overflow returns
 `413 run_export_too_large`; deadline exhaustion returns
 `503 scientific_read_unavailable`. No success body begins before preparation and

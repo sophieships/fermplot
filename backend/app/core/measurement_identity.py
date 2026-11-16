@@ -1,57 +1,11 @@
 """Helpers for reading curated measurements through metric identity."""
 
 from collections.abc import Iterable
-from dataclasses import dataclass
 from uuid import UUID
 
 from sqlalchemy import and_, func, or_
 
 from app.models.domain import Measurement, MeasurementType
-
-
-@dataclass(frozen=True)
-class MeasurementMetricIdentity:
-    """Public metric identity resolved for one measurement row."""
-
-    variable_name: str | None
-    variable_display_name: str | None
-    unit: str | None
-
-
-def split_measurement_type_row(row):
-    """Return a Measurement and optional joined MeasurementType from a query row."""
-    if isinstance(row, Measurement) or hasattr(row, "measurement_metadata"):
-        return row, None
-    try:
-        measurement, measurement_type = row
-    except (TypeError, ValueError) as exc:
-        raise TypeError("Expected Measurement or (Measurement, MeasurementType) row") from exc
-    return measurement, measurement_type
-
-
-def measurement_metric_identity(row) -> MeasurementMetricIdentity:
-    """Resolve public metric identity from MeasurementType with metadata fallback."""
-    measurement, measurement_type = split_measurement_type_row(row)
-    metadata = measurement.measurement_metadata or {}
-    metric_code = getattr(measurement_type, "code", None)
-    variable_name = metric_code or metadata.get("variable_name")
-    if not variable_name:
-        return MeasurementMetricIdentity(
-            variable_name=None,
-            variable_display_name=None,
-            unit=None,
-        )
-
-    display_name = (
-        metadata.get("variable_display_name")
-        or getattr(measurement_type, "name", None)
-        or variable_name
-    )
-    return MeasurementMetricIdentity(
-        variable_name=variable_name,
-        variable_display_name=display_name,
-        unit=metadata.get("unit_symbol"),
-    )
 
 
 def metric_code_expression():
