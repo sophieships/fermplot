@@ -28,7 +28,7 @@ from app.services.command_receipts import (
     ExperimentResultReference,
 )
 from app.services.initiating_authority import initiating_authority_fields
-from app.services.staged_source_files import consume_staged_file
+from app.services.staged_source_files import claim_staged_file
 from app.services.upload_destination import check_destination_visibility, lock_destination
 from app.services.upload_storage import build_durable_upload_path
 
@@ -72,7 +72,9 @@ def queue_destination_upload(
             destination=destination,
             precondition=if_match,
         )
-        consume_staged_file(db, workspace_id, staged.staged_file_id)
+        claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
+        if claimed is not None:
+            db.delete(claimed)
         uploaded = UploadedFile(
             id=uuid.UUID(staged.file_id),
             workspace_id=workspace_id,

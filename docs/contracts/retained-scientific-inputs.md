@@ -255,8 +255,9 @@ file at once.
 `POST /api/upload` with `staged_file_id` in place of a file part reads the staged bytes
 under exactly the admission a direct upload of those bytes and that name gets, for the
 `file_kind`, `layout_profile` and `assay_reader` it carries, and re-hashes them into its
-own temporary file. Its command deletes the staged row inside the savepoint that inserts
-the upload, whose id is the staged file's id. After the commit the staged file is removed
+own temporary file. Its command locks the staged row before anything else it reads, so a
+consumed id is refused before the command looks for a duplicate, and deletes the row
+inside the savepoint that inserts the upload, whose id is the staged file's id. After the commit the staged file is removed
 and the staged reservation is published with the upload's durable path. A refusal before
 or inside that command, or an answer that the run already holds those bytes, leaves the
 staged row, its file and its active reservation as they were. Under the same key, a

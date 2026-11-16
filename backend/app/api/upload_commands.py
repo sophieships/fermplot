@@ -36,7 +36,7 @@ from app.services.command_receipts import (
     CommandResult,
     is_command_busy_error,
 )
-from app.services.staged_source_files import consume_staged_file
+from app.services.staged_source_files import claim_staged_file
 from app.services.upload_storage import build_durable_upload_path
 
 logger = logging.getLogger(__name__)
@@ -146,6 +146,7 @@ def queue_plain_upload(
         return queued_duplicate(source, run, job)
 
     def handler(context: CommandContext) -> CommandResult:
+        claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
         run: Run | None = None
         if run_id is not None:
             run = (
@@ -179,7 +180,8 @@ def queue_plain_upload(
 
         savepoint = db.begin_nested()
         try:
-            consume_staged_file(db, workspace_id, staged.staged_file_id)
+            if claimed is not None:
+                db.delete(claimed)
             uploaded = UploadedFile(
                 id=uuid.UUID(staged.file_id),
                 workspace_id=workspace_id,

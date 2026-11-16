@@ -145,6 +145,24 @@ def test_a_consumed_staged_file_replays_its_promotion_and_refuses_a_second_one(p
         assert db.query(UploadedFile).count() == 1
 
 
+@pytest.mark.parametrize("form", [{}, {"force_reprocess": "true"}], ids=["plain", "reprocess"])
+def test_a_consumed_staged_file_is_refused_in_the_run_that_holds_its_bytes(
+    promoting, client, form
+):
+    staged_id = _staged(client, promoting, "export.csv", PLAIN_CSV)
+    run_id = create_run("holds the bytes")
+    first = _promote(client, promoting, staged_id, run_id)
+    assert first.status_code == 202, first.text
+    _ingest()
+
+    again = _promote(client, promoting, staged_id, run_id, **form)
+
+    assert again.status_code == 409, again.text
+    assert again.json()["detail"]["code"] == "staged_file_consumed"
+    with Session(engine) as db:
+        assert db.query(IngestionJob).count() == 1
+
+
 @pytest.mark.parametrize(
     ("filename", "content", "form", "status", "code"),
     [

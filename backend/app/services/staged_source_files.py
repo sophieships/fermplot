@@ -91,17 +91,21 @@ def staged_bytes(db: Session, workspace_id: UUID, staged_file_id: UUID) -> Stage
     return StagedBytes(row.id, row.original_name, row.size_bytes, row.file_path, row.reservation_id)
 
 
-def consume_staged_file(db: Session, workspace_id: UUID, staged_file_id: UUID | None) -> None:
-    """Delete the staged file an upload is promoting, in the upload's own transaction.
+def claim_staged_file(
+    db: Session, workspace_id: UUID, staged_file_id: UUID | None
+) -> StagedSourceFile | None:
+    """Lock the staged file an upload is promoting, before its command reads anything else.
+
+    The upload's command deletes the returned row where it inserts the upload.
 
     Raises:
         Refusal: ``409 staged_file_consumed`` when an upload already consumed it.
         NotVisible: The staged file is gone, expired or in another workspace.
     """
     if staged_file_id is None:
-        return
+        return None
     try:
-        row = visible_staged_file(db, workspace_id, staged_file_id, for_update=True)
+        return visible_staged_file(db, workspace_id, staged_file_id, for_update=True)
     except NotVisible:
         consumed = select(UploadedFile.id).where(
             UploadedFile.id == staged_file_id, UploadedFile.workspace_id == workspace_id
@@ -109,8 +113,6 @@ def consume_staged_file(db: Session, workspace_id: UUID, staged_file_id: UUID | 
         if db.scalar(consumed) is not None:
             raise Refusal(RefusalKind.CONFLICT, "staged_file_consumed") from None
         raise
-    db.delete(row)
-    db.flush()
 
 
 def release_staged_file(
