@@ -233,13 +233,15 @@ def test_inventory_separates_projection_aliases_and_orphan_rows(historical, sour
             data_source_id=normalized.data_source_id if source_link else None,
             acquisition_id=measurement.acquisition_id,
             acquisition_source_segment_id=measurement.acquisition_source_segment_id,
-            observation_origin=measurement.observation_origin, measurement_id=None,
+            observation_origin=measurement.observation_origin, measurement_id=measurement.id,
             measurement_type_id=measurement.measurement_type_id, value_numeric=9.25,
         )
         orphan = Measurement(id=uuid4(), workspace_id=workspace_id,
                              measurement_type_id=measurement.measurement_type_id,
                              time_hours=0, value_numeric=3, quality="good")
         db.add_all([projection, orphan])
+        db.flush()
+        projection.measurement_id = None
         db.commit()
         batches = list(ReadinessInventory(db, workspace_id, plan, deadline=monotonic() + 30).batches())
         assert readiness_counts(iter(batches)) == {

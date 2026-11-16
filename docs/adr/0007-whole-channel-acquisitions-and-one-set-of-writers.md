@@ -1,8 +1,6 @@
 # ADR-0007: Whole-channel acquisitions, assay results on assay acquisitions, one set of writers
 
-Date: 2026-10-24, revised 2026-11-09 (#1981). Status: decided; the loader's generations and
-run lifecycle go through the product writers. The assay path and the assay trigger are
-not delivered (#1984).
+Date: 2026-10-24, revised 2026-11-09 (#1981) and 2026-11-15 (#1984). Status: delivered.
 
 ## Context
 
@@ -31,16 +29,19 @@ identity status `recorded`.
 
 - `whole_channel` stays the only time-series acquisition shape.
 - An assay result sits on an assay acquisition through an `assay_results` segment of its own
-  source. The database enforces it with the same trigger shape as the raw-row guard.
+  source. The database enforces it with the same trigger shape as the raw-row guard
+  (revision 0084). A projection, an assay row that names its curated measurement, carries
+  that measurement's acquisition instead.
 - The corpus loader (`db/corpus/loader.py`) writes through the product writers: the
   ingestion pipeline for generations, `publish_run_status` for the run's move from `draft`
-  to `completed`, and `sample_writes` for samples and assay results. A corpus run then
-  carries the same status audit row as an uploaded one. The loader inserts its run, events
-  and phases itself and keeps its own transaction fence, the point where it commits one
-  loaded entry.
-- The loader does not yet follow the rule for samples and assay results:
-  `_create_samples_and_assays` builds the rows itself and puts each assay result on a
-  `parser_column` segment, whose acquisition is a time-series one (#1984).
+  to `completed`, and the assay upload path (`IngestionPipeline(db).run_assay`, which
+  writes through `sample_writes`) for samples and assay results. A corpus run then carries
+  the same audit rows as an uploaded one. The loader inserts its run, events and phases
+  itself and keeps its own transaction fence, the point where it commits one loaded entry.
+- The loader writes a run's assay columns as an assay upload of their own, a second source
+  on the run whose file sits beside the corpus CSV in retained storage. A column that
+  reports no unit stays a time-series channel only, because an assay upload refuses a
+  result without a unit.
 - Alpha's existing assay rows are not repaired in place. Alpha is rebuildable and is
   reloaded with the corrected loader.
 

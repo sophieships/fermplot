@@ -33,10 +33,8 @@ from app.models.domain import (
     UploadedFile,
     Workspace,
 )
-from app.db.corpus.loader import (
-    _assay_metrics,
-    load_corpus,
-)
+from app.db.corpus.assays import assay_metrics
+from app.db.corpus.loader import load_corpus
 from app.db.corpus.loader import read_manifest as _read_corpus_manifest
 from app.services.metric_resolver import MetricResolver
 from app.services.upload_storage import resolve_upload_path
@@ -498,7 +496,7 @@ def test_company_history_preview_csvs_parse_with_assay_metrics():
     assert manifest
     for entry in manifest:
         truth = json.loads((base / entry["truth_path"]).read_text())
-        assert _assay_metrics(truth), entry["csv_path"]
+        assert assay_metrics(truth), entry["csv_path"]
         parsed = CSVProcessor(db=None, require_db=False).parse_to_raw(str(base / entry["csv_path"]))
         assert parsed["success"], entry["csv_path"]
 
@@ -653,7 +651,11 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         ):
             assert run.run_metadata[field] == entry[field]
 
-        source = db.query(DataSource).filter(DataSource.run_id == run.id).one()
+        source = (
+            db.query(DataSource)
+            .filter(DataSource.run_id == run.id, DataSource.source_kind == "timeseries")
+            .one()
+        )
         assert source.workspace_id == workspace.id
         assert source.checksum == expected_checksum
         assert source.source_name == entry["run_name"]
@@ -700,7 +702,7 @@ def test_load_corpus_round_trips_preview_run_into_db(requires_postgres):
         )
         assert second_load.skipped == 1
         assert db.query(Run).filter(Run.name == entry["run_name"]).count() == 1
-        assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 1
+        assert db.query(DataSource).filter(DataSource.run_id == run.id).count() == 2
         assert db.query(Sample).filter(Sample.run_id == run.id).count() == sample_count
         assert db.query(AssayResult).filter(AssayResult.run_id == run.id).count() == assay_count
         ledger = db.query(CorpusLoad).one()

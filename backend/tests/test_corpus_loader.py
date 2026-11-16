@@ -50,7 +50,6 @@ from app.models.domain import (
     RetainedStorageCapacity,
     Run,
     RunEvent,
-    Sample,
     ScientificBlob,
     ScientificInputManifest,
     ScientificManifestChunk,
@@ -66,7 +65,7 @@ from app.services.retained_input_files import install_retained_chunk
 from app.services.retained_storage import RetainedStorageError, retained_file_exclusion
 from app.services.upload_storage import resolve_upload_path
 
-from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace
+from tests.corpus_loader_fixtures import _one_entry_manifest, _seed_workspace, _source_kinds
 from tests.database_synchronization import wait_for_advisory_lock_waiter
 
 
@@ -247,7 +246,7 @@ def test_failure_after_commit_resumes_without_duplicate(requires_postgres, tmp_p
         assert retried.skipped == 1
         assert db.query(Run).count() == 1
 
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         uploaded = db.get(UploadedFile, source.uploaded_file_id)
         assert uploaded is not None
         retained_csv = resolve_upload_path(
@@ -355,7 +354,7 @@ def test_changed_artifact_under_stable_key_is_rejected(requires_postgres, tmp_pa
         assert conflict.failed == 1
         assert "changed CSV checksum" in conflict.errors[0]
         assert db.query(Run).count() == 1
-        assert db.query(DataSource).count() == 1
+        assert _source_kinds(db) == ["assay", "timeseries"]
     finally:
         db.close()
         engine.dispose()
@@ -647,7 +646,7 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
             actor="acceptance-test",
         )
         assert result.created == 1
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         uploaded = db.get(UploadedFile, source.uploaded_file_id)
         assert uploaded is not None
         retained_csv = resolve_upload_path(uploaded.file_path)
@@ -663,7 +662,7 @@ def test_retained_source_reprocesses_after_generated_artifacts_are_deleted(
         assert job.status == "completed"
         assert retained_csv.is_file()
         assert db.query(Run).count() == 1
-        assert db.query(DataSource).count() == 1
+        assert _source_kinds(db) == ["assay", "timeseries"]
     finally:
         db.close()
         engine.dispose()
@@ -699,8 +698,6 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             "measurements_raw",
             "measurements_normalized",
             "measurements",
-            "samples",
-            "assay_results",
             "run_events",
             "process_phases",
         ):
@@ -726,7 +723,7 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
         assert run.run_start_ts_utc is not None
         assert run.origin_ts_utc == run.run_start_ts_utc
         assert run.origin_kind == "declared"
-        assert db.query(DataSource).one().origin_provenance == "relative_frame"
+        assert db.query(DataSource).filter_by(source_kind="timeseries").one().origin_provenance == "relative_frame"
         assert run.run_end_ts_utc is not None
         assert run.run_end_ts_utc <= datetime.now(timezone.utc)
 
@@ -765,8 +762,6 @@ def test_loaded_run_carries_absolute_timestamps(requires_postgres, tmp_path):
             "measurements_raw": db.query(MeasurementRaw).count(),
             "measurements_normalized": db.query(MeasurementNormalized).count(),
             "measurements": len(measurements),
-            "samples": db.query(Sample).count(),
-            "assay_results": db.query(AssayResult).count(),
         }
         for table_name, row_count in row_counts.items():
             assert insert_counts[table_name] <= 8 * math.ceil(row_count / 1_000)
@@ -806,7 +801,13 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     csv_path, truth_path = base_dir / entry["csv_path"], base_dir / entry["truth_path"]
 
     missing_truth = _changed_artifacts(
-        source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+        source_id,
+        workspace_id,
+        csv_path,
+        truth_path,
+        entry,
+        assay_csv=None,
+        storage_root=storage_root,
     )
     assert missing_truth.paths == (directory / truth_path.name,)
     assert missing_truth.max_bytes == truth_path.stat().st_size
@@ -814,14 +815,40 @@ def test_reconcile_plans_only_artifacts_whose_retained_bytes_differ(tmp_path):
     shutil.copy2(truth_path, directory / truth_path.name)
     assert (
         _changed_artifacts(
-            source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+            source_id,
+            workspace_id,
+            csv_path,
+            truth_path,
+            entry,
+            assay_csv=None,
+            storage_root=storage_root,
         )
         is None
     )
 
+    assay_csv = b"sample_code,analyte,value,unit,sample_time_hours\nS1,titer,1,g/L,0\n"
+    missing_assays = _changed_artifacts(
+        source_id,
+        workspace_id,
+        csv_path,
+        truth_path,
+        entry,
+        assay_csv=assay_csv,
+        storage_root=storage_root,
+    )
+    assert len(missing_assays.paths) == 1
+    assert missing_assays.max_bytes == len(assay_csv)
+    missing_assays.paths[0].write_bytes(assay_csv)
+
     (directory / csv_path.name).write_bytes(csv_path.read_bytes() + b"\n")
     changed_csv = _changed_artifacts(
-        source_id, workspace_id, csv_path, truth_path, entry, storage_root=storage_root
+        source_id,
+        workspace_id,
+        csv_path,
+        truth_path,
+        entry,
+        assay_csv=assay_csv,
+        storage_root=storage_root,
     )
     assert changed_csv.paths == (directory / csv_path.name,)
 
@@ -1023,10 +1050,12 @@ def test_committed_source_releases_exactly_its_admission(requires_postgres, tmp_
 
         assert (result.created, result.failed, result.warnings) == (1, 0, [])
         reservation = db.query(ScientificStorageReservation).one()
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
+        assay_source = db.query(DataSource).filter_by(source_kind="assay").one()
+        assay_upload = db.get(UploadedFile, assay_source.uploaded_file_id)
         retained = sorted((storage_root / str(source.id)).iterdir())
         assert [path.name for path in retained] == sorted(
-            [SOURCE_IDENTITY_MARKER, *(Path(p).name for p in (
+            [SOURCE_IDENTITY_MARKER, Path(assay_upload.file_path).name, *(Path(p).name for p in (
                 json.loads(manifest_path.read_text())[key] for key in ("csv_path", "truth_path")
             ))]
         )
@@ -1138,7 +1167,7 @@ def test_pinned_source_is_reused_on_its_inode_and_never_replaced(requires_postgr
             storage_root=storage_root,
         )
         assert load().created == 1
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         uploaded = db.get(UploadedFile, source.uploaded_file_id)
         _pin_original_source(
             db, workspace=workspace, source=source, uploaded=uploaded, storage_root=storage_root
@@ -1214,7 +1243,7 @@ def test_lost_commit_acknowledgement_keeps_the_published_entry_and_its_bytes(
         item = db.query(CorpusLoadItem).one()
         run = db.query(Run).one()
         assert (item.status, item.run_id) == ("completed", run.id)
-        source = db.query(DataSource).one()
+        source = db.query(DataSource).filter_by(source_kind="timeseries").one()
         assert (storage_root / str(source.id) / SOURCE_IDENTITY_MARKER).is_file()
         assert db.query(ScientificStorageReservation).one().state == "published"
     finally:
