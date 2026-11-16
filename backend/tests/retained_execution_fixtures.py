@@ -96,9 +96,9 @@ def retained_run(db, metric, *, name, experiment_id=None, unit_id=None, hours_of
     return run
 
 
-def attach_retained_source(db, run, tmp_path):
+def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"):
     """Give ``run`` a retained source file on disk plus the quota rows a retained computation reserves against."""
-    establish_scientific_read_fixture(db, run_ids=[run.id])
+    establish_scientific_read_fixture(db, run_ids=[run.id], coordinate_frame=coordinate_frame)
     source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
     path = tmp_path / str(source.id) / "input.csv"
     path.parent.mkdir()
@@ -138,6 +138,9 @@ def attach_retained_source(db, run, tmp_path):
 
 @pytest.fixture
 def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
+    """Yield a retained run; the parameter is an hours offset for timestamped readings or ``"source_relative"`` for an elapsed-time-only source."""
+    param = getattr(request, "param", None)
+    frame = "source_relative" if param == "source_relative" else "absolute_utc"
     monkeypatch.setenv("ENV", "development")
     monkeypatch.setenv("AUTH_MODE", "disabled")
     monkeypatch.setenv("FEATURE_RESPONSES_ENABLED", "true")
@@ -160,9 +163,9 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
             db,
             metric,
             name="Synthetic retained fixture",
-            hours_offset=request.param if hasattr(request, "param") else None,
+            hours_offset=None if frame == "source_relative" else param,
         )
-        path = attach_retained_source(db, run, tmp_path)
+        path = attach_retained_source(db, run, tmp_path, coordinate_frame=frame)
         db.commit()
         metrics = list(db.scalars(select(MeasurementType)))
         units = list(db.scalars(select(Unit)))

@@ -38,6 +38,8 @@ UNGATED_OPERATIONS = frozenset(
         "run.event.create",
         "run.phase.create",
         "run.phase.update",
+        "data_source.clock_alignment.declare",
+        "data_source.clock_alignment.withdraw",
         "sample.create",
         "assay_result.create",
         "curation.mark_invalid",

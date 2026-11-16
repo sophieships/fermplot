@@ -52,7 +52,9 @@ def curated_measurement(run, metric, *, time_hours, value, quality, ts_utc=None)
     )
 
 
-def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
+def establish_scientific_read_fixture(
+    db, *, run_ids, new_acquisition=False, coordinate_frame="absolute_utc"
+):
     """Declare synthetic fixture streams and their units.
 
     A row authored without a unit is declared in the ratio unit ``1``, because no row
@@ -123,6 +125,9 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                     run_id=run_id,
                     source_kind="timeseries",
                     source_type="csv_upload",
+                    origin_provenance="relative_frame"
+                    if coordinate_frame == "source_relative"
+                    else None,
                 )
             )
             source = db.get(
@@ -133,7 +138,7 @@ def establish_scientific_read_fixture(db, *, run_ids, new_acquisition=False):
                 source,
                 channel_key="fixture_probe",
                 channel_kind="parser_column",
-                coordinate_frame="absolute_utc",
+                coordinate_frame=coordinate_frame,
             )
             job = IngestionJob(
                 id=uuid4(),

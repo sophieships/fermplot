@@ -44,6 +44,7 @@ from app.models.metrics import (
     MetricHierarchy as MetricHierarchy,
     MetricRevision as MetricRevision,
 )
+from app.models.clock_alignment import SourceClockAlignment as SourceClockAlignment
 from app.models.core import (
     no_infinity_check as no_infinity_check,
     vocabulary_check as vocabulary_check,

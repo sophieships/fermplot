@@ -1,0 +1,338 @@
+"""Declaring and withdrawing a data source's clock alignment through HTTP and the database."""
+
+from uuid import UUID, uuid4
+
+import pytest
+from sqlalchemy import text
+from sqlalchemy.exc import IntegrityError
+
+from app.db.database import SessionLocal
+from app.kernel.wire import RECEIPT_ID_HEADER, REPLAYED_HEADER
+from app.models.domain import (
+    AuditLog,
+    CommandReceipt,
+    DataSource,
+    Run,
+    ServicePrincipal,
+    SourceClockAlignment,
+    Workspace,
+)
+from tests.unit_resolution_support import (
+    INGEST_WORKSPACE_ID,
+    authorize_ingest_api_key,
+    create_run,
+    keyed,
+    prepare_ingest_env,
+)
+
+pytestmark = pytest.mark.integration
+
+DECLARE = "data_source.clock_alignment.declare"
+WITHDRAW = "data_source.clock_alignment.withdraw"
+RUN_ZERO = {"kind": "run_zero"}
+INSERT_ALIGNMENT = text(
+    "INSERT INTO source_clock_alignments "
+    "(workspace_id, run_id, data_source_id, kind, principal_id, actor_name, declared_at) "
+    "VALUES (:workspace_id, :run_id, :data_source_id, 'run_zero', :principal_id, 'tester', now())"
+)
+
+
+@pytest.fixture
+def headers(requires_postgres, monkeypatch, tmp_path):
+    return {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+
+
+def _source(
+    *, provenance: str | None = "relative_frame", workspace_id: UUID = INGEST_WORKSPACE_ID
+) -> UUID:
+    with SessionLocal() as db:
+        if workspace_id == INGEST_WORKSPACE_ID:
+            run_id = UUID(create_run("clock alignment"))
+        else:
+            db.add(Workspace(id=workspace_id, slug=f"other-{workspace_id}", name="Other lab"))
+            db.flush()
+            run = Run(workspace_id=workspace_id, name="elsewhere", status="completed")
+            db.add(run)
+            db.flush()
+            run_id = run.id
+        source = DataSource(
+            id=uuid4(),
+            workspace_id=workspace_id,
+            run_id=run_id,
+            source_type="csv_upload",
+            source_name="elapsed.csv",
+            origin_provenance=provenance,
+        )
+        db.add(source)
+        db.commit()
+        return source.id
+
+
+def _alignment(source_id: UUID) -> SourceClockAlignment | None:
+    with SessionLocal() as db:
+        return (
+            db.query(SourceClockAlignment)
+            .filter(SourceClockAlignment.data_source_id == source_id)
+            .one_or_none()
+        )
+
+
+def _revision(source_id: UUID) -> int:
+    with SessionLocal() as db:
+        return db.get(Run, db.get(DataSource, source_id).run_id).data_revision
+
+
+def _audits(source_id: UUID) -> list[AuditLog]:
+    with SessionLocal() as db:
+        return (
+            db.query(AuditLog)
+            .filter(AuditLog.target_type == "data_source", AuditLog.target_id == str(source_id))
+            .order_by(AuditLog.id)
+            .all()
+        )
+
+
+def _receipts(operation: str) -> list[CommandReceipt]:
+    with SessionLocal() as db:
+        return db.query(CommandReceipt).filter(CommandReceipt.operation == operation).all()
+
+
+def _principal(headers: dict[str, str]) -> ServicePrincipal:
+    import hashlib
+
+    api_key_hash = hashlib.sha256(headers["X-Api-Key"].encode()).hexdigest()
+    with SessionLocal() as db:
+        return db.query(ServicePrincipal).filter_by(api_key_hash=api_key_hash).one()
+
+
+def _declare(client, headers, source_id, body=RUN_ZERO, *, key: str | None = None):
+    return client.put(
+        f"/api/data-sources/{source_id}/clock-alignment", json=body, headers=keyed(headers, key)
+    )
+
+
+def _withdraw(client, headers, source_id, *, key: str | None = None):
+    return client.delete(
+        f"/api/data-sources/{source_id}/clock-alignment", headers=keyed(headers, key)
+    )
+
+
+def _untouched(source_id: UUID, operation: str) -> bool:
+    return (
+        _alignment(source_id) is None
+        and _revision(source_id) == 0
+        and _audits(source_id) == []
+        and _receipts(operation) == []
+    )
+
+
+def test_declaring_records_who_and_when_and_moves_the_run_revision_once(client, headers):
+    source_id = _source()
+
+    response = _declare(client, headers, source_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == {
+        "kind": "data_source",
+        "id": str(source_id),
+        "data_revision": "1",
+    }
+    alignment, principal = _alignment(source_id), _principal(headers)
+    assert (alignment.kind, alignment.principal_id, alignment.actor_name) == (
+        "run_zero",
+        principal.id,
+        principal.name,
+    )
+    assert alignment.declared_at is not None
+    assert alignment.workspace_id == INGEST_WORKSPACE_ID
+    assert _revision(source_id) == 1
+    (receipt,) = _receipts(DECLARE)
+    assert response.headers[RECEIPT_ID_HEADER] == str(receipt.id)
+    (audit,) = _audits(source_id)
+    assert (audit.action, audit.workspace_id) == ("update", INGEST_WORKSPACE_ID)
+    assert audit.before_json["clock_alignment"] is None
+    assert audit.after_json["clock_alignment"] == {
+        "id": str(alignment.id),
+        "data_source_id": str(source_id),
+        "kind": "run_zero",
+        "principal_id": str(principal.id),
+        "actor_name": principal.name,
+        "declared_at": alignment.declared_at.isoformat(),
+    }
+
+
+def test_declaring_again_keeps_the_first_declaration(client, headers):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    first = _alignment(source_id)
+
+    response = _declare(client, headers, source_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["data_revision"] == "1"
+    again = _alignment(source_id)
+    assert (again.id, again.declared_at) == (first.id, first.declared_at)
+    assert _revision(source_id) == 1
+    assert len(_audits(source_id)) == 1
+
+
+def test_withdrawing_deletes_the_alignment_and_moves_the_run_revision_once(client, headers):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    declared = _alignment(source_id)
+
+    response = _withdraw(client, headers, source_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"] == {
+        "kind": "data_source",
+        "id": str(source_id),
+        "data_revision": "2",
+    }
+    assert _alignment(source_id) is None
+    assert _revision(source_id) == 2
+    assert len(_receipts(WITHDRAW)) == 1
+    _, audit = _audits(source_id)
+    assert audit.before_json["clock_alignment"]["id"] == str(declared.id)
+    assert audit.after_json["clock_alignment"] is None
+
+
+def test_withdrawing_an_unaligned_source_changes_nothing(client, headers):
+    source_id = _source()
+
+    response = _withdraw(client, headers, source_id)
+
+    assert response.status_code == 200, response.text
+    assert response.json()["result"]["data_revision"] == "0"
+    assert _revision(source_id) == 0
+    assert _audits(source_id) == []
+
+
+def test_a_repeated_idempotency_key_replays_the_declaration(client, headers):
+    source_id, key = _source(), str(uuid4())
+    first = _declare(client, headers, source_id, key=key)
+
+    replay = _declare(client, headers, source_id, key=key)
+
+    assert replay.status_code == 200, replay.text
+    assert replay.headers[REPLAYED_HEADER] == "true"
+    assert replay.json() == first.json()
+    assert _revision(source_id) == 1
+    assert len(_audits(source_id)) == 1
+
+
+def test_a_source_with_timestamps_cannot_be_aligned(client, headers):
+    source_id = _source(provenance=None)
+
+    response = _declare(client, headers, source_id)
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "clock_alignment_requires_relative_frame"}
+    assert _untouched(source_id, DECLARE)
+
+
+@pytest.mark.parametrize(
+    "body",
+    [{"kind": "run_zero", "offset_hours": 2.5}, {"kind": "offset"}, {}],
+    ids=["offset", "unknown-kind", "no-kind"],
+)
+def test_any_statement_other_than_run_zero_is_refused(client, headers, body):
+    source_id = _source()
+
+    response = _declare(client, headers, source_id, body)
+
+    assert response.status_code == 422, response.text
+    assert _untouched(source_id, DECLARE)
+
+
+@pytest.mark.parametrize("write", [_declare, _withdraw], ids=["declare", "withdraw"])
+def test_alignment_writes_below_technician_are_refused(client, headers, monkeypatch, write):
+    source_id = _source()
+    assert _declare(client, headers, source_id).status_code == 200
+    declared = _alignment(source_id)
+    viewer = f"alignment-viewer-{uuid4()}"
+    authorize_ingest_api_key(monkeypatch, viewer, role="viewer")
+
+    response = write(client, {"X-Api-Key": viewer}, source_id)
+
+    assert response.status_code == 403, response.text
+    assert response.json()["detail"] == {"code": "workspace_permission_denied"}
+    assert _alignment(source_id).id == declared.id
+    assert _revision(source_id) == 1
+
+
+@pytest.mark.parametrize("write", [_declare, _withdraw], ids=["declare", "withdraw"])
+@pytest.mark.parametrize("hidden", ["other-workspace", "missing"])
+def test_a_source_the_caller_cannot_see_is_not_found(client, headers, write, hidden):
+    source_id = _source(workspace_id=uuid4()) if hidden == "other-workspace" else uuid4()
+
+    response = write(client, headers, source_id)
+
+    assert response.status_code == 404, response.text
+    assert response.json()["detail"] == {"code": "not_found"}
+    assert _alignment(source_id) is None
+    assert _receipts(DECLARE) == _receipts(WITHDRAW) == []
+
+
+def test_a_declaration_without_an_idempotency_key_is_refused(client, headers):
+    source_id = _source()
+
+    response = client.put(
+        f"/api/data-sources/{source_id}/clock-alignment", json=RUN_ZERO, headers=headers
+    )
+
+    assert response.status_code == 422, response.text
+    assert response.json()["detail"] == {"code": "idempotency_key_required"}
+    assert _untouched(source_id, DECLARE)
+
+
+def _insert_alignment(source_id: UUID, **overrides) -> None:
+    with SessionLocal() as db:
+        source = db.get(DataSource, source_id)
+        db.execute(
+            INSERT_ALIGNMENT,
+            {
+                "workspace_id": source.workspace_id,
+                "run_id": source.run_id,
+                "data_source_id": source.id,
+                "principal_id": uuid4(),
+                **overrides,
+            },
+        )
+        db.commit()
+
+
+def test_the_database_refuses_an_alignment_on_a_source_with_timestamps(headers):
+    source_id = _source(provenance=None)
+
+    with pytest.raises(IntegrityError) as refused:
+        _insert_alignment(source_id)
+
+    assert refused.value.orig.sqlstate == "23514"
+
+
+@pytest.mark.parametrize("column", ["workspace_id", "run_id"])
+def test_the_database_refuses_an_alignment_outside_its_sources_lineage(headers, column):
+    source_id, elsewhere = _source(), _source(workspace_id=uuid4())
+    with SessionLocal() as db:
+        foreign = getattr(db.get(DataSource, elsewhere), column)
+
+    with pytest.raises(IntegrityError) as refused:
+        _insert_alignment(source_id, **{column: foreign})
+
+    assert refused.value.orig.sqlstate == "23503"
+
+
+def test_the_database_keeps_an_aligned_source_in_its_relative_frame(headers):
+    source_id = _source()
+    _insert_alignment(source_id)
+
+    with pytest.raises(IntegrityError) as refused:
+        with SessionLocal() as db:
+            db.execute(
+                text("UPDATE data_sources SET origin_provenance = NULL WHERE id = :id"),
+                {"id": source_id},
+            )
+            db.commit()
+
+    assert refused.value.orig.sqlstate == "23514"

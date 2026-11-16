@@ -234,6 +234,32 @@ concrete persistence and transition rules.
   run it touches has its boundaries restated and its `data_revision` incremented
   once. The downgrade drops the columns and restores nothing.
 
+## Declared clock alignment
+
+A clock alignment is a person's statement about one data source: the zero of this
+source's elapsed time is the run's zero. Its only kind is `run_zero`; it carries no
+offset. It is declared with `PUT /api/data-sources/{data_source_id}/clock-alignment`
+and body `{"kind": "run_zero"}` and withdrawn with `DELETE` on the same path. Both
+take a technician and an `Idempotency-Key`, return the run command receipt, audit the
+data source and increment the run's `data_revision` once. Declaring an aligned source
+or withdrawing from an unaligned one changes nothing, writes no audit row and leaves
+the first declaration's person and time in place.
+
+- Only a source with `origin_provenance = relative_frame` can be aligned. A
+  declaration on any other source is `422 clock_alignment_requires_relative_frame`,
+  and the database refuses both an alignment row for such a source and a move of an
+  aligned source out of `relative_frame`.
+- `source_clock_alignments` holds at most one row per data source, with the
+  declaring principal, its name at the time and the transaction time. The row's
+  workspace and run are the source's, enforced by a composite foreign key, and the
+  row is deleted with its source.
+- The alignment is consumed only by physical-window resolution
+  (`docs/contracts/scientific-specifications.md`, "Physical window frame
+  amendment"). Plots, exports, run-data series and the projection of
+  `relative_frame` rows onto a declared origin keep the rules above: an alignment
+  writes no `ts_utc`, moves no `time_hours`, never selects or moves a run origin, and
+  a `derived` origin still projects nothing.
+
 ## Duplicate timestamp amendment (2026-09-04)
 
 Two rows that report one metric at one point in time were legal and undefined.

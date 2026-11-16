@@ -116,8 +116,31 @@ returns the incompatible reason `native_time_frame_incompatible`. This is distin
 from an absent/untimed event or an open phase. A source-relative clock is not aligned
 to an absolute event merely because they belong to the same Run. Interval windows
 continue to use native coordinates. The resolver must retain the actual alignment
-proof it consumes; upload time never supplies an anchor. This extends only the closed
-unresolved-window reason set and changes no calculation arithmetic.
+proof it consumes; upload time never supplies an anchor. The closed
+unresolved-window reason set and the calculation arithmetic are the same for every
+frame.
+
+A `source_relative` acquisition maps a phase or event only through a declared clock
+alignment on its data source (`docs/contracts/source-interpretation.md`, "Declared
+clock alignment"). Without one, every phase and event window over that acquisition is
+`native_time_frame_incompatible`. With one:
+
+| Window | Run origin | Outcome |
+| --- | --- | --- |
+| Phase stated in elapsed hours only | `declared`, `derived` or none | Resolved at the phase's hours |
+| Phase or event stated as an absolute instant | `declared` | Resolved at the instant minus the origin |
+| Phase or event stated as an absolute instant | `derived` or none | `native_time_frame_incompatible` |
+
+A phase edge that takes its instant from an event counts as stated as an instant. A
+phase edge that carries both an instant and hours still refuses when the two disagree.
+Observations are evaluated at the source's own hours in every resolved case. A
+`derived` origin moves when an earlier timestamped file arrives, so it never places an
+instant on an aligned clock.
+
+The window evidence carries `clock_alignment` beside `run_origin_ts_utc` and
+`run_origin_kind` whenever the acquisition's source is aligned, resolved or refused:
+the alignment's `id`, `data_source_id`, `kind`, `principal_id`, `actor_name` and
+`declared_at`. An unaligned refusal carries no `clock_alignment` key.
 
 ## Windowed rates and separate input basis (2026-09-19)
 
@@ -210,7 +233,8 @@ of `resolver:<RESOLVER_VERSION>` (`services/retained_execution.py`). Neither rea
 files or installed dependency versions, so a comment edit or a dependency upgrade keeps
 stored results fresh and queued jobs runnable. A version is bumped by hand when
 evaluation or input-resolution semantics change; a changed scientific-regression
-baseline is the signal. An evaluator bump also widens the accepted `evaluator_version`
+baseline is the signal. `RESOLVER_VERSION` is 6, the version that resolves
+physical windows through a declared clock alignment. An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
 
 Stored digests are opaque identities. Rows recorded before this amendment hold

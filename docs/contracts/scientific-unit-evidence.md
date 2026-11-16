@@ -221,8 +221,8 @@ written before it existed, so such rows stay withheld until their source is repr
 
 `adopt_canonical_units` replaces a metric's current canonical unit only when the plan
 names that unit under `replaces`, as `canonical-unit-plan-20261027.json` does for `1` on
-`ph` and `od_600`; any other current unit still refuses. `RESOLVER_VERSION` is 5 from
-this amendment.
+`ph` and `od_600`; any other current unit still refuses. This rule carries its own
+`RESOLVER_VERSION` bump.
 
 ## The workspace-admin unitless review is removed (2026-10-28)
 
@@ -240,5 +240,5 @@ source is reprocessed into a generation with creation evidence. No backfill rewr
 it. Operator readiness reviews keep their other rules and no longer write
 `dimensionless`. The restamp treats every row whose source reported no unit the same,
 whatever review it carries, since none of them is admitted under any canonical target.
-`RESOLVER_VERSION` stays 5: no scientific regression case admitted a row through the
-removed review.
+The removal carries no `RESOLVER_VERSION` bump: no scientific regression case admitted
+a row through the removed review.
