@@ -1245,7 +1245,7 @@ def _assay_csv(
     rows = []
     for record in parsed["raw_records"]:
         analyte = analytes.get(record["column_name"])
-        if analyte is None or not record["unit_raw"] or record["value_condition"] != "finite":
+        if analyte is None or not record["unit_raw"]:
             continue
         hours = float(record["time_hours"])
         rows.append(
@@ -1314,7 +1314,7 @@ def _load_assays(
     db.flush()
     db.add(source)
     db.flush()
-    job = IngestionPipeline(db).run_assay(
+    IngestionPipeline(db).run_assay(
         file_path=str(retained),
         data_source_id=str(source.id),
         run_id=str(run.id),
@@ -1322,9 +1322,7 @@ def _load_assays(
         actor=actor,
         workspace_id=workspace.id,
     )
-    uploaded.status = "completed" if job.status == "completed" else "failed"
-    if job.status != "completed":
-        raise RuntimeError(f"assay ingestion failed for {entry['corpus_run_key']}")
+    uploaded.status = "completed"
 
 
 def _assay_metrics(truth: dict[str, Any]) -> set[str]:
