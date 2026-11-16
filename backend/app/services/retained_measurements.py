@@ -6,132 +6,43 @@ from dataclasses import dataclass
 from typing import Sequence
 from uuid import UUID
 
+import numpy as np
 from sqlalchemy import (
+    Float,
     Integer,
     and_,
     case,
     cast,
-    false,
     func,
     literal,
-    or_,
+    null,
     select,
 )
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from app.core.authorization import active_workspace
-from app.core.measurement_identity import metric_code_expression, metric_filter
-from app.core.quality import missing_reading_sql
+from app.core.measurement_identity import metric_code_expression
 from app.models.domain import (
+    CurationAction,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
+    MeasurementPointOverride,
     MeasurementType,
-    ProcessPhase,
     Unit,
     ValueCondition,
 )
 from app.schemas.auth import Principal
+from app.services.channel_fetch import fetch_stored_channels
+from app.services.channel_series import point_reasons
+from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_eligibility import measurement_ineligibility_reason
+from app.services.stored_channel_eligibility import stored_channel_ineligibility
 
 GAP_FACTOR = 4
 CADENCE_GAP = "cadence"
 SOURCE_UNAVAILABLE_GAP = "source_unavailable"
-
-
-SERIES_COLUMNS = (
-    "run_id",
-    "acquisition_id",
-    "measurement_type_id",
-    "measurement_type_version",
-    "unit_id",
-    "unit",
-)
-
-
-def _phase_predicate(phase_type: str):
-    relative_match = or_(
-        and_(
-            ProcessPhase.start_time_hours.is_(None),
-            ProcessPhase.end_time_hours.is_(None),
-        ),
-        and_(
-            Measurement.time_hours.isnot(None),
-            or_(
-                ProcessPhase.start_time_hours.is_(None),
-                Measurement.time_hours >= ProcessPhase.start_time_hours,
-            ),
-            or_(
-                ProcessPhase.end_time_hours.is_(None),
-                Measurement.time_hours <= ProcessPhase.end_time_hours,
-            ),
-        ),
-    )
-    absolute_match = or_(
-        and_(
-            ProcessPhase.start_ts_utc.is_(None),
-            ProcessPhase.end_ts_utc.is_(None),
-        ),
-        and_(
-            Measurement.ts_utc.isnot(None),
-            or_(
-                ProcessPhase.start_ts_utc.is_(None),
-                Measurement.ts_utc >= ProcessPhase.start_ts_utc,
-            ),
-            or_(
-                ProcessPhase.end_ts_utc.is_(None),
-                Measurement.ts_utc <= ProcessPhase.end_ts_utc,
-            ),
-        ),
-    )
-    return (
-        select(literal(1))
-        .where(
-            ProcessPhase.run_id == Measurement.run_id,
-            ProcessPhase.phase_type == phase_type,
-            relative_match,
-            absolute_match,
-        )
-        .exists()
-    )
-
-
-def _domain_filters(
-    db: Session,
-    actor: Principal,
-    *,
-    run_ids: Sequence[str | UUID],
-    metric_codes: Sequence[str] | None,
-    start_hours: float | None,
-    end_hours: float | None,
-    phase_type: str | None,
-    acquisition_ids: Sequence[UUID] | None = None,
-):
-    filters = [
-        Measurement.run_id.in_(run_ids),
-        Measurement.workspace_id == active_workspace(actor).id,
-    ]
-    if acquisition_ids is not None:
-        filters.append(Measurement.acquisition_id.in_(acquisition_ids))
-    if metric_codes is not None:
-        bindable_codes = [code for code in metric_codes if "\x00" not in code]
-        if bindable_codes:
-            type_ids = {
-                row.id
-                for row in db.execute(
-                    select(MeasurementType.id).where(MeasurementType.code.in_(bindable_codes))
-                )
-            }
-            filters.append(metric_filter(bindable_codes, type_ids))
-        else:
-            filters.append(false())
-    if start_hours is not None:
-        filters.append(Measurement.time_hours >= start_hours)
-    if end_hours is not None:
-        filters.append(Measurement.time_hours <= end_hours)
-    if phase_type is not None:
-        filters.append(_phase_predicate(phase_type))
-    return filters
 
 
 def display_name_expression(variable_name):
@@ -146,10 +57,6 @@ def display_name_expression(variable_name):
 def _unit_expression():
     """Unit symbol, read from measurement metadata exactly as the ORM path does."""
     return func.coalesce(Unit.symbol, Measurement.measurement_metadata["unit_symbol"].astext)
-
-
-def _series_columns(relation):
-    return tuple(relation.c[name] for name in SERIES_COLUMNS)
 
 
 def _origin_columns():
@@ -220,7 +127,7 @@ def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
 
 @dataclass(frozen=True)
 class DiscoveredSeriesCounts:
-    """Native partitions and capped point bounds taken without transferring observations."""
+    """Native series and capped point bounds, counted on channel rows."""
 
     discovered_series: int
     eligible_observations: int
@@ -239,6 +146,87 @@ class DiscoveredSeriesCounts:
         return self.discovered_series > self.series_ceiling
 
 
+_DISCOVERY_CONSTANTS = (
+    MeasurementChannel.id,
+    MeasurementChannel.run_id,
+    MeasurementChannel.acquisition_id,
+    MeasurementChannel.measurement_type_id,
+    MeasurementChannel.measurement_type_version,
+    MeasurementChannel.unit_id,
+    MeasurementChannel.source_unit_id,
+    MeasurementChannel.unit_resolution,
+    MeasurementChannel.unit_evidence,
+    MeasurementChannel.unit_review,
+    MeasurementChannel.first_time_hours,
+    MeasurementChannel.last_time_hours,
+)
+
+
+def _numbered_count():
+    missing = (
+        func.coalesce(func.cardinality(func.array_positions(MeasurementChannel.value, element)), 0)
+        for element in (cast(literal("NaN"), Float), cast(null(), Float))
+    )
+    return MeasurementChannel.point_count - sum(missing)
+
+
+def _discovery_channels(
+    db: Session,
+    workspace_id: UUID,
+    *,
+    run_ids: Sequence[str | UUID],
+    metric_codes: Sequence[str] | None,
+    acquisition_ids: Sequence[UUID] | None,
+    start_hours: float | None,
+    end_hours: float | None,
+):
+    """Read the constants of every channel row the selection can hold, without its points.
+
+    Each row comes with its metric code, its unit, its count of points that hold a number
+    and whether an applied override sets a value on its column.
+    """
+    value_overridden = (
+        select(literal(1))
+        .select_from(MeasurementPointOverride)
+        .join(CurationAction, CurationAction.id == MeasurementPointOverride.curation_action_id)
+        .where(
+            MeasurementPointOverride.workspace_id == MeasurementChannel.workspace_id,
+            MeasurementPointOverride.data_source_id == MeasurementChannel.data_source_id,
+            MeasurementPointOverride.column_name == MeasurementChannel.column_name,
+            MeasurementPointOverride.value.is_not(None),
+            CurationAction.status == "applied",
+        )
+        .exists()
+    )
+    filters = [
+        MeasurementChannel.run_id.in_(run_ids),
+        MeasurementChannel.workspace_id == workspace_id,
+    ]
+    if acquisition_ids is not None:
+        filters.append(MeasurementChannel.acquisition_id.in_(acquisition_ids))
+    if metric_codes is not None:
+        filters.append(
+            MeasurementType.code.in_([code for code in metric_codes if "\x00" not in code])
+        )
+    if start_hours is not None:
+        filters.append(MeasurementChannel.last_time_hours >= start_hours)
+    if end_hours is not None:
+        filters.append(MeasurementChannel.first_time_hours <= end_hours)
+    return db.execute(
+        select(
+            MeasurementChannel,
+            MeasurementType.code,
+            func.coalesce(Unit.symbol, MeasurementChannel.unit_symbol),
+            _numbered_count(),
+            value_overridden,
+        )
+        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .outerjoin(Unit, Unit.id == MeasurementChannel.unit_id)
+        .where(*filters)
+        .options(load_only(*_DISCOVERY_CONSTANTS, raiseload=True))
+    ).all()
+
+
 def count_discovered_series(
     db: Session,
     actor: Principal,
@@ -255,68 +243,87 @@ def count_discovered_series(
 ) -> DiscoveredSeriesCounts:
     """Count the discovered native series and bound the points they could retain.
 
-    Both counts stop one step past their ceiling, so a refusal never pays to enumerate
-    an unbounded selection: the grouped partitions are limited to one more than the
-    series ceiling, and the eligible observations to one more than theirs. Quality is
-    deliberately not applied, because a series the caller filtered out still occupies the
-    selection's series budget. ``retained_point_bound`` sums each series' own plottable
-    count capped at the point budget, which is the exact ceiling extraction can reach; it
-    is ``None`` once the series ceiling itself is exceeded, where the partial sum over the
-    limited groups would mean nothing.
+    A series and its eligible observations are those ``read_channel_series`` gives the
+    same selection with every quality kept: a point counts when it is inside the window
+    and the phase, its unit is eligible and it holds a number once overrides apply.
+    Quality is deliberately not applied, because a series the caller filtered out still
+    occupies the selection's series budget.
+
+    A channel row that the window, the phase, a point's unit review or a value override
+    does not divide is counted in SQL from its constants and its value array's missing
+    count. Only the other rows are fetched with their points, and not even those once
+    both counts are already past their ceilings. Each count stops one step past its
+    ceiling. ``retained_point_bound`` sums each series' own count capped at the point
+    budget, the exact ceiling extraction can reach; it is ``None`` once the series ceiling
+    is exceeded.
     """
     if observation_ceiling < 1 or series_ceiling < 1 or point_budget < 1:
         raise ValueError("Discovery ceilings and the point budget must be positive")
+    workspace_id = active_workspace(actor).id
     unit_fingerprints = unit_evidence_fingerprints(db)
-    domain = measurement_series_statement(
-        _domain_filters(
+    counts: dict[tuple, int] = {}
+    divided: dict[UUID, tuple[tuple, str]] = {}
+    for channel, code, unit, numbered, value_overridden in _discovery_channels(
+        db,
+        workspace_id,
+        run_ids=run_ids,
+        metric_codes=metric_codes,
+        acquisition_ids=acquisition_ids,
+        start_hours=start_hours,
+        end_hours=end_hours,
+    ):
+        key = (
+            channel.run_id,
+            channel.acquisition_id,
+            channel.measurement_type_id,
+            channel.measurement_type_version,
+            channel.unit_id,
+            unit,
+        )
+        ineligibility = stored_channel_ineligibility(channel, unit_fingerprints=unit_fingerprints)
+        whole = (
+            phase_type is None
+            and (start_hours is None or channel.first_time_hours >= start_hours)
+            and (end_hours is None or channel.last_time_hours <= end_hours)
+        )
+        if whole and not value_overridden and not ineligibility.reviewed:
+            counts[key] = counts.get(key, 0) + (0 if ineligibility.reason else numbered)
+        else:
+            divided[channel.id] = (key, code)
+
+    settled = len(counts) > series_ceiling and sum(counts.values()) > observation_ceiling
+    if divided and not settled:
+        run_scope = sorted({key[0] for key, _ in divided.values()})
+        windows = None if phase_type is None else phase_windows(db, run_scope, phase_type)
+        for stored in fetch_stored_channels(
             db,
-            actor,
-            run_ids=run_ids,
-            metric_codes=metric_codes,
+            workspace_id,
+            run_ids=run_scope,
+            metric_codes=sorted({code for _, code in divided.values()}),
+            acquisition_ids=sorted({key[1] for key, _ in divided.values()}),
             start_hours=start_hours,
             end_hours=end_hours,
-            phase_type=phase_type,
-            acquisition_ids=acquisition_ids,
-        ),
-        unit_fingerprints=unit_fingerprints,
-    ).subquery("discovery_domain")
-    plottable = and_(
-        domain.c.ineligibility_reason.is_(None),
-        domain.c.variable_name.isnot(None),
-        domain.c.time_hours.isnot(None),
-        ~missing_reading_sql(domain.c.value_numeric),
-    )
-    partitions = (
-        select(
-            *_series_columns(domain),
-            func.count().filter(plottable).label("plottable_count"),
-        )
-        .where(domain.c.acquisition_id.isnot(None), domain.c.measurement_type_id.isnot(None))
-        .group_by(*_series_columns(domain))
-        .limit(series_ceiling + 1)
-        .subquery("discovered_series")
-    )
-    discovered, retained_bound = db.execute(
-        select(
-            func.count(),
-            func.coalesce(
-                func.sum(func.least(partitions.c.plottable_count, point_budget)), 0
-            ),
-        ).select_from(partitions)
-    ).one()
-    capped = (
-        select(literal(1))
-        .select_from(domain)
-        .where(plottable)
-        .limit(observation_ceiling + 1)
-        .subquery("capped_eligible_observations")
-    )
+        ):
+            if stored.channel.id not in divided:
+                continue
+            inside = within(stored.time_hours, start_hours, end_hours)
+            if windows is not None:
+                inside &= in_phase(stored, windows.get(stored.channel.run_id, []))
+            if not inside.any():
+                continue
+            admitted = point_reasons(stored, unit_fingerprints) == None  # noqa: E711 - elementwise
+            key = divided[stored.channel.id][0]
+            counts[key] = counts.get(key, 0) + int(
+                (inside & admitted & ~np.isnan(stored.value)).sum()
+            )
+
+    discovered = min(len(counts), series_ceiling + 1)
     return DiscoveredSeriesCounts(
         discovered_series=discovered,
-        eligible_observations=db.execute(
-            select(func.count()).select_from(capped)
-        ).scalar_one(),
+        eligible_observations=min(sum(counts.values()), observation_ceiling + 1),
         observation_ceiling=observation_ceiling,
         series_ceiling=series_ceiling,
-        retained_point_bound=None if discovered > series_ceiling else int(retained_bound),
+        retained_point_bound=None
+        if discovered > series_ceiling
+        else sum(min(count, point_budget) for count in counts.values()),
     )

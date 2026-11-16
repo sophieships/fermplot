@@ -14,7 +14,6 @@ from sqlalchemy import (
     and_,
     case,
     cast,
-    exists,
     func,
     literal,
     not_,
@@ -30,9 +29,8 @@ from app.core.authorization import scope_workspace_query
 from app.core.duplicate_timestamps import DUPLICATE_TIME_DETAIL_LIMIT
 from app.core.elapsed import parse_day_bound
 from app.core.listing import escape_like
-from app.core.quality import FLAGGED_QUALITIES
 from app.core.run_status import ARCHIVED_RUN_STATUS, RunStatus
-from app.models.domain import DataSource, Experiment, IngestionJob, Measurement, Run
+from app.models.domain import DataSource, Experiment, IngestionJob, Run
 from app.schemas.auth import Principal
 from app.schemas.runs import (
     MAX_SEED,
@@ -43,6 +41,7 @@ from app.schemas.runs import (
     RunSortField,
     RunSortOrder,
 )
+from app.services.flagged_channel_points import holds_flagged_point
 from app.services.run_bounds import InvalidRunFilter
 
 DISCOVERY_STRING_FIELDS = (
@@ -253,13 +252,7 @@ def apply_run_discovery_filters(query, filters: RunDiscoveryFilters):
     if filters.unassigned:
         query = query.filter(Run.experiment_id.is_(None))
     if filters.flagged:
-        query = query.filter(
-            exists().where(
-                Measurement.run_id == Run.id,
-                Measurement.workspace_id == Run.workspace_id,
-                Measurement.quality.in_(FLAGGED_QUALITIES),
-            )
-        )
+        query = query.filter(holds_flagged_point())
     if filters.search is not None:
         pattern = f"%{escape_like(filters.search)}%"
         query = query.filter(

@@ -203,6 +203,17 @@ acquisition is neither a quality count nor an `excluded_observation_count`. `mea
 is the exactly rounded sum of the usable values divided by their count, so it can
 differ from the former SQL average in the last bit.
 
+The run list's `flagged` filter (`backend/app/services/flagged_channel_points.py`)
+keeps a run that holds a channel point whose quality after point overrides is `suspect`
+or `bad`.
+It is one SQL predicate and fetches no point array: a channel qualifies when an
+applied override flags one of its points and no later applied override sets that
+point's quality, or when it stores more flagged points than it has points with an
+applied quality override among them. A run has a curated generation
+(`has_curated_generation` on the run read, and the status-move fences of ADR-0006) when
+it holds a channel row or an assay result. A curated row with no channel form no longer
+flags a run or makes a curated generation.
+
 Run detail with no remaining plottable variables returns `variables: []`,
 `unified_time: []`, `downsampled: false`, and `downsample_method: null`.
 Comparison keeps its existing `missing_series` representation and its existing
