@@ -5,7 +5,7 @@
   "backend.import_cycles": 5,
   "backend.modules_in_cycles": 14,
   "frontend.import_cycles": 3,
-  "backend.vulture_findings": 654,
+  "backend.vulture_findings": 496,
   "frontend.knip_findings": 141,
   "repo.over_cap_files": 138,
   "backend.type_errors": 455.0
