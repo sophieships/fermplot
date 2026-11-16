@@ -53,6 +53,7 @@ _CODE_SOURCES = (
     "services/assay_csv.py",
     "services/curation/remap_handler.py",
     "services/curation_errors.py",
+    "services/empty_ingestion.py",
     "services/ingestion_pipeline.py",
     "services/source_kinds.py",
     "services/unit_resolution.py",

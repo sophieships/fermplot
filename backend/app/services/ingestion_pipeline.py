@@ -90,6 +90,12 @@ from app.services.audit_context import AuditContext, is_audit_strict
 from app.services.audit_snapshots import JobSnapshot, job_snapshot
 from app.services.column_resolution import resolve_column
 from app.services.curation_replay import load_replay_actions, replay_curation_actions
+from app.services.empty_ingestion import (
+    EMPTY_PARSE_CODE,
+    empty_ingestion_code,
+    unnormalized_failure,
+    unparsed_failure,
+)
 from app.services.ingestion_artifacts import (
     demote_empty_ingestion_artifacts,
     restore_demoted_ingestion_artifacts,
@@ -118,9 +124,6 @@ from app.services.unit_resolution import (
 )
 
 logger = logging.getLogger(__name__)
-
-EMPTY_NORMALIZATION_CODE = "no_columns_matched_metric_catalog"
-EMPTY_PARSE_CODE = "no_rows_parsed"
 
 KEPT_MAPPING = or_(
     MetricMapping.is_confirmed.is_(True), MetricMapping.resolution_method == "manual"
@@ -480,10 +483,10 @@ class IngestionPipeline:
         if not isinstance(parse, dict) or not isinstance(normalize, dict):
             return None
         rows_parsed = int(parse.get("rows_parsed") or 0)
-        rows_normalized = int(normalize.get("rows_normalized") or 0)
-        if rows_parsed <= 0:
+        code = empty_ingestion_code(rows_parsed, int(normalize.get("rows_normalized") or 0))
+        if code == EMPTY_PARSE_CODE:
             return self._unparsed_ingestion_failure(job)
-        if rows_normalized > 0:
+        if code is None:
             return None
 
         catalog_size = self._db.query(MeasurementType).count()
@@ -493,27 +496,14 @@ class IngestionPipeline:
         producer_type = record_producer_type(
             stored_interpretation(self._db.get(DataSource, job.data_source_id))
         )
-        message = (
-            f"No {producer_type.source_format} {producer_type.column_noun} matched "
-            f"the metric catalog; 0 of {rows_parsed} rows normalized"
+        return unnormalized_failure(
+            rows_parsed,
+            catalog_size,
+            unresolved_columns,
+            self._column_labels,
+            source_format=producer_type.source_format,
+            column_noun=producer_type.column_noun,
         )
-        if catalog_size == 0:
-            message += (
-                ". The metric catalog is empty; seed it with "
-                "'python -m app.db.seeds.runner metrics'"
-            )
-        elif unresolved_columns:
-            labels = (self._column_labels.get(name, name) for name in unresolved_columns)
-            message += f". Unmatched {producer_type.column_noun}: {', '.join(labels)}"
-        return message, {
-            "step": "normalize",
-            "code": EMPTY_NORMALIZATION_CODE,
-            "message": message,
-            "rows_parsed": rows_parsed,
-            "rows_normalized": 0,
-            "metric_catalog_size": catalog_size,
-            "unresolved_columns": unresolved_columns,
-        }
 
     def _handle_pipeline_failure(
         self,
@@ -1866,16 +1856,11 @@ class IngestionPipeline:
         parse = details.get("parse")
         if not isinstance(parse, dict):
             parse = {}
-        total_rows = int(parse.get("total_rows") or 0)
-        message = f"No measurement rows were parsed from the file; {total_rows} data rows read"
-        return message, {
-            "step": "parse",
-            "code": EMPTY_PARSE_CODE,
-            "message": message,
-            "total_rows": total_rows,
-            "rows_parsed": int(parse.get("rows_parsed") or 0),
-            "original_columns": parse.get("original_columns") or [],
-        }
+        return unparsed_failure(
+            int(parse.get("total_rows") or 0),
+            int(parse.get("rows_parsed") or 0),
+            parse.get("original_columns") or [],
+        )
 
     def _lock_data_source_for_curation_replay(self, data_source_id: UUID) -> None:
         """Serialize the correction snapshot with mutations of source-backed rows."""
