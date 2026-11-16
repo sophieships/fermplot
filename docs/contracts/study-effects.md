@@ -220,6 +220,12 @@ in id order, its id, block, levels by factor id and each run's retained result i
 recomputed result, a changed level or factor version or a new model version changes it;
 the order of runs does not. It is null only when a replicate group forms no unit.
 
+**Names.** Each response carries its `output_unit` as the summary reports it: the output
+unit of its first eligible value, null when the output has no unit or no value is eligible.
+Wherever the read names a unit by `unit_id`, in the fit's units, left-out units, largest
+residual and the refusal, it also carries `unit_name`: the name of the run of the design
+unit with that id, as the results matrix names the run.
+
 ## Evidence
 
 `backend/tests/test_study_effects.py` holds the analytic cases: noiseless balanced,

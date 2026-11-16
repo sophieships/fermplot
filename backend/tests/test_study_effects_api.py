@@ -109,6 +109,13 @@ def test_a_fit_reads_only_current_values_and_its_digest_names_their_results(stud
     used = sorted(run for unit in fitted["fit"]["units"] for run in unit["run_ids"])
     assert used == sorted(str(run) for run in study.run_ids)
     assert str(study.reference_id) not in used
+    rows = {row["id"]: row for row in study.client.get(study.root + "/matrix").json()["rows"]}
+    units = fitted["fit"]["units"]
+    assert [unit["unit_name"] for unit in units] == [
+        rows[unit["run_ids"][0]]["name"] for unit in units
+    ]
+    assert fitted["output_unit"] == rows[used[0]]["cells"][0]["evidence"]["output_unit"]
+    assert fitted["output_unit"] is not None
     assert [term["f_statistic"] for term in fitted["fit"]["terms"]] == [None]
     with Session(study.engine) as db:
         reading = db.scalar(select(Measurement).where(

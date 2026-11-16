@@ -7106,10 +7106,15 @@
           "unit_id": {
             "title": "Unit Id",
             "type": "string"
+          },
+          "unit_name": {
+            "title": "Unit Name",
+            "type": "string"
           }
         },
         "required": [
           "unit_id",
+          "unit_name",
           "run_ids",
           "reason"
         ],
@@ -7226,6 +7231,17 @@
               }
             ],
             "title": "Unit Id"
+          },
+          "unit_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit Name"
           }
         },
         "required": [
@@ -7324,10 +7340,15 @@
           "unit_id": {
             "title": "Unit Id",
             "type": "string"
+          },
+          "unit_name": {
+            "title": "Unit Name",
+            "type": "string"
           }
         },
         "required": [
           "unit_id",
+          "unit_name",
           "run_ids",
           "response",
           "technical_replicates",
@@ -17924,6 +17945,16 @@
             "title": "Outcome",
             "type": "string"
           },
+          "output_unit": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RetainedUnit"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "refusal": {
             "anyOf": [
               {
@@ -17967,6 +17998,7 @@
           "response_id",
           "label",
           "scale",
+          "output_unit",
           "inputs_digest",
           "exclusions",
           "outcome"
