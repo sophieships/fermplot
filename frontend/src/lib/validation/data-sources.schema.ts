@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { commandReceiptSchema, CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import { SourceProfileReferenceSchema } from './source-profiles.schema';
 
 const ClockAlignmentSchema = z.object({
   kind: z.literal('run_zero'),
@@ -16,6 +17,7 @@ const RunDataSourceSchema = z.object({
   created_at: DatetimeSchema,
   origin_provenance: z.literal('relative_frame').nullable(),
   clock_alignment: ClockAlignmentSchema.nullable(),
+  source_profile: SourceProfileReferenceSchema.nullable(),
 });
 
 export const RunDataSourceListResponseSchema = z.object({

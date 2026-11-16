@@ -39,6 +39,7 @@ function source(id: string, filename: string, overrides: Record<string, unknown>
     created_at: '2026-11-01T08:00:00Z',
     origin_provenance: 'relative_frame',
     clock_alignment: null,
+    source_profile: null,
     ...overrides,
   };
 }
@@ -103,6 +104,31 @@ describe('DataSourcesPanel', () => {
 
     expect(await screen.findByRole('checkbox', { name: CLAIM })).toBeChecked();
     expect(screen.getByText(/declared by dana tech, 2 nov 2026/i)).toBeInTheDocument();
+  });
+
+  it('names the profile revision a source was read under', async () => {
+    const profileId = 'eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee';
+    vi.mocked(dataSourcesAPI.listForRun).mockResolvedValue(
+      listing(
+        source(stampedId, 'stamped.csv', {
+          origin_provenance: null,
+          source_profile: {
+            id: profileId,
+            name: 'Bioreactor export',
+            revision: { id: 'ffffffff-ffff-4fff-8fff-ffffffffffff', revision_number: 2 },
+          },
+        }),
+        source(elapsedId, 'elapsed.csv')
+      ) as never
+    );
+
+    renderPanel();
+
+    const profile = await screen.findByRole('link', { name: 'Bioreactor export, revision 2' });
+    expect(profile).toHaveAttribute('href', `/data-library/source-profiles/${profileId}`);
+    const [, stamped, elapsed] = screen.getAllByRole('row');
+    expect(stamped).toHaveTextContent('Bioreactor export, revision 2');
+    expect(elapsed).not.toHaveTextContent(/revision/);
   });
 
   it('declares the alignment with an idempotency key and reports the new revision', async () => {

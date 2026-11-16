@@ -1,6 +1,7 @@
 'use client';
 
 import { useQuery } from '@tanstack/react-query';
+import Link from 'next/link';
 import { useState } from 'react';
 import { TablePagination } from '@/components/table-pagination';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -118,6 +119,7 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
             <TableHeader>
               <TableRow>
                 <TableHead>File</TableHead>
+                <TableHead>Profile</TableHead>
                 <TableHead>Clock alignment</TableHead>
               </TableRow>
             </TableHeader>
@@ -125,6 +127,17 @@ export function DataSourcesPanel({ runId, onRunDataChanged }: DataSourcesPanelPr
               {rows.map((source) => (
                 <TableRow key={source.id}>
                   <TableCell className="font-medium">{sourceLabel(source)}</TableCell>
+                  <TableCell>
+                    {source.source_profile && (
+                      <Link
+                        href={`/data-library/source-profiles/${source.source_profile.id}`}
+                        className="hover:underline focus-visible:underline"
+                      >
+                        {source.source_profile.name}, revision{' '}
+                        {source.source_profile.revision.revision_number}
+                      </Link>
+                    )}
+                  </TableCell>
                   <TableCell>
                     {alignable(source) && (
                       <ClockAlignmentControl
