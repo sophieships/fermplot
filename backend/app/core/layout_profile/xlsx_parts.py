@@ -14,6 +14,7 @@ import zipfile
 import zlib
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Literal
 from xml.parsers import expat
 
 from app.core.layout_profile.refusal import LAYOUT_SHEET_NOT_FOUND, LayoutRefusal, echo
@@ -29,6 +30,7 @@ from app.core.layout_profile.xlsx_sheet import (
 )
 
 REPORTED_SHEET_LIMIT = 20
+SheetKind = Literal["worksheet", "chart", "other"]
 _CHUNK = 1024 * 1024
 CONTENT_TYPES = "[Content_Types].xml"
 PACKAGE_RELS = "_rels/.rels"
@@ -280,7 +282,32 @@ def _member(target: str) -> str:
     return target if target.startswith("xl/") else f"xl/{target}"
 
 
-def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str | None]:
+@dataclass(frozen=True)
+class SheetEntry:
+    """One sheet the workbook lists: its name, what its part holds and whether it is hidden.
+
+    Attributes:
+        name: The sheet's name.
+        kind: ``worksheet``, ``chart`` or ``other``, from the part its relationship names.
+        hidden: Whether the workbook marks it hidden or very hidden.
+    """
+
+    name: str
+    kind: SheetKind
+    hidden: bool
+
+
+@dataclass(frozen=True)
+class _Book:
+    sheets: list[tuple[str, str | None, str]]
+    relations: dict[str, tuple[str, str, str | None]]
+    date1904: bool
+
+    def relation(self, rid: str | None) -> tuple[str, str, str | None]:
+        return self.relations.get(rid or "", ("", "", None))
+
+
+def _book(archive: _Archive) -> _Book:
     sheets: list[tuple[str, str | None, str]] = []
     epoch = {"date1904": False}
     book_tally = Tally(member=WORKBOOK)
@@ -309,15 +336,41 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str |
 
     archive.read(WORKBOOK, _elements(WORKBOOK, book))
     archive.read(WORKBOOK_RELS, _elements(WORKBOOK_RELS, rels))
-    match = next((entry for entry in sheets if entry[0] == sheet), None)
+    return _Book(sheets, relations, epoch["date1904"])
+
+
+def _kind(relation: str) -> SheetKind:
+    part = relation.rpartition("/")[2]
+    if part == "worksheet":
+        return "worksheet"
+    return "chart" if part == "chartsheet" else "other"
+
+
+def list_sheets(data: bytes) -> tuple[SheetEntry, ...]:
+    """Return every sheet the workbook lists, in its order.
+
+    Raises:
+        LayoutRefusal: ``layout_workbook_invalid`` or ``layout_bound_exceeded`` when the
+            archive or its workbook part is past a bound or cannot be read.
+    """
+    book = _book(_Archive(data))
+    return tuple(
+        SheetEntry(name, _kind(book.relation(rid)[0]), state != "visible")
+        for name, rid, state in book.sheets
+    )
+
+
+def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str | None]:
+    book = _book(archive)
+    match = next((entry for entry in book.sheets if entry[0] == sheet), None)
     if match is None:
-        names = [echo(entry[0]) for entry in sheets[:REPORTED_SHEET_LIMIT]]
+        names = [echo(entry[0]) for entry in book.sheets[:REPORTED_SHEET_LIMIT]]
         raise LayoutRefusal(
             LAYOUT_SHEET_NOT_FOUND,
             f"The workbook has no sheet named {sheet!r}",
-            {"sheet": sheet, "sheets": names, "sheet_count": len(sheets)},
+            {"sheet": sheet, "sheets": names, "sheet_count": len(book.sheets)},
         )
-    kind, target, mode = relations.get(match[1] or "", ("", "", None))
+    kind, target, mode = book.relation(match[1])
     if not target or mode == "External":
         raise invalid("sheet_part", f"Sheet {sheet!r} names no part of the workbook", sheet=sheet)
     if not kind.endswith("/worksheet"):
@@ -327,11 +380,15 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str |
             {"sheet": sheet, "kind": echo(kind.rpartition("/")[2])},
         )
     styles = next(
-        (t for k, t, m in relations.values() if k.endswith("/styles") and t and m != "External"),
+        (
+            t
+            for k, t, m in book.relations.values()
+            if k.endswith("/styles") and t and m != "External"
+        ),
         None,
     )
     hidden = match[2] != "visible"
-    return _member(target), hidden, epoch["date1904"], styles and _member(styles)
+    return _member(target), hidden, book.date1904, styles and _member(styles)
 
 
 def _styles(archive: _Archive, member: str | None) -> list[Style]:

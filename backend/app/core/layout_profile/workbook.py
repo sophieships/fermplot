@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 from collections.abc import Iterator
+from dataclasses import dataclass
 
 from python_calamine import CalamineError, CalamineWorkbook
 
@@ -355,34 +356,59 @@ class SheetTable:
         }
 
 
-def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer) -> SheetTable:
-    """Bound the workbook, read the declared sheet with calamine and find its header.
+@dataclass(frozen=True)
+class Grid:
+    """One worksheet's cells as calamine reads them, and the parts they were read from.
+
+    Attributes:
+        parts: The bounded parts and the sheet's cell facts.
+        rows: Every sheet row from row 1, each from the column ``offset``.
+        offset: The zero-based column of each row's first cell.
+        merges: The sheet's merged ranges.
+    """
+
+    parts: Parts
+    rows: list[list[Value]]
+    offset: int
+    merges: list[Merge]
+
+
+def read_grid(data: bytes, sheet: str) -> Grid:
+    """Bound the workbook and read one worksheet's cells with calamine.
 
     Raises:
         LayoutRefusal: When the workbook exceeds a bound, cannot be read, has no such
-            worksheet, holds a NUL character in a text cell, or the sheet holds no header
-            the profile declares.
+            worksheet, or holds a NUL character in a text cell.
     """
     if len(data) > MAX_BYTES:
         raise bound_refusal("bytes", MAX_BYTES, len(data))
-    parts = read_parts(data, container.sheet)
+    parts = read_parts(data, sheet)
     try:
         book = CalamineWorkbook.from_filelike(io.BytesIO(parts.archive))
-        sheet = book.get_sheet_by_name(container.sheet)
-        start, end = sheet.start, sheet.end
+        found = book.get_sheet_by_name(sheet)
+        start, end = found.start, found.end
         if end is not None:
-            check_area(container.sheet, end[0] + 1, end[1] + 1)
-        merges = sheet.merged_cell_ranges or []
-        grid: list[list[Value]] = list(sheet.iter_rows())
+            check_area(sheet, end[0] + 1, end[1] + 1)
+        merges = found.merged_cell_ranges or []
+        rows: list[list[Value]] = list(found.iter_rows())
     except CalamineError as exc:
         raise invalid(
-            "calamine",
-            f"Sheet {container.sheet!r} cannot be read: {echo(str(exc))}",
-            sheet=container.sheet,
+            "calamine", f"Sheet {sheet!r} cannot be read: {echo(str(exc))}", sheet=sheet
         ) from exc
     offset = 0 if start is None else start[1]
-    _refuse_nul(container.sheet, grid, offset)
-    return SheetTable(profile, container, parts, grid, offset, merges)
+    _refuse_nul(sheet, rows, offset)
+    return Grid(parts, rows, offset, merges)
+
+
+def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer) -> SheetTable:
+    """Read the declared sheet and find its header.
+
+    Raises:
+        LayoutRefusal: The refusals of :func:`read_grid`, or when the sheet holds no
+            header the profile declares.
+    """
+    grid = read_grid(data, container.sheet)
+    return SheetTable(profile, container, grid.parts, grid.rows, grid.offset, grid.merges)
 
 
 def _refuse_nul(sheet: str, grid: list[list[Value]], offset: int) -> None:
