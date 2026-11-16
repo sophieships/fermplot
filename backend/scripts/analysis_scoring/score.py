@@ -16,7 +16,7 @@ from pathlib import Path
 from scripts.analysis_scoring.corpus import read_corpus
 from scripts.analysis_scoring.quantities import QUANTITIES
 from scripts.analysis_scoring.scoring import (
-    RowScore,
+    Row,
     RunResult,
     exit_status,
     parse_tolerances,
@@ -28,7 +28,7 @@ from scripts.analysis_scoring.scoring import (
 TOLERANCES_PATH = Path(__file__).with_name("tolerances.json")
 
 
-def score_corpus(directory: Path) -> tuple[list[RowScore], list[RunResult]]:
+def score_corpus(directory: Path) -> tuple[list[Row], list[RunResult]]:
     """Score every run in ``directory`` against the shipped tolerance file.
 
     Raises:
@@ -38,9 +38,7 @@ def score_corpus(directory: Path) -> tuple[list[RowScore], list[RunResult]]:
         document = json.loads(TOLERANCES_PATH.read_text())
     except json.JSONDecodeError as error:
         raise ValueError(f"{TOLERANCES_PATH.name}: {error}") from None
-    tolerances = parse_tolerances(
-        document, [quantity.key for quantity in QUANTITIES if quantity.ceiling is None]
-    )
+    tolerances = parse_tolerances(document, QUANTITIES)
     results = score_runs(read_corpus(directory), QUANTITIES)
     return score_rows(results, QUANTITIES, tolerances), results
 

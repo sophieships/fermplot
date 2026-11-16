@@ -1,11 +1,22 @@
-"""Scoring arithmetic of the analysis harness on hand-made results."""
+"""The analysis harness on hand-made results and runs."""
 
 from __future__ import annotations
 
-import pytest
+import math
 
-from scripts.analysis_scoring.corpus import CorpusRun
-from scripts.analysis_scoring.quantities import Measured, Quantity, Refused
+import numpy as np
+import pytest
+from scipy import stats
+
+from scripts.analysis_scoring.corpus import CorpusRun, Readings
+from scripts.analysis_scoring.quantities import (
+    DRY_CELL_WEIGHT,
+    QUANTITIES,
+    Interval,
+    Measured,
+    Quantity,
+    Refused,
+)
 from scripts.analysis_scoring.score import main
 from scripts.analysis_scoring.scoring import (
     ALL_MODELS,
@@ -19,8 +30,15 @@ from scripts.analysis_scoring.scoring import (
 
 GROWTH = Quantity("growth", lambda run: None)
 CEILING = Quantity("ceiling", lambda run: None, ceiling=0.5)
+COVERAGE = Quantity("coverage", lambda run: None, coverage=True)
 TOLERANCES = {"growth": {"median": 0.25, "p95": 1.0}}
+BAND = {"coverage": {"minimum": 0.9, "maximum": 0.98}}
 EVERY_ROW = {"median": 1, "p95": 1}
+TRUTH_WINDOW_ROWS = [
+    quantity
+    for quantity in QUANTITIES
+    if quantity.key in {"growth_rate_truth_window", "growth_rate_interval_coverage"}
+]
 
 
 def _results(model, errors, *, refused=0, quantity="growth"):
@@ -36,12 +54,42 @@ def _results(model, errors, *, refused=0, quantity="growth"):
     return measured + refusals
 
 
+def _intervals(model, covered, missed, *, withheld=0):
+    """Coverage results: ``covered`` intervals holding the truth, ``missed`` not, ``withheld`` none."""
+    inside = [
+        RunResult("coverage", model, f"{model}-in-{index}", Interval(0.9, 1.1, 1.0))
+        for index in range(covered)
+    ]
+    outside = [
+        RunResult("coverage", model, f"{model}-out-{index}", Interval(0.9, 1.1, 1.2))
+        for index in range(missed)
+    ]
+    refusals = [
+        RunResult(
+            "coverage", model, f"{model}-withheld-{index}", Refused("autocorrelated_residuals")
+        )
+        for index in range(withheld)
+    ]
+    return inside + outside + refusals
+
+
 def _rows(results, document=TOLERANCES, quantities=(GROWTH,), minimum_runs=EVERY_ROW):
-    tolerances = parse_tolerances(
-        {"minimum_runs": minimum_runs, **document},
-        [q.key for q in quantities if q.ceiling is None],
-    )
+    tolerances = parse_tolerances({"minimum_runs": minimum_runs, **document}, quantities)
     return {(row.quantity, row.model): row for row in score_rows(results, quantities, tolerances)}
+
+
+def _coverage(results, minimum_runs=EVERY_ROW):
+    return _rows(results, BAND, (COVERAGE,), minimum_runs)
+
+
+def _run(times, values, mu, window):
+    truth = {"signatures": {"mu_max_fit_1_per_h": mu, "exponential_window_h": list(window)}}
+    readings = Readings(tuple(times), tuple(values))
+    return CorpusRun("run_1", "yeast", truth, {DRY_CELL_WEIGHT: readings})
+
+
+def _truth_window_rows(run):
+    return {result.quantity: result.outcome for result in score_runs([run], TRUTH_WINDOW_ROWS)}
 
 
 def test_median_and_p95_are_nearest_rank_over_the_row():
@@ -174,7 +222,121 @@ def test_a_statistic_is_judged_only_on_a_row_with_enough_runs():
 )
 def test_a_tolerance_document_is_refused_with_the_reason(document, message):
     with pytest.raises(ValueError, match=message):
-        parse_tolerances(document, ["growth"])
+        parse_tolerances(document, [GROWTH])
+
+
+@pytest.mark.parametrize(
+    ("document", "message"),
+    [
+        ({}, "no limits for coverage"),
+        ({"coverage": {"minimum": 0.9}}, "maximum must be a number"),
+        ({"coverage": {"minimum": 0.9, "maximum": 1.5}}, r"maximum must be a share in \(0, 1\]"),
+        ({"coverage": {"minimum": 0.0, "maximum": 0.98}}, "minimum must be a share"),
+        ({"coverage": {"minimum": 0.98, "maximum": 0.9}}, "minimum 0.98 is above maximum 0.9"),
+        (
+            {"coverage": {"minimum": 0.9, "maximum": 0.98, "overrides": {}}},
+            "unknown keys overrides",
+        ),
+    ],
+)
+def test_a_coverage_band_is_refused_with_the_reason(document, message):
+    with pytest.raises(ValueError, match=message):
+        parse_tolerances({"minimum_runs": EVERY_ROW, **document}, [COVERAGE])
+
+
+@pytest.mark.parametrize(
+    ("covered", "passed"),
+    [(89, False), (90, True), (95, True), (98, True), (99, False), (100, False)],
+)
+def test_coverage_passes_from_90_to_98_percent_of_the_intervals_inclusive(covered, passed):
+    row = _coverage(_intervals("yeast", covered, 100 - covered))[("coverage", ALL_MODELS)]
+
+    assert (row.n, row.refused, row.covered, row.coverage) == (100, 0, covered, covered / 100)
+    assert row.judged == {"coverage"}
+    assert row.passed is passed
+
+
+def test_a_run_without_an_interval_is_refused_and_left_out_of_the_maximum():
+    results = _intervals("cho", 49, 1, withheld=2)
+
+    row = _coverage(results)[("coverage", ALL_MODELS)]
+
+    assert (row.n, row.refused, row.covered, row.coverage) == (52, 2, 49, 0.98)
+    assert row.passed
+    assert "coverage  cho  cho-withheld-0  autocorrelated_residuals" in render([row], results)
+
+
+@pytest.mark.parametrize(("covered", "withheld"), [(49, 6), (0, 30)])
+def test_withheld_intervals_count_against_the_minimum(covered, withheld):
+    results = _intervals("cho", covered, 0 if covered == 0 else 1, withheld=withheld)
+
+    row = _coverage(results)[("coverage", ALL_MODELS)]
+
+    assert (row.refused, row.judged, row.passed) == (withheld, {"coverage"}, False)
+
+
+def test_coverage_is_judged_on_a_row_with_the_p95_minimum_of_runs():
+    minimum_runs = {"median": 5, "p95": 20}
+
+    short = _coverage(_intervals("yeast", 18, 0, withheld=1), minimum_runs)
+    enough = _coverage(_intervals("yeast", 20, 0), minimum_runs)
+
+    too_few, judged = short[("coverage", ALL_MODELS)], enough[("coverage", ALL_MODELS)]
+    assert (too_few.n, too_few.judged, too_few.passed) == (19, frozenset(), True)
+    assert (judged.covered, judged.judged, judged.passed) == (20, {"coverage"}, False)
+    assert render(list(short.values()), []).endswith(
+        "all 0 judged rows pass; 1 rows have too few runs to judge"
+    )
+
+
+def test_only_the_all_row_of_coverage_is_judged():
+    results = _intervals("yeast", 0, 30) + _intervals("cho", 30, 0)
+
+    rows = _coverage(results)
+
+    yeast, cho, every = (rows[("coverage", model)] for model in ("yeast", "cho", ALL_MODELS))
+    assert (yeast.covered, yeast.judged, yeast.passed) == (0, frozenset(), True)
+    assert (cho.covered, cho.judged, cho.passed) == (30, frozenset(), True)
+    assert (every.coverage, every.judged, every.passed) == (0.5, {"coverage"}, False)
+    table = render(list(rows.values()), results)
+    cells = {
+        line.split()[1]: line.split()[2:]
+        for line in table.splitlines()
+        if line.startswith("coverage")
+    }
+    assert cells["yeast"] == ["30", "0", "0", "0.00%", "-", "-"]
+    assert cells[ALL_MODELS] == ["60", "0", "30", "50.00%", "90%", "to", "98%", "FAIL"]
+    assert table.endswith("1 of 1 judged rows breach")
+
+
+def test_the_interval_is_the_95_percent_interval_of_the_truth_window_rate():
+    times = [float(hour) for hour in range(10)]
+    values = [math.exp(0.3 * hour) * (1.01 if hour % 2 == 0 else 0.99) for hour in range(10)]
+    fit = stats.linregress(times, np.log(values))
+
+    near = _truth_window_rows(_run(times, values, 0.3, (0.0, 9.0)))
+    far = _truth_window_rows(_run(times, values, 0.31, (0.0, 9.0)))
+
+    rate, interval = near["growth_rate_truth_window"], near["growth_rate_interval_coverage"]
+    assert (interval.low + interval.high) / 2 == pytest.approx(rate.value)
+    assert (interval.high - interval.low) / 2 == pytest.approx(stats.t.ppf(0.975, 8) * fit.stderr)
+    assert interval.covers
+    assert not far["growth_rate_interval_coverage"].covers
+
+
+def test_a_withheld_or_refused_rate_is_a_coverage_refusal_with_the_products_reason():
+    times = [hour / 2 for hour in range(20)]
+    curved = [math.exp(0.3 * hour + 0.02 * hour * hour) for hour in times]
+
+    withheld = _truth_window_rows(_run(times, curved, 0.3, (0.0, 9.5)))
+    short = _truth_window_rows(_run(times, curved, 0.3, (0.0, 0.5)))
+
+    assert isinstance(withheld["growth_rate_truth_window"], Measured)
+    assert withheld["growth_rate_interval_coverage"] == Refused("autocorrelated_residuals")
+    assert short == {
+        "growth_rate_truth_window": Refused("insufficient_rate_observations"),
+        "growth_rate_interval_coverage": Refused("insufficient_rate_observations"),
+    }
 
 
 def test_a_bound_row_fails_on_one_value_above_its_ceiling_and_ignores_refusals():
