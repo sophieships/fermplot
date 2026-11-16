@@ -189,6 +189,18 @@ export function useStudySummary(
   });
 }
 
+export function useStudyEffects(experiment: Experiment, enabled: boolean) {
+  const { scopeKey } = useCurrentUser();
+  return useQuery({
+    queryKey: ['experiment', scopeKey, experiment.id, 'effects', revisionKey(experiment)],
+    queryFn: ({ signal }) => studyResultsAPI.effects(experiment.id, { signal }),
+    enabled,
+    retry: retryUnlessRefused,
+    staleTime: 0,
+    gcTime: 0,
+  });
+}
+
 export function useStudyReferences(experimentId: string, enabled: boolean) {
   const { scopeKey } = useCurrentUser();
   return useQuery({

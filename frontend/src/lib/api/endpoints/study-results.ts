@@ -4,6 +4,10 @@ import {
   type SortDirection,
 } from '@/lib/validation/prepared-study.schema';
 import { type PreparedSummary, PreparedSummarySchema } from '@/lib/validation/study-summary.schema';
+import {
+  type StudyEffectsRead,
+  StudyEffectsReadSchema,
+} from '@/lib/validation/study-effects.schema';
 import type { ConditionKind } from '@/lib/validation/experiment-design.schema';
 import { apiClient } from '../client';
 import type { RequestConfig } from '../types';
@@ -54,6 +58,12 @@ export const studyResultsAPI = {
       cache: 'no-store',
       params,
       schema: PreparedSummarySchema,
+    }),
+  effects: (experimentId: string, config: RequestConfig = {}) =>
+    apiClient.get<StudyEffectsRead>(path(experimentId, 'effects'), {
+      ...config,
+      cache: 'no-store',
+      schema: StudyEffectsReadSchema,
     }),
   exportMatrix: (experimentId: string, params: MatrixExportParams, config: RequestConfig = {}) =>
     apiClient.getBlob(path(experimentId, 'export'), {
