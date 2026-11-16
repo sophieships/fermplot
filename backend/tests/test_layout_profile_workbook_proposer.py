@@ -244,3 +244,25 @@ def test_sheets_past_the_bytes_a_survey_reads_are_unread_unless_named_first() ->
     ]
     draft = propose_workbook(data, named, sheet="Vessel 3")
     assert draft.proposal.fields["container.sheet"] == "Vessel 3"
+    second, third = (s.refusal for s in survey.sheets[1:])
+    assert second and third and third.context["found"] == second.context["found"]
+    assert (second.__traceback__, third.__traceback__) == (None, None)
+
+
+def test_sheets_past_the_cells_a_survey_walks_are_unread_unless_named_first(monkeypatch) -> None:
+    area = (len(ROWS) + 1) * len(VESSEL)
+    monkeypatch.setitem(LIMITS, "survey_cells", 2 * area)
+
+    survey = survey_workbook(RUNS)
+    named = survey_workbook(RUNS, "Vessel 3")
+
+    assert [s.refusal and s.refusal.context["bound"] for s in survey.sheets] == [
+        None,
+        None,
+        "survey_cells",
+    ]
+    assert [s.refusal and s.refusal.context["bound"] for s in named.sheets] == [
+        None,
+        "survey_cells",
+        None,
+    ]

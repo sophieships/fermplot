@@ -154,7 +154,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   | `bytes` | a file of 50 MiB |
   | `directory_bytes` | a central directory of 1 MiB, from the end record the ZIP reader takes |
   | `members` | 1,024 parts |
-  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all the parts one read or one survey opens, counting the bytes inflated, not those declared |
+  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all the parts one read or one survey opens, counting the bytes inflated, not those declared; once it is spent no further part is inflated |
   | `depth` | 256 nested elements in a part |
   | `sheets`, `relationships`, `defined_names` | 1,024 sheets, 4,096 relationships, 65,536 defined names |
   | `number_formats`, `styles` | 65,536 number formats, 65,536 cell styles |
@@ -163,6 +163,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   | `shared_text` | 64 Mi characters of shared strings copied into the sheet's cells, counting each copy |
   | `rows`, `cell_elements` | 1,048,576 rows, 4,000,000 cells in the sheet's XML |
   | `cells` | 4,000,000: the sheet's rows from row 1 to its last cell, times its columns from A to its last cell, or to the header's width when that is wider |
+  | `survey_cells` | 16,000,000: the sum of that area over the sheets one survey reads |
   | `columns` | a cell past column 4,096 |
   | `merges`, `column_spans` | 10,000 merged ranges, 16,384 column spans |
   | `merged_cells` | 4,000,000 cells filled by group-label merges in two-row header search |

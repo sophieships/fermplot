@@ -387,7 +387,9 @@ def _surveyed(grids: Grids, name: str, hidden: bool) -> SheetSurvey:
     try:
         cells = SheetCells(grids.read(name))
     except LayoutRefusal as exc:
-        return SheetSurvey(name, "worksheet", hidden, 0, 0, "unreadable", (), exc)
+        # A copy: the raised one holds the whole workbook through its traceback.
+        refusal = LayoutRefusal(exc.code, str(exc), exc.context)
+        return SheetSurvey(name, "worksheet", hidden, 0, 0, "unreadable", (), refusal)
     candidates = cells.candidates()
     unlikely = _unlikely(name, cells, candidates)
     return SheetSurvey(name, "worksheet", hidden, cells.height, cells.width, unlikely, candidates)

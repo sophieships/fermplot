@@ -428,14 +428,19 @@ class Grids:
         """
         book = _book(data)
         self.sheets = book.sheets
-        self._refusals: dict[str, LayoutRefusal | None] = {}
+        self._refusals: dict[str, tuple[str, str, dict[str, object]] | None] = {}
+        cells = 0
         for entry in sorted(self.sheets, key=lambda entry: entry.name != first):
             if entry.kind == "worksheet" and entry.name not in self._refusals:
                 try:
-                    book.scan(entry.name)
+                    extent = book.scan(entry.name).facts.extent
+                    area = 0 if extent is None else (extent[0] + 1) * (extent[1] + 1)
+                    check("survey_cells", cells + area, sheet=entry.name)
+                    cells += area
                     self._refusals[entry.name] = None
                 except LayoutRefusal as exc:
-                    self._refusals[entry.name] = exc
+                    # Kept as data: a kept exception holds the inflated chunk through its traceback.
+                    self._refusals[entry.name] = (exc.code, str(exc), exc.context)
         archive = book.archive()
         self._book: CalamineWorkbook | CalamineError | None = None
         if None in self._refusals.values():
@@ -452,7 +457,7 @@ class Grids:
         """
         refusal = self._refusals[sheet]
         if refusal is not None:
-            raise refusal
+            raise LayoutRefusal(*refusal)
         if isinstance(self._book, CalamineError):
             raise _unread(sheet, self._book) from self._book
         assert self._book is not None

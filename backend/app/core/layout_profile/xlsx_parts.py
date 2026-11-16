@@ -220,6 +220,7 @@ class _Archive:
         info = infos[0]
         if info.flag_bits & 0x1:
             raise invalid("encrypted", f"The workbook part {name!r} is encrypted", member=name)
+        check("read_bytes", self.read_bytes, member=name)
         parser = _parser(name, handlers)
         if bind is not None:
             bind(parser)
