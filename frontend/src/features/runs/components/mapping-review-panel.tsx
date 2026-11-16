@@ -7,13 +7,6 @@ import { TablePagination } from '@/components/table-pagination';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select';
 import { Skeleton } from '@/components/ui/skeleton';
 import {
   Table,
@@ -29,11 +22,10 @@ import { getApiErrorMessage } from '@/lib/error-utils';
 import { humanizeCode } from '@/lib/status';
 import { formatUnitSymbol } from '@/lib/units';
 import type { MetricMapping } from '@/lib/validation/metric-mappings.schema';
-import type { UnitSummary } from '@/lib/validation/units.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
-import { useCompatibleUnits } from '../hooks/use-compatible-units';
 import { useMappingCommand } from '../hooks/use-mapping-command';
 import { permitsWorkspaceWrite } from '../lib/workspace-role';
+import { UnitPicker } from './unit-picker';
 
 interface MappingReviewPanelProps {
   runId: string;
@@ -76,12 +68,7 @@ function UnitCell({
   );
 }
 
-function unitLabel(unit: UnitSummary): string {
-  const symbol = formatUnitSymbol(unit.symbol) ?? unit.symbol;
-  return unit.name.toLowerCase() === unit.symbol.toLowerCase() ? symbol : `${symbol} (${unit.name})`;
-}
-
-function UnitPicker({
+function UnitConfirm({
   mapping,
   disabled,
   onConfirm,
@@ -89,29 +76,18 @@ function UnitPicker({
   mapping: MetricMapping;
   disabled: boolean;
   onConfirm: (unitId: string) => void;
-}): React.ReactElement | null {
-  const units = useCompatibleUnits(mapping.current_metric?.code ?? null);
+}): React.ReactElement {
   const [unitId, setUnitId] = useState('');
-  if (units.length === 0) return null;
 
   return (
     <div className="flex flex-wrap items-center gap-2 pt-1">
-      <Select value={unitId} onValueChange={setUnitId} disabled={disabled}>
-        <SelectTrigger
-          size="sm"
-          className="w-40"
-          aria-label={`Unit for ${mapping.original_column}`}
-        >
-          <SelectValue placeholder="Set unit…" />
-        </SelectTrigger>
-        <SelectContent>
-          {units.map((unit) => (
-            <SelectItem key={unit.id} value={unit.id}>
-              {unitLabel(unit)}
-            </SelectItem>
-          ))}
-        </SelectContent>
-      </Select>
+      <UnitPicker
+        metricCode={mapping.current_metric?.code ?? null}
+        value={unitId}
+        onValueChange={setUnitId}
+        disabled={disabled}
+        ariaLabel={`Unit for ${mapping.original_column}`}
+      />
       {unitId && (
         <Button size="sm" disabled={disabled} onClick={() => onConfirm(unitId)}>
           Confirm and reprocess
@@ -309,7 +285,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                         </div>
                       ) : (
                         canReview && (
-                          <UnitPicker
+                          <UnitConfirm
                             mapping={mapping}
                             disabled={pendingId !== null}
                             onConfirm={(unitId) => void confirmAndReprocess(mapping, unitId)}
