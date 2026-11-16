@@ -12,7 +12,8 @@ hand-written guard, or left implicit. Paths are relative to `backend/app/`; migr
 The evidence's 43 that remain are 5 declared, 18 enforced by a hand-written guard and 20
 left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
 seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 50 in all. Source
-profile revisions, added since, are enforced by a hand-written guard, 51 in all. The analysis run row is
+profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 52 in
+all. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
@@ -25,6 +26,7 @@ readiness status) have no stored moves and are not placed.
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
 | Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
 | Response job | `RESPONSE_JOB` (`core/response_job_status.py`) | `fermplot_guard_response_job` (0023, 0064, 0068), queued-row CHECK (0071) |
+| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md) |
 | Contained attempt, session, delegated credential | predicates only: `services/attempt_state.py`, `session_live`, `delegated_credential_live` | hand-written guards, below |
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each

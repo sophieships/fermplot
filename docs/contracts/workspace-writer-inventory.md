@@ -194,6 +194,10 @@ jobs on the workspace runner; the workers publish results under the token fence 
 `docs/contracts/scientific-response-jobs.md` and `docs/contracts/artifacts.md` hold the
 job rules, and a publication never increments a run's data revision.
 
+`docs/contracts/jobs.md` holds the rules of the one `jobs` table. A command enqueues on
+its own transaction through `enqueue` (`app/services/jobs.py`), so the job commits with
+the receipt; no job kind uses the table yet.
+
 ## Measurement writers
 
 The ingestion worker owns the transaction that writes raw, normalized, curated and channel
