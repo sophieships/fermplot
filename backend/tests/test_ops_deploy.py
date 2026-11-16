@@ -271,6 +271,20 @@ def test_matching_generation_deploys_from_the_named_env_file(host: Path):
     assert _calls(host)[-1] == "up -d --remove-orphans"
 
 
+def test_skip_pull_deploys_from_the_images_on_the_box(host: Path):
+    _set_revisions(host, head="rev_01", current="rev_01")
+
+    completed = _deploy(host, FERMPLOT_SKIP_PULL="1")
+
+    assert completed.returncode == 0, completed.stderr
+    assert _calls(host) == [
+        GENERATION,
+        "run alembic heads",
+        "run alembic current",
+        "up -d --remove-orphans",
+    ]
+
+
 def test_image_generation_prints_the_release_generation_and_changes_nothing(host: Path):
     (host / "state" / "generation").write_text("2\n")
     (host / "data" / "data-generation").write_text("1\n")

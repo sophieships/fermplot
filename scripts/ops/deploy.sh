@@ -7,8 +7,12 @@
 # one-off container (docs/ops/scientific-workbench-rollout.md, "Drained maintenance window").
 # A rerun after a failure at any step resumes from the database's stamp.
 # `deploy.sh --image-generation` pulls and prints the release's generation, changing nothing.
+# FERMPLOT_SKIP_PULL=1 skips the pull, for a deploy whose images are already on the box.
 
 set -euo pipefail
+
+# A value exported in the operator's shell would outrank the env file's.
+unset COMPOSE_PROJECT_NAME FERMPLOT_DATA_ROOT IMAGE_TAG NGINX_HOST_PORT CONTAINER_PREFIX
 
 DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 export FERMPLOT_ENV_FILE="${FERMPLOT_ENV_FILE:-.env.prod}"
@@ -66,7 +70,9 @@ host_generation() {
     tr -d '[:space:]' < "$marker"
 }
 
-compose pull
+if [ "${FERMPLOT_SKIP_PULL:-}" != 1 ]; then
+    compose pull
+fi
 release_generation="$(image_generation)"
 if [ "${1:-}" = "--image-generation" ]; then
     echo "$release_generation"
