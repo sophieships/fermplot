@@ -37,6 +37,10 @@ def _upload(client, headers, **form):
     )
 
 
+def _profile_etag(client, headers, profile_id) -> str:
+    return client.get(f"/api/source-profiles/{profile_id}", headers=headers).headers["ETag"]
+
+
 def _ingested(job_id: str) -> tuple[dict, UUID | None]:
     with Session(engine) as db:
         job = db.get(IngestionJob, UUID(job_id))
@@ -80,6 +84,48 @@ def test_an_upload_under_an_approved_revision_ingests_as_its_inline_layout_and_n
     assert (inline_revision, profiled_revision) == (None, UUID(revision_id))
     assert inline.json()["source_profile"] is None
     assert profiled.json()["source_profile"]["revision"]["id"] == revision_id
+
+
+def test_the_profile_counts_and_the_run_names_the_sources_uploaded_under_a_revision(
+    profiling, client
+):
+    headers = profiling.session()
+    staged_id = _staged(client, headers, "reader.csv", PLAIN_CSV)
+    profile_id, first = _approved_revision(client, headers, staged_id)
+    _, second = _approved_revision(client, headers, staged_id, profile_id=profile_id)
+    inline = _upload(
+        client, headers, layout_profile=canonical_json(parse_profile(json.dumps(PROFILE_LAYOUT)))
+    )
+    profiled = {first: 1, second: 2}
+    uploads = {
+        revision_id: _upload(client, headers, source_profile_revision_id=revision_id)
+        for revision_id in profiled
+    }
+    third = _propose(
+        client,
+        {**headers, "If-Match": _profile_etag(client, headers, profile_id)},
+        staged_id,
+        profile_id=profile_id,
+    )
+    assert third.status_code == 201, third.text
+
+    counts = [
+        revision["source_count"] for revision in _profile(client, headers, profile_id)["revisions"]
+    ]
+    assert counts == [0, 1, 1]
+    named = {}
+    for upload in (inline, *uploads.values()):
+        listed = client.get(f"/api/runs/{upload.json()['run_id']}/data-sources", headers=headers)
+        assert listed.status_code == 200, listed.text
+        for source in listed.json()["data_sources"]:
+            named[source["id"]] = source["source_profile"]
+    assert named[inline.json()["data_source_id"]] is None
+    for revision_id, number in profiled.items():
+        assert named[uploads[revision_id].json()["data_source_id"]] == {
+            "id": profile_id,
+            "name": "Plate reader",
+            "revision": {"id": revision_id, "revision_number": number},
+        }
 
 
 def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):

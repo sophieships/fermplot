@@ -21001,7 +21001,7 @@
         "type": "object"
       },
       "RunDataSourceRead": {
-        "description": "One data source of a run and the clock alignment it carries, if any.\n\nAttributes:\n    origin_provenance: ``relative_frame`` when the source's time is elapsed time only,\n        the one case that can be aligned.",
+        "description": "One data source of a run and the clock alignment it carries, if any.\n\nAttributes:\n    origin_provenance: ``relative_frame`` when the source's time is elapsed time only,\n        the one case that can be aligned.\n    source_profile: The profile and revision the source is read under, null for a\n        source read under none.",
         "properties": {
           "clock_alignment": {
             "anyOf": [
@@ -21061,6 +21061,16 @@
             ],
             "title": "Source Name"
           },
+          "source_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "source_type": {
             "title": "Source Type",
             "type": "string"
@@ -21074,7 +21084,8 @@
           "filename",
           "created_at",
           "origin_provenance",
-          "clock_alignment"
+          "clock_alignment",
+          "source_profile"
         ],
         "title": "RunDataSourceRead",
         "type": "object"
@@ -25937,7 +25948,7 @@
           },
           "revisions": {
             "items": {
-              "$ref": "#/components/schemas/SourceProfileRevisionSummary"
+              "$ref": "#/components/schemas/SourceProfileRevisionEntry"
             },
             "title": "Revisions",
             "type": "array"
@@ -26112,6 +26123,128 @@
           "channels"
         ],
         "title": "SourceProfileRevisionDraft",
+        "type": "object"
+      },
+      "SourceProfileRevisionEntry": {
+        "additionalProperties": false,
+        "description": "A revision as a profile read lists it, with the data sources uploaded under it.",
+        "properties": {
+          "approved_preview_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Approved Preview Digest"
+          },
+          "body_digest": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Body Digest",
+            "type": "string"
+          },
+          "decided_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided At"
+          },
+          "decided_by": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Decided By"
+          },
+          "example_sha256": {
+            "pattern": "^[0-9a-f]{64}$",
+            "title": "Example Sha256",
+            "type": "string"
+          },
+          "example_timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Example Timezone"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "preview_digest": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Preview Digest"
+          },
+          "proposed_at": {
+            "format": "date-time",
+            "title": "Proposed At",
+            "type": "string"
+          },
+          "proposed_by": {
+            "title": "Proposed By",
+            "type": "string"
+          },
+          "revision_number": {
+            "title": "Revision Number",
+            "type": "integer"
+          },
+          "source_count": {
+            "title": "Source Count",
+            "type": "integer"
+          },
+          "state": {
+            "enum": [
+              "proposed",
+              "approved",
+              "rejected"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "revision_number",
+          "state",
+          "body_digest",
+          "example_sha256",
+          "example_timezone",
+          "preview_digest",
+          "proposed_by",
+          "proposed_at",
+          "decided_by",
+          "decided_at",
+          "approved_preview_digest",
+          "source_count"
+        ],
+        "title": "SourceProfileRevisionEntry",
         "type": "object"
       },
       "SourceProfileRevisionRead": {
@@ -26289,123 +26422,6 @@
           "revision_number"
         ],
         "title": "SourceProfileRevisionRef",
-        "type": "object"
-      },
-      "SourceProfileRevisionSummary": {
-        "additionalProperties": false,
-        "description": "A revision's number, state, digests and who proposed and decided it, when.",
-        "properties": {
-          "approved_preview_digest": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Approved Preview Digest"
-          },
-          "body_digest": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Body Digest",
-            "type": "string"
-          },
-          "decided_at": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided At"
-          },
-          "decided_by": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Decided By"
-          },
-          "example_sha256": {
-            "pattern": "^[0-9a-f]{64}$",
-            "title": "Example Sha256",
-            "type": "string"
-          },
-          "example_timezone": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Example Timezone"
-          },
-          "id": {
-            "format": "uuid",
-            "title": "Id",
-            "type": "string"
-          },
-          "preview_digest": {
-            "anyOf": [
-              {
-                "pattern": "^[0-9a-f]{64}$",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Preview Digest"
-          },
-          "proposed_at": {
-            "format": "date-time",
-            "title": "Proposed At",
-            "type": "string"
-          },
-          "proposed_by": {
-            "title": "Proposed By",
-            "type": "string"
-          },
-          "revision_number": {
-            "title": "Revision Number",
-            "type": "integer"
-          },
-          "state": {
-            "enum": [
-              "proposed",
-              "approved",
-              "rejected"
-            ],
-            "title": "State",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "revision_number",
-          "state",
-          "body_digest",
-          "example_sha256",
-          "example_timezone",
-          "preview_digest",
-          "proposed_by",
-          "proposed_at",
-          "decided_by",
-          "decided_at",
-          "approved_preview_digest"
-        ],
-        "title": "SourceProfileRevisionSummary",
         "type": "object"
       },
       "SourceProfileSummary": {

@@ -125,7 +125,8 @@ with the other interpretation columns). The upload's command checks the revision
 under a share lock on its profile, so a retirement or a catalogue change that commits
 first refuses the upload. The upload response names the profile and the revision it is
 read under (`source_profile`: the profile's `id` and `name`, the revision's `id` and
-`revision_number`), null for a source read under no profile.
+`revision_number`), null for a source read under no profile. Each source that
+`GET /api/runs/{run_id}/data-sources` lists names it the same way.
 
 The source's rules pin (`data_sources.channel_rules_revision_id`) starts at the same
 revision. Normalisation reads the rules from the pinned revision and nowhere else, so a
@@ -247,7 +248,8 @@ Every write needs workspace `technician` and an `Idempotency-Key`, and runs thro
 `run_scoped_command`; every read but the library list needs `viewer`. No route is open to a
 delegated credential (`DENIED_OPERATIONS`). A profile or revision in another workspace is a
 generic `404` on every route. The list is paginated newest first per `conventions.md`; a
-profile read names its latest approved revision.
+profile read names its latest approved revision and, on each revision, how many data sources
+were uploaded under it (`source_count`).
 
 | Route | Operation |
 | --- | --- |
