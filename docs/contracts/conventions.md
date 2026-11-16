@@ -104,7 +104,7 @@ Each revision counter belongs to one owner and advances for its own reason:
 
 | Name | Owner | Advances when |
 | --- | --- | --- |
-| `record_revision` | an experiment, board or artifact | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([study planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md)) |
+| `record_revision` | an experiment, board, artifact or source profile | every change to the record, including those that advance `context_revision`; it is the `If-Match` ETag for edits ([study planning](study-planning.md), [boards](boards.md), [artifacts](artifacts.md), [source profiles](source-profiles.md)) |
 | `context_revision` | an experiment | its scientific context changes: design, membership, references, responses or run bindings ([scientific response jobs](scientific-response-jobs.md)); metadata, label and lifecycle edits leave it alone |
 | `data_revision` | a run (`runs.data_revision`) | the run's scientific and plot inputs change ([run data](run-data.md)) |
 | `control_revision` | a job or control row: response jobs, artifact materialization requests, the active pilot catalogue plan | each state change of that row; heartbeats do not touch it ([scientific response jobs](scientific-response-jobs.md)) |

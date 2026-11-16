@@ -6,7 +6,8 @@
 A layout profile declares the facts an export's file cannot settle about itself.
 `app.core.layout_profile` validates a profile, executes it over a file's bytes, and
 drafts one from them for a person to review. An upload carries one in its
-`layout_profile` field, and `app.core.profiled_table` reads a stored file under the
+`layout_profile` field, or names an approved source profile revision that holds one
+(`source-profiles.md`), and `app.core.profiled_table` reads a stored file under the
 profile its source's interpretation holds (`source-interpretation.md`, "Profiled table
 adapter"). A `samples` profile on an assay upload is read by `app.core.profiled_samples`
 instead (`source-interpretation.md`, "Profiled samples adapter"). The executor reads

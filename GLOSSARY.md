@@ -63,6 +63,18 @@ Not: version, batch, import.
 A file or feed a run's observations come from, and how it is interpreted: a time-series
 upload, an assay sheet, a manual entry. A source has **channels**.
 
+## Layout profile, source profile and layout fingerprint
+
+A **layout profile** declares what a lab export's file cannot settle about itself: its
+container, header, units, number format and the role of each column. An upload reads a
+file under one, and the source keeps it in its interpretation.
+A **source profile** is a workspace's reviewed layout for one kind of lab file, approved
+once against the preview a person saw and reused for every file of that kind. It changes
+by numbered **revisions**, each proposed, then approved or rejected once.
+A **layout fingerprint** identifies a file's layout so that a new file can be matched to
+a source profile; #2041 defines it.
+Not: template, parser config, import preset.
+
 ## Channel
 
 One stream of values inside a source: a parser column in a time-series file, the result

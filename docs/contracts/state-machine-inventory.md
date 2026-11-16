@@ -11,7 +11,8 @@ hand-written guard, or left implicit. Paths are relative to `backend/app/`; migr
 
 The evidence's 43 that remain are 5 declared, 18 enforced by a hand-written guard and 20
 left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
-seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 50 in all. The analysis run row is
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 50 in all. Source
+profile revisions, added since, are enforced by a hand-written guard, 51 in all. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
@@ -55,6 +56,7 @@ A machine with neither is under "Left implicit".
 | Unit binding, condition assignment | `fermplot_keep_lineage_identity` (0016) | any change but setting `unbound_at` or `superseded_at` once |
 | Reference run | `fermplot_guard_reference_run_history` (0020) | any change but setting `removed_at` once, so a removed reference is never edited or restored |
 | Curation action | reverser CHECK and one-applied-reversal index (0053), `fermplot_guard_curation_reverser_pair` (0061), `fermplot_guard_curation_action_status` (0070, 0072) | a reverser on an action that is not `reversed`, a `reversed` action with no reverser at commit, a second applied reversal, any status move but `applied` to `reversed` (an allow-list), a recorded reverser changed or cleared |
+| Source profile revision | state and decision CHECKs, `trg_source_profile_revisions_immutable` and `trg_source_profiles_guard` (0084) | any change but `proposed` to `approved` or `rejected` once, with its decider, time and, for an approval, the digest seen (an allow-list); any delete; `decide_revision` (`services/source_profiles.py`) is the one writer and advances the profile, which its guard refuses once the profile is retired |
 | Access request | vocabulary and approval-key CHECKs, one pending request per email (0055), `fermplot_guard_access_request_decision` (0070, 0072) | a second pending request, any status move but `pending` to `approved` or `declined` (an allow-list); the decision is a compare-and-set |
 | Analysis run | vocabulary CHECK (0059) | any status but `completed`: every writer records a finished run, so it is not a machine |
 | Invite and reset links | link and reset generations on the account (0058, 0065): a CHECK and `fermplot_guard_user_link_generations` refuse a generation that moves back; each link carries `typ`, `exp`, its generation and a password fingerprint, checked by `link_is_current` (`services/users.py`) | use after the password changes, after its account issues a newer link of its kind or retires its links, or after it expires |
