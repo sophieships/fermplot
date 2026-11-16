@@ -4,6 +4,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.db.database import engine
@@ -162,6 +163,31 @@ def test_an_expired_staged_file_is_unreadable_then_swept_from_disk_and_reservati
     assert _staged_reservation(engine, expired) == ("abandoned", 0, len(PLAIN_CSV))
     assert _staged_reservation(engine, kept)[0] == "active"
     assert _stored_files(tmp_path) == [f"{kept}_staged"]
+
+
+def test_a_sweep_passes_over_a_row_a_promotion_holds_and_takes_it_next_time(
+    staging, client, tmp_path, backdate_row
+):
+    held, free = (_staged(client, staging, filename=name) for name in ("held.csv", "free.csv"))
+    for staged_id in (held, free):
+        backdate_row(
+            "staged_source_files", UUID(staged_id), timedelta(days=8), "created_at", "expires_at"
+        )
+
+    with Session(engine) as promotion:
+        promotion.scalar(
+            select(StagedSourceFile).where(StagedSourceFile.id == UUID(held)).with_for_update()
+        )
+        sweep_once(engine, storage_root=tmp_path, older_than=timedelta(hours=24))
+        assert _row(free) is None
+        assert _staged_reservation(engine, free)[0] == "abandoned"
+        promotion.rollback()
+
+    assert _stored_files(tmp_path) == [f"{held}_staged"]
+    assert _staged_reservation(engine, held)[0] == "active"
+    sweep_once(engine, storage_root=tmp_path, older_than=timedelta(hours=24))
+    assert _row(held) is None
+    assert _stored_files(tmp_path) == []
 
 
 def _staged_reservation_id(staged_id):

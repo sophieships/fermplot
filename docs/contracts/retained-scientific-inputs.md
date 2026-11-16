@@ -248,8 +248,9 @@ for longer than the report's deadline.
 
 A staged file expires seven days after its database `created_at`. Past `expires_at` it
 cannot be read, listed or promoted. The ingestion worker's hourly reservation sweep first
-deletes the expired rows, then removes their files and abandons their reservations, and
-only then reconciles. `DELETE /api/source-files/{source_file_id}` does the same for one
+deletes the expired rows, skipping one an in-flight promotion has locked, which the next
+sweep takes. It then removes their files and abandons their reservations, and only then
+reconciles. `DELETE /api/source-files/{source_file_id}` does the same for one
 file at once.
 
 `POST /api/upload` with `staged_file_id` in place of a file part reads the staged bytes

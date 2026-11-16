@@ -135,11 +135,19 @@ def release_staged_file(
 
 
 def sweep_expired_staged_files(bind: Engine, storage_root: Path) -> list[str]:
-    """Delete every expired staged file and release its bytes, returning their paths."""
+    """Delete every expired staged file and release its bytes, returning their paths.
+
+    A row an in-flight promotion has locked is left for the next sweep.
+    """
     with storage_transaction(bind) as db:
+        unheld = (
+            select(StagedSourceFile.id)
+            .where(StagedSourceFile.expires_at <= transaction_time())
+            .with_for_update(skip_locked=True)
+        )
         expired = db.execute(
             delete(StagedSourceFile)
-            .where(StagedSourceFile.expires_at <= transaction_time())
+            .where(StagedSourceFile.id.in_(unheld))
             .returning(StagedSourceFile.file_path, StagedSourceFile.reservation_id)
         ).all()
     for file_path, reservation_id in expired:

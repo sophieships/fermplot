@@ -136,8 +136,8 @@ that commit on their own:
 - **Staged source file expiry.** `sweep_expired_staged_files`
   (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
   reservation sweep (`app/services/reservation_sweep.py`), deletes every staged source
-  file past its `expires_at`, in every workspace, in one `storage_transaction` with no
-  receipt or audit row. It then removes each file and abandons its reservation; a failure
+  file past its `expires_at` that no promotion has locked, in every workspace, in one
+  `storage_transaction` with no receipt or audit row. It then removes each file and abandons its reservation; a failure
   there leaves the reservation to the upload reconciler.
 - **Scientific job workers.** The worker's response, preview and artifact job threads
   (`app/workers/job_threads.py`, `response_*`, `preview_*`, `artifact_*`) commit their own
