@@ -6,6 +6,8 @@ import pytest
 
 from app.services.study_effects import Scale, StudyEffects, StudyUnit, fit_study_effects
 
+pytestmark = pytest.mark.core
+
 LEVELS = {"A": ("lo", "hi"), "B": ("x", "y", "z")}
 
 
@@ -67,3 +69,19 @@ def test_a_small_real_residual_is_kept():
 
     assert result.residual_sum_of_squares == pytest.approx(12 * 2 * (0.5e-6) ** 2, rel=1e-3)
     assert result.largest_residual is not None
+
+
+@pytest.mark.parametrize("value", [0.1, 2.0, 3.3, 7.77, 12.5, 1234.5678])
+def test_identical_values_fit_exactly_on_any_arithmetic(value):
+    units = [
+        StudyUnit(str(index), None, {"Dose": "1" if index < 2 else "2"}, [value], True)
+        for index in range(4)
+    ]
+
+    result = fit_study_effects(units, ("Dose",), Scale.RAW)
+
+    assert isinstance(result, StudyEffects), result
+    (term,) = result.terms
+    assert (result.residual_sum_of_squares, term.sum_of_squares, term.f_statistic) == (0, 0, 0)
+    assert not term.resolved
+    assert _fit(lambda *unit: value).residual_sum_of_squares == 0
