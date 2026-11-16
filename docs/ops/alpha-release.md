@@ -12,11 +12,15 @@ scripts/ops/alpha-deploy.sh sha-<short>
 
 `alpha-deploy.sh` runs on the Mac and does these steps in order:
 
-1. It reads the tag that the backend container on the box runs. This is the previous
-   tag. It stops here when a deploy or an undo runs on the box.
-2. It copies `deploy.sh` and `detached.sh` of this checkout to `.alpha-deploy/` in the
-   deploy directory. The box classifies, deploys and goes back with these two files,
-   not with the files of the tag. Thus an old tag cannot bring an old `deploy.sh`.
+1. It reads the tag that the backend container on the box runs and the tag in
+   `.env.prod`. The two are the same after a deploy that finished, and that tag is the
+   previous tag. It stops here when a deploy, an undo or a slot swap runs on the box.
+   It also stops here when the two tags differ and the tag to deploy is a third one.
+   See "Two tags on the box" below.
+2. It copies `deploy.sh`, `deploy-lock.sh` and `detached.sh` of this checkout to
+   `.alpha-deploy/` in the deploy directory. The box classifies, deploys and goes back
+   with these files, not with the files of the tag. Thus an old tag cannot bring an old
+   `deploy.sh`.
 3. It asks the box for the kind of the release. It stops here, with the stack, the tag
    and the deploy files on the box unchanged, when the kind is `rebuild` or `behind`, or
    when the kind is `migration` and `--allow-migration` is not given.
@@ -61,18 +65,39 @@ If the ssh session drops, `deploy.sh` continues on the box, and `alpha-deploy.sh
 `alpha-deploy.sh` does not go back: the old writers must not start while a migration
 runs. It logs `smoke=still-running`, prints the command that follows the log on the box
 and exits with an error. When `deploy.sh` ends, run the same `alpha-deploy.sh` command
-again. It finds the tag deployed and runs the smoke check.
+again. It finds the tag deployed and runs the smoke check. It reads the previous tag and
+the kind from the `smoke=still-running` line, the last line of the log. Thus a failure
+of the smoke check takes the same way back as in "After a failure".
+
+### Two tags on the box
+
+A deploy that stopped before it started its containers leaves two tags on the box: the
+backend container runs the tag from before, and `.env.prod` names the tag of the deploy.
+`alpha-deploy.sh` then deploys only one of these two tags:
+
+- The tag in `.env.prod` finishes that deploy. The previous tag is the tag of the
+  container.
+- The tag of the container goes back to the tag that runs.
+
+For a third tag `alpha-deploy.sh` prints the two tags and changes nothing. Deploy one of
+the two first.
 
 ### Locks and the host vhost
 
 Only one `alpha-deploy.sh` runs at a time on the Mac. A run holds the directory
 `~/.config/fermplot/alpha-deploy.lock`. If a run died and left the directory, remove it.
 
-Only one `deploy.sh` or `undo-migration.sh` runs at a time on the box. A run holds the
-directory `.deploy.lock` in the deploy directory, with its process number in the file
-`pid`. A run takes the lock over when that process is gone. `alpha-slot.sh up` takes the
-lock through `deploy.sh`; `alpha-slot.sh swap` and `rollback` do not take it, so do not
-run them during a deploy.
+Only one of `deploy.sh`, `undo-migration.sh`, `alpha-slot.sh swap` and
+`alpha-slot.sh rollback` runs at a time on the box. A run holds the directory
+`.deploy.lock` in the deploy directory. The file `pid` in it has the process number of
+the run and the start time of that process. `swap` and `rollback` take the lock before
+they stop the live stack and hold it for the `deploy.sh` that they run. `alpha-slot.sh
+up` takes the lock through `deploy.sh`.
+
+A run that finds the lock held changes nothing. Its message names the process that holds
+the lock and the command that removes the lock. A run takes the lock over when no process
+has that number and that start time. Thus a lock that a dead run left does not stop the
+next run, also when a later process got the same number.
 
 One run of `deploy.sh` deploys one tag: it reads `IMAGE_TAG` one time, when it starts.
 
@@ -129,15 +154,21 @@ scripts/ops/alpha-deploy.sh --allow-migration sha-<short>
    copy carries a note: the tag that ran before, the revision before, the revision after
    and `state=pending`. A copy of about 1 GB takes a few seconds.
 5. It drops older copies. The box keeps only the newest copy.
-6. It migrates one time, checks the revision, sets the note to the revision it reached
-   and `state=migrated`, and starts the stack.
+6. It migrates one time, checks the revision, sets the note to `state=migrated`, and
+   starts the stack.
 
 A migration can stop partway, with the database at a revision between the two. The copy
 then stays `state=pending`, and it is the only copy from before the migration. To
 continue, run the same `alpha-deploy.sh` command again, or deploy a newer release that
 repairs the migration. In the two cases `deploy.sh` keeps the `pending` copy and does
-not take a new one, because a new copy would hold a half-migrated database. `deploy.sh`
-never drops a `pending` copy while the database is at another revision than the copy.
+not take a new one, because a new copy would hold a half-migrated database. It sets the
+revision after in the note to the head of the release that continues.
+
+`deploy.sh` keeps a `pending` copy only while the database is between the two revisions
+in the note. A run can also stop after the migration reached its revision and before
+the note changed. The database is then at the revision after in the note, and the
+migration is done. The next `deploy.sh` run sets that note to `state=migrated`. A later
+migration release does not keep that copy: it takes a new one.
 
 After the deploy, confirm the stamp:
 
@@ -177,6 +208,9 @@ scripts/ops/alpha-deploy.sh sha-<previous>
 - The copy is `state=migrated` and the database is not at the revision in the copy's
   note. The copy is then from an earlier migration than the newest one, and it does not
   hold what later releases wrote.
+- The copy is `state=pending` and the database is at the revision after in the note. The
+  `deploy.sh` run stopped after the migration. Run `./scripts/ops/deploy.sh` on the box
+  first: it sets the note to `state=migrated`. Then run the undo.
 
 With `--yes` it stops the writers,
 renames the two databases in one transaction, sets `IMAGE_TAG` to the tag in the copy's
