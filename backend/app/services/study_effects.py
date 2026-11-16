@@ -22,6 +22,7 @@ STUDY_MODEL_VERSION = 1
 TEST_LEVEL = 0.05
 POWER = 0.80
 LEVERAGE_ONE = 1e-9
+ROUNDING = 1e-12
 
 Level = str | None
 
@@ -334,16 +335,27 @@ class _Fit:
         q, r = np.linalg.qr(x)
         self.beta = solve_triangular(r, q.T @ y)
         self.r_inv = solve_triangular(r, np.eye(r.shape[0]))
-        self.residuals = y - q @ (q.T @ y)
+        # Least squares leaves rounding error where the model reproduces the data, and
+        # the ratio of two such errors would read as a test statistic.
+        self.floor = ROUNDING * float(np.linalg.norm(y)) / math.sqrt(len(y))
+        residuals = y - q @ (q.T @ y)
+        rss = self.sum_of_squares(residuals)
+        self.residuals = residuals if rss > 0 else np.zeros_like(residuals)
         self.leverage = np.sum(q * q, axis=1)
         self.df = x.shape[0] - x.shape[1]
-        self.rss = float(self.residuals @ self.residuals)
+        self.rss = rss
         self.sd = math.sqrt(self.rss / self.df)
         self.critical = float(stats.t.isf(TEST_LEVEL / 2, self.df))
         self.back = math.exp if scale is Scale.LOG else float
 
+    def sum_of_squares(self, values: np.ndarray) -> float:
+        total = float(values @ values)
+        return total if total > len(values) * self.floor**2 else 0.0
+
     def estimate(self, row: np.ndarray) -> tuple[float, float]:
-        return float(row @ self.beta), self.sd * float(np.linalg.norm(self.r_inv.T @ row))
+        value = float(row @ self.beta)
+        error = self.sd * float(np.linalg.norm(self.r_inv.T @ row))
+        return (value if abs(value) > self.floor else 0.0), error
 
     def interval(self, row: np.ndarray) -> tuple[float, float, float]:
         value, error = self.estimate(row)
@@ -371,7 +383,7 @@ def _term_tests(design: _Design, x: np.ndarray, y: np.ndarray, fit: _Fit) -> lis
         ]
         augmented = sorted(reduced + design.columns(index))
         change = _projection(x[:, augmented], y) - _projection(x[:, reduced], y)
-        sum_of_squares = float(change @ change)
+        sum_of_squares = fit.sum_of_squares(change)
         df = len(design.columns(index))
         if mean_error > 0:
             f_statistic = sum_of_squares / df / mean_error
