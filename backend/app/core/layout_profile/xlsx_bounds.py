@@ -33,6 +33,7 @@ LIMITS: dict[str, int] = {
     "rows": 1_048_576,
     "cell_elements": 4_000_000,
     "cells": 4_000_000,
+    "survey_cells": 16_000_000,
     "merges": 10_000,
     "merged_cells": 4_000_000,
     "column_spans": 16_384,

@@ -154,7 +154,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   | `bytes` | a file of 50 MiB |
   | `directory_bytes` | a central directory of 1 MiB, from the end record the ZIP reader takes |
   | `members` | 1,024 parts |
-  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all, counting the bytes inflated, not those declared |
+  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all the parts one read or one survey opens, counting the bytes inflated, not those declared; once it is spent no further part is inflated |
   | `depth` | 256 nested elements in a part |
   | `sheets`, `relationships`, `defined_names` | 1,024 sheets, 4,096 relationships, 65,536 defined names |
   | `number_formats`, `styles` | 65,536 number formats, 65,536 cell styles |
@@ -163,6 +163,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   | `shared_text` | 64 Mi characters of shared strings copied into the sheet's cells, counting each copy |
   | `rows`, `cell_elements` | 1,048,576 rows, 4,000,000 cells in the sheet's XML |
   | `cells` | 4,000,000: the sheet's rows from row 1 to its last cell, times its columns from A to its last cell, or to the header's width when that is wider |
+  | `survey_cells` | 16,000,000: the sum of that area over the sheets one survey reads |
   | `columns` | a cell past column 4,096 |
   | `merges`, `column_spans` | 10,000 merged ranges, 16,384 column spans |
   | `merged_cells` | 4,000,000 cells filled by group-label merges in two-row header search |
@@ -170,7 +171,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
 - Only `[Content_Types].xml`, `_rels/.rels`, `xl/workbook.xml`, its relationships,
   the styles part its relationships name (else `xl/styles.xml`), `xl/sharedStrings.xml`
   and the sheet's own part are read. Each is parsed as XML with a DTD or entity
-  declaration refused, so no entity is expanded, and copied into the stored archive
+  declaration refused, so no entity is expanded, and copied into the archive
   calamine reads, the styles part as `xl/styles.xml`. A part read twice refuses
   (`member_duplicate`). No other part is opened. Every bound is
   checked before calamine opens the archive, except `merged_cells` and a header wider than
@@ -404,8 +405,8 @@ included.
 
 ## Proposer
 
-`propose(data)` drafts a grammar 1 profile from a delimited export's bytes. Its
-`Proposal` holds the settled fields by path (`container.encoding`, `columns.3`,
+`propose(data)` drafts a grammar 1 profile from a delimited export's bytes, and
+`propose_workbook(data, survey)` from one table of a `.xlsx`. A `Proposal` holds the settled fields by path (`container.encoding`, `columns.3`,
 `series`, the paths `profile_fields` gives a profile), the cells behind each, and the
 questions the bytes leave open. A field the cells cannot support is left to a question,
 never filled: a draft may be wrong only where it asks.
@@ -419,7 +420,8 @@ The bytes settle:
   with at least three data rows. A data row has that width and at least a third of its
   cells numbers or times. A units
   row is a header-width row whose cells are short non-values naming a time unit, under
-  a row that is not one.
+  a row that is not one. A one-based `header_row` names the header instead; a blank row
+  or one past the file is `layout_header_row_out_of_range`.
 - The decimal separator, each time column's encoding, wide or long, and `units`. A
   table is long only when its cells confirm it: one text column named as a tag
   (`Parameter`, `Channel`, …) whose values change sits beside the only number column,
@@ -428,24 +430,48 @@ The bytes settle:
   settles a role or keeps a column out of a question.
 - A column that is not numbers is `unread`: `comment` by its header name, else `text`.
 
+`survey_workbook(data, first)` lists a workbook's sheets, reading the one `first` names
+before the others. A worksheet a bound or a refusal keeps from being read is `unreadable`,
+with its refusal. A sheet is `unlikely` to hold run
+data by a name word (readme, notes, description, calibration, settings, info, about,
+instructions, legend), when it is empty, or when it has at most 40 rows, no table with
+times, and twice as many text cells as values; position never decides it. A candidate
+table is a header starting within a sheet's first 60 rows: two rows when its top row
+merges a label across columns or down a row over a row of names, one row otherwise, an
+optional units row, and at least four rows of readings below unless the sheet ends
+first, the first and three of the first four reading as data. Its columns are the
+header's, widened to every cell of its rows of readings; the readings end at a row that
+reads as a header, or that holds cells beside the columns and no readings within them.
+A row of names over a second row of names that is not a units row gives both a two-row
+and a one-row candidate. A sheet's main table is its candidate with times and the most
+rows of readings, else its first. Sheets whose main tables share one header and units
+row form a group, one layout whose profile names one sheet. The draft is from the main
+table of the first likely sheet with times, else of the first likely sheet; `sheet` and
+`header_row` choose another. Typed numbers never decide the decimal separator, and a
+column of typed durations reads as `elapsed_hms`.
+
 Each question has an `id` (`q1`, `q2`, … in the order below), a `kind`, its `columns`,
 its `options` and the `evidence` cells. Columns that raise the same kind share one
 question.
 
 | Kind | Asked when |
 | --- | --- |
+| `table` | Another candidate on the drafted sheet reads times or shares its first row of readings, or a likely sheet outside its group has a main table with times; never when the person named the header row, and only the sheet's own when they named the sheet |
 | `decimal` | A file writes both `,` and `.` numbers, or every fraction has three digits |
 | `time_encoding` | A time column's cells fit no one encoding or hold no number of hours, `h:mm:ss` under 24 hours could be a time of day, or numbers sit under a date header |
 | `date_order` | Day-first and month-first both read every cell |
 | `elapsed_unit` | An elapsed column's header and units cell name no unit, or two |
-| `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times |
+| `time_column` | A value column could follow several time columns, timestamp and elapsed columns mix, a long table has several, or no column holds times; mixed columns also offer each elapsed, or each timestamp, column as the clock of the columns after it |
 | `identifier` | A column holds one value in every row and neither a long table nor a shape question places it |
 | `series` | A clock restarts, a column would split its repeated times into series, or a text column's few values change, whatever its header |
 | `shape` | A column named like a tag, or any text beside one value column, does not settle a long table |
 
 An option's `sets` are the fields its answer writes. An option with no `sets` names a
 reading grammar 1 has no profile for: a date order no format writes, a time of day, a
-series key of two columns, a long table whose unit is in the value header. Series and
+series key of two columns, a long table whose unit is in the value header. A `table`
+option names its `table`, a sheet and a one-based header row: the drafted table's sets
+its container and header, and another's sets nothing, since only a new proposal drafts
+from it. Series and
 time encoding options carry `explains`, the clock breaks or cells the reading accounts
 for. A series question offers each value of every column that removes all breaks; when
 none does, it offers the pairs that do and each column alone, with the breaks each
@@ -459,12 +485,16 @@ columns to an option id.
 | Code | Rule |
 | --- | --- |
 | `layout_not_tabular` | `reason` `nul` (not text), `no_delimiter` or `no_header` |
-| `layout_answer_invalid` | A question unanswered, an unknown question or option, a mapping that is not the question's columns, or a column left without a role |
+| `layout_header_row_out_of_range` | A `header_row` that is blank or past the file's or sheet's rows |
+| `layout_sheet_not_found` | A `sheet` the workbook lacks, or a chart tab |
+| `layout_answer_invalid` | A question unanswered, an unknown question or option, an option that is another table, a mapping that is not the question's columns, or a column left without a role |
 | `layout_answer_unreadable` | The chosen option has no grammar 1 profile |
 
 A proposal also refuses with the container's codes, and an answer whose fields are not
 grammar 1 with `layout_profile_invalid`. `make proposer-score` scores the drafts and the
-answers against the synthetic layouts' and the stress fixtures' answer profiles. A file
+answers against the synthetic layouts' and the stress fixtures' answer profiles. A
+workbook's draft is first moved to the answer's table as a person would: to another
+sheet of the drafted sheet's group, or to a table the table question offers. A file
 with an answer profile is `right`, drafted with no question, or `answered`, its answers
 give the profile; anything else is `missed` and fails the command. `flagged` is a
 refusal or question on a file grammar 1 cannot read.

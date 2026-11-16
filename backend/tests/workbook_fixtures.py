@@ -264,6 +264,14 @@ def with_part(data: bytes, name: str, content: bytes) -> bytes:
     return buffer.getvalue()
 
 
+def chart_tab(data: bytes, number: int) -> bytes:
+    """Return the workbook with its one-based ``number``-th sheet made a chart tab."""
+    rels = "xl/_rels/workbook.xml.rels"
+    worksheet = f'Id="rId{number}" Type="{_REL}/worksheet"'.encode()
+    chart = worksheet.replace(b"/worksheet", b"/chartsheet")
+    return with_part(data, rels, part(data, rels).replace(worksheet, chart))
+
+
 def sheet_profile(
     find: list[str],
     columns: list[dict[str, Any]],

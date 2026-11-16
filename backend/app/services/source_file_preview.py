@@ -189,9 +189,7 @@ def inspect_staged_file(db: Session, row: StagedSourceFile, path: Path) -> Sourc
     return SourceFileInspection(
         id=row.id,
         sha256=row.sha256,
-        container=DelimitedContainer(
-            kind="delimited", encoding=sheet.encoding, delimiter=sheet.delimiter
-        ),
+        container=sheet.container if isinstance(sheet.container, DelimitedContainer) else None,
         sample=_sample(sheet),
         proposal=ProposalRead.model_validate(proposal, from_attributes=True),
         channels=_candidates(db, _channels(sheet, proposal)),

@@ -1,0 +1,239 @@
+"""Drafting a layout profile from one table of a workbook, and asking which table is meant."""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass, replace
+from datetime import timedelta
+
+from app.core.layout_profile.cells import trailing_unit
+from app.core.layout_profile.grammar import ElapsedHms, TimeEncoding, WorkbookContainer
+from app.core.layout_profile.proposal import Cell, Option, Proposal, Question, Table
+from app.core.layout_profile.proposer import propose_sheet
+from app.core.layout_profile.refusal import (
+    LAYOUT_NOT_TABULAR,
+    LAYOUT_SHEET_NOT_FOUND,
+    LayoutRefusal,
+    echo,
+)
+from app.core.layout_profile.sniff import Sheet, header_row_refusal
+from app.core.layout_profile.time_typing import EVIDENCE_CELLS
+from app.core.layout_profile.workbook import read_grid
+from app.core.layout_profile.workbook_survey import (
+    Candidate,
+    SheetCells,
+    SheetSurvey,
+    Survey,
+    shown,
+)
+from app.core.layout_profile.xlsx_parts import REPORTED_SHEET_LIMIT
+from app.core.layout_profile.xlsx_sheet import column_letters
+
+_COMMA_NUMBER = re.compile(r"[+-]?\d*,\d+(?:[eE][+-]?\d+)?", re.ASCII)
+_POINT_NUMBER = re.compile(r"[+-]?\d*\.\d+(?:[eE][+-]?\d+)?", re.ASCII)
+_NO_SPAN = timedelta(0)
+
+
+@dataclass(frozen=True)
+class WorkbookDraft:
+    """A draft profile for one table of a workbook.
+
+    Attributes:
+        sheet: The worksheet the table is on.
+        candidate: Where the table stands on it.
+        table: The table as the proposer read it.
+        proposal: The draft, led by a ``table`` question when another table could be meant.
+    """
+
+    sheet: str
+    candidate: Candidate
+    table: Sheet
+    proposal: Proposal
+
+
+def _not_tabular(message: str, **context: object) -> LayoutRefusal:
+    return LayoutRefusal(LAYOUT_NOT_TABULAR, message, {"reason": "no_header", **context})
+
+
+def _sheet(survey: Survey, name: str | None, header_row: int | None) -> SheetSurvey:
+    if name is None:
+        found = survey.default()
+        if found is None and header_row is not None:
+            readable = (s for s in survey.sheets if s.kind == "worksheet" and s.refusal is None)
+            found = next(readable, None)
+        if found is None:
+            raise _not_tabular("No sheet of the workbook holds a header above rows of readings")
+        return found
+    found = survey.sheet(name)
+    if found is None:
+        names = [echo(sheet.name) for sheet in survey.sheets[:REPORTED_SHEET_LIMIT]]
+        raise LayoutRefusal(
+            LAYOUT_SHEET_NOT_FOUND,
+            f"The workbook has no sheet named {echo(name)!r}",
+            {"sheet": echo(name), "sheets": names, "sheet_count": len(survey.sheets)},
+        )
+    if found.kind != "worksheet":
+        raise LayoutRefusal(
+            LAYOUT_SHEET_NOT_FOUND,
+            f"Sheet {name!r} is a {found.kind}, not a worksheet of cells",
+            {"sheet": name, "kind": found.kind},
+        )
+    if found.refusal is not None:
+        raise found.refusal
+    return found
+
+
+def _decimal(cells: SheetCells, candidate: Candidate, rows: list[int]) -> str:
+    commas = points = 0
+    for row in rows:
+        for column in range(candidate.left, candidate.right + 1):
+            value = cells.value(row, column)
+            if isinstance(value, str):
+                commas += _COMMA_NUMBER.fullmatch(value.strip()) is not None
+                points += _POINT_NUMBER.fullmatch(value.strip()) is not None
+    return "," if commas > points else "."
+
+
+def _read(cells: SheetCells, name: str, candidate: Candidate) -> Sheet:
+    rows = cells.data_rows(candidate.data_start, candidate.left, candidate.right)[0]
+    decimal = _decimal(cells, candidate, rows)
+    width = candidate.right - candidate.left + 1
+    body: list[tuple[int, list[str]]] = []
+    typed: list[list[int]] = [[] for _ in range(width)]
+    spans = [0] * width
+    for row in rows:
+        texts = []
+        for position in range(width):
+            value = cells.value(row, candidate.left + position)
+            texts.append(shown(value, decimal))
+            if isinstance(value, int | float) and not isinstance(value, bool):
+                typed[position].append(row)
+            if isinstance(value, timedelta) and value >= _NO_SPAN and spans[position] >= 0:
+                spans[position] += 1
+            elif texts[-1]:
+                spans[position] = -1
+        body.append((row, texts))
+    hms = ElapsedHms(kind="elapsed_hms")
+    times: dict[int, TimeEncoding] = {p: hms for p, count in enumerate(spans) if count > 0}
+    container = WorkbookContainer(kind="workbook", sheet=name, header_rows=candidate.header_rows)
+    names = candidate.header_row + candidate.header_rows - 1
+    header, units = candidate.header, candidate.unit_cells
+    stored = {position: frozenset(found) for position, found in enumerate(typed) if found}
+    return Sheet(container, names, header, units, tuple(body), stored, times)
+
+
+def _drafted(
+    data: bytes, chosen: SheetSurvey, header_row: int | None
+) -> tuple[Candidate, Sheet, list[str]]:
+    cells = SheetCells(read_grid(data, chosen.name)[1])
+    if header_row is not None:
+        if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
+            where = f"sheet {chosen.name!r}"
+            raise header_row_refusal(header_row, cells.height, where, sheet=chosen.name)
+        listed = (c for c in chosen.candidates if c.header_row == header_row - 1)
+        candidate = next(listed, None) or cells.chosen(header_row - 1)
+    elif chosen.primary is None:
+        raise _not_tabular(
+            f"Sheet {chosen.name!r} holds no header above rows of readings", sheet=chosen.name
+        )
+    else:
+        candidate = chosen.primary
+    groups: list[str] = []
+    if candidate.header_rows == 2:
+        groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
+    return candidate, _read(cells, chosen.name, candidate), groups
+
+
+def _group_units(groups: list[str], candidate: Candidate, proposal: Proposal) -> Proposal:
+    if not groups or proposal.fields.get("units") != "none":
+        return proposal
+    line = candidate.header_row + 2
+    shown_units = tuple(
+        Cell(line, position, candidate.header[position])
+        for position, group in enumerate(groups)
+        if trailing_unit(group)
+    )
+    if not shown_units:
+        return proposal
+    fields = {**proposal.fields, "units": "in_header"}
+    return replace(proposal, fields=fields, evidence={**proposal.evidence, "units": shown_units})
+
+
+def _label(sheet: str, candidate: Candidate) -> str:
+    top = candidate.header_row + 1
+    rows = f"row {top}" if candidate.header_rows == 1 else f"rows {top}–{top + 1}"
+    span = (
+        f"{column_letters(candidate.left)}{top}:"
+        f"{column_letters(candidate.right)}{candidate.last_row + 1}"
+    )
+    return f"{sheet} {span}, header in {rows}"
+
+
+def _option(number: int, sheet: str, candidate: Candidate, *, drafted: bool) -> Option:
+    sets: dict[str, object] = {}
+    if drafted:
+        sets = {
+            "container.kind": "workbook",
+            "container.sheet": sheet,
+            "container.header_rows": candidate.header_rows,
+            "header.find": list(candidate.header),
+        }
+    table = Table(sheet, candidate.header_row + 1)
+    return Option(f"t{number}", _label(sheet, candidate), sets, table=table)
+
+
+def _others(
+    survey: Survey, sheet: SheetSurvey, drafted: Candidate, chosen: bool
+) -> list[tuple[str, Candidate]]:
+    others = [
+        (sheet.name, candidate)
+        for candidate in sheet.candidates
+        if candidate != drafted and (candidate.timed or candidate.data_start == drafted.data_start)
+    ]
+    if chosen:
+        return others
+    seen = {sheet.signature}
+    for other in survey.likely():
+        primary = other.primary
+        if primary is None or not primary.timed or other.signature in seen:
+            continue
+        seen.add(other.signature)
+        others.append((other.name, primary))
+    return others
+
+
+def _asked(proposal: Proposal, options: list[Option]) -> Proposal:
+    evidence = tuple(proposal.evidence.get("header.find", ())[:EVIDENCE_CELLS])
+    questions = (Question("", "table", (), tuple(options), evidence), *proposal.questions)
+    numbered = tuple(replace(q, id=f"q{n}") for n, q in enumerate(questions, start=1))
+    return replace(proposal, questions=numbered)
+
+
+def propose_workbook(
+    data: bytes, survey: Survey, sheet: str | None = None, header_row: int | None = None
+) -> WorkbookDraft:
+    """Return a draft profile for one table of a surveyed workbook.
+
+    With no ``sheet``, the table is the first likely sheet's table with times; with no
+    ``header_row``, the sheet's table with the most rows of readings. When another
+    table could be meant, a ``table`` question asks first: another table of the sheet,
+    a header of one row or two, or a likely sheet of another layout. A sheet the
+    person named asks only about its own tables, a header row they named nothing.
+
+    Raises:
+        LayoutRefusal: ``layout_sheet_not_found`` when ``sheet`` names no worksheet;
+            ``layout_header_row_out_of_range`` when the one-based ``header_row`` is blank
+            or past the sheet's rows; ``layout_not_tabular`` when no table is found;
+            the refusal that kept the sheet from being read.
+    """
+    chosen = _sheet(survey, sheet, header_row)
+    candidate, table, groups = _drafted(data, chosen, header_row)
+    proposal = _group_units(groups, candidate, propose_sheet(table))
+    if header_row is None:
+        others = _others(survey, chosen, candidate, sheet is not None)
+        if others:
+            options = [_option(1, chosen.name, candidate, drafted=True)]
+            for number, (name, other) in enumerate(others, start=2):
+                options.append(_option(number, name, other, drafted=False))
+            proposal = _asked(proposal, options)
+    return WorkbookDraft(chosen.name, candidate, table, proposal)
