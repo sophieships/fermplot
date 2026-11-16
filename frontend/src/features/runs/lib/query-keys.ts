@@ -19,6 +19,10 @@ export const runKeys = {
   mappingCount: (scopeKey: string, runId: string) =>
     ['run-mapping-count', scopeKey, runId] as const,
   ingestions: (scopeKey: string, runId: string) => ['run-ingestions', scopeKey, runId] as const,
+  dataSources: (scopeKey: string, runId: string, offset: number) =>
+    ['run-data-sources', scopeKey, runId, offset] as const,
+  dataSourcesAll: (scopeKey: string, runId: string) =>
+    ['run-data-sources', scopeKey, runId] as const,
   curationJob: (scopeKey: string, jobId: string | null) =>
     ['curation-job', scopeKey, jobId] as const,
   openReversal: (scopeKey: string, runId: string) =>

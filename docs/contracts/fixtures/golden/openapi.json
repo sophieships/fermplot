@@ -4180,6 +4180,32 @@
         "title": "ClockAlignmentDeclare",
         "type": "object"
       },
+      "ClockAlignmentRead": {
+        "description": "A source's declared alignment: the statement, who declared it and when.",
+        "properties": {
+          "actor_name": {
+            "title": "Actor Name",
+            "type": "string"
+          },
+          "declared_at": {
+            "format": "date-time",
+            "title": "Declared At",
+            "type": "string"
+          },
+          "kind": {
+            "const": "run_zero",
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "actor_name",
+          "declared_at"
+        ],
+        "title": "ClockAlignmentRead",
+        "type": "object"
+      },
       "CodeNode": {
         "additionalProperties": false,
         "description": "Inline literal code, rendered verbatim and never evaluated.",
@@ -20159,6 +20185,123 @@
           "data_revision"
         ],
         "title": "RunDataRevision",
+        "type": "object"
+      },
+      "RunDataSourceListResponse": {
+        "description": "A page of a run's data sources, oldest first.",
+        "properties": {
+          "data_sources": {
+            "items": {
+              "$ref": "#/components/schemas/RunDataSourceRead"
+            },
+            "title": "Data Sources",
+            "type": "array"
+          },
+          "limit": {
+            "title": "Limit",
+            "type": "integer"
+          },
+          "offset": {
+            "title": "Offset",
+            "type": "integer"
+          },
+          "run_id": {
+            "format": "uuid",
+            "title": "Run Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "data_sources",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "RunDataSourceListResponse",
+        "type": "object"
+      },
+      "RunDataSourceRead": {
+        "description": "One data source of a run and the clock alignment it carries, if any.\n\nAttributes:\n    origin_provenance: ``relative_frame`` when the source's time is elapsed time only,\n        the one case that can be aligned.",
+        "properties": {
+          "clock_alignment": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ClockAlignmentRead"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Filename"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "origin_provenance": {
+            "anyOf": [
+              {
+                "const": "relative_frame",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Origin Provenance"
+          },
+          "source_kind": {
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "source_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Name"
+          },
+          "source_type": {
+            "title": "Source Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source_type",
+          "source_kind",
+          "source_name",
+          "filename",
+          "created_at",
+          "origin_provenance",
+          "clock_alignment"
+        ],
+        "title": "RunDataSourceRead",
         "type": "object"
       },
       "RunDataUnresolvedUnit": {
@@ -42106,6 +42249,125 @@
         "summary": "Get Run Data",
         "tags": [
           "runs"
+        ]
+      }
+    },
+    "/api/runs/{run_id}/data-sources": {
+      "get": {
+        "description": "List the run's data sources, oldest first, each with its clock alignment.",
+        "operationId": "get_run_data_sources_api_runs__run_id__data_sources_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Run Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "offset",
+            "required": false,
+            "schema": {
+              "default": 0,
+              "maximum": 2147483647,
+              "minimum": 0,
+              "title": "Offset",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunDataSourceListResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "404": {
+            "description": "No run in the active workspace has this id"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Get Run Data Sources",
+        "tags": [
+          "data-sources"
         ]
       }
     },
