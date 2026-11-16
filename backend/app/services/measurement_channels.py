@@ -5,8 +5,8 @@ from collections import defaultdict
 from collections.abc import Iterable, Sequence
 from uuid import UUID, uuid4
 
-from sqlalchemy import bindparam, text
-from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy import Integer, bindparam, text
+from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
@@ -19,7 +19,7 @@ from app.models.domain import (
     MeasurementNormalized,
     ValueCondition,
 )
-from app.services.scientific_eligibility import EVIDENCE_KEY
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
 
 CHUNK_POINTS = 100_000
 
@@ -84,6 +84,11 @@ def _channel_row(
         for row, (_, normalized) in zip(rows, points, strict=True)
         if normalized.validation_flags
     }
+    reviews = {
+        str(row): review
+        for row, point in zip(rows, curated, strict=True)
+        if (review := (point.measurement_metadata or {}).get(REVIEW_KEY))
+    }
     finite = [
         (time, row, value)
         for time, row, value, condition in zip(times, rows, values, conditions, strict=True)
@@ -97,6 +102,7 @@ def _channel_row(
         acquisition_source_segment_id=segment_id,
         chunk_no=chunk_no,
         **constants,
+        unit_review=reviews or None,
         time_hours=times,
         value=values,
         row_index=rows,
@@ -204,3 +210,56 @@ def follow_restamped_evidence(db: Session, channels: Iterable[tuple[UUID, UUID]]
             "segments": [segment for _, segment in pairs],
         },
     ).rowcount
+
+
+_POINT_REVIEWS = text(
+    """
+    UPDATE measurement_channels AS c
+    SET unit_review = coalesce(c.unit_review, '{}'::jsonb) || covered.reviews
+    FROM (
+        SELECT channel.id, jsonb_object_agg(reviewed.row_index::text, reviewed.review) AS reviews
+        FROM unnest(:jobs, :segments, :rows, :reviews)
+            AS reviewed(job_id, segment_id, row_index, review)
+        JOIN measurement_channels AS channel
+            ON channel.ingestion_job_id = reviewed.job_id
+           AND channel.acquisition_source_segment_id = reviewed.segment_id
+           AND reviewed.row_index = ANY(channel.row_index)
+        GROUP BY channel.id
+    ) AS covered
+    WHERE c.id = covered.id
+    """
+).bindparams(
+    bindparam("jobs", type_=ARRAY(PG_UUID(as_uuid=True))),
+    bindparam("segments", type_=ARRAY(PG_UUID(as_uuid=True))),
+    bindparam("rows", type_=ARRAY(Integer)),
+    bindparam("reviews", type_=ARRAY(JSONB)),
+)
+
+
+def record_point_reviews(db: Session, points: Iterable[Measurement]) -> None:
+    """Copy the unit review each curated point holds onto the channel row that stores it.
+
+    ``unit_review`` maps a point's row index to its review document. Points the call
+    does not name keep the reviews they have, and a point no channel row stores is
+    skipped.
+    """
+    reviewed = [
+        (point.ingestion_job_id, point.acquisition_source_segment_id, row_index, review)
+        for point in points
+        if point.acquisition_source_segment_id is not None
+        and point.ingestion_job_id is not None
+        and (row_index := (point.observation_origin or {}).get("row_index")) is not None
+        and (review := (point.measurement_metadata or {}).get(REVIEW_KEY))
+    ]
+    if not reviewed:
+        return
+    jobs, segments, rows, reviews = zip(*reviewed, strict=True)
+    db.execute(
+        _POINT_REVIEWS,
+        {
+            "jobs": list(jobs),
+            "segments": list(segments),
+            "rows": list(rows),
+            "reviews": list(reviews),
+        },
+    )
