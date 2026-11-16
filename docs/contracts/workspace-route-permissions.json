@@ -77,6 +77,8 @@
   "GET /api/source-file-splits/{split_id}": "workspace_technician",
   "GET /api/source-profiles": "workspace_viewer",
   "POST /api/source-profiles": "workspace_technician",
+  "GET /api/source-profiles/library": "authenticated",
+  "POST /api/source-profiles/library/{entry}/import": "workspace_technician",
   "GET /api/source-profiles/{profile_id}": "workspace_viewer",
   "POST /api/source-profiles/{profile_id}/revisions": "workspace_technician",
   "GET /api/source-profiles/{profile_id}/revisions/{revision_id}": "workspace_viewer",

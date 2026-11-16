@@ -50,6 +50,7 @@ from app.api.endpoints import (
     metric_mappings,
     metric_reads,
     metrics,
+    profile_library,
     runs,
     scientific_queries,
     samples,
@@ -265,6 +266,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_preview.router, prefix="/api", tags=["upload"])
+app.include_router(profile_library.router, prefix="/api", tags=["upload"])
 app.include_router(source_profiles.router, prefix="/api", tags=["upload"])
 app.include_router(source_file_split.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])

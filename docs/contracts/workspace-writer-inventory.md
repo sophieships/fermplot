@@ -66,9 +66,11 @@ one receipt.
 Source profiles (`app/api/endpoints/source_profiles.py`) are written by five commands on
 the runner: `source_profiles.create`, `source_profiles.propose_revision`,
 `source_profiles.approve_revision`, `source_profiles.reject_revision` and
-`source_profiles.retire`. A proposal and an approval read their example's preview before
-the command, after `replay_command`, so a replay never previews again; the handler locks
-the profile and re-checks its state. An upload that names `source_profile_revision_id`
+`source_profiles.retire`. `source_profiles.import_library_entry`
+(`app/api/endpoints/profile_library.py`) creates a profile from a library entry through the
+same handler as `source_profiles.create`, after resolving the entry's rules. A proposal and
+an approval read their example's preview before the command, after `replay_command`, so a
+replay never previews again; the handler locks the profile and re-checks its state. An upload that names `source_profile_revision_id`
 share-locks the revision's profile in the upload's command (`approved_layout`,
 `app/services/source_profiles.py`) and records the revision on the data source it
 inserts (`docs/contracts/source-profiles.md`). `data_source.channel_rules.apply`

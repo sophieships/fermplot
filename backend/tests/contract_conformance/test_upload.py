@@ -80,7 +80,7 @@ def test_upload(operation, series_study, upload_environment, ids, request):
         profile_id = created.json()["result"]["id"]
         revision_id = _profile(client, {}, profile_id)["revisions"][0]["id"]
         profiled = {"profile_id": profile_id, "revision_id": revision_id}
-    identifiers = ids(series_study, source_file_id=staged, **profiled)
+    identifiers = ids(series_study, source_file_id=staged, entry="chibio-40-columns", **profiled)
     if operation.path == "/api/upload":
         client = request.getfixturevalue("uploaded_sources")
     headers = authorized_headers(series_study.actor)
