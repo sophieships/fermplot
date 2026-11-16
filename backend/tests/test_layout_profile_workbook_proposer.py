@@ -1,14 +1,18 @@
 """The workbook proposer finds a workbook's tables, drafts one and asks when another is meant."""
 
+from dataclasses import replace
+
 import pytest
 
 from app.core.layout_profile.executor import execute
+from app.core.layout_profile.grammar import MAX_COLUMNS
 from app.core.layout_profile.proposal import Question, answer
 from app.core.layout_profile.refusal import LayoutRefusal
 from app.core.layout_profile.workbook_proposer import WorkbookDraft, propose_workbook
-from app.core.layout_profile.workbook_survey import survey_workbook
+from app.core.layout_profile.workbook_survey import SheetSurvey, survey_workbook
+from app.core.layout_profile.xlsx_bounds import LIMITS
 from tests.layout_profile_fixtures import readings
-from tests.workbook_fixtures import Sheet, chart_tab, one_sheet, workbook
+from tests.workbook_fixtures import Sheet, chart_tab, one_sheet, part, with_part, workbook
 
 VESSEL = ["Time (h)", "Temp (°C)", "pH"]
 ROWS = [[hour, round(36.5 + hour / 20, 2), round(7.2 - hour / 100, 2)] for hour in range(40)]
@@ -183,3 +187,51 @@ def test_a_sheet_the_workbook_lacks_or_a_chart_tab_is_not_drafted() -> None:
         {"sheet": "Vessel 2", "kind": "chart"},
     )
     assert [s.kind for s in survey_workbook(charted).sheets] == ["worksheet", "chart", "worksheet"]
+
+
+def _outcome(sheet: SheetSurvey) -> tuple[SheetSurvey, object]:
+    refusal = sheet.refusal and (sheet.refusal.code, sheet.refusal.context)
+    return replace(sheet, refusal=None), refusal
+
+
+def test_each_sheet_of_a_survey_reads_as_it_would_alone() -> None:
+    sheets = {
+        "Vessel 1": Sheet([VESSEL, *ROWS]),
+        "Offline": Sheet(OFFLINE, top=2),
+        "Wide": Sheet([["x"]], left=MAX_COLUMNS),
+        "Sheet4": Sheet([["Operator", "A. N."], ["Site", "Lab 3"]]),
+        "Vessel 2": Sheet([VESSEL, *ROWS[:8]], left=1),
+    }
+
+    survey = survey_workbook(workbook(sheets))
+    alone = [survey_workbook(workbook({name: sheet})).sheets[0] for name, sheet in sheets.items()]
+
+    assert [_outcome(s) for s in survey.sheets] == [_outcome(s) for s in alone]
+    assert [s.unlikely for s in survey.sheets] == [None, None, "unreadable", "text", None]
+
+
+def _padded(data: bytes, member: str, spaces: int) -> bytes:
+    content = part(data, member).replace(b"</worksheet>", b" " * spaces + b"</worksheet>")
+    return with_part(data, member, content)
+
+
+def test_sheets_past_the_bytes_a_survey_reads_are_unread_unless_named_first() -> None:
+    data = RUNS
+    for member in ("xl/worksheets/sheet1.xml", "xl/worksheets/sheet2.xml"):
+        data = _padded(data, member, LIMITS["read_bytes"] // 2)
+
+    survey = survey_workbook(data)
+    named = survey_workbook(data, "Vessel 3")
+
+    assert [(s.name, s.refusal and s.refusal.context["bound"]) for s in survey.sheets] == [
+        ("Vessel 1", None),
+        ("Vessel 2", "read_bytes"),
+        ("Vessel 3", "read_bytes"),
+    ]
+    assert [s.refusal and s.refusal.context["bound"] for s in named.sheets] == [
+        None,
+        "read_bytes",
+        None,
+    ]
+    draft = propose_workbook(data, named, sheet="Vessel 3")
+    assert draft.proposal.fields["container.sheet"] == "Vessel 3"

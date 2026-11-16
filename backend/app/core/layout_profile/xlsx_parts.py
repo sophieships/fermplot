@@ -27,6 +27,7 @@ from app.core.layout_profile.xlsx_sheet import (
     SheetScan,
     Style,
     local_name,
+    style_reads,
 )
 
 REPORTED_SHEET_LIMIT = 20
@@ -122,16 +123,14 @@ def format_kind(code: str) -> str:
 
 @dataclass(frozen=True)
 class Parts:
-    """A bounded workbook: the stored archive calamine reads and what calamine cannot say.
+    """What calamine cannot say about one bounded sheet.
 
     Attributes:
-        archive: A stored ZIP of exactly the parts read here.
         sheet_hidden: Whether the workbook marks the sheet hidden or very hidden.
         date1904: Whether the workbook counts dates from 1904.
         facts: The sheet's cell facts.
     """
 
-    archive: bytes
     sheet_hidden: bool
     date1904: bool
     facts: SheetFacts
@@ -228,8 +227,9 @@ class _Archive:
             with self.zip.open(info) as stream, self.copy.open(copy_name, "w") as copy:
                 while chunk := stream.read(_CHUNK):
                     size += len(chunk)
+                    self.read_bytes += len(chunk)
                     check("member_bytes", size, member=name)
-                    check("read_bytes", self.read_bytes + size, member=name)
+                    check("read_bytes", self.read_bytes, member=name)
                     parser.Parse(chunk, False)
                     copy.write(chunk)
                 parser.Parse(b"", True)
@@ -253,7 +253,6 @@ class _Archive:
                 f"{echo(str(exc))}",
                 member=name,
             ) from exc
-        self.read_bytes += size
 
     def archive(self) -> bytes:
         self.copy.close()
@@ -346,22 +345,7 @@ def _kind(relation: str) -> SheetKind:
     return "chart" if part == "chartsheet" else "other"
 
 
-def list_sheets(data: bytes) -> tuple[SheetEntry, ...]:
-    """Return every sheet the workbook lists, in its order.
-
-    Raises:
-        LayoutRefusal: ``layout_workbook_invalid`` or ``layout_bound_exceeded`` when the
-            archive or its workbook part is past a bound or cannot be read.
-    """
-    book = _book(_Archive(data))
-    return tuple(
-        SheetEntry(name, _kind(book.relation(rid)[0]), state != "visible")
-        for name, rid, state in book.sheets
-    )
-
-
-def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str | None]:
-    book = _book(archive)
+def _sheet_member(book: _Book, sheet: str) -> tuple[str, bool, str | None]:
     match = next((entry for entry in book.sheets if entry[0] == sheet), None)
     if match is None:
         names = [echo(entry[0]) for entry in book.sheets[:REPORTED_SHEET_LIMIT]]
@@ -388,7 +372,7 @@ def _sheet_member(archive: _Archive, sheet: str) -> tuple[str, bool, bool, str |
         None,
     )
     hidden = match[2] != "visible"
-    return _member(target), hidden, book.date1904, styles and _member(styles)
+    return _member(target), hidden, styles and _member(styles)
 
 
 def _styles(archive: _Archive, member: str | None) -> list[Style]:
@@ -478,18 +462,56 @@ def _string_lengths(archive: _Archive) -> list[int]:
     return lengths
 
 
-def read_parts(data: bytes, sheet: str) -> Parts:
-    """Read and bound the parts calamine needs for one sheet, and that sheet's cell facts.
+class Book:
+    """A workbook's shared parts, read once, and the sheets scanned after them.
 
-    Raises:
-        LayoutRefusal: ``layout_workbook_invalid``, ``layout_sheet_not_found`` or
-            ``layout_bound_exceeded`` with the bound it passed.
+    Every part lands in one stored archive under one count of bytes read, so sheets
+    scanned from one book share a calamine workbook and the ``read_bytes`` bound.
+
+    Attributes:
+        sheets: Every sheet the workbook lists, in its order.
     """
-    archive = _Archive(data)
-    for optional in (CONTENT_TYPES, PACKAGE_RELS):
-        if archive.has(optional):
-            archive.read(optional, _elements(optional))
-    member, hidden, date1904, styles = _sheet_member(archive, sheet)
-    scan = SheetScan(sheet, _styles(archive, styles), _string_lengths(archive))
-    archive.read(member, scan.handlers(), bind=scan.bind)
-    return Parts(archive.archive(), hidden, date1904, scan.facts)
+
+    def __init__(self, data: bytes) -> None:
+        """Read the archive's directory, its package parts and the workbook part.
+
+        Raises:
+            LayoutRefusal: ``layout_workbook_invalid`` or ``layout_bound_exceeded``.
+        """
+        self._archive = _Archive(data)
+        for optional in (CONTENT_TYPES, PACKAGE_RELS):
+            if self._archive.has(optional):
+                self._archive.read(optional, _elements(optional))
+        self._book = _book(self._archive)
+        self._shared: tuple[list[Style], list[Style], list[int]] | None = None
+        self._refused: tuple[str, str, dict[str, object]] | None = None
+        self.sheets = tuple(
+            SheetEntry(name, _kind(self._book.relation(rid)[0]), state != "visible")
+            for name, rid, state in self._book.sheets
+        )
+
+    def scan(self, sheet: str) -> Parts:
+        """Read and bound one sheet's part, and the styles and shared strings before the first.
+
+        Raises:
+            LayoutRefusal: ``layout_workbook_invalid``, ``layout_sheet_not_found`` or
+                ``layout_bound_exceeded`` with the bound it passed.
+        """
+        member, hidden, styles = _sheet_member(self._book, sheet)
+        if self._refused is not None:
+            raise LayoutRefusal(*self._refused)
+        if self._shared is None:
+            try:
+                found = _styles(self._archive, styles)
+                self._shared = (found, style_reads(found), _string_lengths(self._archive))
+            except LayoutRefusal as exc:
+                # Kept as data: a kept exception would hold this book through its traceback.
+                self._refused = (exc.code, str(exc), exc.context)
+                raise
+        scan = SheetScan(sheet, *self._shared)
+        self._archive.read(member, scan.handlers(), bind=scan.bind)
+        return Parts(hidden, self._book.date1904, scan.facts)
+
+    def archive(self) -> bytes:
+        """Return the stored archive of every part read."""
+        return self._archive.archive()

@@ -154,7 +154,7 @@ after its ZIP signature is checked. A `delimited` profile reads only `.csv`, `.t
   | `bytes` | a file of 50 MiB |
   | `directory_bytes` | a central directory of 1 MiB, from the end record the ZIP reader takes |
   | `members` | 1,024 parts |
-  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all, counting the bytes inflated, not those declared |
+  | `member_bytes`, `read_bytes` | 96 MiB inflated from one part, 128 MiB from all the parts one read or one survey opens, counting the bytes inflated, not those declared |
   | `depth` | 256 nested elements in a part |
   | `sheets`, `relationships`, `defined_names` | 1,024 sheets, 4,096 relationships, 65,536 defined names |
   | `number_formats`, `styles` | 65,536 number formats, 65,536 cell styles |
@@ -429,7 +429,9 @@ The bytes settle:
   settles a role or keeps a column out of a question.
 - A column that is not numbers is `unread`: `comment` by its header name, else `text`.
 
-`survey_workbook(data)` lists a workbook's sheets. A sheet is `unlikely` to hold run
+`survey_workbook(data, first)` lists a workbook's sheets, reading the one `first` names
+before the others. A worksheet a bound or a refusal keeps from being read is `unreadable`,
+with its refusal. A sheet is `unlikely` to hold run
 data by a name word (readme, notes, description, calibration, settings, info, about,
 instructions, legend), when it is empty, or when it has at most 40 rows, no table with
 times, and twice as many text cells as values; position never decides it. A candidate

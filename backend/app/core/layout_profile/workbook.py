@@ -35,7 +35,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.workbook_cells import Cell, TypedValue, raw_text, typed
 from app.core.layout_profile.xlsx_bounds import check, check_area, invalid
-from app.core.layout_profile.xlsx_parts import Parts, read_parts
+from app.core.layout_profile.xlsx_parts import Book, Parts
 from app.core.layout_profile.xlsx_sheet import column_letters, reference
 
 REPORTED_HEADER_LIMIT = 20
@@ -358,33 +358,31 @@ class SheetTable:
 
 @dataclass(frozen=True)
 class Grid:
-    """One worksheet's cells as calamine reads them, and the parts they were read from.
+    """One worksheet's cells as calamine reads them.
 
     Attributes:
-        parts: The bounded parts and the sheet's cell facts.
         rows: Every sheet row from row 1, each from the column ``offset``.
         offset: The zero-based column of each row's first cell.
         merges: The sheet's merged ranges.
     """
 
-    parts: Parts
     rows: list[list[Value]]
     offset: int
     merges: list[Merge]
 
 
-def read_grid(data: bytes, sheet: str) -> Grid:
-    """Bound the workbook and read one worksheet's cells with calamine.
-
-    Raises:
-        LayoutRefusal: When the workbook exceeds a bound, cannot be read, has no such
-            worksheet, or holds a NUL character in a text cell.
-    """
+def _book(data: bytes) -> Book:
     if len(data) > MAX_BYTES:
         raise bound_refusal("bytes", MAX_BYTES, len(data))
-    parts = read_parts(data, sheet)
+    return Book(data)
+
+
+def _unread(sheet: str, exc: CalamineError) -> LayoutRefusal:
+    return invalid("calamine", f"Sheet {sheet!r} cannot be read: {echo(str(exc))}", sheet=sheet)
+
+
+def _grid(book: CalamineWorkbook, sheet: str) -> Grid:
     try:
-        book = CalamineWorkbook.from_filelike(io.BytesIO(parts.archive))
         found = book.get_sheet_by_name(sheet)
         start, end = found.start, found.end
         if end is not None:
@@ -392,12 +390,73 @@ def read_grid(data: bytes, sheet: str) -> Grid:
         merges = found.merged_cell_ranges or []
         rows: list[list[Value]] = list(found.iter_rows())
     except CalamineError as exc:
-        raise invalid(
-            "calamine", f"Sheet {sheet!r} cannot be read: {echo(str(exc))}", sheet=sheet
-        ) from exc
+        raise _unread(sheet, exc) from exc
     offset = 0 if start is None else start[1]
     _refuse_nul(sheet, rows, offset)
-    return Grid(parts, rows, offset, merges)
+    return Grid(rows, offset, merges)
+
+
+def read_grid(data: bytes, sheet: str) -> tuple[Parts, Grid]:
+    """Bound the workbook and read one worksheet's cells with calamine.
+
+    Raises:
+        LayoutRefusal: When the workbook exceeds a bound, cannot be read, has no such
+            worksheet, or holds a NUL character in a text cell.
+    """
+    book = _book(data)
+    parts = book.scan(sheet)
+    try:
+        calamine = CalamineWorkbook.from_filelike(io.BytesIO(book.archive()))
+    except CalamineError as exc:
+        raise _unread(sheet, exc) from exc
+    return parts, _grid(calamine, sheet)
+
+
+class Grids:
+    """Every worksheet of a workbook, each scanned before one calamine workbook reads them.
+
+    Attributes:
+        sheets: Every sheet the workbook lists, in its order.
+    """
+
+    def __init__(self, data: bytes, first: str | None = None) -> None:
+        """Bound the workbook and scan each worksheet's part, ``first`` before the others.
+
+        Raises:
+            LayoutRefusal: When the archive or its workbook part is past a bound or
+                cannot be read.
+        """
+        book = _book(data)
+        self.sheets = book.sheets
+        self._refusals: dict[str, LayoutRefusal | None] = {}
+        for entry in sorted(self.sheets, key=lambda entry: entry.name != first):
+            if entry.kind == "worksheet" and entry.name not in self._refusals:
+                try:
+                    book.scan(entry.name)
+                    self._refusals[entry.name] = None
+                except LayoutRefusal as exc:
+                    self._refusals[entry.name] = exc
+        archive = book.archive()
+        self._book: CalamineWorkbook | CalamineError | None = None
+        if None in self._refusals.values():
+            try:
+                self._book = CalamineWorkbook.from_filelike(io.BytesIO(archive))
+            except CalamineError as exc:
+                self._book = exc
+
+    def read(self, sheet: str) -> Grid:
+        """Return one worksheet's cells.
+
+        Raises:
+            LayoutRefusal: The refusal its scan gave, or the refusals of :func:`read_grid`.
+        """
+        refusal = self._refusals[sheet]
+        if refusal is not None:
+            raise refusal
+        if isinstance(self._book, CalamineError):
+            raise _unread(sheet, self._book) from self._book
+        assert self._book is not None
+        return _grid(self._book, sheet)
 
 
 def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer) -> SheetTable:
@@ -407,8 +466,8 @@ def read_sheet(data: bytes, profile: LayoutProfile, container: WorkbookContainer
         LayoutRefusal: The refusals of :func:`read_grid`, or when the sheet holds no
             header the profile declares.
     """
-    grid = read_grid(data, container.sheet)
-    return SheetTable(profile, container, grid.parts, grid.rows, grid.offset, grid.merges)
+    parts, grid = read_grid(data, container.sheet)
+    return SheetTable(profile, container, parts, grid.rows, grid.offset, grid.merges)
 
 
 def _refuse_nul(sheet: str, grid: list[list[Value]], offset: int) -> None:

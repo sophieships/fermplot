@@ -205,7 +205,7 @@ def propose_workbook(
             the refusal that kept the sheet from being read.
     """
     chosen = _sheet(survey, sheet, header_row)
-    cells = SheetCells(read_grid(data, chosen.name))
+    cells = SheetCells(read_grid(data, chosen.name)[1])
     if header_row is not None:
         if not 1 <= header_row <= cells.height or not cells.filled(header_row - 1):
             where = f"sheet {chosen.name!r}"

@@ -16,9 +16,9 @@ from app.core.layout_profile.sniff import (
     time_unit,
 )
 from app.core.layout_profile.time_typing import type_time
-from app.core.layout_profile.workbook import Grid, Value, combine, read_grid
+from app.core.layout_profile.workbook import Grid, Grids, Value, combine
 from app.core.layout_profile.workbook_cells import raw_text
-from app.core.layout_profile.xlsx_parts import SheetKind, list_sheets
+from app.core.layout_profile.xlsx_parts import SheetKind
 
 HEADER_ROWS_SEARCHED = 60
 TIMED_ROWS = 20
@@ -383,9 +383,9 @@ class Survey:
         return next(iter(timed or likely or tabled), None)
 
 
-def _surveyed(data: bytes, name: str, hidden: bool) -> SheetSurvey:
+def _surveyed(grids: Grids, name: str, hidden: bool) -> SheetSurvey:
     try:
-        cells = SheetCells(read_grid(data, name))
+        cells = SheetCells(grids.read(name))
     except LayoutRefusal as exc:
         return SheetSurvey(name, "worksheet", hidden, 0, 0, "unreadable", (), exc)
     candidates = cells.candidates()
@@ -393,19 +393,22 @@ def _surveyed(data: bytes, name: str, hidden: bool) -> SheetSurvey:
     return SheetSurvey(name, "worksheet", hidden, cells.height, cells.width, unlikely, candidates)
 
 
-def survey_workbook(data: bytes) -> Survey:
+def survey_workbook(data: bytes, first: str | None = None) -> Survey:
     """Return every sheet of a workbook with the tables it may hold.
 
-    A worksheet that cannot be read is reported with its refusal, not read.
+    A worksheet that cannot be read is reported with its refusal, not read. The sheet
+    ``first`` names is read before the others, so a bound counted across the sheets
+    never keeps it from being read.
 
     Raises:
         LayoutRefusal: When the archive or its workbook part is past a bound or cannot
             be read.
     """
+    grids = Grids(data, first)
     sheets = []
-    for entry in list_sheets(data):
+    for entry in grids.sheets:
         if entry.kind == "worksheet":
-            sheets.append(_surveyed(data, entry.name, entry.hidden))
+            sheets.append(_surveyed(grids, entry.name, entry.hidden))
         else:
             sheets.append(SheetSurvey(entry.name, entry.kind, entry.hidden, 0, 0, None, ()))
     return Survey(tuple(sheets))
