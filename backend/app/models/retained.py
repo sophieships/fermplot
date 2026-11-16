@@ -227,9 +227,9 @@ class IngestionUploadDestination(Base):
         ForeignKeyConstraint(
             ["receipt_id", "experiment_id", "workspace_id"],
             [
-                "command_receipts.id",
-                "command_receipts.experiment_id",
-                "command_receipts.workspace_id",
+                "command_receipt_experiments.receipt_id",
+                "command_receipt_experiments.experiment_id",
+                "command_receipt_experiments.workspace_id",
             ],
             name="ingestion_upload_destinations_receipt_id_fkey",
             ondelete="CASCADE",

@@ -61,6 +61,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "staged_source_files",
         "source_profiles",
         "source_profile_revisions",
+        "source_file_split_series",
     }
 )
 REQUIRED_TRIGGER_BINDINGS = frozenset(

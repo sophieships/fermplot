@@ -19,6 +19,7 @@ from app.api.endpoints import upload
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID, membership_id
 from app.models.domain import (
     CommandReceipt,
+    CommandReceiptExperiment,
     Experiment,
     Role,
     UserSession,
@@ -353,7 +354,20 @@ def test_destination_upload_receipt_identity_guard(planning, monkeypatch, tmp_pa
         receipt_values[mismatch] = "experiments.bind" if mismatch == "operation" else uuid4()
         intent_values["receipt_id"] = receipt_values["id"]
         db.execute(IngestionUploadDestination.__table__.delete().where(IngestionUploadDestination.id == original.id))
+        parent = db.get(
+            CommandReceiptExperiment,
+            (original.receipt_id, original.experiment_id, original.workspace_id),
+        )
         db.execute(CommandReceipt.__table__.insert().values(**receipt_values))
+        db.execute(
+            CommandReceiptExperiment.__table__.insert().values(
+                receipt_id=receipt_values["id"],
+                experiment_id=parent.experiment_id,
+                workspace_id=parent.workspace_id,
+                record_revision=parent.record_revision,
+                context_revision=parent.context_revision,
+            )
+        )
         db.execute(IngestionUploadDestination.__table__.insert().values(**intent_values))
         with pytest.raises(DBAPIError) as failure:
             db.execute(text("SET CONSTRAINTS ALL IMMEDIATE"))
