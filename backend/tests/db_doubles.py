@@ -32,6 +32,18 @@ from tests.identity_doubles import FakeQuery as FilteringQuery
 _UNSET = object()
 
 
+def metric_identity(measurement, metric) -> tuple[str | None, str | None, str | None]:
+    """Return the variable name, display name and unit of a curated row and its metric."""
+    metadata = measurement.measurement_metadata or {}
+    variable_name = getattr(metric, "code", None) or metadata.get("variable_name")
+    if not variable_name:
+        return None, None, None
+    display_name = (
+        metadata.get("variable_display_name") or getattr(metric, "name", None) or variable_name
+    )
+    return variable_name, display_name, metadata.get("unit_symbol")
+
+
 class FakeQuery:
     """Chainable query double that records its criteria and pages preset rows."""
 

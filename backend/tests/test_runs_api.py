@@ -18,7 +18,6 @@ from starlette.requests import Request
 
 from app.core import performance
 from app.core.auth_config import AuthMode, get_auth_mode, verify_api_key
-from app.core.measurement_identity import measurement_metric_identity
 from app.core.quality import DEFAULT_QUALITY_FILTER
 from app.main import app
 from app.models.domain import Measurement, Run
@@ -47,7 +46,7 @@ from app.services.channel_series import (
 
 
 from app.schemas.series import AcquisitionRead, SeriesDescriptor, SeriesView
-from tests.db_doubles import FakeQuery
+from tests.db_doubles import FakeQuery, metric_identity
 
 
 def _test_acquisition(run_id):
@@ -615,15 +614,15 @@ class TestRunEndpointsWithMocks:
             grouped: dict[tuple, dict] = {}
             for measurement, metric in self._retained_source_rows:
                 run_id = str(run_ids[0]) if len(run_ids) == 1 else str(measurement.run_id)
-                identity = measurement_metric_identity((measurement, metric))
-                if not isinstance(identity.variable_name, str) or measurement.time_hours is None:
+                variable_name, display_name, unit = metric_identity(measurement, metric)
+                if not isinstance(variable_name, str) or measurement.time_hours is None:
                     continue
                 method = getattr(metric, "method", None) if metric is not None else None
                 basis = getattr(metric, "basis", None) if metric is not None else None
                 facts = grouped.setdefault(
-                    (run_id, identity.variable_name, identity.unit or ""),
+                    (run_id, variable_name, unit or ""),
                     {
-                        "display_name": identity.variable_display_name,
+                        "display_name": display_name,
                         "method": method if isinstance(method, str) and method else None,
                         "basis": basis if isinstance(basis, str) and basis else None,
                         "rows": [],
