@@ -71,7 +71,8 @@ def _body(layout: LayoutProfile, rules: Rules) -> str:
     return canonical_bytes(body, UTF8_COMPACT).decode()
 
 
-def _layout(revision: SourceProfileRevision) -> LayoutProfile:
+def revision_layout(revision: SourceProfileRevision) -> LayoutProfile:
+    """Return the layout profile a revision's body holds."""
     return parse_profile(canonical_bytes(json.loads(revision.body)["layout"], UTF8_COMPACT))
 
 
@@ -165,7 +166,7 @@ def approved_layout(
     db: Session, workspace_id: UUID, revision_id: UUID, *, hold: bool = False
 ) -> LayoutProfile:
     """Return the layout of the revision :func:`approved_revision` returns."""
-    return _layout(approved_revision(db, workspace_id, revision_id, hold=hold))
+    return revision_layout(approved_revision(db, workspace_id, revision_id, hold=hold))
 
 
 def read_example(
@@ -249,7 +250,7 @@ def check_approval(
             example_sha256=revision.example_sha256,
         )
     example = read_example(
-        db, row, storage_root, _layout(revision), revision.example_timezone, rules
+        db, row, storage_root, revision_layout(revision), revision.example_timezone, rules
     )
     if example.preview_digest is not None and example.preview_digest != approval.preview_digest:
         raise Refusal(RefusalKind.CONFLICT, "preview_digest_mismatch")

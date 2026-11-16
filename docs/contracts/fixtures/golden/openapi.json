@@ -24764,7 +24764,7 @@
       },
       "SourceFileInspection": {
         "additionalProperties": false,
-        "description": "A staged file's table, its draft layout profile and catalogue suggestions.\n\nA workbook lists every sheet and the sets of sheets that share one layout;\n``header_row`` is the one-based row the drafted header starts at.",
+        "description": "A staged file's table, its draft layout profile, the profiles it matches and suggestions.\n\nA workbook lists every sheet and the sets of sheets that share one layout;\n``header_row`` is the one-based row the drafted header starts at.\n``layout_fingerprint`` is the fingerprint of the table an exact match reads, else of\nthe drafted table. ``matches`` lists the live profiles whose latest approved revision\nthe file matches; ``matches_limited`` is true when more profiles were left uncompared.",
         "properties": {
           "channels": {
             "items": {
@@ -24824,6 +24824,28 @@
             "title": "Id",
             "type": "string"
           },
+          "layout_fingerprint": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Layout Fingerprint"
+          },
+          "matches": {
+            "items": {
+              "$ref": "#/components/schemas/SourceProfileMatchRead"
+            },
+            "title": "Matches",
+            "type": "array"
+          },
+          "matches_limited": {
+            "title": "Matches Limited",
+            "type": "boolean"
+          },
           "proposal": {
             "anyOf": [
               {
@@ -24880,7 +24902,10 @@
           "sample",
           "proposal",
           "channels",
-          "refusal"
+          "refusal",
+          "layout_fingerprint",
+          "matches",
+          "matches_limited"
         ],
         "title": "SourceFileInspection",
         "type": "object"
@@ -25572,6 +25597,64 @@
         "title": "SourceProfileCreate",
         "type": "object"
       },
+      "SourceProfileMatchRead": {
+        "additionalProperties": false,
+        "description": "A live profile whose latest approved revision the file matches, exactly or in part.\n\nAn ``exact`` match reads the file as the revision read its example: an upload names\nthe revision. A ``partial`` match decodes the file the same way, and its header row\nholds a time header and a value header of the revision with another set of columns.\n``known`` lists the file's header cells the revision reads, ``new`` the others and\n``absent`` the revision's header cells the file lacks. ``next_revision`` is the body\nthat proposes the revision adapted to the file, absent for an exact match and when a\nnew column's role is left to a question.",
+        "properties": {
+          "absent": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Absent",
+            "type": "array"
+          },
+          "kind": {
+            "enum": [
+              "exact",
+              "partial"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "known": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Known",
+            "type": "array"
+          },
+          "new": {
+            "items": {
+              "type": "string"
+            },
+            "title": "New",
+            "type": "array"
+          },
+          "next_revision": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileRevisionDraft"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "profile": {
+            "$ref": "#/components/schemas/SourceProfileReference"
+          }
+        },
+        "required": [
+          "kind",
+          "profile",
+          "known",
+          "new",
+          "absent",
+          "next_revision"
+        ],
+        "title": "SourceProfileMatchRead",
+        "type": "object"
+      },
       "SourceProfilePage": {
         "additionalProperties": false,
         "description": "One page of the workspace's source profiles with a stable scoped cursor.",
@@ -25781,6 +25864,31 @@
         "title": "SourceProfileReceiptRead",
         "type": "object"
       },
+      "SourceProfileReference": {
+        "additionalProperties": false,
+        "description": "A source profile by identity and name, and one of its revisions.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "revision": {
+            "$ref": "#/components/schemas/SourceProfileRevisionRef"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "revision"
+        ],
+        "title": "SourceProfileReference",
+        "type": "object"
+      },
       "SourceProfileResultRead": {
         "additionalProperties": false,
         "description": "The profile or revision a command wrote, and the profile's record revision after it.",
@@ -25810,6 +25918,67 @@
           "record_revision"
         ],
         "title": "SourceProfileResultRead",
+        "type": "object"
+      },
+      "SourceProfileRevisionDraft": {
+        "additionalProperties": false,
+        "description": "A body for ``POST /api/source-profiles/{id}/revisions``, as a partial match adapts it.\n\n``layout`` is the reviewed layout set to the file's columns, ``channels`` the reviewed\nchannel rules of the headers the file keeps, and ``timezone`` the zone the reviewed\nexample was previewed in.",
+        "properties": {
+          "channels": {
+            "additionalProperties": {
+              "discriminator": {
+                "mapping": {
+                  "ignore": "#/components/schemas/IgnoreRule",
+                  "metric": "#/components/schemas/MetricRule"
+                },
+                "propertyName": "action"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/MetricRule"
+                },
+                {
+                  "$ref": "#/components/schemas/IgnoreRule"
+                }
+              ]
+            },
+            "maxProperties": 1024,
+            "propertyNames": {
+              "maxLength": 255,
+              "minLength": 1
+            },
+            "title": "Channels",
+            "type": "object"
+          },
+          "layout": {
+            "additionalProperties": true,
+            "title": "Layout",
+            "type": "object"
+          },
+          "source_file_id": {
+            "format": "uuid",
+            "title": "Source File Id",
+            "type": "string"
+          },
+          "timezone": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timezone"
+          }
+        },
+        "required": [
+          "source_file_id",
+          "timezone",
+          "layout",
+          "channels"
+        ],
+        "title": "SourceProfileRevisionDraft",
         "type": "object"
       },
       "SourceProfileRevisionRead": {
@@ -25966,6 +26135,27 @@
           "channels"
         ],
         "title": "SourceProfileRevisionRead",
+        "type": "object"
+      },
+      "SourceProfileRevisionRef": {
+        "additionalProperties": false,
+        "description": "A source profile revision by identity and number.",
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "revision_number": {
+            "title": "Revision Number",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "revision_number"
+        ],
+        "title": "SourceProfileRevisionRef",
         "type": "object"
       },
       "SourceProfileRevisionSummary": {
@@ -48371,7 +48561,7 @@
     },
     "/api/source-files/{source_file_id}/inspection": {
       "get": {
-        "description": "Read a staged file's table, its draft layout profile and metric suggestions.\n\nA workbook lists its sheets, their tables and the sheets that share a layout.\n``sheet`` and the one-based ``header_row`` draft from the table a person chose; one\nthe file does not have is a 422.",
+        "description": "Read a staged file's table, its draft layout profile, its matches and metric suggestions.\n\nA workbook lists its sheets, their tables and the sheets that share a layout.\n``sheet`` and the one-based ``header_row`` draft from the table a person chose; one\nthe file does not have is a 422. ``matches`` lists each live profile whose latest\napproved revision reads the file exactly, or in part with the body that proposes its\nnext revision. Nothing is chosen: an upload names the revision, and when two match\nexactly a person picks one.",
         "operationId": "inspect_source_file",
         "parameters": [
           {

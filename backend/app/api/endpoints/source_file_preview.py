@@ -97,11 +97,14 @@ def inspect_source_file(
     actor: Principal = Depends(require_workspace_technician),
     db: Session = Depends(get_db),
 ):
-    """Read a staged file's table, its draft layout profile and metric suggestions.
+    """Read a staged file's table, its draft layout profile, its matches and metric suggestions.
 
     A workbook lists its sheets, their tables and the sheets that share a layout.
     ``sheet`` and the one-based ``header_row`` draft from the table a person chose; one
-    the file does not have is a 422.
+    the file does not have is a 422. ``matches`` lists each live profile whose latest
+    approved revision reads the file exactly, or in part with the body that proposes its
+    next revision. Nothing is chosen: an upload names the revision, and when two match
+    exactly a person picks one.
     """
     row, path = _staged(db, actor, source_file_id)
     try:

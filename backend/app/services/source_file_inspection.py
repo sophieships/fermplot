@@ -20,7 +20,7 @@ from app.core.layout_profile.refusal import (
 )
 from app.core.layout_profile.sniff import Sheet, read_sheet
 from app.core.layout_profile.workbook_proposer import propose_workbook
-from app.core.layout_profile.workbook_survey import SheetSurvey, survey_workbook
+from app.core.layout_profile.workbook_survey import SheetSurvey, Survey, survey_workbook
 from app.core.layout_profile.xlsx_sheet import column_letters
 from app.models.domain import StagedSourceFile, Unit
 from app.schemas.source_files import (
@@ -33,6 +33,7 @@ from app.schemas.source_files import (
     TableRead,
 )
 from app.services.metric_resolver import MetricResolver
+from app.services.profile_matching import FileMatches, match_staged_file
 from app.services.source_file_preview import admit_size, metric_ref, refusal_read, unit_ref
 
 SAMPLE_ROWS = 20
@@ -127,8 +128,21 @@ class _Inspected:
         self.row = row
         self.sheets: list[SheetRead] = []
         self.groups: list[list[str]] = []
+        self.data: bytes | None = None
+        self.survey: Survey | None = None
 
-    def refused(self, exc: LayoutRefusal) -> SourceFileInspection:
+    def matched(
+        self, db: Session, draft: Sheet | None = None, proposal: Proposal | None = None
+    ) -> FileMatches:
+        if self.data is None:
+            return FileMatches(None, [], False)
+        kind = "delimited" if self.survey is None else "workbook"
+        return match_staged_file(
+            db, self.row, kind, self.data, survey=self.survey, draft=draft, proposal=proposal
+        )
+
+    def refused(self, db: Session, exc: LayoutRefusal) -> SourceFileInspection:
+        found = self.matched(db)
         return SourceFileInspection(
             id=self.row.id,
             sha256=self.row.sha256,
@@ -140,11 +154,15 @@ class _Inspected:
             proposal=None,
             channels=[],
             refusal=refusal_read(exc.code, str(exc), exc.context),
+            layout_fingerprint=found.layout_fingerprint,
+            matches=found.matches,
+            matches_limited=found.limited,
         )
 
     def drafted(self, db: Session, table: Sheet, proposal: Proposal) -> SourceFileInspection:
         container = table.container
         rows = container.header_rows if isinstance(container, WorkbookContainer) else 1
+        found = self.matched(db, table, proposal)
         return SourceFileInspection(
             id=self.row.id,
             sha256=self.row.sha256,
@@ -156,6 +174,9 @@ class _Inspected:
             proposal=ProposalRead.model_validate(proposal, from_attributes=True),
             channels=_candidates(db, _channels(table, proposal)),
             refusal=None,
+            layout_fingerprint=found.layout_fingerprint,
+            matches=found.matches,
+            matches_limited=found.limited,
         )
 
 
@@ -174,12 +195,14 @@ def inspect_staged_file(
     sheet: str | None = None,
     header_row: int | None = None,
 ) -> SourceFileInspection:
-    """Return a staged file's table, its draft profile and the metrics each channel resembles.
+    """Return a staged file's table, its draft profile, its matches and metric suggestions.
 
-    Nothing is applied: each channel's candidates are suggestions. A workbook lists its
-    sheets and their tables; ``sheet`` and the one-based ``header_row`` draft from
-    another table than the proposer's. A name no profile reads, or bytes the proposer
-    finds no table in, come back with the refusal in place of the draft.
+    Nothing is applied: each channel's candidates are suggestions, and the profiles the
+    file matches are listed for a person to choose from. A workbook lists its sheets and
+    their tables; ``sheet`` and the one-based ``header_row`` draft from another table
+    than the proposer's, and leave exact matching as it is. A name no profile reads, or
+    bytes the proposer finds no table in, come back with the refusal in place of the
+    draft, and with the profiles the bytes match exactly.
 
     Raises:
         Refusal: ``preview_bound_exceeded`` when the file is over its container's byte
@@ -197,6 +220,7 @@ def inspect_staged_file(
             survey = survey_workbook(data, sheet)
             inspected.sheets = [_sheet_read(found) for found in survey.sheets]
             inspected.groups = survey.groups()
+            inspected.data, inspected.survey = data, survey
             draft = propose_workbook(data, survey, sheet, header_row)
             return inspected.drafted(db, draft.table, draft.proposal)
         if not name.endswith(DELIMITED_EXTENSIONS):
@@ -208,9 +232,10 @@ def inspect_staged_file(
         if sheet is not None:
             raise _no_sheets(sheet)
         admit_size(row, "delimited")
-        table = read_sheet(path.read_bytes(), header_row)
+        inspected.data = path.read_bytes()
+        table = read_sheet(inspected.data, header_row)
         return inspected.drafted(db, table, propose_sheet(table))
     except LayoutRefusal as exc:
         if exc.code in CHOICE_REFUSALS:
             raise
-        return inspected.refused(exc)
+        return inspected.refused(db, exc)
