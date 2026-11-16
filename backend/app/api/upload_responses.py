@@ -8,14 +8,7 @@ from sqlalchemy.orm import Session
 from app.core.csv_processor import CSVProcessor
 from app.core.ingestion_status import INGESTION_ACTIVE, INGESTION_FAILED, UploadedFileStatus
 from app.core.source_interpretation import stored_interpretation
-from app.models.domain import (
-    DataSource,
-    IngestionJob,
-    Run,
-    SourceProfile,
-    SourceProfileRevision,
-    UploadedFile,
-)
+from app.models.domain import DataSource, IngestionJob, Run, UploadedFile
 from app.schemas.bioprocess import (
     AmbiguousResolution,
     FileUploadAcceptedResponse,
@@ -23,8 +16,8 @@ from app.schemas.bioprocess import (
     ResolutionStatus,
     SourceInterpretationResponse,
 )
-from app.schemas.source_profile_matches import SourceProfileReference, SourceProfileRevisionRef
 from app.services.ingestion_failure_messages import safe_failure_message
+from app.services.source_profile_references import source_profile_references
 
 logger = logging.getLogger(__name__)
 
@@ -130,22 +123,6 @@ def uploaded_file_for_source(db: Session, data_source: DataSource) -> UploadedFi
     return uploaded_file
 
 
-def source_profile_reference(db: Session, data_source: DataSource) -> SourceProfileReference | None:
-    """Name the profile and revision a source is read under, none for an unprofiled source."""
-    if data_source.source_profile_revision_id is None:
-        return None
-    profile, revision = db.execute(
-        select(SourceProfile, SourceProfileRevision)
-        .join(SourceProfile, SourceProfile.id == SourceProfileRevision.profile_id)
-        .where(SourceProfileRevision.id == data_source.source_profile_revision_id)
-    ).one()
-    return SourceProfileReference(
-        id=profile.id,
-        name=profile.name,
-        revision=SourceProfileRevisionRef(id=revision.id, revision_number=revision.revision_number),
-    )
-
-
 def accepted_upload_response(
     *,
     db: Session,
@@ -166,7 +143,7 @@ def accepted_upload_response(
         job_id=str(job.id),
         is_duplicate=is_duplicate,
         interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
-        source_profile=source_profile_reference(db, data_source),
+        source_profile=source_profile_references(db, [data_source]).get(data_source.id),
     )
 
 
@@ -289,7 +266,7 @@ def _build_upload_response(
         job_id=job_id,
         is_duplicate=is_duplicate,
         interpretation=SourceInterpretationResponse(**stored_interpretation(data_source).as_dict()),
-        source_profile=source_profile_reference(db, data_source),
+        source_profile=source_profile_references(db, [data_source]).get(data_source.id),
     )
 
 

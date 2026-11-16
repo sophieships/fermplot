@@ -25,6 +25,7 @@ from app.schemas.clock_alignment import (
 from app.services.audit import stage_required_audit
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.run_data_revisions import bump_run_data_revisions
+from app.services.source_profile_references import source_profile_references
 
 
 def visible_data_source(db: Session, workspace_id: UUID, data_source_id: UUID) -> DataSource:
@@ -64,6 +65,7 @@ def list_run_data_sources(
         .limit(limit)
         .offset(offset)
     ).all()
+    profiles = source_profile_references(db, (source for source, _, _ in rows))
     return RunDataSourceListResponse(
         run_id=run_id,
         data_sources=[
@@ -84,6 +86,7 @@ def list_run_data_sources(
                         declared_at=alignment.declared_at,
                     )
                 ),
+                source_profile=profiles.get(source.id),
             )
             for source, filename, alignment in rows
         ],

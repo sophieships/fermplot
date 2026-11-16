@@ -1,0 +1,192 @@
+import { screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
+import { sourceProfilesAPI } from '@/lib/api/endpoints/source-profiles';
+import { APIError } from '@/lib/api/errors';
+import {
+  PROFILE_ID,
+  profileReceipt,
+  REVISION_ID,
+  sourceProfile,
+} from '@/lib/validation/__tests__/source-profile-fixtures';
+import type { SourceProfile } from '@/lib/validation/source-profiles.schema';
+import SourceProfileView from '../source-profile-view';
+import SourceProfilesView from '../source-profiles-view';
+
+const auth = vi.hoisted(() => ({ role: 'technician' }));
+
+vi.mock('@/lib/api/endpoints/source-profiles', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/api/endpoints/source-profiles')>()),
+  sourceProfilesAPI: { list: vi.fn(), get: vi.fn(), retire: vi.fn() },
+}));
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: auth.role } },
+    isSwitching: false,
+  }),
+}));
+vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
+
+const RETIRED_ID = '88888888-8888-4888-8888-888888888888';
+const MOMENT = '2026-11-15T10:00:00Z';
+
+function summary(id: string, name: string, retiredAt: string | null = null) {
+  return {
+    id,
+    name,
+    record_revision: 1,
+    created_by: 'Sam Tech',
+    created_at: MOMENT,
+    retired_at: retiredAt,
+    latest_approved_revision_id: null,
+  };
+}
+
+function withRevisions(): SourceProfile {
+  return {
+    ...sourceProfile(),
+    record_revision: 3,
+    latest_approved_revision_id: REVISION_ID,
+    revisions: [
+      {
+        id: '99999999-9999-4999-8999-999999999990',
+        revision_number: 2,
+        state: 'proposed',
+        example_timezone: 'UTC',
+        proposed_by: 'Sam Tech',
+        proposed_at: MOMENT,
+        decided_by: null,
+        decided_at: null,
+        source_count: 0,
+      },
+      {
+        id: REVISION_ID,
+        revision_number: 1,
+        state: 'approved',
+        example_timezone: 'UTC',
+        proposed_by: 'Sam Tech',
+        proposed_at: MOMENT,
+        decided_by: 'Dana Lead',
+        decided_at: MOMENT,
+        source_count: 7,
+      },
+    ],
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  auth.role = 'technician';
+});
+
+describe('source profiles list', () => {
+  it('lists every profile, marks the retired one and pages on', async () => {
+    vi.mocked(sourceProfilesAPI.list)
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [summary(PROFILE_ID, 'Bioreactor export')],
+        next_cursor: 'next',
+      })
+      .mockResolvedValueOnce({
+        schema_version: 1,
+        items: [summary(RETIRED_ID, 'Old HPLC', MOMENT)],
+        next_cursor: null,
+      });
+
+    renderWithProviders(<SourceProfilesView />);
+
+    const link = await screen.findByRole('link', { name: 'Bioreactor export' });
+    expect(link).toHaveAttribute('href', `/data-library/source-profiles/${PROFILE_ID}`);
+    await userEvent.click(screen.getByRole('button', { name: 'Load more' }));
+
+    const retired = (await screen.findByRole('link', { name: 'Old HPLC' })).closest('tr');
+    expect(within(retired as HTMLElement).getByText('Retired')).toBeInTheDocument();
+    expect(sourceProfilesAPI.list).toHaveBeenLastCalledWith(
+      { limit: 25, cursor: 'next' },
+      expect.anything()
+    );
+    expect(screen.queryByRole('button', { name: 'Load more' })).not.toBeInTheDocument();
+  });
+
+  it('says when the workspace has no profile', async () => {
+    vi.mocked(sourceProfilesAPI.list).mockResolvedValue({
+      schema_version: 1,
+      items: [],
+      next_cursor: null,
+    });
+
+    renderWithProviders(<SourceProfilesView />);
+
+    expect(await screen.findByText('No source profiles.')).toBeInTheDocument();
+  });
+});
+
+describe('source profile detail', () => {
+  it('shows each revision with its state and the sources read under it', async () => {
+    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
+
+    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+    expect(await screen.findByRole('heading', { name: 'Bioreactor export' })).toBeInTheDocument();
+    const [, second, first] = screen.getAllByRole('row');
+    expect(within(second).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      '2',
+      'Proposed',
+      '0',
+      expect.stringContaining('Sam Tech'),
+      '',
+    ]);
+    expect(within(first).getAllByRole('cell').map((cell) => cell.textContent)).toEqual([
+      '1',
+      'Approved',
+      '7',
+      expect.stringContaining('Sam Tech'),
+      expect.stringContaining('Dana Lead'),
+    ]);
+  });
+
+  it('retires the profile after confirmation with an idempotency key', async () => {
+    vi.mocked(sourceProfilesAPI.get)
+      .mockResolvedValueOnce(withRevisions())
+      .mockResolvedValue({ ...withRevisions(), retired_at: MOMENT });
+    vi.mocked(sourceProfilesAPI.retire).mockResolvedValue(
+      profileReceipt('source_profiles.retire', 'source_profile', PROFILE_ID)
+    );
+
+    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
+    expect(sourceProfilesAPI.retire).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
+
+    expect(sourceProfilesAPI.retire).toHaveBeenCalledWith(PROFILE_ID, expect.any(String));
+    expect(await screen.findByText('Retired')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
+  });
+
+  it('says why a retire was refused', async () => {
+    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
+    vi.mocked(sourceProfilesAPI.retire).mockRejectedValue(
+      new APIError(409, 'Conflict', { detail: { code: 'source_profile_retired' } })
+    );
+
+    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Retire' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Retire profile' }));
+
+    expect(await screen.findByText('This profile is retired.')).toBeInTheDocument();
+  });
+
+  it('offers a viewer no retire control', async () => {
+    auth.role = 'viewer';
+    vi.mocked(sourceProfilesAPI.get).mockResolvedValue(withRevisions());
+
+    renderWithProviders(<SourceProfileView profileId={PROFILE_ID} />);
+
+    await screen.findByRole('heading', { name: 'Bioreactor export' });
+    expect(screen.queryByRole('button', { name: 'Retire' })).not.toBeInTheDocument();
+  });
+});

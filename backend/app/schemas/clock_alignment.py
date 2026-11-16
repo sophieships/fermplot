@@ -8,6 +8,7 @@ from pydantic import BaseModel
 
 from app.core.listing import OffsetPage
 from app.schemas.common import Closed
+from app.schemas.source_profile_matches import SourceProfileReference
 
 ClockAlignmentKind = Literal["run_zero"]
 
@@ -32,6 +33,8 @@ class RunDataSourceRead(BaseModel):
     Attributes:
         origin_provenance: ``relative_frame`` when the source's time is elapsed time only,
             the one case that can be aligned.
+        source_profile: The profile and revision the source is read under, null for a
+            source read under none.
     """
 
     id: UUID
@@ -42,6 +45,7 @@ class RunDataSourceRead(BaseModel):
     created_at: datetime
     origin_provenance: Literal["relative_frame"] | None
     clock_alignment: ClockAlignmentRead | None
+    source_profile: SourceProfileReference | None
 
 
 class RunDataSourceListResponse(OffsetPage):

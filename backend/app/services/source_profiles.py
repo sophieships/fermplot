@@ -20,6 +20,7 @@ from app.core.listing import keyset_page
 from app.kernel.refusals import NotVisible, Refusal, RefusalKind
 from app.models.domain import (
     AuditAction,
+    DataSource,
     SourceProfile,
     SourceProfileRevision,
     SourceProfileRevisionState,
@@ -32,6 +33,7 @@ from app.schemas.source_profiles import (
     SourceProfileApproval,
     SourceProfilePage,
     SourceProfileRead,
+    SourceProfileRevisionEntry,
     SourceProfileRevisionRead,
     SourceProfileRevisionSummary,
     SourceProfileSummary,
@@ -469,9 +471,27 @@ def read_profile(db: Session, workspace_id: UUID, profile_id: UUID) -> SourcePro
         .order_by(SourceProfileRevision.revision_number.desc())
     ).all()
     latest = next((row.id for row in revisions if row.state == _APPROVED), None)
+    counts = dict(
+        db.execute(
+            select(DataSource.source_profile_revision_id, func.count())
+            .where(
+                DataSource.workspace_id == workspace_id,
+                DataSource.source_profile_revision_id.in_([row.id for row in revisions]),
+            )
+            .group_by(DataSource.source_profile_revision_id)
+        )
+        .tuples()
+        .all()
+    )
     return SourceProfileRead(
         **_summary(profile, latest).model_dump(),
-        revisions=[SourceProfileRevisionSummary.model_validate(row) for row in revisions],
+        revisions=[
+            SourceProfileRevisionEntry(
+                **SourceProfileRevisionSummary.model_validate(row).model_dump(),
+                source_count=counts.get(row.id, 0),
+            )
+            for row in revisions
+        ],
     )
 
 

@@ -88,10 +88,16 @@ class SourceProfileSummary(Closed):
     latest_approved_revision_id: UUID | None
 
 
+class SourceProfileRevisionEntry(SourceProfileRevisionSummary):
+    """A revision as a profile read lists it, with the data sources uploaded under it."""
+
+    source_count: int
+
+
 class SourceProfileRead(SourceProfileSummary):
     """A profile with every revision, newest first."""
 
-    revisions: list[SourceProfileRevisionSummary]
+    revisions: list[SourceProfileRevisionEntry]
 
 
 class SourceProfilePage(Closed):

@@ -23,6 +23,7 @@ describe('workspaceSafeHref', () => {
     ['/experiments/9f1c/imports', '/experiments'],
     ['/templates', '/templates'],
     ['/data-library/metrics', '/data-library/metrics'],
+    ['/data-library/source-profiles/9f1c', '/data-library/source-profiles'],
     ['/settings/agent-credentials', '/settings/agent-credentials'],
     ['/admin/access-requests', '/admin/access-requests'],
     ['/analytics/compare', '/analytics/compare'],
