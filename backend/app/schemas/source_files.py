@@ -1,14 +1,19 @@
-"""Staged source files as their workspace reads them, and the receipts of their commands."""
+"""Staged source files as their workspace reads them, inspects and previews them."""
 
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 from uuid import UUID
 
-from pydantic import ConfigDict
+from pydantic import ConfigDict, Field, field_validator
 
+from app.core.layout_profile.grammar import DelimitedContainer
+from app.core.layout_profile.proposal import QuestionKind
+from app.core.timezone import validate_iana_timezone
 from app.schemas.common import Closed, CommandReceiptRead, Digest
 
 SOURCE_FILE_PAGE_MAX = 100
+PREVIEW_BODY_BYTES = 520 * 1024
+TIMEZONE_CHARS = 64
 
 
 class SourceFileRead(Closed):
@@ -43,3 +48,191 @@ class SourceFileResultRead(Closed):
 
 class SourceFileReceiptRead(CommandReceiptRead[SourceFileResultRead], Closed):
     """Reference-only receipt shared by first execution and retained replay."""
+
+
+class SourceCellRead(Closed):
+    """A cell of the file: its one-based row, zero-based column and text."""
+
+    row: int
+    column: int
+    text: str
+
+
+class SampleRowRead(Closed):
+    """One row of the file: its one-based physical line and its cells in column order."""
+
+    row: int
+    cells: list[str]
+
+
+class OptionRead(Closed):
+    """One answer to a question and the profile fields, by path, it sets."""
+
+    id: str
+    label: str
+    sets: dict[str, Any]
+    explains: int | None
+
+
+class QuestionRead(Closed):
+    """A fact the file leaves open, its answers and the cells that show why."""
+
+    id: str
+    kind: QuestionKind
+    columns: list[int]
+    options: list[OptionRead]
+    evidence: list[SourceCellRead]
+    per_column: bool
+
+
+class ProposalRead(Closed):
+    """The draft profile's settled fields by path, its questions and the cells behind it."""
+
+    fields: dict[str, Any]
+    questions: list[QuestionRead]
+    evidence: dict[str, list[SourceCellRead]]
+
+
+class UnitRef(Closed):
+    """A catalogue unit by identity and symbol."""
+
+    id: UUID
+    symbol: str
+
+
+class MetricRef(Closed):
+    """A catalogue metric by identity, code and name."""
+
+    id: UUID
+    code: str
+    name: str
+
+
+class MetricCandidateRead(Closed):
+    """A metric a channel's name resembles, with its score and canonical unit."""
+
+    metric: MetricRef
+    score: float
+    canonical_unit: UnitRef | None
+
+
+class ChannelCandidatesRead(Closed):
+    """The metrics a channel's name resembles, best first; none is applied.
+
+    ``column_position`` is the column the name is read from: a value column's header, or
+    a long table's tag column.
+    """
+
+    channel: str
+    column_position: int
+    candidates: list[MetricCandidateRead]
+
+
+class SourceFileRefusalRead(Closed):
+    """Why the file was refused: the code, the message and the cell or bound it names."""
+
+    code: str
+    message: str
+    context: dict[str, Any]
+
+
+class SourceFileInspection(Closed):
+    """A staged delimited file's table, its draft layout profile and catalogue suggestions."""
+
+    schema_version: Literal[1] = 1
+    id: UUID
+    sha256: Digest
+    container: DelimitedContainer | None
+    sample: list[SampleRowRead]
+    proposal: ProposalRead | None
+    channels: list[ChannelCandidatesRead]
+    refusal: SourceFileRefusalRead | None
+
+
+class SourceFilePreviewRequest(Closed):
+    """The layout profile to read a staged file under, and the zone of its naive times."""
+
+    layout_profile: dict[str, Any]
+    timezone: str | None = Field(default=None, min_length=1, max_length=TIMEZONE_CHARS)
+
+    @field_validator("timezone")
+    @classmethod
+    def _zone(cls, value: str | None) -> str | None:
+        if value is not None:
+            validate_iana_timezone(value)
+        return value
+
+
+class ReadingRead(Closed):
+    """One reading: its one-based row, its time on the file's own axis and its value."""
+
+    row: int
+    time_hours: float
+    ts_utc: datetime | None
+    value: float | None
+    value_raw: str
+
+
+class ChannelBindingRead(Closed):
+    """The metric and unit normalisation binds a channel to."""
+
+    metric: MetricRef | None
+    method: str
+    confidence: float
+    candidates: list[str] | None
+    unit_resolution: str
+    unit: UnitRef | None
+
+
+class SeriesRead(Closed):
+    """One channel as the file reads it, and what normalisation binds it to.
+
+    ``binding`` is absent for a channel normalisation skips. ``first`` and ``last`` are
+    its earliest and latest readings. ``withheld`` is the reason
+    ``measurement_ineligibility_reason`` gives the channel's rows once ingested, absent when
+    run data would admit them or the channel binds no metric.
+    """
+
+    channel: str
+    column_position: int
+    unit_symbol: str | None
+    record_count: int
+    first: ReadingRead
+    last: ReadingRead
+    binding: ChannelBindingRead | None
+    withheld: str | None
+
+
+class AccountingRead(Closed):
+    """Where every row of the file went; a workbook's sheet facts beside them."""
+
+    total_rows: int
+    preamble_rows: int
+    header_row: int
+    units_row: int | None
+    rows_read: int
+    rows_excluded: int
+    blank_rows: int
+    sheet: str | None = None
+    sheet_hidden: bool | None = None
+    date_epoch: int | None = None
+    header_rows: int | None = None
+    hidden_rows: int | None = None
+    hidden_columns: int | None = None
+
+
+class SourceFilePreview(Closed):
+    """A staged file read in full under a layout profile, with no scientific write.
+
+    ``preview_digest`` names what the preview shows: the file, the profile, the reader's
+    version, the zone and each channel's binding with its catalogue fingerprints.
+    """
+
+    schema_version: Literal[1] = 1
+    id: UUID
+    sha256: Digest
+    profile_digest: Digest
+    preview_digest: Digest
+    series: list[SeriesRead]
+    accounting: AccountingRead | None
+    refusal: SourceFileRefusalRead | None

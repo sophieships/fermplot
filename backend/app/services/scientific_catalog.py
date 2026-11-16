@@ -103,6 +103,36 @@ def _adopting_metrics(db: Session) -> dict[str, str]:
             if approval["absent_unit"] == "adopt_canonical"}
 
 
+def _conversion_trees(db: Session) -> dict[UUID, list[dict]]:
+    """Map each unit's id to the rows of every unit that shares its conversion root."""
+    rows = [dict(row) for row in db.execute(
+        select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
+    ).mappings().all()]
+    units = {row["id"]: Unit(**row) for row in rows}
+    for unit in units.values():
+        attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
+    roots = {unit.id: conversion_root(unit).id for unit in units.values()}
+    trees = defaultdict(list)
+    for row in rows:
+        trees[roots[row["id"]]].append(row)
+    return {unit_id: trees[root] for unit_id, root in roots.items()}
+
+
+def unit_tree_fingerprints(db: Session) -> dict[str, str]:
+    """Hash each unit's conversion tree: every unit it converts to or from, as stored."""
+    return {
+        str(unit_id): canonical_digest({"units": tree}, ASCII_COMPACT_STR)
+        for unit_id, tree in _conversion_trees(db).items()
+    }
+
+
+def metric_row_fingerprints(db: Session) -> dict[str, str]:
+    """Hash each metric's row as stored, every column of it."""
+    table = MeasurementType.__table__
+    rows = db.execute(select(table).order_by(table.c.id)).mappings()
+    return {str(row["id"]): canonical_digest(dict(row), ASCII_COMPACT_STR) for row in rows}
+
+
 def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
     """Hash value and unit semantics for each metric and its default conversion tree.
 
@@ -114,20 +144,11 @@ def unit_evidence_fingerprints(db: Session) -> UnitFingerprints:
         .order_by(MeasurementType.id)
     ).mappings().all()
     metrics = [dict(row) for row in metric_rows]
-    rows = [dict(row) for row in db.execute(
-        select(*(Unit.__table__.c[field] for field in _UNIT_FIELDS)).order_by(Unit.id)
-    ).mappings().all()]
-    units = {row["id"]: Unit(**row) for row in rows}
-    for unit in units.values():
-        attributes.set_committed_value(unit, "base_unit", units.get(unit.base_unit_id))
-    roots = {unit.id: conversion_root(unit).id for unit in units.values()}
-    trees = defaultdict(list)
-    for row in rows:
-        trees[roots[row["id"]]].append(row)
+    trees = _conversion_trees(db)
     return UnitFingerprints({
         str(metric["id"]): canonical_digest({
             "measurement_types": [metric],
-            "units": trees[roots[metric["default_unit_id"]]]
+            "units": trees[metric["default_unit_id"]]
             if metric["default_unit_id"] is not None else [],
         }, ASCII_COMPACT_STR)
         for metric in metrics

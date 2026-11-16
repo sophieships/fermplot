@@ -358,4 +358,9 @@ def propose(data: bytes) -> Proposal:
         LayoutRefusal: ``layout_not_tabular`` when the bytes hold no table, or the
             executor's container refusal when they do not decode or tokenize.
     """
-    return _Draft(read_sheet(data)).proposal()
+    return propose_sheet(read_sheet(data))
+
+
+def propose_sheet(sheet: Sheet) -> Proposal:
+    """Return the draft ``propose`` gives for a table already read from a file's bytes."""
+    return _Draft(sheet).proposal()

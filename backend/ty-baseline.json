@@ -1818,20 +1818,14 @@
       },
       {
         "rule": "missing-attribute",
-        "startColumn": 18,
-        "endColumn": 45,
+        "startColumn": 26,
+        "endColumn": 53,
         "lineCount": 1
       },
       {
         "rule": "missing-attribute",
-        "startColumn": 48,
-        "endColumn": 73,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 38,
-        "endColumn": 63,
+        "startColumn": 24,
+        "endColumn": 49,
         "lineCount": 1
       },
       {

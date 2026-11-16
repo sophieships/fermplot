@@ -53,6 +53,7 @@ from app.api.endpoints import (
     scientific_queries,
     samples,
     settings,
+    source_file_preview,
     source_files,
     units,
     upload,
@@ -260,6 +261,7 @@ app.add_middleware(CORSMiddleware, **cors_config)
 
 app.include_router(upload.router, prefix="/api", tags=["upload"])
 app.include_router(source_files.router, prefix="/api", tags=["upload"])
+app.include_router(source_file_preview.router, prefix="/api", tags=["upload"])
 app.include_router(auth.router, prefix="/api", tags=["auth"])
 app.include_router(auth_recovery.router, prefix="/api", tags=["auth"])
 app.include_router(api_tokens.router, prefix="/api", tags=["api-tokens"])

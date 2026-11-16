@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy.orm import Session
 
 from app.core.layout_profile.grammar import canonical_json
-from app.db.database import SessionLocal, engine
+from app.db.database import engine
 from app.models.domain import (
     DataSource,
     IngestionJob,
@@ -14,9 +14,10 @@ from app.models.domain import (
     StagedSourceFile,
     UploadedFile,
 )
-from app.workers.ingestion import IngestionWorker
 from tests.upload_fixtures import (
     PLAIN_CSV,
+    _ingest,
+    _promote,
     _receipts,
     _stage,
     _staged_reservation,
@@ -49,15 +50,6 @@ def _staged(client, headers, filename, content) -> str:
     return response.json()["result"]["id"]
 
 
-def _promote(client, headers, staged_id, run_id, *, key=None, **form):
-    fields = {"run_id": run_id, "timezone": "UTC", "staged_file_id": staged_id, **form}
-    return client.post(
-        "/api/upload",
-        files={name: (None, value) for name, value in fields.items()},
-        headers=keyed(headers, key),
-    )
-
-
 def _direct(client, headers, filename, content, run_id, **form):
     return client.post(
         "/api/upload",
@@ -65,11 +57,6 @@ def _direct(client, headers, filename, content, run_id, **form):
         files={"file": (filename, content, "application/octet-stream")},
         headers=keyed(headers),
     )
-
-
-def _ingest() -> None:
-    with SessionLocal() as db:
-        assert IngestionWorker(db, heartbeat_session_factory=None).run_once() is not None
 
 
 def _ingested(job_id: str) -> dict:

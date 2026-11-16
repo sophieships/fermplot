@@ -1,5 +1,9 @@
-"""Shared plain-upload setup, requests, durable-state readers and ingested channel lineage."""
+"""Shared plain-upload setup, requests, durable-state readers and ingested channel lineage.
 
+It also holds the staging, preview and promotion requests the staged-file preview tests share.
+"""
+
+import json
 import math
 from datetime import datetime, timezone
 from types import SimpleNamespace
@@ -10,6 +14,8 @@ from sqlalchemy.orm import Session
 import pytest
 
 from app.api.endpoints import upload
+from app.core.layout_profile.grammar import LayoutProfile, canonical_json
+from app.db.database import SessionLocal, engine
 from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AuditLog,
@@ -29,7 +35,8 @@ from app.models.domain import (
 )
 from app.services.acquisitions import ensure_source_segment
 from app.services.scientific_eligibility import EVIDENCE_KEY
-from tests.unit_resolution_support import keyed
+from app.workers.ingestion import IngestionWorker
+from tests.unit_resolution_support import adopt_default_units, keyed, prepare_ingest_env
 
 PLAIN_CSV = b"Time (h),OD 600\n0,0.1\n1,0.2\n"
 NAIVE_CSV = b"Timestamp,OD 600\n2025-01-15T08:00:00,0.10\n2025-01-15T09:00:00,0.25\n"
@@ -280,6 +287,25 @@ def _stage(client, headers, *, content=PLAIN_CSV, filename="staged.csv", media="
     )
 
 
+def _promote(client, headers, staged_id, run_id, *, key=None, **form):
+    fields = {"run_id": run_id, "timezone": "UTC", "staged_file_id": staged_id, **form}
+    return client.post(
+        "/api/upload",
+        files={name: (None, value) for name, value in fields.items()},
+        headers=keyed(headers, key),
+    )
+
+
+def _ingest(*, refusal: str | None = None) -> None:
+    with SessionLocal() as db:
+        worker = IngestionWorker(db, heartbeat_session_factory=None)
+        if refusal is None:
+            assert worker.run_once() is not None
+            return
+        with pytest.raises(Exception, match=refusal):
+            worker.run_once()
+
+
 def _staged_reservation(engine, staged_id):
     with Session(engine) as db:
         reservation = db.scalar(
@@ -289,3 +315,45 @@ def _staged_reservation(engine, staged_id):
         )
         capacity = db.get(RetainedStorageCapacity, 1)
         return reservation.state, reservation.remaining_bytes, capacity.reserved_bytes
+
+
+@pytest.fixture
+def previewing(requires_postgres, monkeypatch, tmp_path):
+    headers = {"X-Api-Key": prepare_ingest_env(monkeypatch, tmp_path)}
+    adopt_default_units({"temperature": "C", "ph": "pH", "do": "%"})
+    _upload_capacity(engine, tmp_path)
+    return headers
+
+
+def _staged(client, headers, filename, content) -> str:
+    response = _stage(client, headers, content=content, filename=filename)
+    assert response.status_code == 201, response.text
+    return response.json()["result"]["id"]
+
+
+def _preview(client, headers, staged_id, profile: LayoutProfile | dict, timezone):
+    document = profile if isinstance(profile, dict) else json.loads(canonical_json(profile))
+    return client.post(
+        f"/api/source-files/{staged_id}/preview",
+        json={"layout_profile": document, "timezone": timezone},
+        headers=headers,
+    )
+
+
+def _previewed(client, headers, staged_id, profile, timezone) -> dict:
+    response = _preview(client, headers, staged_id, profile, timezone)
+    assert response.status_code == 200, response.text
+    return response.json()
+
+
+def _promoted(client, headers, staged_id, profile, timezone, run_id) -> str:
+    response = _promote(
+        client,
+        headers,
+        staged_id,
+        run_id,
+        layout_profile=canonical_json(profile),
+        timezone=timezone,
+    )
+    assert response.status_code == 202, response.text
+    return response.json()["job_id"]

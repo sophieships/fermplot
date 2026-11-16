@@ -105,3 +105,22 @@ class MetricResolver:
             )
 
         return ResolveResult(confidence=candidates[0][1], candidates=candidates)
+
+    def ranked(self, column_name: str, limit: int) -> list[tuple[MeasurementType, float]]:
+        """Return the metrics a column header most resembles, best first, below threshold too.
+
+        A metric ``resolve`` matches exactly scores 100; every other scores as ``resolve``
+        scores it.
+        """
+        normalized = self._normalize(column_name)
+        exact = {metric.code for metric in self._exact_cache.get(normalized, [])}
+        scored = [
+            (
+                metric,
+                100.0 if metric.code in exact
+                else self._get_best_fuzzy_score(normalized, metric),
+            )
+            for metric in self._metrics
+        ]
+        scored.sort(key=lambda candidate: (-candidate[1], candidate[0].code))
+        return scored[:limit]

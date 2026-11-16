@@ -7,6 +7,7 @@ from fractions import Fraction
 from uuid import UUID, uuid4
 
 from fastapi import Depends
+from sqlalchemy import select
 
 from app.api.endpoints import upload as upload_endpoint
 from app.core.authorization import require_workspace_role
@@ -24,11 +25,15 @@ from app.models.domain import (
     Run,
     ServicePrincipal,
     Unit,
+    UnitAlias,
     UploadedFile,
     Workspace,
     WorkspaceMembership,
 )
 from app.schemas.auth import Principal, WorkspaceAccess
+from app.schemas.catalogue_readiness import PilotCataloguePlan
+from app.services.catalogue_readiness import catalogue_snapshot
+from app.services.pilot_catalogue_plans import register_pilot_plan
 from app.workers.ingestion import IngestionWorker
 
 MICRO_SIGN = "\u00b5"
@@ -277,6 +282,28 @@ def adopt_default_units(units: dict[str, str]) -> None:
         for code, symbol in units.items():
             metric = db.query(MeasurementType).filter(MeasurementType.code == code).one()
             metric.default_unit_id = ids[symbol]
+        db.commit()
+
+
+def activate_ph_plan(absent_unit: str) -> None:
+    """Activate a plan approving pH alone with ``absent_unit``; pH must be reviewed, with a unit."""
+    with SessionLocal() as db:
+        metrics = db.scalars(select(MeasurementType)).all()
+        ph = next(metric for metric in metrics if metric.code == "ph")
+        plan = PilotCataloguePlan(
+            schema_version=2,
+            expected_catalogue_digest=catalogue_snapshot(
+                metrics, db.scalars(select(Unit)).all(), db.scalars(select(UnitAlias)).all()
+            )["catalogue_digest"],
+            reviewer="Synthetic absent-unit fixture",
+            reviewed_at=datetime.now(timezone.utc),
+            metrics=[{
+                "metric_id": ph.id, "canonical_unit_id": ph.default_unit_id,
+                "absent_unit": absent_unit, "source_unit_ids": [ph.default_unit_id],
+                "rationale": "pH is its own scale; a pH column has no other unit",
+            }],
+        )
+        register_pilot_plan(db, plan=plan, operator="absent unit test", activate=True)
         db.commit()
 
 

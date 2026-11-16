@@ -267,3 +267,67 @@ consumed id replays the promotion's receipt; under another key it is refused
 the generic `404`.
 
 Staging and deletion are audited under target `upload` with `staged: true`.
+
+### Inspecting and previewing a staged file
+
+Decided for #2036. Two reads of an unexpired staged file, with the staged routes' role
+and visibility: a technician of the owning workspace, and the generic `404` otherwise.
+Neither writes a row, a receipt or an audit event, and neither applies a suggestion.
+
+`GET /api/source-files/{source_file_id}/inspection` runs the proposer
+(`layout-profiles.md`, "Proposer") over the whole file. It returns the encoding and
+delimiter, a sample of the header row, the units row and the first 20 data rows with
+their one-based physical rows and each cell cut to 200 characters, the draft's fields,
+questions and evidence, and for each of the first 256 channels the draft reads or a
+question offers (a value column's header, or each distinct text of a tag column) the
+five metrics `MetricResolver` scores highest against it, below the fuzzy threshold
+too, with each metric's canonical unit. A name that is not `.csv`, `.tsv` or `.txt`
+returns `layout_container_mismatch`, and bytes the proposer refuses return its refusal,
+in place of the draft and still with `200`.
+
+`POST /api/source-files/{source_file_id}/preview` takes `{"layout_profile": {...},
+"timezone": ...}`, at most 520 KiB. A profile that is not grammar 1, has the `samples`
+target, or whose container does not read the staged name is refused `422` as the upload
+route refuses it. Otherwise the producer ingestion runs reads every row of the file, and
+each channel is bound through `resolve_column`, the function normalisation calls before
+it writes a mapping. The response lists each channel, sorted by name, with its column,
+unit symbol, record count, earliest and latest readings (row, hours on the file's own
+axis, instant when the file has one, value and text as written, before any unit
+conversion), its binding (metric, method, confidence, candidates, unit resolution and
+unit) and `withheld`, and the accounting. `withheld` is the reason
+`measurement_ineligibility_reason` gives the channel's rows after the ingestion, or null
+when run data would admit them or the channel binds no metric. Rows whose unit did not
+resolve, or is of another dimension, are never curated, so run data omits them rather
+than listing them as withheld. `channel_ineligibility_reason`
+(`services/scientific_eligibility.py`) derives the reason from the binding, the metric's
+canonical unit and the active plan, and `tests/test_staged_source_withheld.py` pins it
+to the run read. A file the producer refuses is still a `200`, with the code, the message
+the ingestion job would show, and the context naming the row, column and cell. A file it
+reads that yields no record, or no record of a channel bound to a metric, is refused the
+same way, with no series, the accounting, and the code and context the ingestion job
+records (`no_rows_parsed` or `no_columns_matched_metric_catalog`, both built in
+`services/empty_ingestion.py`). The ingestion that follows a promotion executes the file
+again; the preview skips no check.
+
+Both reads run in the API process, so they admit less than the upload route: at most
+5 MiB of delimited text or a 3 MiB workbook, and for the preview at most 300,000
+records, the sizes at which a read's heap stays under 300 MiB. Past a bound either read
+answers `413 preview_bound_exceeded` with the bound (`bytes` or `records`), its limit
+and the count found past it; it refuses the read, not the file, which can still be
+promoted and is ingested at the worker's full bounds. The bounds lift when the preview
+runs as a worker job after #1993.
+
+`preview_digest` is SHA-256 over `ARTIFACT_V1` canonical JSON of the kind
+`layout_preview`, the staged file's SHA-256, the profile digest, the grammar version, the
+producer's parser version and timestamp policy, the timezone, each channel's binding
+(metric id, unit id, unit resolution, method and `withheld`), for each metric a binding
+names its row as stored, every column of it, and its unit-evidence fingerprint, and for
+each unit a binding names its conversion-tree fingerprint
+(`services/scientific_catalog.py`). A change to any other metric or unit, or to a plan
+approval that changes no channel's `withheld`, leaves it as it was. Once the file is
+read, every catalogue read behind the response and the digest (bindings, `withheld`,
+units, the empty-file refusal's catalogue size and the fingerprints) runs in one
+read-only `REPEATABLE READ` snapshot (`scientific_read_session`), so the digest hashes
+the catalogue the response shows; a snapshot past its budget answers
+`503 scientific_read_unavailable` with `Retry-After: 1`. The digest is only returned; no
+approval binds to it yet.
