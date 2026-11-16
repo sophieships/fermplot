@@ -16,12 +16,9 @@ from app.schemas.prepared_study import (
 )
 from app.schemas.retained_inputs import RetainedUnit
 
+CohortExclusion = Literal["reference", "archived", "unplanned", "blank", "unclassified"]
 ExclusionReason = Literal[
-    "reference",
-    "archived",
-    "unplanned",
-    "blank",
-    "unclassified",
+    CohortExclusion,
     "stale",
     "uncomputed",
     "unavailable",

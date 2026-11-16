@@ -1,0 +1,155 @@
+"""The study effects read: the effects model of each response, fitted on read and never stored."""
+
+from typing import Annotated, Literal
+from uuid import UUID
+
+from pydantic import Field, model_validator
+
+from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.study_summary import CohortExclusion
+
+Finite = Annotated[float, Field(allow_inf_nan=False)]
+EffectsExclusion = Literal[CohortExclusion, "validation", "levels_missing", "centre_point_off_grid"]
+EffectsRefusalReason = Literal[
+    "no_factors",
+    "replicate_group_inconsistent",
+    "undeclared_replicates",
+    "non_finite_response",
+    "non_positive_response",
+    "single_level_factor",
+    "empty_cell",
+    "no_residual_degrees_of_freedom",
+    "rank_deficient",
+]
+WithheldReason = Literal["responses_not_current", "no_current_values"]
+
+
+class EffectsTerm(ClosedStrict):
+    """One term's nested test; ``factors`` is empty for the block."""
+
+    factors: list[str]
+    sum_of_squares: Finite
+    numerator_df: int
+    denominator_df: int
+    f_statistic: Finite | None = Field(description="Null when the residual is exactly zero.")
+    p_value: Finite
+    resolved: bool
+
+
+class EffectsCell(ClosedStrict):
+    """The model's mean of one combination of factor levels, averaged over the blocks."""
+
+    levels: list[str]
+    units: int
+    estimate: Finite
+    low: Finite
+    high: Finite
+
+
+class EffectsMargin(ClosedStrict):
+    """The model's mean at one level of the block (``factor`` null) or of a factor."""
+
+    factor: str | None
+    level: str | None
+    estimate: Finite
+    low: Finite
+    high: Finite
+
+
+class EffectsEffect(ClosedStrict):
+    """One level's margin against the reference level's, with the smallest resolvable effect."""
+
+    factor: str | None
+    level: str | None
+    reference: str | None
+    estimate: Finite
+    low: Finite
+    high: Finite
+    smallest_resolvable: Finite
+    resolved: bool
+
+
+class EffectsUnit(ClosedStrict):
+    """A unit in the fit and the runs whose values it averages."""
+
+    unit_id: str
+    run_ids: list[UUID]
+    response: Finite
+    technical_replicates: int
+    standardised_residual: Finite | None
+
+
+class EffectsLeftOut(ClosedStrict):
+    """A unit that declares the design but has no value for this response."""
+
+    unit_id: str
+    run_ids: list[UUID]
+    reason: Literal["missing_response"]
+
+
+class EffectsFit(ClosedStrict):
+    """The fitted model, with the field names of ``app.services.study_effects``."""
+
+    model_version: int
+    scale: Literal["raw", "log"]
+    factors: list[str]
+    residual_sd: Finite
+    residual_df: int
+    residual_sum_of_squares: Finite
+    terms: list[EffectsTerm]
+    cells: list[EffectsCell]
+    margins: list[EffectsMargin]
+    effects: list[EffectsEffect]
+    units: list[EffectsUnit]
+    left_out: list[EffectsLeftOut]
+    largest_residual: EffectsUnit | None
+
+
+class EffectsRefusal(ClosedStrict):
+    """Why there is no number, with the unit, replicate group or term and levels that decided it."""
+
+    reason: EffectsRefusalReason
+    unit_id: str | None = None
+    replicate_group: str | None = None
+    factors: list[str] = Field(default_factory=list)
+    levels: list[str | None] = Field(default_factory=list)
+
+
+class ResponseEffects(ClosedStrict):
+    """One response's outcome: a fit, a refusal, or a fit withheld until its values are current.
+
+    ``exclusions`` counts the runs that are not units or whose unit is left out of every
+    response's fit.
+    """
+
+    response_id: UUID
+    label: str
+    scale: Literal["raw", "log"]
+    inputs_digest: Digest | None
+    exclusions: dict[EffectsExclusion, Annotated[int, Field(ge=1)]]
+    outcome: Literal["fitted", "refused", "withheld"]
+    fit: EffectsFit | None = None
+    refusal: EffectsRefusal | None = None
+    withheld: WithheldReason | None = None
+
+    @model_validator(mode="after")
+    def one_outcome(self):
+        """Carry exactly the detail the outcome names."""
+        details = {"fitted": self.fit, "refused": self.refusal, "withheld": self.withheld}
+        if [name for name, detail in details.items() if detail is not None] != [self.outcome]:
+            raise ValueError("an outcome carries its own detail and no other")
+        reason = self.refusal.reason if self.refusal is not None else None
+        if (self.inputs_digest is None) != (reason == "replicate_group_inconsistent"):
+            raise ValueError("only a replicate group that forms no unit leaves the digest null")
+        return self
+
+
+class StudyEffectsRead(ClosedStrict):
+    """The effects model of each selected active response of one study, at its revisions."""
+
+    experiment_id: UUID
+    record_revision: Revision
+    context_revision: Revision
+    model_version: int
+    active_responses: int = Field(ge=0)
+    responses: list[ResponseEffects]

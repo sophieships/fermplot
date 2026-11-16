@@ -32,6 +32,7 @@ PATHS = {
     "/api/experiments/{experiment_id}",
     "/api/experiments/{experiment_id}/activity",
     "/api/experiments/{experiment_id}/duplicate",
+    "/api/experiments/{experiment_id}/effects",
     "/api/experiments/{experiment_id}/export",
     "/api/experiments/{experiment_id}/runs",
     "/api/experiments/{experiment_id}/runs/{run_id}/unassign",
@@ -155,6 +156,8 @@ def test_pin_experiments_core_not_found(key, series_study, authed_client):
         body = {"reason": "Conformance"}
     elif key.endswith("/summary"):
         query = {"reference_run_ids": [str(uuid4())]}
+    elif key.endswith("/effects"):
+        query = {"response_ids": [str(uuid4())]}
     elif key.endswith("/runs"):
         body = {"bindings": [{"run_id": str(uuid4()), "unit_id": str(uuid4())}]}
     elif key.endswith("move-runs"):
@@ -345,6 +348,8 @@ def test_pin_experiments_core_completion_acknowledgment(series_study, authed_cli
     pytest.param("unassign-reason-long", marks=pytest.mark.xfail(strict=True, reason="body-schema: overlong unassignment reason; #1571")),
     pytest.param("summary-run-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary run; #1573")),
     pytest.param("summary-factor-missing", marks=pytest.mark.xfail(strict=True, reason="undeclared-status: missing summary factor; #1573")),
+    "effects-response-missing",
+    "effects-response-repeated",
 ])
 def test_pin_experiments_core_final_branches(candidate, series_study, authed_client):
     """Pin the request branches minimized by the final property sweep."""

@@ -128,8 +128,6 @@ def _fill_recorded(
 
 
 def _factor_provenance(factor: FactorSpec) -> str:
-    if factor.simulated_via is not None:
-        return f"simulated condition ({factor.simulated_via})"
     if factor.recipe_field is not None:
         return "simulated condition"
     return "assigned metadata"

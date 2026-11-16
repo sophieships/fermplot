@@ -155,6 +155,7 @@
   "GET /api/metric-types/selected": "authenticated",
   "GET /api/experiments/{experiment_id}/matrix": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/summary": "workspace_viewer",
+  "GET /api/experiments/{experiment_id}/effects": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/history": "workspace_viewer",
   "GET /api/experiments/{experiment_id}/responses/{response_id}/diff": "workspace_viewer",

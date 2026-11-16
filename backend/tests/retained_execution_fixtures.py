@@ -96,8 +96,8 @@ def retained_run(db, metric, *, name, experiment_id=None, unit_id=None, hours_of
     return run
 
 
-def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"):
-    """Give ``run`` a retained source file on disk plus the quota rows a retained computation reserves against."""
+def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc", quota=True):
+    """Give ``run`` a retained source file on disk and, with ``quota``, the rows a retained computation reserves against."""
     establish_scientific_read_fixture(db, run_ids=[run.id], coordinate_frame=coordinate_frame)
     source = db.scalar(select(DataSource).where(DataSource.run_id == run.id))
     path = tmp_path / str(source.id) / "input.csv"
@@ -114,6 +114,8 @@ def attach_retained_source(db, run, tmp_path, *, coordinate_frame="absolute_utc"
     db.flush()
     source.uploaded_file_id = uploaded.id
     source.checksum = hashlib.sha256(path.read_bytes()).hexdigest()
+    if not quota:
+        return path
     digest = hashlib.sha256(b"Synthetic test quota, not production capacity approval").hexdigest()
     db.add(
         RetainedStorageCapacity(

@@ -1,0 +1,330 @@
+"""Runs become study units by their design declarations, and only current values feed a fit."""
+
+from uuid import uuid4
+
+import pytest
+
+from app.services import study_effects_read
+from app.services.experiment_refusals import ExperimentRefused
+from app.services.study_effects_read import ActiveFactor, study_effects
+from tests.prepared_study_fixtures import prepared_studies as prepared_studies
+
+DOSE = ActiveFactor(uuid4(), "Dose", 1)
+A, B = ActiveFactor(uuid4(), "A", 1), ActiveFactor(uuid4(), "B", 1)
+BLOCKED = [("1", "1"), ("1", "2"), ("2", "1"), ("2", "2"), ("1", "1")]
+VALUES = (10.0, 14.0, 11.0, 15.5, 10.4)
+
+
+@pytest.fixture
+def titer(prepared_studies):
+    return prepared_studies.response("Titer")
+
+
+@pytest.fixture
+def blocked(prepared_studies, titer):
+    return [
+        prepared_studies.run({titer.id: value}, {DOSE.id: dose}, block_label=block)
+        for (block, dose), value in zip(BLOCKED, VALUES, strict=True)
+    ]
+
+
+def _entry(prepared_studies, titer, runs, factors=(DOSE,)):
+    (entry,) = study_effects(prepared_studies.study([titer], runs), factors).responses
+    return entry
+
+
+def _fitted(prepared_studies, titer, runs, factors=(DOSE,)):
+    entry = _entry(prepared_studies, titer, runs, factors)
+    assert entry.outcome == "fitted", entry.refusal or entry.withheld
+    return entry
+
+
+def test_runs_that_are_not_units_are_counted_by_reason_and_never_reach_the_fit(
+    prepared_studies, titer, blocked
+):
+    def stale(**declarations):
+        return prepared_studies.run(
+            {titer.id: 99.0}, {DOSE.id: "1"}, freshness="stale", **declarations
+        )
+
+    outside = [
+        stale(membership="reference"), stale(archived=True), stale(planned=False),
+        stale(sample_role="blank"), stale(sample_role="unclassified"),
+        stale(design_role="validation"),
+    ]
+
+    entry = _fitted(prepared_studies, titer, [*outside, *blocked])
+
+    assert entry.exclusions == {
+        "reference": 1, "archived": 1, "unplanned": 1, "blank": 1, "unclassified": 1,
+        "validation": 1,
+    }
+    fitted = {run_id for unit in entry.fit.units for run_id in unit.run_ids}
+    assert fitted == {run.id for run in blocked}
+
+
+def test_a_biological_design_unit_is_one_unit_with_one_value(prepared_studies, titer, blocked):
+    entry = _fitted(prepared_studies, titer, blocked)
+
+    units = {unit.unit_id: (unit.run_ids, unit.technical_replicates) for unit in entry.fit.units}
+    assert units == {str(run.unit.id): ([run.id], 1) for run in blocked}
+
+
+def test_design_units_sharing_a_technical_group_are_one_unit_of_their_mean(
+    prepared_studies, titer, blocked
+):
+    replicates = [
+        prepared_studies.run(
+            {titer.id: value}, {DOSE.id: "1"}, replicate_kind="technical", replicate_group="G"
+        )
+        for value in (10.0, 10.8)
+    ]
+
+    grouped = _fitted(prepared_studies, titer, [*blocked[:4], *replicates])
+    single = _fitted(prepared_studies, titer, blocked)
+
+    (unit,) = [unit for unit in grouped.fit.units if unit.technical_replicates == 2]
+    assert unit.unit_id == min(str(run.unit.id) for run in replicates)
+    assert unit.run_ids == sorted(run.id for run in replicates)
+    assert unit.response == pytest.approx(10.4)
+    assert grouped.fit.residual_sd == pytest.approx(single.fit.residual_sd)
+
+
+@pytest.mark.parametrize("second", [{"block_label": "2"}, {"dose": "2"}], ids=["block", "level"])
+def test_a_technical_group_that_disagrees_refuses_naming_the_group(
+    prepared_studies, titer, blocked, second
+):
+    def member(dose="1", **declarations):
+        return prepared_studies.run(
+            {titer.id: 10.0}, {DOSE.id: dose}, replicate_kind="technical",
+            replicate_group="Flask 7", **declarations,
+        )
+
+    entry = _entry(prepared_studies, titer, [*blocked, member(), member(**second)])
+
+    assert entry.outcome == "refused"
+    assert (entry.refusal.reason, entry.refusal.replicate_group) == (
+        "replicate_group_inconsistent", "Flask 7",
+    )
+    assert entry.inputs_digest is None
+
+
+@pytest.mark.parametrize("kind", ["unspecified", "technical"])
+def test_a_unit_without_a_declared_replicate_structure_refuses_the_fit(
+    prepared_studies, titer, blocked, kind
+):
+    undeclared = prepared_studies.run({titer.id: 12.0}, {DOSE.id: "2"}, replicate_kind=kind)
+
+    entry = _entry(prepared_studies, titer, [*blocked, undeclared])
+
+    assert entry.outcome == "refused"
+    assert (entry.refusal.reason, entry.refusal.unit_id) == (
+        "undeclared_replicates", str(undeclared.unit.id),
+    )
+    assert entry.inputs_digest is not None
+
+
+def test_levels_are_planned_values_of_the_active_factors_with_numbers_normalised(
+    prepared_studies, titer
+):
+    retired = uuid4()
+    runs = [
+        prepared_studies.run(
+            {titer.id: value}, {DOSE.id: dose, retired: str(index)}, block_label=block,
+            recorded={DOSE.id: "7"},
+        )
+        for index, ((block, _), dose, value) in enumerate(
+            zip(BLOCKED, ["1.0", "2", "1", "2.000", "1.00"], VALUES, strict=True)
+        )
+    ]
+
+    entry = _fitted(prepared_studies, titer, runs)
+
+    assert entry.fit.factors == ["Dose"]
+    assert [(cell.levels, cell.units) for cell in entry.fit.cells] == [(["1"], 3), (["2"], 2)]
+
+
+def test_a_unit_missing_a_planned_level_is_left_out(prepared_studies, titer, blocked):
+    missing = prepared_studies.run({titer.id: 12.0}, {}, block_label="2")
+
+    entry = _fitted(prepared_studies, titer, [*blocked, missing])
+
+    assert entry.exclusions == {"levels_missing": 1}
+    assert len(entry.fit.units) == len(blocked)
+
+
+def _square(prepared_studies, titer, *extra):
+    corners = [("1", "1"), ("1", "3"), ("3", "1"), ("3", "3")] * 2
+    values = (4.0, 6.1, 5.2, 9.0, 4.3, 5.8, 5.1, 9.4)
+    return [
+        prepared_studies.run({titer.id: value}, {A.id: a, B.id: b})
+        for (a, b), value in zip(corners, values, strict=True)
+    ] + [
+        prepared_studies.run({titer.id: 6.0}, {A.id: a, B.id: b}, design_role=role)
+        for a, b, role in extra
+    ]
+
+
+def test_a_centre_point_on_the_grid_is_an_ordinary_cell(prepared_studies, titer):
+    runs = _square(prepared_studies, titer, ("3", "3", "center_point"))
+
+    entry = _fitted(prepared_studies, titer, runs, (A, B))
+
+    assert entry.exclusions == {}
+    assert next(cell.units for cell in entry.fit.cells if cell.levels == ["3", "3"]) == 3
+
+
+def test_a_centre_point_off_the_grid_is_left_out(prepared_studies, titer):
+    runs = _square(prepared_studies, titer, ("2", "2", "center_point"))
+
+    entry = _fitted(prepared_studies, titer, runs, (A, B))
+
+    assert entry.exclusions == {"centre_point_off_grid": 1}
+    assert len(entry.fit.units) == 8
+
+
+def test_any_other_unit_off_the_grid_stays_in_and_empties_a_cell(prepared_studies, titer):
+    runs = _square(prepared_studies, titer, ("2", "2", "factorial"))
+
+    entry = _entry(prepared_studies, titer, runs, (A, B))
+
+    assert (entry.outcome, entry.refusal.reason) == ("refused", "empty_cell")
+
+
+def test_the_block_is_the_design_units_block_label(prepared_studies, titer, blocked):
+    entry = _fitted(prepared_studies, titer, blocked)
+
+    block = next(effect for effect in entry.fit.effects if effect.factor is None)
+    assert (block.level, block.reference) == ("2", "1")
+
+
+def test_a_factor_that_copies_the_blocks_refuses_naming_it(prepared_studies, titer):
+    copy = ActiveFactor(uuid4(), "Block", 1)
+    runs = [
+        prepared_studies.run({titer.id: value}, {DOSE.id: dose, copy.id: block}, block_label=block)
+        for (block, dose), value in zip(BLOCKED * 2, VALUES + VALUES[::-1], strict=True)
+    ]
+
+    entry = _entry(prepared_studies, titer, runs, (DOSE, copy))
+
+    assert (entry.refusal.reason, entry.refusal.factors) == ("rank_deficient", ["Block"])
+
+
+def test_a_unit_whose_current_outcome_has_no_value_is_left_out(prepared_studies, titer, blocked):
+    absent = prepared_studies.run({titer.id: None}, {DOSE.id: "2"}, block_label="1")
+
+    entry = _fitted(prepared_studies, titer, [*blocked, absent])
+
+    (left,) = entry.fit.left_out
+    assert (left.unit_id, left.run_ids, left.reason) == (
+        str(absent.unit.id), [absent.id], "missing_response",
+    )
+
+
+@pytest.mark.parametrize("freshness", ["stale", "uncomputed", "unavailable"])
+def test_one_value_that_is_not_current_withholds_the_fit(
+    prepared_studies, titer, blocked, freshness
+):
+    late = prepared_studies.run({titer.id: 12.0}, {DOSE.id: "2"}, freshness=freshness)
+
+    entry = _entry(prepared_studies, titer, [*blocked, late])
+
+    assert (entry.outcome, entry.withheld, entry.fit) == ("withheld", "responses_not_current", None)
+    assert entry.inputs_digest is not None
+
+
+def test_a_study_with_no_current_value_is_withheld(prepared_studies, titer):
+    runs = [
+        prepared_studies.run({titer.id: None}, {DOSE.id: dose}, block_label=block)
+        for block, dose in BLOCKED
+    ]
+
+    assert _entry(prepared_studies, titer, runs).withheld == "no_current_values"
+
+
+def test_a_study_with_no_active_factor_refuses(prepared_studies, titer, blocked):
+    assert _entry(prepared_studies, titer, blocked, ()).refusal.reason == "no_factors"
+
+
+def test_f_is_null_when_the_residual_is_exactly_zero(prepared_studies, titer):
+    runs = [
+        prepared_studies.run({titer.id: 3.0}, {DOSE.id: dose}, block_label=None)
+        for dose in ("1", "1", "2", "2")
+    ]
+
+    entry = _fitted(prepared_studies, titer, runs)
+
+    assert entry.fit.residual_sum_of_squares == 0
+    assert [term.f_statistic for term in entry.fit.terms] == [None]
+    assert entry.model_dump(mode="json")["fit"]["terms"][0]["f_statistic"] is None
+
+
+def test_each_selected_response_gets_its_own_entry_beside_the_active_count(prepared_studies):
+    titer, acetate = prepared_studies.response("Titer"), prepared_studies.response("Acetate")
+    runs = [
+        prepared_studies.run(
+            {titer.id: value, acetate.id: value / 10}, {DOSE.id: dose}, block_label=block
+        )
+        for (block, dose), value in zip(BLOCKED, VALUES, strict=True)
+    ]
+    study = prepared_studies.study([titer, acetate], runs)
+
+    read = study_effects(study, (DOSE,))
+
+    assert (read.record_revision, read.context_revision, read.active_responses) == ("3", "2", 2)
+    assert [(entry.label, entry.scale, entry.outcome) for entry in read.responses] == [
+        ("Titer", "raw", "fitted"), ("Acetate", "raw", "fitted"),
+    ]
+    assert read.responses[0].inputs_digest != read.responses[1].inputs_digest
+
+
+def test_an_incomplete_cohort_is_refused(prepared_studies, titer, blocked):
+    with pytest.raises(ExperimentRefused) as refused:
+        study_effects(prepared_studies.study([titer], blocked, cohort_complete=False), (DOSE,))
+
+    assert refused.value.code == "prepared_cohort_incomplete"
+
+
+def _digest(prepared_studies, titer, runs, factors=(DOSE,)):
+    return _entry(prepared_studies, titer, runs, factors).inputs_digest
+
+
+def test_the_digest_ignores_run_order(prepared_studies, titer, blocked):
+    assert _digest(prepared_studies, titer, blocked) == _digest(
+        prepared_studies, titer, blocked[::-1]
+    )
+
+
+def _relevelled(run):
+    (condition,) = run.unit.conditions
+    unit = run.unit.model_copy(update={
+        "conditions": [condition.model_copy(update={"value_numeric": "3"})],
+    })
+    return run.model_copy(update={"unit": unit})
+
+
+def _recomputed(run):
+    (cell,) = run.cells
+    return run.model_copy(update={"cells": [cell.model_copy(update={"analysis_result_id": uuid4()})]})
+
+
+@pytest.mark.parametrize("change", [_relevelled, _recomputed], ids=["level", "result"])
+def test_the_digest_names_each_units_levels_and_results(prepared_studies, titer, blocked, change):
+    changed = [change(blocked[0]), *blocked[1:]]
+
+    assert _digest(prepared_studies, titer, changed) != _digest(prepared_studies, titer, blocked)
+
+
+def test_the_digest_names_the_factor_versions(prepared_studies, titer, blocked):
+    revised = ActiveFactor(DOSE.id, DOSE.name, DOSE.version + 1)
+
+    assert _digest(prepared_studies, titer, blocked, (revised,)) != _digest(
+        prepared_studies, titer, blocked
+    )
+
+
+def test_the_digest_names_the_model_version(prepared_studies, titer, blocked, monkeypatch):
+    before = _digest(prepared_studies, titer, blocked)
+    monkeypatch.setattr(study_effects_read, "STUDY_MODEL_VERSION", 2)
+
+    assert _digest(prepared_studies, titer, blocked) != before
