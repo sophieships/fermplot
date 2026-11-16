@@ -25,6 +25,7 @@ custom role administration are outside this series.
 | `DataSource` | Direct `workspace_id` |
 | `Measurement` | Direct `workspace_id` |
 | `MeasurementChannel` | Direct `workspace_id` |
+| `MeasurementPointOverride` | Direct `workspace_id` |
 | `AnalysisRun` | Direct `workspace_id` |
 | `CurationAction` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
