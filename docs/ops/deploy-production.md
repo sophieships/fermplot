@@ -386,13 +386,11 @@ Five values fail without naming themselves when wrong:
 ### 4. Pull and start
 
 ```bash
-ssh fermplot-alpha
-cd /srv/fermplot/deploy
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/deploy.sh'
 ```
 
-`--env-file .env.prod` is required: `env_file:` populates containers but is never read
+`deploy.sh` pulls, checks the data generation, migrates the empty database and starts
+the stack. For any `docker compose` command by hand, `--env-file .env.prod` is required: `env_file:` populates containers but is never read
 for `${...}` interpolation, so without the flag `IMAGE_TAG`, `DATABASE_URL` and the
 `POSTGRES_*` values interpolate from `.env` or from nothing. Do not *export*
 `IMAGE_TAG` in that shell: an exported value outranks `--env-file` and silently defeats
@@ -752,8 +750,7 @@ ssh fermplot-alpha
 cd /srv/fermplot/deploy
 docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml images  # what is running now
 sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/' .env.prod
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml pull
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml up -d
+./scripts/ops/deploy.sh
 ```
 
 `sha-<short>` is the short commit the image was published from; every publish pushes

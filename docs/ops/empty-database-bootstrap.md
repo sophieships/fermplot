@@ -3,9 +3,9 @@
 A release whose `DATA_GENERATION` (`backend/app/core/data_generation.py`) differs from the
 generation in `/srv/fermplot/data-generation` cannot deploy in place: `deploy.sh` refuses
 before it stops anything. Alpha is rebuilt instead in a slot, a second stack named
-`fermplot-next` with its data in `/srv/fermplot/next/`, its nginx on `127.0.0.1:8081` and a
-quarter of the live stack's CPU weight. The live site serves throughout; the swap stops
-it for about 40 s.
+`fermplot-next` with its data in `/srv/fermplot/next/`, its nginx on `127.0.0.1:8081`, a
+quarter of the live stack's CPU weight, a 1 GB worker and the kernel's first pick when
+memory runs out. The live site serves throughout; the swap stops it for about 40 s.
 
 Measured on alpha (t4g.medium, arm64, 2 vCPU, 3.8 GB): the empty schema in 67 s, the
 180-run corpus load in 66 min, studies and clock alignment in 13.5 min. Generating the
@@ -33,7 +33,9 @@ Run the backup by hand and check that its heartbeat published
 ssh fermplot-alpha 'sudo /srv/fermplot/deploy/scripts/ops/pg-backup-to-s3.sh && sudo tail -5 /var/log/fermplot-backup.log'
 ```
 
-The swap keeps the old data in `/srv/fermplot/prev/<timestamp>/` until step 11.
+The swap keeps the old data in `/srv/fermplot/prev/<timestamp>/` until step 11. Anything
+written to live while the slot is built, such as an access request or a sign-up, stays
+there and is not in the new release.
 
 ## 2. Prepare and start the slot
 
@@ -46,8 +48,8 @@ Sync the deploy directory first ([deploy-production.md](deploy-production.md) (d
 
 `prepare` refuses while a `fermplot-next` container exists, while `next/` holds files,
 and when free disk is under 1.5 times the live data. It writes `.env.next` from
-`.env.prod` with the slot's project, container prefix, data root, port, image tag and
-CPU weight, adds the loopback origins of port 8081, raises `RATE_LIMIT_WRITE` to
+`.env.prod` with the slot's project, container prefix, data root, port, image tag, CPU
+weight, OOM score and worker memory limit, adds the loopback origins of port 8081, raises `RATE_LIMIT_WRITE` to
 `600/minute` for the bulk tools and sets `EMAIL_BACKEND=disabled`. It creates the data
 directories with their owners and records the image's data generation in
 `next/data-generation`. `up` runs `deploy.sh` against `.env.next`, which migrates the
@@ -163,17 +165,19 @@ Watch `df -h /srv/fermplot` during the load: the live data and the slot share th
 
 ## 7. Studies
 
-From the Mac, with the administrator login in `~/.config/fermplot/alpha-login.json`:
+From the Mac, with the administrator login in `~/.config/fermplot/alpha-login.json`. The
+plans and journals go beside it:
 
 ```bash
+mkdir -p ~/.config/fermplot
 cd backend
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
   uv run python -m app.db.adapt_demo_studies --base-url http://127.0.0.1:8081 \
   --credentials ~/.config/fermplot/alpha-login.json --workspace alpha-studies \
-  --studies generated-data/alpha_studies/studies.json --output /private/operator/alpha-study-plan.json
+  --studies generated-data/alpha_studies/studies.json --output ~/.config/fermplot/alpha-study-plan.json
 ```
 
-Review the plan, then repeat with `--apply --journal /private/operator/alpha-study-journal.json`.
+Review the plan, then repeat with `--apply --journal ~/.config/fermplot/alpha-study-journal.json`.
 Before the first study, `--apply` declares run-zero clock alignment on every
 elapsed-time source of every corpus run in the `manifest.jsonl` beside `studies.json`
 that has none. After the last study it checks that every declared study exists with all
@@ -190,7 +194,7 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 It prints the plan from the workspace's studies. Review it, then repeat with
-`--apply --journal /private/operator/alpha-board-journal.json`. `--apply` creates the
+`--apply --journal ~/.config/fermplot/alpha-board-journal.json`. `--apply` creates the
 lead overlay first, because the demo opens the workspace's oldest `timeseries:v1`
 artifact, and ends with the check `--verify` runs alone.
 
@@ -227,9 +231,18 @@ On the box:
 ./scripts/ops/alpha-slot.sh swap
 ```
 
-It removes the slot's containers, stops the live stack, moves the live data to
-`/srv/fermplot/prev/<timestamp>/` with its image tag, moves `next/` into place, sets
-`IMAGE_TAG` in `.env.prod` and deploys. It prints the downtime. Then from the Mac:
+It refuses, before stopping anything, unless the slot's images and the live stack's
+images are already on the box: neither the swap nor a rollback pulls while live is
+down. It then records the live image tag in `/srv/fermplot/prev/<timestamp>/`, removes
+the slot's containers, stops the live stack, moves the live data into that directory,
+moves `next/` into place, sets `IMAGE_TAG` in `.env.prod` and deploys. It prints the
+downtime.
+
+The swap runs detached and logs to `~/alpha-slot-swap-<time>.log`; the terminal follows
+the log. If the ssh session drops, the swap carries on: reconnect and
+`tail -f ~/alpha-slot-swap-*.log`. The same holds for `rollback`.
+
+Then from the Mac:
 
 ```bash
 DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
@@ -237,9 +250,14 @@ DATABASE_URL='postgresql+psycopg://unused:unused@127.0.0.1:1/unused' \
 ```
 
 If Cloudflare challenges the smoke check's user agent, `fermplot-alpha-smoke/1`, add a
-WAF skip rule for the operator address. If anything is wrong,
-`./scripts/ops/alpha-slot.sh rollback` puts the previous data and tag back, and keeps
-the swapped-in data in `/srv/fermplot/failed/<timestamp>/`.
+WAF skip rule for the operator address.
+
+If anything is wrong, or the swap stopped halfway, run
+`./scripts/ops/alpha-slot.sh rollback`. It puts back what the newest `prev/` directory
+holds, with its image tag. It moves each live entry it replaces into
+`/srv/fermplot/failed/<timestamp>/` and leaves every other entry where it is. To try
+the same slot again after a rollback, run `./scripts/ops/alpha-slot.sh retry`, which
+moves the newest `failed/` directory back into `next/`, then `up` and `swap`.
 
 ## 11. Finish
 
@@ -249,7 +267,8 @@ Once the new release has served long enough to trust:
 ./scripts/ops/alpha-slot.sh finish --yes
 ```
 
-It checks the live stack's health and deletes the newest `prev/` directory. Delete an
-old `failed/` directory by its literal path.
+It refuses unless the live root holds a database and its `data-generation` matches the
+running backend's. It then checks the live stack's health and deletes the newest
+`prev/` directory and `.env.next`. Delete an old `failed/` directory by its literal path.
 `./scripts/ops/alpha-slot.sh status` shows both stacks, the generations, what `prev/`
 and `failed/` hold, and free disk.
