@@ -1,8 +1,8 @@
 # Study effects
 
-**Status:** Pure module and study read, 2026-11-16, on the terms accepted in
-[#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on request and
-stores nothing; no job, stored result or screen calls the model.
+**Status:** Pure module, study read and the study's Effects tab, 2026-11-16, on the terms
+accepted in [#2107](https://github.com/sophieships/fermplot/issues/2107). The read fits on
+request and stores nothing; no job or stored result calls the model.
 
 `backend/app/services/study_effects.py` fits one model to one response of one study and
 returns either the fit or a named refusal with no number. It is the one inferential method
@@ -219,6 +219,19 @@ model version, the scale, each active factor's id and latest version, and, for e
 in id order, its id, block, levels by factor id and each run's retained result id. A
 recomputed result, a changed level or factor version or a new model version changes it;
 the order of runs does not. It is null only when a replicate group forms no unit.
+
+**Names.** Each response carries its `output_unit` as the summary reports it: the output
+unit of its first eligible value, null when the output has no unit or no value is eligible.
+Wherever the read names a unit by `unit_id`, in the fit's units, left-out units, largest
+residual and the refusal, it also carries `unit_name`: the name of the run of the design
+unit with that id, as the results matrix names the run.
+
+**The tab.** The study's results show the read in an Effects tab: for each response its
+scale, the runs not in the model, the terms with `F`, degrees of freedom, `p` and the
+call, the effects with interval, smallest resolvable effect and the call, the residual
+standard deviation, the units left out and the unit with the largest standardised
+residual; or the refusal, or why the fit is withheld. Log-scale effects are shown as
+ratios. The tab computes nothing.
 
 ## Evidence
 

@@ -54,7 +54,7 @@ from app.services.study_effects import (
     UnitFit,
     fit_study_effects,
 )
-from app.services.study_summary import cohort_exclusion
+from app.services.study_summary import cohort_exclusion, output_unit
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +69,7 @@ class ActiveFactor:
 @dataclass(frozen=True, slots=True)
 class _Unit:
     unit_id: str
+    name: str
     runs: tuple[PreparedRun, ...]
     block: str | None
     levels: tuple[str, ...]
@@ -127,8 +128,10 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
         if levels is None:
             design.exclusions["levels_missing"] += len(pairs)
             continue
+        unit_id, name = min((str(unit.id), run.name) for run, unit in pairs)
         units.append(_Unit(
-            unit_id=min(str(unit.id) for _, unit in pairs),
+            unit_id=unit_id,
+            name=name,
             runs=tuple(sorted((run for run, _ in pairs), key=lambda run: run.id)),
             block=block,
             levels=levels,
@@ -150,7 +153,8 @@ def _design(study: PreparedStudy, factors: Sequence[ActiveFactor]) -> _Design:
         design.refusal = EffectsRefusal(reason="no_factors")
     elif undeclared is not None:
         design.refusal = EffectsRefusal(
-            reason="undeclared_replicates", unit_id=undeclared.unit_id
+            reason="undeclared_replicates", unit_id=undeclared.unit_id,
+            unit_name=undeclared.name,
         )
     return design
 
@@ -177,10 +181,11 @@ def _digest(
     }, ARTIFACT_V1)
 
 
-def _refusal(refusal: Refusal) -> EffectsRefusal:
+def _refusal(refusal: Refusal, units: list[_Unit]) -> EffectsRefusal:
     return EffectsRefusal(
         reason=refusal.reason.value,
         unit_id=refusal.unit_id,
+        unit_name=next((unit.name for unit in units if unit.unit_id == refusal.unit_id), None),
         factors=list(refusal.factors),
         levels=list(refusal.levels),
     )
@@ -188,10 +193,12 @@ def _refusal(refusal: Refusal) -> EffectsRefusal:
 
 def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
     runs = {unit.unit_id: [run.id for run in unit.runs] for unit in units}
+    names = {unit.unit_id: unit.name for unit in units}
 
     def unit(fitted: UnitFit) -> EffectsUnit:
         return EffectsUnit(
             unit_id=fitted.unit_id,
+            unit_name=names[fitted.unit_id],
             run_ids=runs[fitted.unit_id],
             response=fitted.response,
             technical_replicates=fitted.technical_replicates,
@@ -235,7 +242,8 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
         ) for effect in effects.effects],
         units=[unit(fitted) for fitted in effects.units],
         left_out=[EffectsLeftOut(
-            unit_id=left.unit_id, run_ids=runs[left.unit_id], reason=left.reason.value,
+            unit_id=left.unit_id, unit_name=names[left.unit_id], run_ids=runs[left.unit_id],
+            reason=left.reason.value,
         ) for left in effects.left_out],
         largest_residual=(
             None if effects.largest_residual is None else unit(effects.largest_residual)
@@ -244,13 +252,15 @@ def _fit(effects: StudyEffects, units: list[_Unit]) -> EffectsFit:
 
 
 def _response_effects(
-    response: PreparedResponse, design: _Design, factors: Sequence[ActiveFactor], scale: Scale
+    study: PreparedStudy, response: PreparedResponse, design: _Design,
+    factors: Sequence[ActiveFactor], scale: Scale,
 ) -> ResponseEffects:
     def entry(**outcome) -> ResponseEffects:
         return ResponseEffects(
             response_id=response.id,
             label=response.label,
             scale=scale.value,
+            output_unit=output_unit(study, response.id),
             inputs_digest=None if units is None else _digest(units, factors, response.id, scale),
             exclusions=dict(design.exclusions),
             **outcome,
@@ -272,7 +282,7 @@ def _response_effects(
         for unit, row in zip(units, values, strict=True)
     ], names, scale)
     if isinstance(result, Refusal):
-        return entry(outcome="refused", refusal=_refusal(result))
+        return entry(outcome="refused", refusal=_refusal(result, units))
     return entry(outcome="fitted", fit=_fit(result, units))
 
 
@@ -295,7 +305,8 @@ def study_effects(
         model_version=STUDY_MODEL_VERSION,
         active_responses=study.totals.active_responses,
         responses=[
-            _response_effects(item, design, factors, scales[item.id]) for item in study.responses
+            _response_effects(study, item, design, factors, scales[item.id])
+            for item in study.responses
         ],
     )
     if len(result.model_dump_json().encode()) > PREPARED_BYTES:

@@ -79,15 +79,15 @@ def test_design_units_sharing_a_technical_group_are_one_unit_of_their_mean(
     replicates = [
         prepared_studies.run(
             {titer.id: value}, {DOSE.id: "1"}, replicate_kind="technical", replicate_group="G"
-        )
-        for value in (10.0, 10.8)
+        ).model_copy(update={"name": name})
+        for value, name in ((10.0, "Flask 1a"), (10.8, "Flask 1b"))
     ]
 
     grouped = _fitted(prepared_studies, titer, [*blocked[:4], *replicates])
     single = _fitted(prepared_studies, titer, blocked)
 
     (unit,) = [unit for unit in grouped.fit.units if unit.technical_replicates == 2]
-    assert unit.unit_id == min(str(run.unit.id) for run in replicates)
+    assert (unit.unit_id, unit.unit_name) == min((str(run.unit.id), run.name) for run in replicates)
     assert unit.run_ids == sorted(run.id for run in replicates)
     assert unit.response == pytest.approx(10.4)
     assert grouped.fit.residual_sd == pytest.approx(single.fit.residual_sd)
@@ -116,13 +116,15 @@ def test_a_technical_group_that_disagrees_refuses_naming_the_group(
 def test_a_unit_without_a_declared_replicate_structure_refuses_the_fit(
     prepared_studies, titer, blocked, kind
 ):
-    undeclared = prepared_studies.run({titer.id: 12.0}, {DOSE.id: "2"}, replicate_kind=kind)
+    undeclared = prepared_studies.run(
+        {titer.id: 12.0}, {DOSE.id: "2"}, replicate_kind=kind
+    ).model_copy(update={"name": "Flask 9"})
 
     entry = _entry(prepared_studies, titer, [*blocked, undeclared])
 
     assert entry.outcome == "refused"
-    assert (entry.refusal.reason, entry.refusal.unit_id) == (
-        "undeclared_replicates", str(undeclared.unit.id),
+    assert (entry.refusal.reason, entry.refusal.unit_id, entry.refusal.unit_name) == (
+        "undeclared_replicates", str(undeclared.unit.id), "Flask 9",
     )
     assert entry.inputs_digest is not None
 
@@ -219,8 +221,8 @@ def test_a_unit_whose_current_outcome_has_no_value_is_left_out(prepared_studies,
     entry = _fitted(prepared_studies, titer, [*blocked, absent])
 
     (left,) = entry.fit.left_out
-    assert (left.unit_id, left.run_ids, left.reason) == (
-        str(absent.unit.id), [absent.id], "missing_response",
+    assert (left.unit_id, left.unit_name, left.run_ids, left.reason) == (
+        str(absent.unit.id), absent.name, [absent.id], "missing_response",
     )
 
 
@@ -353,9 +355,11 @@ def test_a_log_response_is_fitted_on_logs_and_its_effects_are_ratios(
 
 
 def test_a_log_response_with_a_non_positive_value_is_refused(prepared_studies, titer, blocked):
-    zero = prepared_studies.run({titer.id: 0.0}, {DOSE.id: "1"}, block_label="2")
+    zero = prepared_studies.run(
+        {titer.id: 0.0}, {DOSE.id: "1"}, block_label="2"
+    ).model_copy(update={"name": "Flask 0"})
 
     entry = _entry(prepared_studies, titer, [*blocked, zero], scale=Scale.LOG)
 
     assert (entry.outcome, entry.refusal.reason) == ("refused", "non_positive_response")
-    assert entry.refusal.unit_id == str(zero.unit.id)
+    assert (entry.refusal.unit_id, entry.refusal.unit_name) == (str(zero.unit.id), "Flask 0")

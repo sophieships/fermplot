@@ -19,6 +19,7 @@ from app.schemas.prepared_study import (
     PreparedSelection,
     PreparedStudy,
 )
+from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import (
     BlockSummary,
     CohortExclusion,
@@ -66,6 +67,15 @@ def summary_exclusion(run: PreparedRun, cell: PreparedCell) -> ExclusionReason |
     if cell.scalar.outcome != Outcome.VALUE:
         return cell.scalar.outcome.value
     return None
+
+
+def output_unit(study: PreparedStudy, response_id: UUID) -> RetainedUnit | None:
+    """Return the output unit of the response's first eligible value, or none without one."""
+    return next((
+        cell.evidence.output_unit for run in study.rows for cell in run.cells
+        if cell.response_id == response_id and cell.evidence is not None
+        and summary_exclusion(run, cell) is None
+    ), None)
 
 
 def _statistics(values: list[float]) -> RunStatistics:
@@ -245,7 +255,7 @@ def _response_summary(study: PreparedStudy, response: PreparedResponse, options:
         blocks[label].append(entry)
     return ResponseSummary(
         response=response,
-        output_unit=entries[0][1].evidence.output_unit if entries else None,
+        output_unit=output_unit(study, response.id),
         candidate_count=len(study.rows),
         eligible_count=len(entries),
         exclusions=dict(excluded),

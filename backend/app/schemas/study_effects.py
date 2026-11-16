@@ -6,6 +6,7 @@ from uuid import UUID
 from pydantic import Field, model_validator
 
 from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.retained_inputs import RetainedUnit
 from app.schemas.study_summary import CohortExclusion
 
 Finite = Annotated[float, Field(allow_inf_nan=False)]
@@ -73,6 +74,7 @@ class EffectsUnit(ClosedStrict):
     """A unit in the fit and the runs whose values it averages."""
 
     unit_id: str
+    unit_name: str
     run_ids: list[UUID]
     response: Finite
     technical_replicates: int
@@ -83,6 +85,7 @@ class EffectsLeftOut(ClosedStrict):
     """A unit that declares the design but has no value for this response."""
 
     unit_id: str
+    unit_name: str
     run_ids: list[UUID]
     reason: Literal["missing_response"]
 
@@ -110,9 +113,17 @@ class EffectsRefusal(ClosedStrict):
 
     reason: EffectsRefusalReason
     unit_id: str | None = None
+    unit_name: str | None = None
     replicate_group: str | None = None
     factors: list[str] = Field(default_factory=list)
     levels: list[str | None] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def named_unit(self):
+        """Name the unit whenever one decided the refusal."""
+        if (self.unit_id is None) != (self.unit_name is None):
+            raise ValueError("a refusal names the unit it identifies")
+        return self
 
 
 class ResponseEffects(ClosedStrict):
@@ -125,6 +136,7 @@ class ResponseEffects(ClosedStrict):
     response_id: UUID
     label: str
     scale: Literal["raw", "log"]
+    output_unit: RetainedUnit | None
     inputs_digest: Digest | None
     exclusions: dict[EffectsExclusion, Annotated[int, Field(ge=1)]]
     outcome: Literal["fitted", "refused", "withheld"]
