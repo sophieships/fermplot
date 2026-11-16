@@ -58,6 +58,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "response_jobs",
         "response_job_attempts",
         "scientific_preparation_admissions",
+        "staged_source_files",
     }
 )
 REQUIRED_TRIGGER_BINDINGS = frozenset(
