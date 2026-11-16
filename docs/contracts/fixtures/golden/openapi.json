@@ -3999,6 +3999,18 @@
             ],
             "title": "Run Id"
           },
+          "source_profile_revision_id": {
+            "anyOf": [
+              {
+                "format": "uuid",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Profile Revision Id"
+          },
           "staged_file_id": {
             "anyOf": [
               {
@@ -50205,7 +50217,7 @@
     },
     "/api/upload": {
       "post": {
-        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under\na workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object\nthat names an analyser reader and its analyte map, which then reads that analyser's\nexport.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.\n``staged_file_id`` in place of ``file`` promotes a staged source file under the same\nadmission, consuming it in the upload's command.",
+        "description": "Upload a source file, deduplicate existing run attachments, and start ingestion.\n\n``timezone`` (IANA) applies to naive source timestamps, which are rejected when it is\nomitted. ``file_kind`` selects the parser: ``timeseries`` (default), ``assay``, or\n``ambr250_station`` for a station ZIP, whose ``ambr_options`` JSON object may name\n``channels`` (VariableKeys) and an ``interval`` (``{start, end}``). A ``timeseries``\nor ``assay`` upload may carry a grammar 1 ``layout_profile`` JSON document whose\n``target`` is ``timeseries`` or ``samples`` respectively, which then reads a ``.csv``,\n``.tsv`` or ``.txt`` file under a delimited container, or an ``.xlsx`` workbook under\na workbook one. An ``assay`` upload may instead carry an ``assay_reader`` JSON object\nthat names an analyser reader and its analyte map, which then reads that analyser's\nexport. ``source_profile_revision_id`` in place of ``layout_profile`` reads it under\nan approved revision's layout.\n``force_reprocess`` reprocesses an existing matching checksum in the target run.\n``staged_file_id`` in place of ``file`` promotes a staged source file under the same\nadmission, consuming it in the upload's command.",
         "operationId": "upload_file_api_upload_post",
         "parameters": [
           {
@@ -50406,6 +50418,26 @@
                           "properties": {
                             "code": {
                               "const": "upload_source_invalid",
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "code"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "detail"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "properties": {
+                        "detail": {
+                          "properties": {
+                            "code": {
+                              "const": "upload_layout_conflict",
                               "type": "string"
                             }
                           },

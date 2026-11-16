@@ -41,7 +41,8 @@ class StagedUpload:
     ``file_id`` names the reservation, the uploaded file, the data source and the owner
     directory at once. ``created_paths`` collects every path written for the upload so
     an abandoned reservation can name what was cleaned up. ``staged_file_id`` is the staged
-    source file a promotion consumes in the upload's command.
+    source file a promotion consumes in the upload's command, and
+    ``source_profile_revision_id`` the approved revision whose layout it is read under.
     """
 
     file_id: str
@@ -54,10 +55,15 @@ class StagedUpload:
     storage_root: Path
     created_paths: list[Path] = field(default_factory=list)
     staged_file_id: uuid.UUID | None = None
+    source_profile_revision_id: uuid.UUID | None = None
 
-    def promotion(self) -> dict[str, str]:
-        """Return the staged file this upload consumes, as it enters the request hash."""
-        return {} if self.staged_file_id is None else {"staged_file_id": str(self.staged_file_id)}
+    def references(self) -> dict[str, str]:
+        """Return the staged file and the revision this upload names, for the request hash."""
+        named = {
+            "staged_file_id": self.staged_file_id,
+            "source_profile_revision_id": self.source_profile_revision_id,
+        }
+        return {key: str(value) for key, value in named.items() if value is not None}
 
 
 def sync_staged_upload(staged: Path) -> None:

@@ -1,14 +1,17 @@
 """The upload route's option form fields, parsed and refused before a file is stored."""
 
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, NamedTuple
+from uuid import UUID
 
-from fastapi import HTTPException, status
+from fastapi import Depends, Form, HTTPException, status
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from sqlalchemy.orm import Session
 
 from app.core.ambr.options import plan_interpretation
 from app.core.ambr.refusal import AmbrRefusal
 from app.core.assay_reader_options import ReaderOptions
+from app.core.authorization import active_workspace, require_workspace_technician
 from app.core.cedex_bio_ht import CedexBioHtOptions
 from app.core.digests import UTF8_COMPACT, canonical_bytes
 from app.core.layout_profile.grammar import LayoutProfile, parse_profile
@@ -16,7 +19,10 @@ from app.core.layout_profile.refusal import LAYOUT_PROFILE_INVALID, LayoutRefusa
 from app.core.nucleoview import NucleoViewOptions
 from app.core.source_interpretation import SourceInterpretation
 from app.core.vi_cell_xr import ViCellXrOptions
-from app.kernel.refusals import CodedError
+from app.db.database import get_db
+from app.kernel.refusals import CodedError, Refusal, RefusalKind
+from app.schemas.auth import Principal
+from app.services.source_profiles import approved_layout
 
 AMBR_OPTIONS_MAX_BYTES = 64 * 1024
 LAYOUT_PROFILE_MAX_BYTES = 512 * 1024
@@ -120,6 +126,39 @@ def parse_layout_document(document: dict[str, Any]) -> LayoutProfile:
             )
         ) from exc
     return parse_layout_profile(raw)
+
+
+class UploadLayout(NamedTuple):
+    """The layout an upload reads its file under, and the approved revision it came from."""
+
+    profile: LayoutProfile | None
+    revision_id: UUID | None
+
+
+def upload_layout(
+    layout_profile: str | None = Form(None),
+    source_profile_revision_id: UUID | None = Form(None),
+    actor: Principal = Depends(require_workspace_technician),
+    db: Session = Depends(get_db),
+) -> UploadLayout:
+    """Return the inline layout, or the layout of the approved revision the upload names.
+
+    Raises:
+        Refusal: ``422 upload_layout_conflict`` when the upload names both, or the ``409``
+            of a revision that is not approved or whose profile is retired.
+        HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
+        NotVisible: No revision in the active workspace has this id.
+    """
+    if source_profile_revision_id is None:
+        inline = None if layout_profile is None else parse_layout_profile(layout_profile)
+        return UploadLayout(inline, None)
+    if layout_profile is not None:
+        raise Refusal(RefusalKind.INVALID, "upload_layout_conflict")
+    workspace_id = active_workspace(actor).id
+    return UploadLayout(
+        approved_layout(db, workspace_id, source_profile_revision_id),
+        source_profile_revision_id,
+    )
 
 
 def _assay_reader_invalid(message: str, **context: object) -> HTTPException:

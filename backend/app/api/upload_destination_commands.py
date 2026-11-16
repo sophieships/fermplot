@@ -28,6 +28,7 @@ from app.services.command_receipts import (
     ExperimentResultReference,
 )
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.source_profiles import approved_layout
 from app.services.staged_source_files import claim_staged_file
 from app.services.upload_destination import check_destination_visibility, lock_destination
 from app.services.upload_storage import build_durable_upload_path
@@ -59,7 +60,7 @@ def queue_destination_upload(
             "filename": safe_name,
             "interpretation": interpretation.as_dict(),
             "file_kind": staged.file_kind,
-            **staged.promotion(),
+            **staged.references(),
         },
         precondition=if_match,
     )
@@ -73,6 +74,8 @@ def queue_destination_upload(
             precondition=if_match,
         )
         claimed = claim_staged_file(db, workspace_id, staged.staged_file_id)
+        if staged.source_profile_revision_id is not None:
+            approved_layout(db, workspace_id, staged.source_profile_revision_id, hold=True)
         if claimed is not None:
             db.delete(claimed)
         uploaded = UploadedFile(
@@ -97,6 +100,7 @@ def queue_destination_upload(
             checksum=staged.checksum,
             workspace_id=workspace_id,
             source_kind=staged.source_kind,
+            source_profile_revision_id=staged.source_profile_revision_id,
         )
         stored_path = build_durable_upload_path(
             str(source.id), safe_name, storage_root=staged.storage_root
