@@ -1,6 +1,8 @@
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { authAPI } from '@/lib/api/endpoints/auth';
+import { metricsAPI } from '@/lib/api/endpoints/metrics';
 import { APIError } from '@/lib/api/errors';
 import type { Principal } from '@/lib/validation/auth.schema';
 import { DemoEntry } from '../components/demo-entry';
@@ -8,10 +10,24 @@ import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 import { navigation } from '@/__tests__/navigation-mock';
 import { mockCurrentUser, signIn } from '@/__tests__/auth-form';
 import { principalFixture } from '@/__tests__/fixtures/principal';
+import {
+  artifactRead,
+  page,
+  versionRead,
+  versionedDetail,
+} from '@/features/artifacts/__tests__/artifact-test-fixtures';
 
 vi.mock('@/lib/api/endpoints/auth', () => ({
   authAPI: { startDemo: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/auth')>);
+
+vi.mock('@/lib/api/endpoints/artifacts', () => ({
+  artifactsAPI: { list: vi.fn(), get: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+
+vi.mock('@/lib/api/endpoints/metrics', () => ({
+  metricsAPI: { list: vi.fn() },
+}) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: vi.fn(),
@@ -25,6 +41,49 @@ const principal = principalFixture({
   email: null,
   demo: true,
 });
+
+const runIds = [
+  'a0000000-0000-4000-8000-000000000001',
+  'a0000000-0000-4000-8000-000000000002',
+  'a0000000-0000-4000-8000-000000000003',
+];
+const lead = {
+  id: 'b0000000-0000-4000-8000-000000000001',
+  biomass: 'c0000000-0000-4000-8000-000000000001',
+  glucose: 'c0000000-0000-4000-8000-000000000002',
+};
+const later = 'b0000000-0000-4000-8000-000000000002';
+
+function overlay(artifactId: string, runs: string[], metricIds: string[] | null) {
+  const version = versionRead({ artifact_id: artifactId });
+  if (version.spec.kind !== 'timeseries:v1') throw new Error('fixture is not an overlay');
+  return versionedDetail({
+    artifact: artifactRead({ id: artifactId }),
+    head_version: {
+      ...version,
+      spec: {
+        ...version.spec,
+        query: { ...version.spec.query, run_ids: runs, metric_ids: metricIds },
+      },
+    },
+  });
+}
+
+function metricItem(id: string, code: string) {
+  return {
+    id,
+    code,
+    display_name: code,
+    measurement_category: null,
+    default_unit_id: null,
+    quantity_kind: null,
+    species: null,
+    is_timeseries: true,
+    is_active: true,
+    is_reviewed: true,
+    updated_at: '2026-09-01T00:00:00Z',
+  };
+}
 
 function signedIn(current: Principal | null, isLoading = false): void {
   mockCurrentUser({ principal: current, isLoading });
@@ -40,13 +99,65 @@ describe('DemoEntry', () => {
     cleanup();
   });
 
-  it('starts the demo session and goes to the runs', async () => {
+  it('starts the demo session and opens Compare on the oldest overlay', async () => {
     vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
+    vi.mocked(artifactsAPI.list)
+      .mockResolvedValueOnce(
+        page([artifactRead({ id: later, created_at: '2026-09-03T00:00:00Z' })], 'next')
+      )
+      .mockResolvedValueOnce(
+        page([artifactRead({ id: lead.id, created_at: '2026-09-01T00:00:00Z' })])
+      );
+    vi.mocked(artifactsAPI.get).mockResolvedValue(
+      overlay(lead.id, runIds, [lead.glucose, lead.biomass])
+    );
+    vi.mocked(metricsAPI.list).mockResolvedValue({
+      metrics: [metricItem(lead.biomass, 'biomass'), metricItem(lead.glucose, 'glucose')],
+      total: 2,
+    });
+    render(<DemoEntry />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledOnce());
+    const destination = new URL(
+      navigation.replace.mock.lastCall?.[0] as string,
+      'https://fermplot.test'
+    );
+    expect(destination.pathname).toBe('/analytics/compare');
+    expect(destination.searchParams.get('runs')).toBe(runIds.join(','));
+    expect(destination.searchParams.get('metrics')).toBe('glucose,biomass');
+    expect(artifactsAPI.list).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'timeseries:v1' })
+    );
+    expect(artifactsAPI.get).toHaveBeenCalledWith(lead.id);
+    expect(signIn).toHaveBeenCalledWith(principal);
+    expect(authAPI.startDemo).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to the runs when the workspace has no overlay', async () => {
+    vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
+    vi.mocked(artifactsAPI.list).mockResolvedValue(page([]));
     render(<DemoEntry />);
 
     await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
-    expect(signIn).toHaveBeenCalledWith(principal);
-    expect(authAPI.startDemo).toHaveBeenCalledTimes(1);
+    expect(artifactsAPI.get).not.toHaveBeenCalled();
+  });
+
+  it('goes to the runs when the overlay holds a single run', async () => {
+    vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
+    vi.mocked(artifactsAPI.list).mockResolvedValue(page([artifactRead({ id: lead.id })]));
+    vi.mocked(artifactsAPI.get).mockResolvedValue(overlay(lead.id, runIds.slice(0, 1), null));
+    render(<DemoEntry />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+  });
+
+  it('goes to the runs when the artifacts cannot be read', async () => {
+    vi.mocked(authAPI.startDemo).mockResolvedValue(principal);
+    vi.mocked(artifactsAPI.list).mockRejectedValue(new APIError(503, 'Service Unavailable'));
+    render(<DemoEntry />);
+
+    await waitFor(() => expect(navigation.replace).toHaveBeenCalledWith('/runs'));
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('sends a signed-in user to the app without starting a demo session', async () => {
