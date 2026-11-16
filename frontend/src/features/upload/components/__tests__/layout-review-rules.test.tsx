@@ -125,13 +125,23 @@ beforeEach(() => {
     display_name: 'Glucose',
     default_unit_id: GRAMS,
   });
-  catalogue.units.mockResolvedValue([
-    { id: GRAMS, symbol: 'g/L', name: 'grams per liter', unit_type: 'mass', base_unit_id: null },
-    { id: MILLIGRAMS, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'mass', base_unit_id: GRAMS },
-  ]);
+  catalogue.units.mockResolvedValue(UNITS);
 });
 
-async function openReview() {
+const UNITS = [
+  { id: GRAMS, symbol: 'g/L', name: 'grams per liter', unit_type: 'mass', base_unit_id: null },
+  { id: MILLIGRAMS, symbol: 'mg/L', name: 'milligrams per liter', unit_type: 'mass', base_unit_id: GRAMS },
+];
+
+function boundToGrams() {
+  const shown = readings();
+  return {
+    ...shown,
+    series: [{ ...shown.series[0], binding: { metric: GLUCOSE, unit: { id: GRAMS, symbol: 'g/L' } } }],
+  };
+}
+
+function renderReview() {
   const user = userEvent.setup();
   render(
     <QueryClientProvider client={createTestQueryClient()}>
@@ -144,10 +154,47 @@ async function openReview() {
       />
     </QueryClientProvider>
   );
+  return user;
+}
+
+async function openReview() {
+  const user = renderReview();
   await user.click(screen.getByRole('button', { name: 'Review layout' }));
   await waitFor(() => expect(approveButton()).toBeEnabled());
   return user;
 }
+
+it('holds Approve on the unit a preview binds until the unit is shown', async () => {
+  let listUnits: (units: typeof UNITS) => void = () => {};
+  catalogue.units.mockReturnValue(new Promise((resolve) => (listUnits = resolve)));
+  api.preview.mockResolvedValue(boundToGrams());
+  const user = renderReview();
+  await user.click(screen.getByRole('button', { name: 'Review layout' }));
+
+  await waitFor(() =>
+    expect(approveButton()).toHaveAccessibleDescription('Choose a unit for “GLC”.')
+  );
+  expect(approveButton()).toBeDisabled();
+
+  listUnits(UNITS);
+
+  expect(await screen.findByRole('combobox', { name: 'Unit for GLC' })).toHaveTextContent('g/L');
+  await waitFor(() => expect(approveButton()).toBeEnabled());
+});
+
+it('shows the bound unit of a metric that offers no units to pick', async () => {
+  catalogue.metric.mockResolvedValue({
+    id: GLUCOSE.id,
+    code: 'glucose',
+    display_name: 'Glucose',
+    default_unit_id: null,
+  });
+  api.preview.mockResolvedValue(boundToGrams());
+
+  await openReview();
+
+  expect(screen.getByLabelText('Unit for GLC')).toHaveTextContent('g/L');
+});
 
 it('ignores a channel for its reason and approves the profile with that rule', async () => {
   const user = await openReview();

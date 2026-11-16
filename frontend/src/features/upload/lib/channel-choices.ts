@@ -45,9 +45,11 @@ export function rulesOf(choices: ChannelChoices): ChannelRules {
   return rules;
 }
 
-export function unitMissing(choices: ChannelChoices): string | null {
+/** The first channel read as a metric whose unit is unset or not yet among the units shown. */
+export function unitMissing(choices: ChannelChoices, shown: ReadonlySet<string>): string | null {
   for (const [channel, choice] of choices) {
-    if (choice.action === 'metric' && choice.metric && !choice.unitId) return channel;
+    if (choice.action !== 'metric' || choice.metric === null) continue;
+    if (choice.unitId === null || !shown.has(choice.unitId)) return channel;
   }
   return null;
 }

@@ -2,6 +2,7 @@
 
 import { keepPreviousData, queryOptions, skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useUnitList } from '@/features/runs/hooks/use-unit-symbols';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import type { LayoutFields } from '@/lib/validation/source-files.schema';
 import type { ChannelRules } from '@/lib/validation/source-profiles.schema';
@@ -52,11 +53,12 @@ export function useRulePreview(
   const series = listing.data && !listing.isPlaceholderData ? listing.data.preview.series : [];
   const choices = choicesFor(series, edits, editable);
   const preview = useQuery(previewUnder({ ...kept, ...rulesOf(choices) }));
+  const units = useUnitList();
 
   return {
     preview,
     choices,
-    unitMissing: unitMissing(choices),
+    unitMissing: unitMissing(choices, new Set(units?.map((unit) => unit.id))),
     choose: (channel: string, choice: ChannelChoice | null) =>
       setEdits((current) =>
         choice === null
