@@ -45,11 +45,15 @@ needs fixing.
   a gate failure or checking a risky change before pushing.
   A PR merges as soon as its `CI success` is green, whatever main's state. Once only CI
   stands before the merge, run `gh pr merge --auto --merge`; GitHub merges the PR when
-  the check passes. Leave auto-merge off while the PR's review is unfinished, its parent
-  PR is unmerged or a decision of Sophie's is open, and run `gh pr merge --disable-auto`
-  before pushing a change that needs another review. Resolve
-  overlapping edits against current main and rerun affected tests; keep independent
-  work moving.
+  the check passes. Before setting it, read `gh pr checks`: a check other than `Detect
+  changed areas` must be pending, or `CI success` must be `pass`. A draft push's run
+  leaves `CI success` at `skipping`, and a skipped check lets the PR merge untested. If
+  that is all the list shows once `Detect changed areas` has finished, no run started
+  for the ready PR; `gh pr ready --undo` then `gh pr ready` starts one. Leave auto-merge
+  off while the PR's review is unfinished, its parent PR is unmerged or a decision of
+  Sophie's is open, and run `gh pr merge --disable-auto` before pushing a change that
+  needs another review. Resolve overlapping edits against current main and rerun
+  affected tests; keep independent work moving.
   When only CI is running, use `notify-when-done` with `gh run watch --interval 60
   --exit-status`, report its log path, and end the turn. A red run is yours to fix; a
   green one has already merged.
