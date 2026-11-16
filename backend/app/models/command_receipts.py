@@ -43,6 +43,8 @@ class CommandReceipt(Base):
         result_context_revision: Result context revision at commit.
         experiment_id: Same-workspace experiment result, so the receipt lives as long as it.
         result_experiment_ids: Immutable original parent IDs of a multi-experiment result.
+        delegated_credential_id: Same-workspace delegated credential the principal acted
+            through; null when a session or service key ran the command.
         committed_at: Database commit time of the original command.
     """
 
@@ -84,6 +86,21 @@ class CommandReceipt(Base):
             name="command_receipts_experiment_id_fkey",
             ondelete="CASCADE",
         ),
+        ForeignKeyConstraint(
+            ["delegated_credential_id", "workspace_id"],
+            ["delegated_credentials.id", "delegated_credentials.workspace_id"],
+            name="command_receipts_delegated_credential_id_fkey",
+            ondelete="RESTRICT",
+        ),
+        CheckConstraint(
+            "delegated_credential_id IS NULL OR principal_type = 'user'",
+            name="chk_command_receipts_delegated_principal",
+        ),
+        Index(
+            "idx_command_receipts_delegated_credential",
+            "delegated_credential_id",
+            postgresql_where=text("delegated_credential_id IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -107,6 +124,9 @@ class CommandReceipt(Base):
     experiment_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
     result_experiment_ids: Mapped[list[uuid.UUID] | None] = mapped_column(
         ARRAY(UUID(as_uuid=True)), nullable=True
+    )
+    delegated_credential_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), nullable=True
     )
     committed_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True),

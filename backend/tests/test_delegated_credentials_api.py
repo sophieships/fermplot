@@ -784,6 +784,7 @@ def test_a_real_secret_commits_a_board_when_the_artifacts_capability_is_on(
     assert board.workspace_id == DEVELOPMENT_SANDBOX_ID
     assert board.title == "Draft"
     assert receipt.principal_id == DEVELOPER_USER_ID
+    assert receipt.delegated_credential_id == UUID(payload["credential"]["id"])
     assert client.get(f"/api/boards/{board.id}", headers=_bearer(secret)).status_code == 200
     assert payload["credential"]["role_ceiling"] == "technician"
 

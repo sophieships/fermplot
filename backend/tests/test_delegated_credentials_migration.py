@@ -7,7 +7,12 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
 from app.core.digests import short_fingerprint
-from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine, prepared_target
+from tests.migration_fixtures import (
+    _alembic,
+    _refused,
+    migrated_engine as migrated_engine,
+    prepared_target,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -404,3 +409,45 @@ def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
         ).scalar_one()
 
     assert scopes == 1
+
+
+_INSERT_RECEIPT = (
+    "INSERT INTO command_receipts (id, workspace_id, principal_id, principal_type, operation,"
+    " idempotency_key, request_hash, status_code, result_kind, result_id, delegated_credential_id)"
+    " VALUES (:id, :workspace_id, :principal_id, :principal_type, 'boards.create', :key,"
+    " :digest, 201, 'board', :id, :credential_id)"
+)
+
+
+def _receipt(workspace_id, user_id, credential_id, principal_type="user"):
+    return {
+        "id": uuid4(),
+        "workspace_id": workspace_id,
+        "principal_id": user_id,
+        "principal_type": principal_type,
+        "key": str(uuid4()),
+        "digest": "0" * 64,
+        "credential_id": credential_id,
+    }
+
+
+def test_a_receipt_names_only_a_user_credential_of_its_own_workspace(migrated_engine):
+    with migrated_engine.begin() as connection:
+        workspace_id, user_id, credential_id = _seed_credential(connection)
+        other_workspace = connection.execute(
+            text("INSERT INTO workspaces (slug, name) VALUES ('elsewhere', 'Elsewhere') RETURNING id")
+        ).scalar_one()
+        connection.execute(text(_INSERT_RECEIPT), _receipt(workspace_id, user_id, credential_id))
+
+    assert _refused(
+        migrated_engine, _INSERT_RECEIPT, _receipt(other_workspace, user_id, credential_id)
+    ) == ("23503", "command_receipts_delegated_credential_id_fkey")
+    assert _refused(
+        migrated_engine, _INSERT_RECEIPT, _receipt(workspace_id, user_id, uuid4())
+    ) == ("23503", "command_receipts_delegated_credential_id_fkey")
+    assert _refused(
+        migrated_engine,
+        _INSERT_RECEIPT,
+        _receipt(workspace_id, user_id, credential_id, principal_type="service"),
+    ) == ("23514", "chk_command_receipts_delegated_principal")
+
