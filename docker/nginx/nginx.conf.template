@@ -77,6 +77,19 @@ http {
 
     set $proxy_headers "";
 
+    # 502 only: the backend sends its own 504 (DEADLINE_EXCEEDED, backend/app/kernel/refusals.py)
+    # and this hop cannot tell it from a timeout of its own. No proxy_intercept_errors: the
+    # upstreams' own 502 and 503 responses must reach the caller unchanged.
+    error_page 502 =503 /fermplot-maintenance.html;
+
+    location = /fermplot-maintenance.html {
+      internal;
+      root /var/www/fermplot;
+      try_files /maintenance.html =503;
+      add_header Retry-After 120 always;
+      add_header Cache-Control no-store always;
+    }
+
     location /api/ {
       # Longer than the server-level 60s: the export bundle streams while it is assembled
       # (GET /api/runs/{id}/export) and this hop would cut it off first.
