@@ -4,6 +4,7 @@ import { DatetimeSchema, UuidSchema } from './common.schema';
 export const DELEGATED_SCOPES = [
   'data:read',
   'experiments:read',
+  'experiments:draft',
   'artifacts:read',
   'artifacts:draft',
   'templates:read',
@@ -91,6 +92,12 @@ export const DelegatedCredentialCreateSchema = z
         code: 'custom',
         path: ['role_ceiling'],
         message: 'The draft scope needs at least a technician ceiling.',
+      });
+    if (value.scopes.includes('experiments:draft') && value.role_ceiling !== 'scientist')
+      ctx.addIssue({
+        code: 'custom',
+        path: ['role_ceiling'],
+        message: 'The experiment draft scope needs a scientist ceiling.',
       });
   });
 

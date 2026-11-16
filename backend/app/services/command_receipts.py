@@ -416,6 +416,9 @@ def _execute_command(
                 if result.result_kind == "experiment_move"
                 else None
             ),
+            delegated_credential_id=(
+                actor.delegated.credential_id if actor.delegated is not None else None
+            ),
         )
         db.add(receipt)
         references = result.experiments

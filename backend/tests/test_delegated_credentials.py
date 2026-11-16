@@ -301,6 +301,8 @@ def _create_body(**overrides) -> dict:
     ({"expires_in_days": 91}, "expires_in_days"),
     ({"role_ceiling": "admin"}, "role_ceiling"),
     ({"scopes": ["data:read", "artifacts:draft"], "role_ceiling": "viewer"}, "draft scope requires"),
+    ({"scopes": ["experiments:draft"], "role_ceiling": "technician"}, "requires a scientist"),
+    ({"scopes": ["experiments:draft"], "role_ceiling": "viewer"}, "requires a scientist"),
 ])
 def test_credential_requests_refuse_grants_outside_the_contract(overrides, diagnostic):
     with pytest.raises(ValidationError, match=diagnostic):
@@ -312,6 +314,13 @@ def test_a_technician_ceiling_can_request_the_draft_scope():
         **_create_body(scopes=["data:read", "artifacts:draft"], role_ceiling="technician")
     )
     assert "artifacts:draft" in granted.scopes
+
+
+def test_a_scientist_ceiling_can_request_the_study_draft_scope():
+    granted = DelegatedCredentialCreate(
+        **_create_body(scopes=["experiments:draft"], role_ceiling="scientist")
+    )
+    assert granted.scopes == ["experiments:draft"]
 
 
 def test_the_scope_vocabulary_is_exactly_what_an_operation_grants():

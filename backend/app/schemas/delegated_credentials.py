@@ -20,6 +20,7 @@ from app.models.domain import (
 DelegatedScopeName = Literal[
     "data:read",
     "experiments:read",
+    "experiments:draft",
     "artifacts:read",
     "artifacts:draft",
     "templates:read",
@@ -35,7 +36,7 @@ class DelegatedCredentialCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=120)
-    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=5)
+    scopes: list[DelegatedScopeName] = Field(min_length=1, max_length=6)
     role_ceiling: DelegatedRoleCeilingName
     resource_mode: DelegatedResourceModeName
     run_ids: list[UUID] = Field(default_factory=list, max_length=DELEGATED_FIXED_RUN_MAX)
@@ -47,7 +48,7 @@ class DelegatedCredentialCreate(BaseModel):
 
         Raises:
             ValueError: The run selection does not match the requested resource mode,
-                or a scope is repeated.
+                a scope is repeated, or a draft scope's commands sit above the ceiling.
         """
         if len(set(self.scopes)) != len(self.scopes):
             raise ValueError("scopes must be unique")
@@ -64,6 +65,8 @@ class DelegatedCredentialCreate(BaseModel):
             raise ValueError("run_ids belong only to a fixed-run credential")
         if "artifacts:draft" in self.scopes and self.role_ceiling == "viewer":
             raise ValueError("the draft scope requires at least a technician ceiling")
+        if "experiments:draft" in self.scopes and self.role_ceiling != "scientist":
+            raise ValueError("the study draft scope requires a scientist ceiling")
         return self
 
 

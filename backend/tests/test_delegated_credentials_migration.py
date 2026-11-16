@@ -6,8 +6,16 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.exc import DBAPIError
 
+from alembic.script import ScriptDirectory
+
 from app.core.digests import short_fingerprint
-from tests.migration_fixtures import _alembic, migrated_engine as migrated_engine, prepared_target
+from tests.migration_fixtures import (
+    _alembic,
+    _refused,
+    alembic_config,
+    migrated_engine as migrated_engine,
+    prepared_target,
+)
 
 pytestmark = pytest.mark.integration
 
@@ -404,3 +412,96 @@ def test_a_grant_row_is_accepted_in_the_transaction_that_issues_it(minted):
         ).scalar_one()
 
     assert scopes == 1
+
+
+_INSERT_RECEIPT = (
+    "INSERT INTO command_receipts (id, workspace_id, principal_id, principal_type, operation,"
+    " idempotency_key, request_hash, status_code, result_kind, result_id, delegated_credential_id)"
+    " VALUES (:id, :workspace_id, :principal_id, :principal_type, 'boards.create', :key,"
+    " :digest, 201, 'board', :id, :credential_id)"
+)
+_GRANT_DRAFT = (
+    "INSERT INTO delegated_credential_scopes (credential_id, scope)"
+    " VALUES (:credential_id, 'experiments:draft')"
+)
+
+
+def _receipt(workspace_id, user_id, credential_id, principal_type="user"):
+    return {
+        "id": uuid4(),
+        "workspace_id": workspace_id,
+        "principal_id": user_id,
+        "principal_type": principal_type,
+        "key": str(uuid4()),
+        "digest": "0" * 64,
+        "credential_id": credential_id,
+    }
+
+
+def _study_draft_revisions(target) -> tuple[str, str]:
+    """Return the study-draft revision and its parent, found by file name."""
+    scripts = ScriptDirectory.from_config(alembic_config(target.migration_database_url))
+    (script,) = [
+        script
+        for script in scripts.walk_revisions()
+        if script.path.endswith("_delegated_study_draft.py")
+    ]
+    return script.revision, script.down_revision
+
+
+def test_a_receipt_names_only_a_user_credential_of_its_own_workspace(migrated_engine):
+    with migrated_engine.begin() as connection:
+        workspace_id, user_id, credential_id = _seed_credential(connection)
+        other_workspace = connection.execute(
+            text("INSERT INTO workspaces (slug, name) VALUES ('elsewhere', 'Elsewhere') RETURNING id")
+        ).scalar_one()
+        connection.execute(text(_INSERT_RECEIPT), _receipt(workspace_id, user_id, credential_id))
+
+    assert _refused(
+        migrated_engine, _INSERT_RECEIPT, _receipt(other_workspace, user_id, credential_id)
+    ) == ("23503", "command_receipts_delegated_credential_id_fkey")
+    assert _refused(
+        migrated_engine, _INSERT_RECEIPT, _receipt(workspace_id, user_id, uuid4())
+    ) == ("23503", "command_receipts_delegated_credential_id_fkey")
+    assert _refused(
+        migrated_engine,
+        _INSERT_RECEIPT,
+        _receipt(workspace_id, user_id, credential_id, principal_type="service"),
+    ) == ("23514", "chk_command_receipts_delegated_principal")
+
+
+def test_the_study_draft_downgrade_removes_the_grant_and_the_receipt_reference(guarded_database):
+    target = prepared_target(guarded_database, "study_draft", "head")
+    revision, previous = _study_draft_revisions(target)
+    engine = create_engine(target.migration_database_url)
+    try:
+        with engine.begin() as connection:
+            workspace_id, user_id, credential_id = _seed_credential(connection)
+            connection.execute(text(_GRANT_DRAFT), {"credential_id": credential_id})
+            receipt = _receipt(workspace_id, user_id, credential_id)
+            connection.execute(text(_INSERT_RECEIPT), receipt)
+
+        down = _alembic(target, "downgrade", previous)
+        assert down.returncode == 0, down.stderr
+        assert _grant_values(engine, credential_id) == ["data:read"]
+        with engine.connect() as connection:
+            kept = connection.execute(
+                text("SELECT to_jsonb(r) FROM command_receipts r WHERE id = :id"),
+                {"id": receipt["id"]},
+            ).scalar_one()
+        assert "delegated_credential_id" not in kept
+        with pytest.raises(DBAPIError):
+            with engine.begin() as connection:
+                _, _, later = _seed_credential(connection)
+                connection.execute(text(_GRANT_DRAFT), {"credential_id": later})
+
+        up = _alembic(target, "upgrade", revision)
+        assert up.returncode == 0, up.stderr
+        with engine.begin() as connection:
+            _, _, later = _seed_credential(connection)
+            connection.execute(text(_GRANT_DRAFT), {"credential_id": later})
+        assert sorted(_grant_values(engine, later)) == ["data:read", "experiments:draft"]
+        check = _alembic(target, "check")
+        assert check.returncode == 0, check.stdout + check.stderr
+    finally:
+        engine.dispose()

@@ -12,6 +12,8 @@ from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.experiment_status import ExperimentStatus
 from app.core.commands import versioned_etag
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AuditAction,
     AuditLog,
@@ -22,6 +24,7 @@ from app.models.domain import (
     WorkspaceMembership,
     experiment_editable,
 )
+from app.schemas.auth import Principal
 from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandBusyError,
@@ -204,9 +207,32 @@ def publish_experiment_change(
     return experiment_command_result(experiment)
 
 
+def _delegated_draft_owner(db: Session, context: CommandContext, fields: dict[str, Any]) -> str:
+    """Return the credential holder's membership, the only owner a delegated draft takes.
+
+    Raises:
+        Refusal: 403 ``delegated_study_owner_fixed`` when the body names an owner.
+    """
+    if fields.get("owner_membership_id") is not None:
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_study_owner_fixed", headers=NO_STORE)
+    holder = (
+        db.query(WorkspaceMembership.id)
+        .filter(
+            WorkspaceMembership.workspace_id == context.workspace_id,
+            WorkspaceMembership.user_id == context.actor.id,
+        )
+        .scalar()
+    )
+    if holder is None:
+        raise workspace_not_found()
+    return str(holder)
+
+
 def create_experiment(db: Session, context: CommandContext) -> CommandResult:
     """Stage a planned experiment and its initial authored evidence."""
     fields = dict(context.request.body)
+    if context.actor.delegated is not None:
+        fields["owner_membership_id"] = _delegated_draft_owner(db, context, fields)
     check_references(db, context.workspace_id, fields, assigning=True)
     experiment = Experiment(
         id=uuid4(),
@@ -298,6 +324,20 @@ def assert_experiment_state_editable(experiment: Experiment) -> None:
     code = experiment_state_refusal(experiment)
     if code is not None:
         raise HTTPException(status_code=409, detail={"code": code})
+
+
+def assert_delegated_draft(experiment: Experiment, actor: Principal) -> None:
+    """Refuse a delegated credential any write to a study that is not ``planned``.
+
+    The caller holds the study row ``FOR UPDATE``, so the status read here is the one the
+    write commits against: a lifecycle move either committed before the lock was granted
+    and is seen, or waits for this command to finish.
+
+    Raises:
+        Refusal: 403 ``delegated_study_not_planned``.
+    """
+    if actor.delegated is not None and experiment.status != ExperimentStatus.PLANNED:
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_study_not_planned", headers=NO_STORE)
 
 
 def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:

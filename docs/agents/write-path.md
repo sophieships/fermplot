@@ -21,7 +21,7 @@ PATCH /api/runs/{id}                  api/endpoints/runs.py          update_run 
       check_visibility                visible_run, services/run_commands.py
       _committed_receipt              replay: answer the stored receipt, Command-Replayed: true
       handler                         update_run, services/run_commands.py   stages rows + audit
-      CommandReceipt                  models/experiments.py   uq_command_receipts_scope_key
+      CommandReceipt                  models/command_receipts.py   uq_command_receipts_scope_key
       commit                          the runner is the only committer
 ```
 

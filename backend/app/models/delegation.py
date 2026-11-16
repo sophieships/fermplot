@@ -33,6 +33,7 @@ class DelegatedScope(StrEnum):
 
     DATA_READ = "data:read"
     EXPERIMENTS_READ = "experiments:read"
+    EXPERIMENTS_DRAFT = "experiments:draft"
     ARTIFACTS_READ = "artifacts:read"
     ARTIFACTS_DRAFT = "artifacts:draft"
     TEMPLATES_READ = "templates:read"
