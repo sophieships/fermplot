@@ -260,7 +260,7 @@ def test_the_staged_files_a_revision_reads_exactly_are_listed_with_their_duplica
     _, revision_id = _approved_revision(client, headers, example, LAYOUT)
     later = _staged(client, headers, "later.csv", LATER)
     copy = _staged(client, headers, "copy.csv", LATER)
-    _staged(client, headers, "renamed.csv", RENAMED)
+    renamed = _staged(client, headers, "renamed.csv", RENAMED)
 
     listed = client.get(
         "/api/source-files", params={"source_profile_revision_id": revision_id}, headers=headers
@@ -271,3 +271,18 @@ def test_the_staged_files_a_revision_reads_exactly_are_listed_with_their_duplica
     duplicates = {row["id"]: row["duplicate"] for row in listed.json()["items"]}
     assert duplicates == {example: None, later: None, copy: "staged"}
     assert len(everything.json()["items"]) == 4
+    with Session(engine) as db:
+        expected = db.scalar(
+            select(SourceProfileRevision.layout_fingerprint).where(
+                SourceProfileRevision.id == UUID(revision_id)
+            )
+        )
+    stored = {
+        staged_id: client.get(f"/api/source-files/{staged_id}", headers=headers).json()[
+            "layout_fingerprint"
+        ]
+        for staged_id in (later, renamed)
+    }
+    assert expected is not None
+    assert stored[later] == expected
+    assert stored[renamed] not in {None, expected}

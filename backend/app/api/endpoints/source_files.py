@@ -175,6 +175,13 @@ def stage_source_file(
     temp_path: Path | None = None
     reservation_id = None
     committed = False
+    fingerprint = staged_fingerprint(
+        db,
+        StagedSourceFile(id=staged_id, workspace_id=workspace_id, original_name=original_name),
+        file.file,
+    )
+    # Ends the matching reads, so no transaction idles while the bytes stream under the lock.
+    db.rollback()
     with upload_file_exclusion(root):
         try:
             reservation_id = reserve_retained_upload(
@@ -209,8 +216,8 @@ def stage_source_file(
                     media_type=media_type,
                     staged_by=context.audit.actor_name,
                     expires_at=transaction_time() + STAGED_FILE_LIFETIME,
+                    layout_fingerprint=fingerprint,
                 )
-                staged.layout_fingerprint = staged_fingerprint(db, staged, path)
                 db.add(staged)
                 log_event(
                     db,
