@@ -242,3 +242,20 @@ it. Operator readiness reviews keep their other rules and no longer write
 whatever review it carries, since none of them is admitted under any canonical target.
 The removal carries no `RESOLVER_VERSION` bump: no scientific regression case admitted
 a row through the removed review.
+
+## Analyser units (2026-11-15)
+
+The catalogue holds every unit an analyser reader states. `cells/mL` (NucleoView, a
+Cedex HiRes samples profile) converts to `10^6 cells/mL` by 1/10^6, and `mg/L` (Cedex
+Bio HT) converts to `g/L` by 1/1000. `U/L` (Cedex Bio HT enzyme activity) is a root
+unit. An enzyme unit counts the substrate one assay turns over under its own
+conditions, so `U/L` converts neither to `AU/mL` nor to `mmol/L*hr`, although its
+dimension matches the latter. `mmol/L` and `mmol/l` are aliases of `mM`, so a Bio HT
+result in either is stored in `mM`. The migration that adds them reuses a row that
+already means the same, keeps a `mmol/L` or `mmol/l` unit that converts to `mM` by
+exactly 1 in place of the alias, and refuses to run while the catalogue gives one of
+these spellings another meaning. A result in a unit of another dimension than its
+metric's canonical unit, such as acetate in `mmol/L` against `g/L`, still refuses with
+`assay_unit_incompatible`. The new `cells/mL` and `mg/L` change the fingerprint of every
+metric whose canonical unit is in the `g/L` or `10^6 cells/mL` tree, so those metrics'
+existing evidence is stale until its source is reprocessed or the row restamped.
