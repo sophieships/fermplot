@@ -84,7 +84,8 @@ class MeasurementChannel(Base):
         source_unit_id: Unit the source supplied, when resolved.
         unit_resolution: Persisted unit resolution state (``UnitResolutionState``).
         unit_evidence: Scientific unit evidence document of the generation.
-        unit_review: Scientific unit review document for the channel.
+        unit_review: Scientific unit reviews of the channel's points: ``groups`` of sorted
+            row-index ranges (``rows``) that share one review and its ``manifest_digests``.
         metric_mapping_id: Column mapping of the same source the generation was normalized by;
             the mapping cannot be deleted while a committed channel row names it.
         time_source: Where the time basis came from; ``projected`` leaves ``ts_utc`` NULL.

@@ -1,6 +1,7 @@
 """Source profiles: naming one, proposing, approving and rejecting revisions, retiring, reading."""
 
 from collections.abc import Callable
+from typing import Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, Query, Request, Response
@@ -66,32 +67,41 @@ _CONFLICT = refusal_responses(
     409, "The profile, revision or example refuses the command, or the key was reused", _CODED
 )
 _WRITE = {**_NOT_FOUND, **_CONFLICT, **validation_responses(_INVALID, *_KEY)}
-_PROPOSAL = {
-    **_NOT_FOUND,
-    **_CONFLICT,
-    **refusal_responses(
-        413,
-        "The request body, or the example file, is over a preview bound",
-        coded_refusal(TOO_LARGE_CODE),
-        PAST_BOUND,
-    ),
-    **validation_responses(
-        _INVALID,
-        *_KEY,
-        coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
-        coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
-        RULE_REFUSED,
-    ),
-}
 
 
-def _receipt(
+def proposal_responses(*details: dict[str, object]) -> dict[int | str, dict[str, Any]]:
+    """Declare a proposal's refusals, with any further 422 details the route refuses with."""
+    return {
+        **_NOT_FOUND,
+        **_CONFLICT,
+        **refusal_responses(
+            413,
+            "The request body, or the example file, is over a preview bound",
+            coded_refusal(TOO_LARGE_CODE),
+            PAST_BOUND,
+        ),
+        **validation_responses(
+            _INVALID,
+            *_KEY,
+            coded_refusal(LAYOUT_PROFILE_INVALID, message=_TEXT),
+            coded_refusal("layout_container_mismatch", message=_TEXT, container=_TEXT),
+            RULE_REFUSED,
+            *details,
+        ),
+    }
+
+
+_PROPOSAL = proposal_responses()
+
+
+def profile_receipt(
     response: Response,
     outcome: CommandOutcome,
     profile_id: UUID | None = None,
     *,
     location: Callable[[UUID], str] | None = None,
 ) -> SourceProfileReceiptRead:
+    """Answer a profile command with its receipt, the profile's ETag and any ``Location``."""
     receipt = outcome.receipt
     result = SourceProfileResultRead.model_validate(
         {
@@ -121,13 +131,16 @@ def _visible(
         service.visible_revision(db, workspace_id, profile_id, revision_id)
 
 
-def _replayed(db: Session, actor: Principal, command: CommandRequest) -> CommandOutcome | None:
+def replay_profile_command(
+    db: Session, actor: Principal, command: CommandRequest
+) -> CommandOutcome | None:
+    """Return the outcome a reused key already committed, before any preview is read."""
     return replay_command(
         db, actor=actor, minimum_role="technician", capability=None, request=command
     )
 
 
-def _run(
+def run_profile_command(
     request: Request,
     db: Session,
     actor: Principal,
@@ -135,6 +148,7 @@ def _run(
     handler: Callable[[CommandContext], CommandResult],
     check_visibility: Callable[[], None] = lambda: None,
 ) -> CommandOutcome:
+    """Run a profile command for a workspace technician on the scoped command runner."""
     return run_scoped_command(
         request,
         db,
@@ -203,11 +217,11 @@ def create_source_profile(
         path={},
         body={"name": body.name, **_proposed(body, layout)},
     )
-    outcome = _replayed(db, actor, command)
+    outcome = replay_profile_command(db, actor, command)
     if outcome is None:
         rules = pin_rules(db, body.channels)
         example = _example(db, workspace_id, body, layout, rules)
-        outcome = _run(
+        outcome = run_profile_command(
             request,
             db,
             actor,
@@ -216,7 +230,9 @@ def create_source_profile(
                 db, context, body.name, layout, rules, example
             ),
         )
-    return _receipt(response, outcome, location=lambda created: f"/api/source-profiles/{created}")
+    return profile_receipt(
+        response, outcome, location=lambda created: f"/api/source-profiles/{created}"
+    )
 
 
 @router.get(
@@ -299,12 +315,12 @@ def propose_source_profile_revision(
         body=_proposed(body, layout),
         precondition=if_match,
     )
-    outcome = _replayed(db, actor, command)
+    outcome = replay_profile_command(db, actor, command)
     if outcome is None:
         service.check_proposal(db, workspace_id, profile_id, if_match)
         rules = pin_rules(db, body.channels)
         example = _example(db, workspace_id, body, layout, rules)
-        outcome = _run(
+        outcome = run_profile_command(
             request,
             db,
             actor,
@@ -314,7 +330,7 @@ def propose_source_profile_revision(
             ),
             lambda: _visible(db, workspace_id, profile_id),
         )
-    return _receipt(
+    return profile_receipt(
         response,
         outcome,
         profile_id,
@@ -377,7 +393,7 @@ def approve_source_profile_revision(
         path={"profile_id": str(profile_id), "revision_id": str(revision_id)},
         body=body.model_dump(mode="json"),
     )
-    outcome = _replayed(db, actor, command)
+    outcome = replay_profile_command(db, actor, command)
     if outcome is None:
         service.check_approval(
             db,
@@ -388,7 +404,7 @@ def approve_source_profile_revision(
             body,
             upload_endpoint.UPLOAD_STORAGE_DIR,
         )
-        outcome = _run(
+        outcome = run_profile_command(
             request,
             db,
             actor,
@@ -398,7 +414,7 @@ def approve_source_profile_revision(
             ),
             lambda: _visible(db, workspace_id, profile_id, revision_id),
         )
-    return _receipt(response, outcome, profile_id)
+    return profile_receipt(response, outcome, profile_id)
 
 
 @router.post(
@@ -420,7 +436,7 @@ def reject_source_profile_revision(
 ):
     """Reject a proposed revision; it stays in the profile's history and is never approved."""
     workspace_id = active_workspace(actor).id
-    outcome = _run(
+    outcome = run_profile_command(
         request,
         db,
         actor,
@@ -433,7 +449,7 @@ def reject_source_profile_revision(
         lambda context: service.decide_revision(db, context, profile_id, revision_id, None),
         lambda: _visible(db, workspace_id, profile_id, revision_id),
     )
-    return _receipt(response, outcome, profile_id)
+    return profile_receipt(response, outcome, profile_id)
 
 
 @router.post(
@@ -454,7 +470,7 @@ def retire_source_profile(
 ):
     """Retire a profile for good: it takes no new revision, decision or upload after it."""
     workspace_id = active_workspace(actor).id
-    outcome = _run(
+    outcome = run_profile_command(
         request,
         db,
         actor,
@@ -467,4 +483,4 @@ def retire_source_profile(
         lambda context: service.retire_profile(db, context, profile_id),
         lambda: _visible(db, workspace_id, profile_id),
     )
-    return _receipt(response, outcome, profile_id)
+    return profile_receipt(response, outcome, profile_id)

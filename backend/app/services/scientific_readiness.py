@@ -40,7 +40,7 @@ from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.measurement_channels import follow_restamped_evidence
+from app.services.measurement_channels import follow_restamped_evidence, record_point_reviews
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
@@ -629,6 +629,7 @@ def apply_readiness_batch(
     ):
         raise ValueError("Observation evidence changed; inventory and review a new batch")
     changed = 0
+    reviewed_points: list[Measurement] = []
     repair_sources: set[UUID] = set()
     for record, row in evaluated:
         inventory.check_budget()
@@ -667,6 +668,7 @@ def apply_readiness_batch(
                 **(observation.measurement_metadata or {}),
                 REVIEW_KEY: review,
             }
+            reviewed_points.append(observation)
         else:
             review.update(
                 {
@@ -712,6 +714,7 @@ def apply_readiness_batch(
             "data_revision": str(run.data_revision),
         }
     db.flush()
+    record_point_reviews(db, reviewed_points)
     (revision,) = bump_run_data_revisions(
         db, workspace_id=batch.workspace_id, run_ids=[batch.run_id]
     )

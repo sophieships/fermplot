@@ -1,11 +1,12 @@
 """Channel rows of an ingestion generation, built from the values its curated rows hold."""
 
 import math
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from uuid import UUID, uuid4
 
-from sqlalchemy import bindparam, text
+from sqlalchemy import bindparam, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import ARRAY
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
@@ -19,7 +20,7 @@ from app.models.domain import (
     MeasurementNormalized,
     ValueCondition,
 )
-from app.services.scientific_eligibility import EVIDENCE_KEY
+from app.services.scientific_eligibility import EVIDENCE_KEY, REVIEW_KEY
 
 CHUNK_POINTS = 100_000
 
@@ -84,6 +85,11 @@ def _channel_row(
         for row, (_, normalized) in zip(rows, points, strict=True)
         if normalized.validation_flags
     }
+    reviews = {
+        row: review
+        for row, point in zip(rows, curated, strict=True)
+        if (review := (point.measurement_metadata or {}).get(REVIEW_KEY))
+    }
     finite = [
         (time, row, value)
         for time, row, value, condition in zip(times, rows, values, conditions, strict=True)
@@ -97,6 +103,7 @@ def _channel_row(
         acquisition_source_segment_id=segment_id,
         chunk_no=chunk_no,
         **constants,
+        unit_review=with_point_reviews(None, reviews, rows),
         time_hours=times,
         value=values,
         row_index=rows,
@@ -204,3 +211,133 @@ def follow_restamped_evidence(db: Session, channels: Iterable[tuple[UUID, UUID]]
             "segments": [segment for _, segment in pairs],
         },
     ).rowcount
+
+
+_POINT_ONLY = ("schema_version", "normalized_id", "manifest_digest")
+_GROUP_ONLY = ("manifest_digests", "rows")
+
+
+def _content_key(document: Mapping, left_out: tuple[str, ...]) -> tuple:
+    return tuple(sorted((key, value) for key, value in document.items() if key not in left_out))
+
+
+def _without_rows(ranges: list[list[int]], rows: list[int]) -> list[list[int]]:
+    kept = []
+    for first, last in ranges:
+        start = first
+        for row in rows[bisect_left(rows, first):bisect_right(rows, last)]:
+            if row > start:
+                kept.append([start, row - 1])
+            start = row + 1
+        if start <= last:
+            kept.append([start, last])
+    return kept
+
+
+def _merged_ranges(ranges: list[list[int]], held: Sequence[int]) -> list[list[int]]:
+    merged: list[list[int]] = []
+    for first, last in sorted(ranges):
+        start, end = bisect_left(held, first), bisect_right(held, last)
+        if start == end:
+            continue
+        if merged and bisect_right(held, merged[-1][1]) >= start:
+            merged[-1][1] = max(merged[-1][1], held[end - 1])
+        else:
+            merged.append([held[start], held[end - 1]])
+    return merged
+
+
+def with_point_reviews(
+    stored: Mapping | None, reviews: Mapping[int, Mapping], held: Sequence[int]
+) -> dict | None:
+    """Return a channel's ``unit_review`` once the points in ``reviews`` hold their documents.
+
+    ``reviews`` maps a row index to the review document its curated row holds, and
+    ``held`` is the channel's row indices in ascending order. Points that share every
+    field but ``normalized_id`` and ``manifest_digest`` form one group, which keeps their
+    row-index ranges and each digest once, in the order first seen. A range starts and
+    ends on a row the channel holds and spans the rows it lacks, so two ranges of a group
+    stay apart only where a point between them is in another state. A point leaves the
+    group an earlier review put it in, and a group left without points is dropped. Groups
+    are ordered by their first row index.
+    """
+    named = sorted(reviews)
+    groups: dict[tuple, dict] = {}
+    for group in (stored or {}).get("groups", []):
+        rows = _without_rows(group["rows"], named)
+        if rows:
+            groups[_content_key(group, _GROUP_ONLY)] = {
+                **group, "manifest_digests": list(group["manifest_digests"]), "rows": rows,
+            }
+    for row, review in reviews.items():
+        group = groups.setdefault(
+            _content_key(review, _POINT_ONLY),
+            {
+                **{key: value for key, value in review.items() if key not in _POINT_ONLY},
+                "manifest_digests": [],
+                "rows": [],
+            },
+        )
+        digest = review.get("manifest_digest")
+        if digest not in group["manifest_digests"]:
+            group["manifest_digests"].append(digest)
+        group["rows"].append([row, row])
+    for group in groups.values():
+        group["rows"] = _merged_ranges(group["rows"], held)
+    kept = [group for group in groups.values() if group["rows"]]
+    if not kept:
+        return None
+    return {"schema_version": 2, "groups": sorted(kept, key=lambda group: group["rows"][0])}
+
+
+def record_point_reviews(db: Session, points: Iterable[Measurement]) -> None:
+    """Add the unit review each curated point holds to the channel row that stores the point.
+
+    Points the call does not name keep the reviews they have, and a point no channel row
+    stores is skipped.
+    """
+    reviewed: dict[tuple[UUID, UUID], dict[int, dict]] = defaultdict(dict)
+    for point in points:
+        row_index = (point.observation_origin or {}).get("row_index")
+        review = (point.measurement_metadata or {}).get(REVIEW_KEY)
+        if (
+            point.ingestion_job_id is not None
+            and point.acquisition_source_segment_id is not None
+            and row_index is not None
+            and review
+        ):
+            reviewed[(point.ingestion_job_id, point.acquisition_source_segment_id)][
+                row_index
+            ] = review
+    if not reviewed:
+        return
+    channels = db.execute(
+        select(
+            MeasurementChannel.id,
+            MeasurementChannel.ingestion_job_id,
+            MeasurementChannel.acquisition_source_segment_id,
+            MeasurementChannel.row_index,
+            MeasurementChannel.unit_review,
+        )
+        .where(
+            tuple_(
+                MeasurementChannel.ingestion_job_id,
+                MeasurementChannel.acquisition_source_segment_id,
+            ).in_(sorted(reviewed))
+        )
+        .order_by(MeasurementChannel.id)
+        .with_for_update()
+    ).all()
+    for channel_id, job_id, segment_id, row_index, stored in channels:
+        held = sorted(row_index)
+        covered = {
+            row: review
+            for row, review in reviewed[(job_id, segment_id)].items()
+            if held[bisect_left(held, row):bisect_left(held, row) + 1] == [row]
+        }
+        if covered:
+            db.execute(
+                update(MeasurementChannel)
+                .where(MeasurementChannel.id == channel_id)
+                .values(unit_review=with_point_reviews(stored, covered, held))
+            )
