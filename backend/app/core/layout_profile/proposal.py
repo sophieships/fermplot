@@ -16,6 +16,7 @@ from app.core.layout_profile.refusal import (
 )
 
 QuestionKind = Literal[
+    "table",
     "decimal",
     "time_encoding",
     "date_order",
@@ -39,6 +40,19 @@ class Cell:
 
 
 @dataclass(frozen=True)
+class Table:
+    """A table of a file to draft from: a sheet, when it has sheets, and its header row.
+
+    Attributes:
+        sheet: The worksheet's name, or None for a delimited file.
+        header_row: The one-based row the header starts at.
+    """
+
+    sheet: str | None
+    header_row: int
+
+
+@dataclass(frozen=True)
 class Option:
     """One answer to a question and the profile fields it sets.
 
@@ -46,15 +60,18 @@ class Option:
         id: The answer's identifier within its question.
         label: The answer as a person reads it.
         sets: Profile field paths and the values the answer gives them. Empty when
-            grammar 1 has no profile that reads the file this way.
+            grammar 1 has no profile that reads the file this way, or when the option
+            is another table, drafted only by proposing from it.
         explains: How many of the question's cases the answer accounts for: clock
             breaks for a series option, cells for a time encoding option.
+        table: The table a ``table`` option reads.
     """
 
     id: str
     label: str
     sets: Mapping[str, Any]
     explains: int | None = None
+    table: Table | None = None
 
 
 @dataclass(frozen=True)
@@ -131,6 +148,15 @@ def _applied(question: Question, given: Answer) -> Mapping[str, Any]:
         if not isinstance(given, str):
             raise _invalid(f"Question {question.id} takes one option", question=question.id)
         option = question.option(given)
+        if not option.sets and option.table is not None:
+            raise _invalid(
+                f"Option {option.id} of question {question.id} is another table: draft "
+                f"again from header row {option.table.header_row}",
+                question=question.id,
+                option=option.id,
+                sheet=option.table.sheet,
+                header_row=option.table.header_row,
+            )
         if not option.sets:
             raise LayoutRefusal(
                 LAYOUT_ANSWER_UNREADABLE,
@@ -183,8 +209,9 @@ def answer(proposal: Proposal, answers: Mapping[str, Answer]) -> LayoutProfile:
     its columns to an option id.
 
     Raises:
-        LayoutRefusal: ``layout_answer_invalid`` when a question is unanswered or an
-            answer names no option; ``layout_answer_unreadable`` when the chosen option
+        LayoutRefusal: ``layout_answer_invalid`` when a question is unanswered, an
+            answer names no option, or names another table, which only a new proposal
+            drafts; ``layout_answer_unreadable`` when the chosen option
             has no grammar 1 profile; ``layout_profile_invalid`` when the answered
             fields are not a grammar 1 profile.
     """

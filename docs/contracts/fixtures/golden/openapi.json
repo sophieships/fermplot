@@ -15918,6 +15918,7 @@
           },
           "kind": {
             "enum": [
+              "table",
               "decimal",
               "time_encoding",
               "date_order",
