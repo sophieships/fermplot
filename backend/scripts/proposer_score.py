@@ -2,7 +2,9 @@
 
 For each answer profile the proposer drafts a profile from the file's bytes. Its settled
 fields are compared with the answer's one by one, its questions are answered from the
-answer profile, and the answered profile is compared with the answer. ``make
+answer profile, and the answered profile is compared with the answer. A workbook's draft
+is first moved to the answer's table as a person would: to another sheet of the drafted
+sheet's group, or to a table the table question offers. ``make
 proposer-score`` prints a table for each set; it never runs in CI.
 """
 
@@ -16,6 +18,9 @@ from pathlib import Path
 # added by its absolute path instead.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from app.core.layout_profile.grammar import LayoutProfile
+from app.core.layout_profile.refusal import LayoutRefusal
+from app.core.layout_profile.workbook_survey import survey_workbook
 from scripts.synth_data.layouts import WORKBOOK_LAYOUTS, Layout, answers, files, render
 from scripts.synth_data.run_table import read_corpus
 from tests.layout_profile_fixtures import (
@@ -24,25 +29,38 @@ from tests.layout_profile_fixtures import (
     Score,
     attempt,
     file_outcome,
+    reach,
     score,
     stress_scores,
 )
 
 PREVIEW_DIR = Path(__file__).resolve().parents[1] / "sample-data" / "v3" / "company_history_preview"
 _COUNTED = ("right", "wrong", "open", "asked", "answerable")
-# The proposer reads no workbook and drafts no series label.
-UNDRAFTED = WORKBOOK_LAYOUTS | {Layout.VESSELS_SIDE_BY_SIDE}
+# The proposer drafts no series label.
+UNDRAFTED = frozenset({Layout.VESSELS_SIDE_BY_SIDE})
+
+
+def file_scores(data: bytes, layout: Layout, profiles: list[LayoutProfile]) -> list[Score]:
+    """Return the score of each answer profile of one file written in a layout."""
+    if layout not in WORKBOOK_LAYOUTS:
+        proposal = attempt(data)
+        return [score(proposal, profile) for profile in profiles]
+    try:
+        survey = survey_workbook(data)
+    except LayoutRefusal as refusal:
+        return [score(refusal, profile) for profile in profiles]
+    return [score(reach(data, survey, profile)[1], profile) for profile in profiles]
 
 
 def layout_scores() -> dict[str, list[Score]]:
-    """Return the score of every answer profile of every preview-corpus delimited file."""
+    """Return the score of every answer profile of every preview-corpus file, by layout."""
     runs = read_corpus(PREVIEW_DIR)
     scores: dict[str, list[Score]] = {}
     for layout in (layout for layout in Layout if layout not in UNDRAFTED):
         for held in files(runs, layout):
-            proposal = attempt(render(held, layout))
-            for key in answers(held, layout):
-                scores.setdefault(layout.value, []).append(score(proposal, key.profile))
+            profiles = [key.profile for key in answers(held, layout)]
+            found = file_scores(render(held, layout), layout, profiles)
+            scores.setdefault(layout.value, []).extend(found)
     return scores
 
 
