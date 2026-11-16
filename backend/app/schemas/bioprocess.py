@@ -9,6 +9,7 @@ from app.core.ingestion_status import IngestionJobStatus, UploadedFileStatus
 from app.core.quality import MeasurementQuality
 from app.models.domain import UnitResolutionState
 from app.schemas.runs import FiniteFloat
+from app.schemas.source_profile_matches import SourceProfileReference
 from app.services.run_data_revisions import DataRevision
 
 
@@ -41,7 +42,10 @@ class SourceInterpretationResponse(BaseModel):
 
 
 class FileUploadResponse(BaseModel):
-    """Response for CSV upload outcomes, including duplicate short-circuits."""
+    """Response for CSV upload outcomes, including duplicate short-circuits.
+
+    ``source_profile`` names the profile and revision the source was read under.
+    """
 
     file_id: Optional[str] = None
     data_source_id: str
@@ -58,10 +62,14 @@ class FileUploadResponse(BaseModel):
     job_id: Optional[str] = None
     is_duplicate: bool = False
     interpretation: SourceInterpretationResponse
+    source_profile: SourceProfileReference | None = None
 
 
 class FileUploadAcceptedResponse(BaseModel):
-    """Durable identity returned while an uploaded file awaits ingestion."""
+    """Durable identity returned while an uploaded file awaits ingestion.
+
+    ``source_profile`` names the profile and revision the source is read under.
+    """
 
     file_id: Optional[str] = None
     data_source_id: str
@@ -71,6 +79,7 @@ class FileUploadAcceptedResponse(BaseModel):
     job_id: str
     is_duplicate: bool = False
     interpretation: SourceInterpretationResponse
+    source_profile: SourceProfileReference | None = None
 
 
 class ValidationFlagResponse(BaseModel):

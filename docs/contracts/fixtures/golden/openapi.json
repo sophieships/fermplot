@@ -8937,7 +8937,7 @@
         "type": "object"
       },
       "FileUploadAcceptedResponse": {
-        "description": "Durable identity returned while an uploaded file awaits ingestion.",
+        "description": "Durable identity returned while an uploaded file awaits ingestion.\n\n``source_profile`` names the profile and revision the source is read under.",
         "properties": {
           "data_source_id": {
             "title": "Data Source Id",
@@ -8974,6 +8974,16 @@
             "title": "Run Id",
             "type": "string"
           },
+          "source_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "status": {
             "$ref": "#/components/schemas/IngestionJobStatus"
           }
@@ -8990,7 +9000,7 @@
         "type": "object"
       },
       "FileUploadResponse": {
-        "description": "Response for CSV upload outcomes, including duplicate short-circuits.",
+        "description": "Response for CSV upload outcomes, including duplicate short-circuits.\n\n``source_profile`` names the profile and revision the source was read under.",
         "properties": {
           "columns_detected": {
             "items": {
@@ -9065,6 +9075,16 @@
             },
             "title": "Skipped Measurements",
             "type": "array"
+          },
+          "source_profile": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SourceProfileReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "status": {
             "$ref": "#/components/schemas/UploadedFileStatus"

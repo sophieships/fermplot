@@ -93,6 +93,7 @@ def test_a_later_file_of_a_reviewed_layout_matches_exactly_and_ingests_under_it(
         }
     ]
     assert inspection["matches_limited"] is False
+    assert upload.json()["source_profile"] == inspection["matches"][0]["profile"]
     revision_fingerprint, source_fingerprint = _fingerprints(revision_id, upload.json()["job_id"])
     assert revision_fingerprint is not None
     assert inspection["layout_fingerprint"] == revision_fingerprint == source_fingerprint

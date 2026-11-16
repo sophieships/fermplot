@@ -78,6 +78,8 @@ def test_an_upload_under_an_approved_revision_ingests_as_its_inline_layout_and_n
     assert profiled_read["job"] == ("completed", None)
     assert len(profiled_read["records"]) == 2
     assert (inline_revision, profiled_revision) == (None, UUID(revision_id))
+    assert inline.json()["source_profile"] is None
+    assert profiled.json()["source_profile"]["revision"]["id"] == revision_id
 
 
 def test_an_upload_refuses_a_revision_it_cannot_read_under(profiling, client):
