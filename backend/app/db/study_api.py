@@ -5,8 +5,8 @@ import os
 import time
 from pathlib import Path
 
-import requests
 from app.core.digests import ASCII_COMPACT, canonical_digest
+from app.db.operator_session import operator_session
 from app.db.seed_demo_corpus import select_workspace
 
 
@@ -16,14 +16,7 @@ class StudyApi:
     def __init__(self, base_url: str, credentials: dict, workspace_slug: str):
         self.base_url = base_url.rstrip("/")
         self.pending_jobs = False
-        self.session = requests.Session()
-        self.session.headers.update(
-            {
-                "User-Agent": "fermplot-alpha-study-adapter/1",
-                "Origin": self.base_url,
-                "Accept": "application/json",
-            }
-        )
+        self.session = operator_session(self.base_url, "fermplot-alpha-study-adapter/1")
         principal = self.request("POST", "/api/auth/login", body=credentials)
         self.principal_id = principal["id"]
         self.workspace_id = select_workspace(principal["workspaces"], workspace_slug)
