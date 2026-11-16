@@ -12,6 +12,8 @@ from app.core.authorization import workspace_not_found
 from app.core.digests import ASCII_COMPACT_STR, canonical_digest
 from app.core.experiment_status import ExperimentStatus
 from app.core.commands import versioned_etag
+from app.kernel.refusals import Refusal, RefusalKind
+from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AuditAction,
     AuditLog,
@@ -22,6 +24,7 @@ from app.models.domain import (
     WorkspaceMembership,
     experiment_editable,
 )
+from app.schemas.auth import Principal
 from app.services.audit import log_event
 from app.services.command_receipts import (
     CommandBusyError,
@@ -298,6 +301,20 @@ def assert_experiment_state_editable(experiment: Experiment) -> None:
     code = experiment_state_refusal(experiment)
     if code is not None:
         raise HTTPException(status_code=409, detail={"code": code})
+
+
+def assert_delegated_draft(experiment: Experiment, actor: Principal) -> None:
+    """Refuse a delegated credential any write to a study that is not ``planned``.
+
+    The caller holds the study row ``FOR UPDATE``, so the status read here is the one the
+    write commits against: a lifecycle move either committed before the lock was granted
+    and is seen, or waits for this command to finish.
+
+    Raises:
+        Refusal: 403 ``delegated_study_not_planned``.
+    """
+    if actor.delegated is not None and experiment.status != ExperimentStatus.PLANNED:
+        raise Refusal(RefusalKind.FORBIDDEN, "delegated_study_not_planned", headers=NO_STORE)
 
 
 def assert_experiment_editable(experiment: Experiment, precondition: str | None) -> None:

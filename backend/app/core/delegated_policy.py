@@ -73,6 +73,31 @@ ALLOWED_OPERATIONS: dict[str, DelegatedAllowance] = {
     "GET /api/experiments/{experiment_id}/summary": DelegatedAllowance(
         frozenset({"experiments:read"}), WORKSPACE_MODE
     ),
+    "GET /api/experiments/{experiment_id}/factors": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}/design-units": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}/conditions": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "GET /api/experiments/{experiment_id}/responses": DelegatedAllowance(
+        frozenset({"experiments:read"}), WORKSPACE_MODE
+    ),
+    "POST /api/experiments": DelegatedAllowance(frozenset({"experiments:draft"}), WORKSPACE_MODE),
+    "PUT /api/experiments/{experiment_id}/factors": DelegatedAllowance(
+        frozenset({"experiments:draft"}), WORKSPACE_MODE
+    ),
+    "PUT /api/experiments/{experiment_id}/design-units": DelegatedAllowance(
+        frozenset({"experiments:draft"}), WORKSPACE_MODE
+    ),
+    "PUT /api/experiments/{experiment_id}/conditions": DelegatedAllowance(
+        frozenset({"experiments:draft"}), WORKSPACE_MODE
+    ),
+    "PUT /api/experiments/{experiment_id}/responses": DelegatedAllowance(
+        frozenset({"experiments:draft"}), WORKSPACE_MODE
+    ),
     "GET /api/templates": DelegatedAllowance(frozenset({"templates:read"}), EITHER_MODE),
     "GET /api/templates/{key}": DelegatedAllowance(frozenset({"templates:read"}), EITHER_MODE),
     "POST /api/templates/{key}/preview": DelegatedAllowance(
@@ -164,21 +189,14 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/docs/schema/tables",
         "GET /api/experiments/facets",
         "GET /api/experiments/owners",
-        "POST /api/experiments",
         "POST /api/experiments/move-runs",
         "PATCH /api/experiments/{experiment_id}",
         "GET /api/experiments/{experiment_id}/activity",
         "GET /api/experiments/{experiment_id}/completion-snapshots",
         "GET /api/experiments/{experiment_id}/completion-snapshots/{snapshot_id}",
-        "GET /api/experiments/{experiment_id}/conditions",
-        "PUT /api/experiments/{experiment_id}/conditions",
-        "GET /api/experiments/{experiment_id}/design-units",
-        "PUT /api/experiments/{experiment_id}/design-units",
         "POST /api/experiments/{experiment_id}/duplicate",
         "GET /api/experiments/{experiment_id}/effects",
         "GET /api/experiments/{experiment_id}/export",
-        "GET /api/experiments/{experiment_id}/factors",
-        "PUT /api/experiments/{experiment_id}/factors",
         "GET /api/experiments/{experiment_id}/reference-runs",
         "POST /api/experiments/{experiment_id}/reference-runs",
         "POST /api/experiments/{experiment_id}/reference-runs/{run_id}/remove",
@@ -187,8 +205,6 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/events",
         "GET /api/experiments/{experiment_id}/response-input-runs/{run_id}/phases",
         "GET /api/experiments/{experiment_id}/response-jobs",
-        "GET /api/experiments/{experiment_id}/responses",
-        "PUT /api/experiments/{experiment_id}/responses",
         "POST /api/experiments/{experiment_id}/responses/preview",
         "POST /api/experiments/{experiment_id}/responses/recompute",
         "POST /api/experiments/{experiment_id}/responses/refresh",

@@ -124,7 +124,8 @@ documentation routes carry no API dependencies and are accounted for separately.
 
 Refusals are distinct: `403 delegated_route_denied` for an operation outside the inventory's
 allowances, `403 delegated_scope_denied` for a missing scope, `403 delegated_resource_denied`
-for a resource mode the operation does not accept. Hidden objects stay a generic `404`.
+for a resource mode the operation does not accept, `403 delegated_study_not_planned` for an
+allowed edit to a study that has left `planned`. Hidden objects stay a generic `404`.
 
 These are the only operations open to a delegated credential:
 
@@ -145,8 +146,17 @@ These are the only operations open to a delegated credential:
 | `PUT /api/boards/{board_id}` | `artifacts:draft` | workspace |
 | `GET /api/capabilities` | — | workspace, runs |
 | `GET /api/experiments` | `experiments:read` | workspace |
+| `POST /api/experiments` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}` | `experiments:read` | workspace |
+| `GET /api/experiments/{experiment_id}/conditions` | `experiments:read` | workspace |
+| `PUT /api/experiments/{experiment_id}/conditions` | `experiments:draft` | workspace |
+| `GET /api/experiments/{experiment_id}/design-units` | `experiments:read` | workspace |
+| `PUT /api/experiments/{experiment_id}/design-units` | `experiments:draft` | workspace |
+| `GET /api/experiments/{experiment_id}/factors` | `experiments:read` | workspace |
+| `PUT /api/experiments/{experiment_id}/factors` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}/matrix` | `experiments:read` | workspace |
+| `GET /api/experiments/{experiment_id}/responses` | `experiments:read` | workspace |
+| `PUT /api/experiments/{experiment_id}/responses` | `experiments:draft` | workspace |
 | `GET /api/experiments/{experiment_id}/summary` | `experiments:read` | workspace |
 | `GET /api/metrics` | `data:read` | workspace, runs |
 | `GET /api/metrics/{code}` | `data:read` | workspace, runs |
@@ -165,7 +175,8 @@ which a fixed-run grant is defined never to follow, so a fixed-run credential re
 
 Credential management, publication, export enqueue, curation, ingestion, catalogue writes,
 identity and membership administration, facets, summaries, raw export and audit reads are
-denied to every delegated credential, whatever its scopes. A delegated credential cannot
+denied to every delegated credential, whatever its scopes. So is every study write that
+"Study drafting" does not open. A delegated credential cannot
 mint a session: the whole `/api/auth` surface is denied, so no credential can exchange
 itself for a cookie.
 
@@ -201,6 +212,56 @@ committed inside the request that presented the secret.
 Archive stays session-only, for artifacts and for boards. So do a materialization request's
 status reads and its cancellation, which no delegated credential can own while deferred
 preparation is closed.
+
+## Study drafting
+
+`experiments:draft` lets a credential draft a designed study while the study is `planned`.
+A person reviews the draft in the app and moves it forward; no credential does.
+
+The scope opens five commands, workspace mode only:
+
+- `POST /api/experiments`, which always creates a `planned` study. The request body
+  carries no status, so there is nothing else to ask for.
+- `PUT …/factors`, `PUT …/design-units`, `PUT …/conditions` and `PUT …/responses`.
+
+Each `PUT` handler takes the study row `FOR UPDATE` inside its command transaction and
+then reads the status (`assert_delegated_draft`, `backend/app/services/experiments.py`).
+A delegated credential editing a study that is not `planned` is
+`403 delegated_study_not_planned` and nothing is written, whatever the `If-Match` header
+says. Every lifecycle move updates the same row, so a person's transition and a
+credential's edit run one after the other: the edit that runs second reads the status the
+transition committed. The holder's own session edits an `active` study as before. A study
+the caller cannot see stays the generic `404`.
+
+Every command the scope opens has the `scientist` floor, so a credential carries
+`experiments:draft` only with a `scientist` ceiling; any lower ceiling is refused when
+the credential is minted.
+
+`experiments:read` opens the four design reads beside the detail, matrix and summary it
+already opened: `GET …/factors`, `GET …/design-units`, `GET …/conditions` and
+`GET …/responses`. They return the authored design the matrix is prepared from. A
+credential holding only `experiments:draft` writes a draft without reading it back: each
+receipt carries the study's new `ETag` for the next `If-Match`.
+
+These study operations stay denied to every delegated credential, whatever its scopes:
+
+- every `POST …/transitions`, the completion snapshots, `PATCH /api/experiments/{id}`,
+  duplicate, move-runs and the reference-run writes;
+- `POST …/runs` and `POST …/runs/{run_id}/unassign`. Assigning the first run to a
+  `planned` study starts it, which is a lifecycle move and stays with a person;
+- `POST …/responses/preview`, recompute and refresh. A preview runs in a contained child
+  that restores the initiating authority, and that authority carries no credential
+  identity, for the reason "Draft evidence" gives for deferred preparation.
+
+## Receipts name the credential
+
+`command_receipts.delegated_credential_id` names the credential the principal acted
+through, for every command the shared executor commits: study drafts, artifacts, boards
+and template instantiation alike. It is null for a session or a service key. The foreign
+key includes the workspace, so a receipt names only a credential of its own workspace, and
+it is `ON DELETE RESTRICT`: a credential is revoked, never deleted. A study change row
+names its receipt (`experiment_changes.receipt_id`), so the credential that drafted each
+change is one join away.
 
 ## Revocation and expiry
 

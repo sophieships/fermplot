@@ -117,6 +117,48 @@ def _board_body() -> dict:
     return {"title": "Draft", "mode": "document", "items": []}
 
 
+def _study_body() -> dict:
+    return {"name": "Drafted study", "experiment_type": "optimization"}
+
+
+def _factor_body() -> dict:
+    return {"factors": [{"name": "pH", "kind": "numeric", "dimensionless": True, "position": 1}]}
+
+
+def _unit_body() -> dict:
+    return {"units": [{"label": "Control", "sample_role": "control", "position": 1}]}
+
+
+def _condition_body() -> dict:
+    return {
+        "assignments": [
+            {
+                "unit_id": str(ABSENT),
+                "factor_id": str(ABSENT),
+                "kind": "planned",
+                "value_numeric": "7.0",
+            }
+        ]
+    }
+
+
+def _response_body() -> dict:
+    return {
+        "responses": [
+            {
+                "label": "Titer",
+                "position": 1,
+                "is_primary": True,
+                "spec": {
+                    "input": {"metric_id": str(METRIC), "source_kind": "measurements"},
+                    "calculation": {"method": "max:v1"},
+                    "output": {"unit_id": None, "dimensionless": True},
+                },
+            }
+        ]
+    }
+
+
 ABSENT = UUID("00000000-0000-0000-0000-00000000dead")
 TEMPLATE = "run-comparison:v1"
 DRAFT_SCOPES = [
@@ -126,6 +168,7 @@ DRAFT_SCOPES = [
     "artifacts:draft",
     "templates:read",
 ]
+EVERY_SCOPE = [*DRAFT_SCOPES, "experiments:draft"]
 
 
 @dataclass(frozen=True)
@@ -156,6 +199,31 @@ ALLOWED_REQUESTS = {
     ),
     "GET /api/experiments/{experiment_id}/summary": Probe(
         "get", f"/api/experiments/{STUDY}/summary", 200
+    ),
+    "GET /api/experiments/{experiment_id}/factors": Probe(
+        "get", f"/api/experiments/{STUDY}/factors", 200
+    ),
+    "GET /api/experiments/{experiment_id}/design-units": Probe(
+        "get", f"/api/experiments/{STUDY}/design-units", 200
+    ),
+    "GET /api/experiments/{experiment_id}/conditions": Probe(
+        "get", f"/api/experiments/{STUDY}/conditions", 200
+    ),
+    "GET /api/experiments/{experiment_id}/responses": Probe(
+        "get", f"/api/experiments/{STUDY}/responses", 200
+    ),
+    "POST /api/experiments": Probe("post", "/api/experiments", 404, _study_body, keyed=True),
+    "PUT /api/experiments/{experiment_id}/factors": Probe(
+        "put", f"/api/experiments/{ABSENT}/factors", 404, _factor_body, keyed=True
+    ),
+    "PUT /api/experiments/{experiment_id}/design-units": Probe(
+        "put", f"/api/experiments/{ABSENT}/design-units", 404, _unit_body, keyed=True
+    ),
+    "PUT /api/experiments/{experiment_id}/conditions": Probe(
+        "put", f"/api/experiments/{ABSENT}/conditions", 404, _condition_body, keyed=True
+    ),
+    "PUT /api/experiments/{experiment_id}/responses": Probe(
+        "put", f"/api/experiments/{ABSENT}/responses", 404, _response_body, keyed=True
     ),
     "GET /api/artifact-kinds": Probe("get", "/api/artifact-kinds", 200),
     "GET /api/artifacts": Probe("get", "/api/artifacts", 200),
@@ -203,6 +271,7 @@ DELEGATED_REFUSALS = {
     "delegated_scope_denied",
     "delegated_resource_denied",
     "delegated_deferred_preparation_denied",
+    "delegated_study_not_planned",
 }
 
 
@@ -368,7 +437,7 @@ def test_a_denied_route_refuses_a_malformed_body_without_reading_it(delegated):
     secret, _ = _mint(client)
 
     refused = client.post(
-        "/api/experiments",
+        f"/api/experiments/{STUDY}/transitions",
         headers={**_bearer(secret), "Content-Type": "application/json"},
         content=MALFORMED_BODY,
     )
@@ -670,7 +739,7 @@ def test_every_allowed_operation_reaches_its_endpoint_unstored(delegated, operat
     read of an absent object answers the generic 404, but neither is a delegated refusal.
     """
     client, _ = delegated
-    secret, _ = _mint(client, scopes=DRAFT_SCOPES, role_ceiling="scientist")
+    secret, _ = _mint(client, scopes=EVERY_SCOPE, role_ceiling="scientist")
     probe = ALLOWED_REQUESTS[operation]
     headers = dict(_bearer(secret))
     if probe.keyed:

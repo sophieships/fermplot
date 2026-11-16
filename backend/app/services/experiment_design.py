@@ -21,6 +21,7 @@ from app.models.domain import (
 )
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.experiments import (
+    assert_delegated_draft,
     assert_experiment_editable,
     publish_experiment_change,
     visible_experiment,
@@ -109,6 +110,7 @@ def _unique_ids(items: list[dict], field: str) -> None:
 
 def _locked_experiment(db: Session, context: CommandContext, experiment_id: UUID) -> Experiment:
     experiment = visible_experiment(db, context.workspace_id, experiment_id, lock=True)
+    assert_delegated_draft(experiment, context.actor)
     assert_experiment_editable(experiment, context.request.precondition)
     return experiment
 
