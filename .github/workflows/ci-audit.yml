@@ -22,6 +22,6 @@ jobs:
       issues: write
     steps:
       - uses: actions/checkout@v6
-      - uses: sophieships/repo-gates/ci-audit@e6f276eabdeb75eb160bc90b91dfed74ffcb165f
+      - uses: sophieships/repo-gates/ci-audit@87fea0c7bc3525277391af6f70e90b9240d9f9c2
         with:
           workflow: ci.yml
