@@ -20,6 +20,8 @@ import {
 } from '@/features/artifacts/components/artifact-pickers';
 import { KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import { designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { PANEL_CHART_HEIGHT_PX } from '@/components/charts/metric-panel-option';
 import { templatesAPI } from '@/lib/api/endpoints/boards';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -209,6 +211,8 @@ function PreviewItem({
 
 function TemplateBinder({ template }: { template: TemplateRead }) {
   const router = useRouter();
+  const { principal } = useCurrentUser();
+  const canCreate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const command = useBoardCommand(null);
   const [values, setValues] = useState<SlotValues>(() => emptyValues(template));
   const [errors, setErrors] = useState<string[]>([]);
@@ -299,9 +303,11 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
         <Button variant="outline" onClick={() => void runPreview()} disabled={previewing}>
           {previewing ? 'Preparing preview…' : 'Preview'}
         </Button>
-        <Button onClick={() => void instantiate()} disabled={command.busy}>
-          {command.busy ? 'Creating the board…' : 'Create the board'}
-        </Button>
+        {canCreate ? (
+          <Button onClick={() => void instantiate()} disabled={command.busy}>
+            {command.busy ? 'Creating the board…' : 'Create the board'}
+          </Button>
+        ) : null}
       </div>
 
       {preview ? (

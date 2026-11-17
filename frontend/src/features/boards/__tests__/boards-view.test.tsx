@@ -19,10 +19,12 @@ vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
   templatesAPI: { list: vi.fn(), preview: vi.fn(), instantiate: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/boards')>);
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    principal: { active_workspace: { id: 'w', role: session.role } },
     isSwitching: false,
   }),
 }));
@@ -32,6 +34,7 @@ const list = vi.mocked(boardsAPI.list);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = 'technician';
   vi.mocked(templatesAPI.list).mockResolvedValue({
     schema_version: 1,
     templates: [runComparisonTemplate()],
@@ -39,6 +42,27 @@ beforeEach(() => {
 });
 
 describe('boards list', () => {
+  it('offers a viewer no way to create a board', async () => {
+    session.role = 'viewer';
+    list.mockResolvedValue(boardPage([]));
+    renderWithProviders(<BoardsView />);
+
+    expect(await screen.findByText('No active boards.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New board' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: 'Start from a template' })).not.toBeInTheDocument();
+  });
+
+  it('offers a technician both ways to create a board', async () => {
+    list.mockResolvedValue(boardPage([]));
+    renderWithProviders(<BoardsView />);
+
+    expect(await screen.findByRole('button', { name: 'New board' })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: 'Start from a template' })).toHaveAttribute(
+      'href',
+      '/templates'
+    );
+  });
+
   it('reports an empty workspace rather than an empty table', async () => {
     list.mockResolvedValue(boardPage([]));
     renderWithProviders(<BoardsView />);

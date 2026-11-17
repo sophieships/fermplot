@@ -27,7 +27,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { getApiErrorMessage } from '@/lib/error-utils';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type { BoardMode, BoardRead, BoardState } from '@/lib/validation/boards.schema';
 import { authorshipLabel, authorshipNote, MODE_LABELS } from './lib/board-display';
 import { useBoardPages, useTemplateTitle } from './hooks/use-boards';
@@ -134,6 +136,8 @@ const EMPTY_SENTENCES: Record<BoardState | '', string> = {
 };
 
 export default function BoardsView() {
+  const { principal } = useCurrentUser();
+  const canCreate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const [state, setState] = useState<BoardState | ''>('active');
   const query = useBoardPages(state === '' ? undefined : state);
   const boards = useMemo(() => query.data?.pages.flatMap((page) => page.items) ?? [], [query.data]);
@@ -146,12 +150,14 @@ export default function BoardsView() {
           className="shrink-0"
           title="Boards"
           actions={
-            <div className="flex flex-wrap gap-2">
-              <Button variant="outline" asChild>
-                <Link href="/templates">Start from a template</Link>
-              </Button>
-              <NewBoard />
-            </div>
+            canCreate ? (
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" asChild>
+                  <Link href="/templates">Start from a template</Link>
+                </Button>
+                <NewBoard />
+              </div>
+            ) : undefined
           }
         />
 

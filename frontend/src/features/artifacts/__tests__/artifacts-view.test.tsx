@@ -19,10 +19,12 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
     requests: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    principal: { active_workspace: { id: 'w', role: session.role } },
     isSwitching: false,
   }),
 }));
@@ -32,9 +34,26 @@ const list = vi.mocked(artifactsAPI.list);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = 'technician';
 });
 
 describe('artifacts list', () => {
+  it('offers a viewer no way to create an artifact', async () => {
+    session.role = 'viewer';
+    list.mockResolvedValue(page([]));
+    renderWithProviders(<ArtifactsView />);
+    expect(
+      await screen.findByText('No artifact has been saved in this workspace yet.')
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New artifact' })).not.toBeInTheDocument();
+  });
+
+  it('offers a technician to create an artifact', async () => {
+    list.mockResolvedValue(page([]));
+    renderWithProviders(<ArtifactsView />);
+    expect(await screen.findByRole('button', { name: 'New artifact' })).toBeInTheDocument();
+  });
+
   it('reports an empty workspace rather than an empty table', async () => {
     list.mockResolvedValue(page([]));
     renderWithProviders(<ArtifactsView />);
