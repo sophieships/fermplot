@@ -1,0 +1,27 @@
+name: CI time audit
+
+# Compares each CI job's median time over the last 150 pull-request runs with its budget
+# in `.repo-gates.toml` (`[ci_budget.jobs."ci.yml"]`) and opens or comments on the
+# `CI over budget` issue when a job is over.
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ci-audit:
+    name: CI time audit
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: sophieships/repo-gates/ci-audit@e6f276eabdeb75eb160bc90b91dfed74ffcb165f
+        with:
+          workflow: ci.yml

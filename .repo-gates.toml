@@ -210,3 +210,11 @@ removals_tighten = true
 kind = "pattern"
 file = "frontend/.dependency-cruiser.cjs"
 pattern = "pathNot"
+
+[ci_budget.jobs."ci.yml"]
+"Backend (unit, integration, security, docs)" = 1686
+"CI success" = 7
+"Detect changed areas" = 13
+"Frontend (lint, typecheck, unit tests, build)" = 475
+"Metrics ratchet" = 42
+"Pull-request gate (static, selected tests, core set)" = 380
