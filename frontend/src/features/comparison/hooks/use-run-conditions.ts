@@ -44,7 +44,7 @@ async function readRunConditions(
 
 /**
  * Each compared run's condition in its home study, read from the study design. Empty while it
- * loads and when it cannot be read: the runs then keep a colour each.
+ * loads and when it cannot be read: the runs then keep a color each.
  */
 export function useRunConditions(
   runIds: readonly string[],

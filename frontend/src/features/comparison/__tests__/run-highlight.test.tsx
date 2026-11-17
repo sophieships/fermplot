@@ -73,7 +73,7 @@ describe('CohortStrip highlight', () => {
     );
   });
 
-  it('dashes a run that shares a colour with an earlier one', () => {
+  it('dashes a run that shares a color with an earlier one', () => {
     renderStrip();
 
     const dashes = screen

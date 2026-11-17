@@ -171,7 +171,7 @@ function methanol(gramsPerLiter: number): RunCondition {
 const TWELVE = Array.from({ length: 12 }, (_, index) => `run-${index + 1}`);
 
 describe('assignRunStyles', () => {
-  it('colours runs by condition in setpoint order and dashes the replicates', () => {
+  it('colors runs by condition in setpoint order and dashes the replicates', () => {
     const setpoints = [2, 0.5, 4, 1];
     const conditions = new Map(
       TWELVE.map((runId, index) => [runId, methanol(setpoints[index % 4])])
@@ -195,7 +195,7 @@ describe('assignRunStyles', () => {
     ]);
   });
 
-  it('puts runs without a condition in their own colour after the conditions', () => {
+  it('puts runs without a condition in their own color after the conditions', () => {
     const styles = assignRunStyles(
       [RUN_A, RUN_B, RUN_C],
       assignRunColorSlots(new Map(), [RUN_A, RUN_B, RUN_C]),
@@ -209,7 +209,7 @@ describe('assignRunStyles', () => {
     ]);
   });
 
-  it('gives unconditioned runs a colour each and dashes the ones past the eighth', () => {
+  it('gives unconditioned runs a color each and dashes the ones past the eighth', () => {
     const styles = assignRunStyles(TWELVE, assignRunColorSlots(new Map(), TWELVE), new Map());
 
     expect(TWELVE.map((runId) => styles.get(runId))).toEqual([
@@ -228,7 +228,7 @@ describe('assignRunStyles', () => {
     ]);
   });
 
-  it('keeps a colour per run when one condition has more replicates than there are dashes', () => {
+  it('keeps a color per run when one condition has more replicates than there are dashes', () => {
     const five = TWELVE.slice(0, 5);
     const conditions = new Map([
       ...five.map((runId): [string, RunCondition] => [runId, methanol(1)]),
@@ -244,7 +244,7 @@ describe('assignRunStyles', () => {
     ]);
   });
 
-  it('keeps a colour per run when every run shares one condition', () => {
+  it('keeps a color per run when every run shares one condition', () => {
     const styles = assignRunStyles(
       [RUN_A, RUN_B],
       assignRunColorSlots(new Map(), [RUN_A, RUN_B]),

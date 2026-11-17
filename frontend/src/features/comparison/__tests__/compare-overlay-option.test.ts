@@ -260,7 +260,7 @@ describe('buildCompareOverlayOption', () => {
     expect(second.lineStyle?.type).toEqual([3, 2.5]);
   });
 
-  it('dashes by metric only: a run that shares a colour is solid on the first metric and wider on both', () => {
+  it('dashes by metric only: a run that shares a color is solid on the first metric and wider on both', () => {
     const reused = runSeries({ slot: 0, dash: 2 });
     const option = optionFor([
       panel({ series: [reused] }),

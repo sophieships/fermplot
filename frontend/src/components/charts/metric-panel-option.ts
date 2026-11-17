@@ -102,7 +102,7 @@ export interface MetricPanelSeriesInput {
   key: string;
   name: string;
   slot: number;
-  /** Index into `SERIES_LINE_DASHES`: tells apart series that share a colour. Absent is solid. */
+  /** Index into `SERIES_LINE_DASHES`: tells apart series that share a color. Absent is solid. */
   dash?: number;
   /** Faded behind a highlighted run. */
   dimmed?: boolean;

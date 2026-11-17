@@ -925,7 +925,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     ]);
   });
 
-  it('dashes a run that shares a colour with an earlier one', () => {
+  it('dashes a run that shares a color with an earlier one', () => {
     const option = buildMetricPanelOption(input({ points: [], series: cohort }));
     const lines = seriesOf(option).filter(
       (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID

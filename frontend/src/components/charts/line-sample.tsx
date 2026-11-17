@@ -1,6 +1,6 @@
 import { SERIES_LINE_WIDTH_PX, seriesLineDash } from './metric-panel-option';
 
-/** A series' line as the charts draw it: its colour and its dash. */
+/** A series' line as the charts draw it: its color and its dash. */
 export function LineSample({ color, dash }: { color: string; dash?: number }) {
   return (
     <svg width="16" height="6" aria-hidden="true" className="shrink-0">

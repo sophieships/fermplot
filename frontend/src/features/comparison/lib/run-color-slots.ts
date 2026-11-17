@@ -75,7 +75,7 @@ function compareOrder(left: RunCondition, right: RunCondition): number {
 }
 
 /**
- * Runs that share a condition share a colour and take a dash each, in selection order. That
+ * Runs that share a condition share a color and take a dash each, in selection order. That
  * needs two to eight conditions and no more replicates in one than there are dashes; any other
  * cohort keeps each run its own slot, and runs past the palette take the next dash.
  */
