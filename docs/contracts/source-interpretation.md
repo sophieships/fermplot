@@ -185,29 +185,32 @@ concrete persistence and transition rules.
 
 - `runs.origin_ts_utc` is the optional absolute origin and
   `runs.origin_kind` is `declared` or `derived`; the two fields are co-null.
-- Every raw, normalized, and curated measurement carrying `ts_utc` stores
-  `time_hours = (ts_utc - origin_ts_utc) / 3600`. A derived origin is the
+- Every point of a channel row (`measurement_channels`) that carries `ts_utc`
+  stores `time_hours = (ts_utc - origin_ts_utc) / 3600`. A derived origin is the
   earliest timestamp candidate ever observed across the run's timestamp-shaped
   sources. A later source keeps it; an earlier source advances it backward and
-  rebases all three layers in one transaction.
+  rebases the channel rows, with their first and last hours and last value, in
+  one transaction. The raw, normalized and curated rows keep the hours their
+  generation wrote and are not rebased.
 - An operator declares an origin with `PATCH /api/runs/{run_id}` and
   `origin_ts_utc`. The server records `origin_kind = declared`, rebases all
-  timestamp-shaped rows, audits the run update, and increments
+  timestamp-shaped channel rows, audits the run update, and increments
   `data_revision` once. A timestamp candidate never replaces a declared origin.
   Clearing a declared origin is not supported.
 - A source containing only `Time (h)` keeps those values verbatim and stores
   `data_sources.origin_provenance = relative_frame`. Those rows never select and
   never move a run origin, and their `time_hours` are never rebased.
 - A `declared` origin is the physical anchor this contract's run-time-origin
-  section allows, so when a run has one, the rows of its `relative_frame` sources
-  are projected onto it: `ts_utc = origin_ts_utc + time_hours` in all three
-  layers, set-based, on declaration and at every publication. Under a `derived`
-  origin, or none, those rows keep NULL `ts_utc`. A projected instant is derived
-  from the origin rather than read from the file, so the row records
-  `time_source = 'projected'`; `measurements_raw` has no `time_source` column,
-  so the marker appears on the normalized and curated layers only. `timezone`
-  still describes how the file's own time was read, and a relative frame
-  supplies none.
+  section allows, so when a run has one, the points of its `relative_frame`
+  sources are projected onto it: the instant of a point is
+  `origin_ts_utc + time_hours`. A projected instant is derived from the origin
+  rather than read from the file, so it is not stored: the channel row records
+  `time_source = 'projected'` with NULL `ts_utc`, set-based, on declaration and
+  at every publication, and every reader derives the instant from the run
+  origin. A later declared origin therefore moves the instants without a
+  rewrite. Under a `derived` origin, or none, those points have no instant.
+  `timezone` still describes how the file's own time was read, and a relative
+  frame supplies none.
 - Process phases and samples carry both an absolute instant and elapsed hours,
   and the elapsed value is what readers plot, so a rebase restates the hours of
   every phase and sample that has an absolute instant. A phase or sample with
@@ -224,7 +227,10 @@ concrete persistence and transition rules.
   the publication step, after the new generation is canonical and only on the
   success path, so an attempt that ends up failed leaves the origin, every
   `time_hours` and `data_revision` exactly as it found them. The job audit
-  snapshot records the origin used and whether this attempt moved it.
+  snapshot records the origin used and whether this attempt moved it. Its
+  `origin_rows_rebased` is the number of points, process phases and samples the
+  rebase restated, and its `relative_rows_projected` is the number of points
+  whose channel row the publication marked as projected.
   Publication remains the transaction owner and increments the run revision
   exactly once for the whole scientific mutation.
 - The `0011_run_origin` revision performs the one-time transition. Runs whose
