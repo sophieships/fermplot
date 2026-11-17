@@ -26,6 +26,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
+    MeasurementChannel,
     MeasurementNormalized,
     MeasurementRaw,
     MetricMapping,
@@ -34,6 +35,8 @@ from app.models.domain import (
 )
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
+from app.services.curation.points import read_points
+from app.services.curation_target_identity import SourceCell
 from app.services.ingestion_pipeline import CodedIngestionInputError, IngestionPipeline
 from app.workers.ingestion import (
     WORKER_FATAL_EXIT_CODE,
@@ -532,29 +535,12 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
-            corrected = (
-                db.query(Measurement)
-                .join(
-                    MeasurementNormalized,
-                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
-                )
-                .join(
-                    MeasurementRaw,
-                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-                )
-                .filter(
-                    MeasurementRaw.data_source_id == source_id,
-                    MeasurementRaw.column_name == "Glucose (g/L)",
-                    MeasurementRaw.row_index == 0,
-                )
-                .one()
-            )
-            corrected_measurement_id = corrected.id
+            corrected = SourceCell(source_id, "Glucose (g/L)", 0)
             CorrectionService(
                 db,
                 workspace_id=LEGACY_QUARANTINE_ID,
             ).mark_invalid(
-                [corrected.id],
+                [corrected],
                 ctx=AuditContext(
                     actor_name="fault-injection-test",
                     source="test",
@@ -610,8 +596,7 @@ def test_kill_during_empty_reprocess_leaves_the_prior_generation_canonical(
             )
             assert _generation_counts(db, replacement_job_id) == (0, 0, 0)
             assert db.get(Run, run_id).data_revision == 1
-            corrected = db.get(Measurement, corrected_measurement_id)
-            assert corrected is not None and corrected.quality == "bad"
+            assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
     finally:
         engine.dispose()
 
@@ -630,29 +615,12 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
     engine = create_engine(guarded_database.database_url)
     try:
         with Session(engine) as db:
-            corrected = (
-                db.query(Measurement)
-                .join(
-                    MeasurementNormalized,
-                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
-                )
-                .join(
-                    MeasurementRaw,
-                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-                )
-                .filter(
-                    MeasurementRaw.data_source_id == source_id,
-                    MeasurementRaw.column_name == "Glucose (g/L)",
-                    MeasurementRaw.row_index == 0,
-                )
-                .one()
-            )
-            corrected_measurement_id = corrected.id
+            corrected = SourceCell(source_id, "Glucose (g/L)", 0)
             action = CorrectionService(
                 db,
                 workspace_id=LEGACY_QUARANTINE_ID,
             ).mark_invalid(
-                [corrected.id],
+                [corrected],
                 ctx=AuditContext(
                     actor_name="fault-injection-test",
                     source="test",
@@ -677,10 +645,9 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
         with Session(engine) as db:
             initial = db.get(IngestionJob, initial_job_id)
             replacement = db.get(IngestionJob, replacement_job_id)
-            corrected = db.get(Measurement, corrected_measurement_id)
             assert initial is not None and initial.status == "completed"
             assert replacement is not None and replacement.status == "running"
-            assert corrected is not None and corrected.quality == "bad"
+            assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
             assert _generation_counts(db, initial_job_id) == (
                 _EXPECTED_ROW_COUNT,
                 _EXPECTED_ROW_COUNT,
@@ -703,23 +670,12 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
                 initial_job_id=initial_job_id,
                 replacement_job_id=replacement_job_id,
             )
-            replayed = (
-                db.query(Measurement)
-                .join(
-                    MeasurementNormalized,
-                    Measurement.normalized_measurement_id == MeasurementNormalized.id,
+            replayed = db.scalars(
+                select(MeasurementChannel).where(
+                    MeasurementChannel.data_source_id == source_id,
+                    MeasurementChannel.column_name == "Glucose (g/L)",
                 )
-                .join(
-                    MeasurementRaw,
-                    MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-                )
-                .filter(
-                    MeasurementRaw.data_source_id == source_id,
-                    MeasurementRaw.column_name == "Glucose (g/L)",
-                    MeasurementRaw.row_index == 0,
-                )
-                .one()
-            )
+            ).one()
             replay_events = (
                 db.query(AuditLog)
                 .filter(
@@ -728,8 +684,8 @@ def test_kill_after_curation_replay_preserves_corrected_canonical_and_retry_conv
                 )
                 .all()
             )
-            assert replayed.id != corrected_measurement_id
-            assert replayed.quality == "bad"
+            assert replayed.ingestion_job_id == replacement_job_id
+            assert read_points(db, LEGACY_QUARANTINE_ID, [corrected])[corrected].quality == "bad"
             assert len(replay_events) == 1
     finally:
         engine.dispose()

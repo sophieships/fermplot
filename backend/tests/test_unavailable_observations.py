@@ -12,11 +12,10 @@ import io
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select
 
 from app.core.csv_processor import CSVProcessor
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw, Run
+from app.models.domain import MeasurementNormalized, MeasurementRaw, Run
 from app.workers.ingestion import IngestionWorker
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
@@ -176,19 +175,35 @@ def test_decimation_keeps_the_unavailable_break_apart_from_a_cadence_gap(
 
 def test_unavailable_value_breaks_the_line_whatever_its_quality(client, monkeypatch, nan_producer):
     accepted = _ingest(client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3)]))
-    with SessionLocal() as db:
-        finite = db.scalars(
-            select(Measurement.id).where(
-                Measurement.run_id == UUID(accepted["run_id"]),
-                Measurement.time_hours != 1,
-            )
-        ).all()
+    finite = [
+        {"data_source_id": accepted["data_source_id"], "column_name": "Glucose (g/L)", "row_index": row}
+        for row in (0, 2)
+    ]
     marked = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [str(item) for item in finite], "reason": "Probe review"},
+        json={"points": finite, "reason": "Probe review"},
         headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert marked.status_code == 200, marked.text
+    edited = client.post(
+        "/api/curation/measurements/edit-value",
+        json={
+            "point": {**finite[0], "row_index": 1},
+            "reason": "Fill the missing reading",
+            "value_numeric": 0.2,
+        },
+        headers=keyed({"X-Api-Key": API_KEY}),
+    )
+    assert (edited.status_code, edited.json()) == (422, {"detail": {"code": "value_kind_change"}})
+    listing = client.get(
+        "/api/data/normalized",
+        params={"run_id": accepted["run_id"]},
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert [
+        (row["row_index"], row["value_numeric"], row["curated_value_numeric"])
+        for row in listing.json()["measurements"]
+    ] == [(0, 0.1, 0.1), (1, None, None), (2, 0.3, 0.3)]
 
     variable = _variable(client, accepted["run_id"], quality="suspect")
 

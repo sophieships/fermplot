@@ -145,7 +145,7 @@ DENIED_OPERATIONS: frozenset[str] = frozenset(
         "POST /api/curation/measurements/mark-invalid",
         "POST /api/curation/measurements/mark-suspect",
         "POST /api/curation/measurements/restore-quality",
-        "POST /api/curation/measurements/{measurement_id}/edit-value",
+        "POST /api/curation/measurements/edit-value",
         "POST /api/curation/metric-mappings/{mapping_id}/remap",
         "POST /api/data-sources/{data_source_id}/channel-rules",
         "DELETE /api/data-sources/{data_source_id}/clock-alignment",

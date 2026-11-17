@@ -177,7 +177,7 @@ def test_reversing_a_multi_source_orphan_restores_the_other_source(
                 source_id=source["data_source_id"],
                 column_name="Glucose (g/L)",
                 row_index=row_index,
-            ).id
+            ).cell
             for source, row_index in ((source_a, 0), (source_b, 1))
         ]
         action_id = str(

@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 from uuid import UUID
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from app.core.listing import OffsetPage
 from app.schemas.common import CommandReceiptRead
@@ -23,52 +23,49 @@ CurationActionStatus = Literal["applied", "reversed", "failed"]
 CurationReplayOutcome = Literal["replayed", "orphaned"]
 
 
-class MeasurementSelectionRequest(BaseModel):
-    """Request body for correction actions that select curated measurements."""
+class PointAddress(BaseModel):
+    """The source cell of one stored point: a row of a column of a data source's file."""
 
-    measurement_ids: list[UUID] = Field(..., min_length=1)
+    model_config = ConfigDict(frozen=True)
+
+    data_source_id: UUID
+    column_name: str = Field(..., min_length=1, max_length=255)
+    row_index: int = Field(..., ge=0, le=2_147_483_647)
+
+
+class MeasurementSelectionRequest(BaseModel):
+    """Request body for correction actions that select stored points."""
+
+    points: list[PointAddress] = Field(..., min_length=1)
     reason: str = Field(..., min_length=1)
     selection_query: dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def _dedupe_measurement_ids(self) -> "MeasurementSelectionRequest":
-        self.measurement_ids = list(dict.fromkeys(self.measurement_ids))
+    def _dedupe_points(self) -> "MeasurementSelectionRequest":
+        self.points = list(dict.fromkeys(self.points))
         return self
 
 
 class DeviationNoteRequest(BaseModel):
     """Request body for ledger-only deviation notes."""
 
-    measurement_ids: list[UUID] = Field(..., min_length=1)
+    points: list[PointAddress] = Field(..., min_length=1)
     note: str = Field(..., min_length=1)
     reason: str | None = Field(default=None, min_length=1)
     selection_query: dict[str, Any] | None = None
 
     @model_validator(mode="after")
-    def _dedupe_measurement_ids(self) -> "DeviationNoteRequest":
-        self.measurement_ids = list(dict.fromkeys(self.measurement_ids))
+    def _dedupe_points(self) -> "DeviationNoteRequest":
+        self.points = list(dict.fromkeys(self.points))
         return self
 
 
 class EditValueRequest(BaseModel):
-    """Request body for editing one curated measurement value."""
+    """Request body for editing the value of one stored point."""
 
+    point: PointAddress
     reason: str = Field(..., min_length=1)
-    # measurements.value_numeric must be finite; rejecting here names the field (#649).
-    value_numeric: Annotated[float, Field(allow_inf_nan=False)] | None = None
-    value_text: str | None = None
-    value_json: dict[str, Any] | list[Any] | None = None
-
-    @model_validator(mode="after")
-    def _require_one_value(self) -> "EditValueRequest":
-        populated = [
-            value
-            for value in (self.value_numeric, self.value_text, self.value_json)
-            if value is not None
-        ]
-        if len(populated) != 1:
-            raise ValueError("Exactly one value field must be provided")
-        return self
+    value_numeric: Annotated[float, Field(allow_inf_nan=False)]
 
 
 class MetricRemapRequest(BaseModel):
@@ -116,7 +113,6 @@ class CurationActionResponse(BaseModel):
     reason: str | None = None
     note: str | None = None
     affected_count: int = Field(ge=0)
-    affected_measurement_ids: list[UUID]
     target_identity: list[dict[str, Any]] | None = None
     selection_query: dict[str, Any] | None = None
     before_state: dict[str, Any] | None = None
@@ -140,7 +136,7 @@ class CurationActionListResponse(OffsetPage):
 
 
 class CurationMetric(BaseModel):
-    """One metric of a run and how many of its rows a curation write can target."""
+    """One metric of a run and how many of its points a curation write can target."""
 
     id: UUID
     label: str
@@ -148,7 +144,7 @@ class CurationMetric(BaseModel):
 
 
 class CurationMetricListResponse(BaseModel):
-    """The metrics of one run that have curatable rows."""
+    """The metrics of one run that hold stored points."""
 
     metrics: list[CurationMetric]
 

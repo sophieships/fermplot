@@ -3,9 +3,10 @@
 from datetime import datetime, timedelta, timezone
 
 import pytest
+from sqlalchemy import text
 
 from app.db.database import SessionLocal
-from app.models.domain import CurationAction, Measurement, MeasurementNormalized
+from app.models.domain import CurationAction
 from tests.unit_resolution_support import (
     INGEST_WORKSPACE_ID,
     create_run,
@@ -15,11 +16,15 @@ from tests.unit_resolution_support import (
 )
 
 
+def _point(row: dict) -> dict:
+    return {key: row[key] for key in ("data_source_id", "column_name", "row_index")}
+
+
 @pytest.mark.integration
 def test_quality_tab_rows_are_accepted_as_curation_targets(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """The rows the Quality tab lists carry the ids its curation writes need (#1275)."""
+    """The rows the Quality tab lists carry the address its curation writes need (#1275)."""
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Quality tab curation targets")
@@ -35,25 +40,24 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     assert listing.status_code == 200, listing.text
     rows = listing.json()["measurements"]
     glucose = sorted(
-        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
+        (row for row in rows if row["column_name"] == "Glucose (g/L)"),
         key=lambda row: row["time_hours"],
     )
-    assert [(row["time_hours"], row["value_numeric"]) for row in glucose] == [
-        (0.0, 13.0),
-        (2.0, 15.0),
+    assert [(row["row_index"], row["time_hours"], row["value_numeric"]) for row in glucose] == [
+        (0, 0.0, 13.0),
+        (1, 2.0, 15.0),
     ]
-    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
-    assert [row["measurement_id"] for row in uncurated] == [None, None]
+    assert {row["column_name"] for row in rows} == {"Glucose (g/L)"}
 
     suspect = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [glucose[0]["measurement_id"]], "reason": "Probe drift"},
+        json={"points": [_point(glucose[0])], "reason": "Probe drift"},
         headers=keyed(headers),
     )
     assert suspect.status_code == 200, suspect.text
     edit = client.post(
-        f"/api/curation/measurements/{glucose[1]['measurement_id']}/edit-value",
-        json={"reason": "Transcription error", "value_numeric": 14.5},
+        "/api/curation/measurements/edit-value",
+        json={"point": _point(glucose[1]), "reason": "Transcription error", "value_numeric": 14.5},
         headers=keyed(headers),
     )
     assert edit.status_code == 200, edit.text
@@ -61,26 +65,27 @@ def test_quality_tab_rows_are_accepted_as_curation_targets(
     history = client.get(f"/api/runs/{run_id}/curation-actions", headers=headers)
     assert history.status_code == 200, history.text
     assert sorted(
-        (action["action_type"], action["affected_measurement_ids"])
+        (action["action_type"], action["affected_count"], action["target_identity"][0]["primary"])
         for action in history.json()["actions"]
     ) == [
-        ("edit_value", [glucose[1]["measurement_id"]]),
-        ("mark_suspect", [glucose[0]["measurement_id"]]),
+        ("edit_value", 1, _point(glucose[1])),
+        ("mark_suspect", 1, _point(glucose[0])),
     ]
-    with SessionLocal() as db:
-        curated = {
-            str(row.normalized_measurement_id): (row.quality, row.value_numeric)
-            for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-        }
-    assert curated[glucose[0]["id"]] == ("suspect", 13.0)
-    assert curated[glucose[1]["id"]] == ("good", 14.5)
+    plotted = client.get(
+        f"/api/runs/{run_id}/data",
+        params={"series_representation": "acquisition-v1", "max_points": 100},
+        headers=headers,
+    )
+    assert plotted.status_code == 200, plotted.text
+    (series,) = plotted.json()["variables"]
+    assert (series["values"], series["qualities"]) == ([13.0, 14.5], ["suspect", "good"])
 
 
 @pytest.mark.integration
 def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
     requires_postgres, client, monkeypatch, tmp_path
 ):
-    """A curated edit shows on the Quality tab listing beside the unchanged source row (#1286)."""
+    """A curated edit shows on the Quality tab listing beside the stored value (#1286)."""
     api_key = prepare_ingest_env(monkeypatch, tmp_path)
     headers = {"X-Api-Key": api_key}
     run_id = create_run("Quality tab curated values")
@@ -97,29 +102,22 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
         assert response.status_code == 200, response.text
         return response.json()["measurements"]
 
-    glucose_before = sorted(
-        (row for row in listing() if row["variable_display_name"] == "Glucose (g/L)"),
-        key=lambda row: row["time_hours"],
-    )
-    edited_id = glucose_before[0]["measurement_id"]
+    glucose_before = sorted(listing(), key=lambda row: row["time_hours"])
+    edited = _point(glucose_before[0])
     suspect = client.post(
         "/api/curation/measurements/mark-suspect",
-        json={"measurement_ids": [edited_id], "reason": "Probe drift"},
+        json={"points": [edited], "reason": "Probe drift"},
         headers=keyed(headers),
     )
     assert suspect.status_code == 200, suspect.text
     edit = client.post(
-        f"/api/curation/measurements/{edited_id}/edit-value",
-        json={"reason": "Transcription error", "value_numeric": 12.5},
+        "/api/curation/measurements/edit-value",
+        json={"point": edited, "reason": "Transcription error", "value_numeric": 12.5},
         headers=keyed(headers),
     )
     assert edit.status_code == 200, edit.text
 
-    rows = listing()
-    glucose = sorted(
-        (row for row in rows if row["variable_display_name"] == "Glucose (g/L)"),
-        key=lambda row: row["time_hours"],
-    )
+    glucose = sorted(listing(), key=lambda row: row["time_hours"])
     assert [
         (
             row["time_hours"],
@@ -133,11 +131,44 @@ def test_quality_tab_rows_show_the_curated_value_and_quality_after_an_edit(
         (0.0, 13.0, "good", 12.5, "suspect"),
         (2.0, 15.0, "good", 15.0, "good"),
     ]
-    uncurated = [row for row in rows if row["variable_display_name"] == "pH (furlongs)"]
-    assert [(row["curated_value_numeric"], row["curated_quality"]) for row in uncurated] == [
-        (None, None),
-        (None, None),
-    ]
+
+
+@pytest.mark.integration
+def test_quality_tab_rows_carry_what_ingestion_found_and_filter_on_it(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Quality tab automatic quality")
+    ingest(client, api_key, "quality-tab-flags.csv", "Time (h),pH\n0,7.0\n2,15.0\n", run_id)
+
+    def listing(**params):
+        response = client.get(
+            "/api/data/normalized", params={"run_id": run_id, **params}, headers=headers
+        )
+        assert response.status_code == 200, response.text
+        return response.json()["measurements"]
+
+    in_range, out_of_range = listing()
+    assert (in_range["quality"], in_range["validation_flags"]) == ("good", None)
+    assert out_of_range["quality"] != "good"
+    assert [flag["rule"] for flag in out_of_range["validation_flags"]] == ["above_range"]
+    assert (out_of_range["unit_resolution"], out_of_range["measurement_type_version"]) == (
+        in_range["unit_resolution"],
+        in_range["measurement_type_version"],
+    )
+    assert out_of_range["measurement_type_version"] is not None
+
+    restored = client.post(
+        "/api/curation/measurements/restore-quality",
+        json={"points": [_point(out_of_range)], "reason": "Probe recalibrated"},
+        headers=keyed(headers),
+    )
+    assert restored.status_code == 200, restored.text
+
+    (flagged,) = listing(quality=out_of_range["quality"])
+    assert (flagged["row_index"], flagged["curated_quality"]) == (1, "good")
+    assert [row["row_index"] for row in listing(quality="good")] == [0]
 
 
 @pytest.mark.integration
@@ -183,12 +214,15 @@ def test_quality_tab_reads_one_metric_window_and_the_curatable_metrics(
         (2.0, 13.0),
     ]
     assert window.json()["total"] == 2
-    assert all(row["measurement_id"] is not None for row in rows)
 
     with SessionLocal() as db:
-        db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.id == rows[0]["id"]
-        ).update({MeasurementNormalized.time_hours: float("nan")})
+        db.execute(
+            text(
+                "UPDATE measurement_channels SET time_hours[2] = 'NaN' "
+                "WHERE run_id = :run_id AND column_name = 'Glucose (g/L)'"
+            ),
+            {"run_id": run_id},
+        )
         db.commit()
 
     metrics = client.get(f"/api/runs/{run_id}/curation-metrics", headers=headers)
@@ -220,7 +254,6 @@ def test_curation_history_pages_by_offset(requires_postgres, client, monkeypatch
                     status="applied",
                     actor="curator",
                     reason=f"action {minute}",
-                    affected_measurement_ids=[],
                     audit_target_metadata={"run_ids": [run_id]},
                     created_at=started + timedelta(minutes=minute),
                 )

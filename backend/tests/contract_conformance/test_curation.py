@@ -7,7 +7,13 @@ from hypothesis import given
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.models.domain import DataSource, Measurement, MeasurementType, MetricMapping
+from app.models.domain import (
+    DataSource,
+    MeasurementChannel,
+    MeasurementPointOverride,
+    MeasurementType,
+    MetricMapping,
+)
 from tests.artifact_fixtures import build_study
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -32,9 +38,16 @@ def curation_world(series_study, authed_client, tmp_path):
         client, series_study.engine, series_study.actor, series_study.catalogue, tmp_path
     )
     with Session(target.engine) as db:
-        measurement_id = db.scalar(select(Measurement.id).where(Measurement.run_id == target.run_ids[0]))
         source = db.scalar(select(DataSource).where(DataSource.run_id == target.run_ids[0]))
         source_id = source.id
+        channel = db.scalars(
+            select(MeasurementChannel).where(MeasurementChannel.data_source_id == source_id)
+        ).first()
+        point = {
+            "data_source_id": str(source_id),
+            "column_name": channel.column_name,
+            "row_index": channel.row_index[0],
+        }
         db.add(MetricMapping(
             id=uuid4(), data_source_id=source_id, column_name="fixture_probe",
             measurement_type_id=target.catalogue["metric_id"],
@@ -48,11 +61,11 @@ def curation_world(series_study, authed_client, tmp_path):
     action = client.post(
         "/api/curation/measurements/deviation-note",
         headers=keyed(headers),
-        json={"measurement_ids": [str(measurement_id)], "note": "Conformance seed"},
+        json={"points": [point], "note": "Conformance seed"},
     )
     assert action.status_code == 200, action.text
     return target, client, dict(
-        measurement_id=measurement_id, data_source_id=source_id,
+        point=point, data_source_id=source_id,
         mapping_id=mapping.id, action_id=action.json()["id"],
     )
 
@@ -64,10 +77,9 @@ def test_curation(operation, curation_world, ids):
     identifiers = ids(study, **resources)
     headers = authorized_headers(study.actor)
     with Session(study.engine) as db:
-        measurement_ids = {str(value) for value in db.scalars(select(Measurement.id))}
         metric_codes = set(db.scalars(select(MeasurementType.code).where(MeasurementType.is_active)))
     known = (("undeclared-status", lambda case, response: _not_found(
-        case, response, identifiers, measurement_ids, metric_codes
+        case, response, identifiers, resources["point"], metric_codes
     )), *KNOWN)
 
     def prepare(case, _client):
@@ -76,8 +88,10 @@ def test_curation(operation, curation_world, ids):
     @settings
     @given(case=cases(operation, identifiers, headers=headers))
     def valid(case):
-        if isinstance(case.body, dict) and "measurement_ids" in case.body:
-            case.body["measurement_ids"] = [str(resources["measurement_id"])]
+        if isinstance(case.body, dict) and "points" in case.body:
+            case.body["points"] = [resources["point"]]
+        if isinstance(case.body, dict) and "point" in case.body:
+            case.body["point"] = resources["point"]
         check_case(case, client, prepare=prepare, known=known)
 
     @settings
@@ -101,7 +115,7 @@ def _operation(path):
     return next(operation for operation in OPERATIONS if operation.path == path)
 
 
-def _not_found(case, response, identifiers, measurement_ids, metric_codes):
+def _not_found(case, response, identifiers, point, metric_codes):
     if (response.status_code != 404
             or response.json() != {"detail": {"code": "not_found"}}):
         return False
@@ -117,9 +131,8 @@ def _not_found(case, response, identifiers, measurement_ids, metric_codes):
         column = case.body.get("column_name")
         return ((isinstance(code, str) and code not in metric_codes)
                 or (isinstance(column, str) and column != "fixture_probe"))
-    selected = case.body.get("measurement_ids")
-    return (isinstance(selected, list)
-            and any(isinstance(value, str) and value not in measurement_ids for value in selected))
+    selected = case.body.get("points", [case.body.get("point")])
+    return isinstance(selected, list) and any(value != point for value in selected)
 
 
 def _reversed_conflict(case, response):
@@ -143,10 +156,12 @@ NUL_PATHS = {
     "/api/curation/measurements/restore-quality": "reason",
     "/api/curation/data-sources/{data_source_id}/columns/remap-metric": "column_name",
     "/api/curation/measurements/deviation-note": "note",
-    "/api/curation/measurements/{measurement_id}/edit-value": "value_text",
+    "/api/curation/measurements/edit-value": "reason",
     "/api/curation/metric-mappings/{mapping_id}/remap": "measurement_type_code",
 }
-SELECTION_PATHS = [path for path, field in NUL_PATHS.items() if field == "reason"]
+SELECTION_PATHS = [
+    path for path, field in NUL_PATHS.items() if field == "reason" and path != "/api/curation/measurements/edit-value"
+]
 KNOWN = (
     ("undeclared-status", _reversed_conflict),
     ("undeclared-status", _malformed_body),
@@ -160,7 +175,7 @@ MISSING_ISSUES = {
     "/api/curation/measurements/mark-invalid": 1654,
     "/api/curation/measurements/mark-suspect": 1654,
     "/api/curation/measurements/restore-quality": 1654,
-    "/api/curation/measurements/{measurement_id}/edit-value": 1654,
+    "/api/curation/measurements/edit-value": 1654,
     "/api/curation/metric-mappings/{mapping_id}/remap": 1655,
     "/api/runs/{run_id}/curation-actions": 1656,
     "/api/runs/{run_id}/curation-metrics": 1638,
@@ -182,13 +197,17 @@ def test_pin_missing_resource(operation, curation_world):
             if "columns" in operation.path:
                 body["column_name"] = "fixture_probe"
         elif "edit-value" in operation.path:
-            body = {"reason": "0", "value_numeric": 1}
+            body = {"point": _missing_point(), "reason": "0", "value_numeric": 1}
         else:
-            body = {"measurement_ids": [str(uuid4())], "reason": "0", "note": "0"}
+            body = {"points": [_missing_point()], "reason": "0", "note": "0"}
     arguments = dict(path_parameters=path, headers=keyed(authorized_headers(study.actor)))
     if body is not None:
         arguments.update(body=body, media_type="application/json")
     check_case(operation.Case(**arguments), client)
+
+
+def _missing_point() -> dict:
+    return {"data_source_id": str(uuid4()), "column_name": "0", "row_index": 0}
 
 
 @pytest.fixture
@@ -228,52 +247,41 @@ def test_pin_storage_nul(path, curation_world):
     parameters = {parameter.name: str(resources[parameter.name]) for parameter in operation.path_parameters}
     if "data-sources" in path:
         body = {"measurement_type_code": "0", "reason": "0"}
-    elif "metric-mappings" in path or "edit-value" in path:
+    elif "metric-mappings" in path:
         body = {"reason": "0"}
+    elif "edit-value" in path:
+        body = {"point": resources["point"], "value_numeric": 1}
     else:
-        body = {"measurement_ids": [str(resources["measurement_id"])]}
+        body = {"points": [resources["point"]]}
     body[NUL_PATHS[path]] = "\0"
     response = check_case(operation.Case(path_parameters=parameters, body=body, media_type="application/json",
                                          headers=keyed(authorized_headers(study.actor))), client)
     assert_nul_refused(response, "body", NUL_PATHS[path])
 
 
-def test_pin_edit_reason_nul(curation_world):
+def test_pin_point_column_nul(curation_world):
     study, client, resources = curation_world
-    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
-    response = check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
-                                         body={"reason": "\0", "value_json": []}, media_type="application/json",
-                                         headers=keyed(authorized_headers(study.actor))), client)
-    assert_nul_refused(response, "body", "reason")
-
-
-@pytest.mark.parametrize("field,value", [("value_json", []), ("value_text", "0")], ids=["json", "text"])
-def test_pin_nonnumeric_edit(field, value, curation_world):
-    study, client, resources = curation_world
-    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    operation = _operation("/api/curation/measurements/edit-value")
     response = check_case(operation.Case(
-        path_parameters={"measurement_id": str(resources["measurement_id"])},
-        body={"reason": "0", field: value}, media_type="application/json",
-        headers=keyed(authorized_headers(study.actor)),
+        body={"point": {**resources["point"], "column_name": "\0"}, "reason": "0",
+              "value_numeric": 1},
+        media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
-    assert response.status_code == 422
-    assert response.json() == {"detail": {"code": "value_kind_change"}}
+    assert_nul_refused(response, "body", "point", "column_name")
 
 
-def test_numeric_edit_preserves_value_kind(curation_world):
+def test_numeric_edit_overrides_the_value(curation_world):
     study, client, resources = curation_world
-    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
+    operation = _operation("/api/curation/measurements/edit-value")
     response = check_case(operation.Case(
-        path_parameters={"measurement_id": str(resources["measurement_id"])},
-        body={"reason": "Transcription error", "value_numeric": 7.25},
+        body={"point": resources["point"], "reason": "Transcription error", "value_numeric": 7.25},
         media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
     assert response.status_code == 200
     assert response.json()["action_type"] == "edit_value"
     with Session(study.engine) as db:
-        measurement = db.get(Measurement, resources["measurement_id"])
-        assert measurement.value_numeric == 7.25
-        assert measurement.value_condition == "finite"
+        override = db.scalars(select(MeasurementPointOverride)).one()
+        assert (override.quality, override.value) == (None, 7.25)
 
 
 def test_pin_oversized_offset(curation_world):
@@ -290,7 +298,7 @@ def test_pin_oversized_offset(curation_world):
 def test_pin_selection_nul(path, curation_world):
     study, client, resources = curation_world
     operation = _operation(path)
-    response = check_case(operation.Case(body={"measurement_ids": [str(resources["measurement_id"])],
+    response = check_case(operation.Case(body={"points": [resources["point"]],
                                               "reason": "0", "selection_query": {"\0": None}},
                                          media_type="application/json",
                                          headers=keyed(authorized_headers(study.actor))), client)
@@ -314,20 +322,10 @@ def test_pin_missing_remap_target(path, curation_world):
                               headers=keyed(authorized_headers(study.actor))), client)
 
 
-def test_pin_edit_json_nul(curation_world):
-    study, client, resources = curation_world
-    operation = _operation("/api/curation/measurements/{measurement_id}/edit-value")
-    response = check_case(operation.Case(path_parameters={"measurement_id": str(resources["measurement_id"])},
-                                         body={"reason": "0", "value_json": {"\0": None}},
-                                         media_type="application/json",
-                                         headers=keyed(authorized_headers(study.actor))), client)
-    assert_nul_refused(response, "body", "value_json", "\0")
-
-
 def test_pin_deviation_reason_nul(curation_world):
     study, client, resources = curation_world
     response = check_case(_operation("/api/curation/measurements/deviation-note").Case(
-        body={"measurement_ids": [str(resources["measurement_id"])], "note": "0", "reason": "\0"},
+        body={"points": [resources["point"]], "note": "0", "reason": "\0"},
         media_type="application/json", headers=keyed(authorized_headers(study.actor)),
     ), client)
     assert_nul_refused(response, "body", "reason")

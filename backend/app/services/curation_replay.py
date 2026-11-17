@@ -3,11 +3,9 @@
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from datetime import datetime
 from typing import TypedDict, cast
-from uuid import UUID
 
-from sqlalchemy import or_
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
 from app.models.domain import (
@@ -15,17 +13,14 @@ from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     TargetType,
 )
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import MeasurementSnapshot
 from app.services.curation_errors import CurationValidationError
-from app.services.curation_replay_after_state import after_snapshots, apply_after_snapshots
-from app.services.curation_target_identity import TargetIdentity, measurement_target_identities
+from app.services.curation_target_identity import SourceCell, TargetIdentity, identity_cell
 from app.services.point_overrides import clear_source_overrides, write_point_overrides
 
 REPLAYABLE_ACTIONS = frozenset(
@@ -38,7 +33,6 @@ REPLAYABLE_ACTIONS = frozenset(
         "reverse_action",
     }
 )
-SecondaryKey = tuple[str | None, str, str, object]
 
 
 class CurationReplaySummary(TypedDict):
@@ -83,62 +77,40 @@ def replay_curation_actions(
     actions: Sequence[CurationAction],
     ctx: AuditContext,
 ) -> CurationReplaySummary:
-    """Apply correction after-states to the replacement generation and audit each outcome."""
+    """Keep each correction's overrides on the cells the replacement generation holds.
+
+    An action whose target cells of this source all hold a point in the generation is
+    replayed: its overrides of those cells are written again from its after-state. Any
+    other action is an orphan and holds no override on this source. Each outcome is
+    audited.
+    """
     if not actions:
         return {"replayed_action_ids": [], "orphaned_action_ids": []}
-    _, primary_index, secondary_index = _generation_measurement_indexes(
-        db,
-        job.id,
-    )
-    generation_columns = {
-        (str(row.data_source_id), row.column_name)
-        for row in (
-            db.query(MeasurementRaw.data_source_id, MeasurementRaw.column_name)
-            .filter(MeasurementRaw.job_id == job.id)
-            .distinct()
-            .all()
-        )
-    }
+    generation = _generation_rows(db, job)
     replayed_action_ids = []
     orphaned_action_ids = []
 
     for action in actions:
         identities = cast(list[TargetIdentity], action.target_identity or [])
-        replayed_measurements: list[Measurement] = []
         rejected_identity: str | None = None
-        snapshots: list[MeasurementSnapshot] | None = None
         if action.action_type == "remap_metric":
-            replayed = _column_target_exists(identities, generation_columns)
+            replayed = _column_target_exists(identities, str(data_source.id), generation)
         else:
-            target_indexes = _source_target_indexes(
-                identities,
-                data_source_id=str(data_source.id),
-            )
-            if not target_indexes:
+            targets = _source_targets(identities, data_source_id=str(data_source.id))
+            if not targets:
                 continue
+            snapshots = None
             try:
-                replayed_measurements = _resolve_measurement_targets(
-                    [identities[index] for index in target_indexes],
-                    primary_index,
-                    secondary_index,
-                )
+                cells = [identity_cell(identity) for identity in targets]
             except CurationValidationError as exc:
                 rejected_identity = str(exc)
-                replayed = False
             else:
-                if len(replayed_measurements) == len(target_indexes):
-                    snapshots = after_snapshots(action, target_indexes)
-                replayed = snapshots is not None and apply_after_snapshots(
-                    action, replayed_measurements, snapshots
-                )
+                if all(cell.row_index in generation.get(cell.column_name, ()) for cell in cells):
+                    snapshots = _after_snapshots(action, cells)
+            replayed = snapshots is not None
             clear_source_overrides(db, action=action, data_source_id=data_source.id)
-            if replayed and snapshots is not None:
-                write_point_overrides(
-                    db,
-                    action=action,
-                    identities=measurement_target_identities(db, replayed_measurements),
-                    snapshots=snapshots,
-                )
+            if snapshots is not None:
+                write_point_overrides(db, action=action, snapshots=snapshots)
 
         event = "curation_replayed" if replayed else "curation_orphaned"
         destination = replayed_action_ids if replayed else orphaned_action_ids
@@ -154,7 +126,6 @@ def replay_curation_actions(
                 "event": event,
                 "curation_action_id": str(action.id),
                 "ingestion_job_id": str(job.id),
-                "measurement_ids": [str(measurement.id) for measurement in replayed_measurements],
                 "rejected_identity": rejected_identity,
             },
             workspace_id=data_source.workspace_id,
@@ -170,346 +141,72 @@ def replay_curation_actions(
     }
 
 
-def resolve_current_measurement_targets(
-    db: Session,
-    *,
-    identities: Sequence[TargetIdentity],
-    workspace_id,
-) -> list[Measurement]:
-    """Resolve stable identities through source-scoped canonical lookups.
-
-    Raises:
-        CurationValidationError: If a stored identity field holds a value that is not a
-            UUID or an ISO 8601 timestamp, naming the field and the value.
-    """
-    _lock_identity_data_sources(
-        db,
-        identities=identities,
-        workspace_id=workspace_id,
-    )
-    resolved = []
-    for identity in identities:
-        measurement = _resolve_current_measurement_target(
-            db,
-            identity=identity,
-            workspace_id=workspace_id,
+def _generation_rows(db: Session, job: IngestionJob) -> dict[str, frozenset[int]]:
+    """Return the source rows each column of the job's generation holds a point for."""
+    rows: dict[str, frozenset[int]] = {}
+    for column_name, row_index in db.execute(
+        select(MeasurementChannel.column_name, MeasurementChannel.row_index).where(
+            MeasurementChannel.ingestion_job_id == job.id
         )
-        if measurement is None or measurement in resolved:
-            return []
-        resolved.append(measurement)
-    return resolved
+    ):
+        rows[column_name] = rows.get(column_name, frozenset()) | frozenset(row_index)
+    return rows
 
 
-def resolve_present_measurement_targets(
-    db: Session,
-    *,
-    identities: Sequence[TargetIdentity],
-    workspace_id,
-) -> list[tuple[int, Measurement]]:
-    """Resolve each stable identity on its own, keeping the index of every one still present.
-
-    Raises:
-        CurationValidationError: If a stored identity field holds a value that is not a
-            UUID or an ISO 8601 timestamp, naming the field and the value.
-    """
-    _lock_identity_data_sources(
-        db,
-        identities=identities,
-        workspace_id=workspace_id,
-    )
-    present: list[tuple[int, Measurement]] = []
-    for index, identity in enumerate(identities):
-        measurement = _resolve_current_measurement_target(
-            db,
-            identity=identity,
-            workspace_id=workspace_id,
-        )
-        if measurement is not None and all(measurement is not m for _, m in present):
-            present.append((index, measurement))
-    return present
-
-
-def _lock_identity_data_sources(
-    db: Session,
-    *,
-    identities: Sequence[TargetIdentity],
-    workspace_id,
-) -> None:
-    source_ids = []
-    for identity in identities:
-        primary = identity.get("primary")
-        data_source_id = (
-            primary.get("data_source_id") if isinstance(primary, Mapping) else None
-        )
-        if not isinstance(data_source_id, str):
-            continue
-        source_ids.append(_identity_uuid("primary.data_source_id", data_source_id))
-    if not source_ids:
-        return
-    (
-        db.query(DataSource)
-        .filter(
-            DataSource.id.in_(set(source_ids)),
-            DataSource.workspace_id == workspace_id,
-        )
-        .order_by(DataSource.id)
-        .with_for_update(read=True, of=DataSource)
-        .all()
-    )
-
-
-def _identity_uuid(field: str, value: str) -> UUID:
-    """Parse one stored identity UUID.
-
-    Raises:
-        CurationValidationError: If the field does not hold a UUID, naming the value.
-    """
-    try:
-        return UUID(value)
-    except ValueError as exc:
-        raise CurationValidationError(
-            f"Curation target identity {field} is {value!r}, which is not a UUID"
-        ) from exc
-
-
-def _generation_measurement_indexes(
-    db: Session,
-    job_id,
-) -> tuple[
-    list[Measurement],
-    dict[tuple[str, int, str], Measurement],
-    dict[SecondaryKey, list[Measurement]],
-]:
-    rows = (
-        db.query(Measurement, MeasurementRaw)
-        .join(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
-        )
-        .join(
-            MeasurementRaw,
-            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-        )
-        .filter(Measurement.ingestion_job_id == job_id)
-        .all()
-    )
-    return _measurement_indexes(rows)
-
-
-def _source_target_indexes(
+def _source_targets(
     identities: Sequence[TargetIdentity],
     *,
     data_source_id: str,
-) -> list[int]:
-    indexes = []
-    for index, identity in enumerate(identities):
+) -> list[TargetIdentity]:
+    """Return the measurement identities that name the source, or name none."""
+    targets = []
+    for identity in identities:
         if identity.get("kind") != "measurement":
             continue
         primary = identity.get("primary")
         identity_source_id = primary.get("data_source_id") if isinstance(primary, Mapping) else None
         if identity_source_id is None or identity_source_id == data_source_id:
-            indexes.append(index)
-    return indexes
+            targets.append(identity)
+    return targets
 
 
-def _canonical_measurement_query(db: Session, workspace_id):
-    return (
-        db.query(Measurement, MeasurementRaw)
-        .outerjoin(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
-        )
-        .outerjoin(
-            MeasurementRaw,
-            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-        )
-        .outerjoin(
-            IngestionJob,
-            Measurement.ingestion_job_id == IngestionJob.id,
-        )
-        .filter(
-            Measurement.workspace_id == workspace_id,
-            or_(
-                Measurement.ingestion_job_id.is_(None),
-                IngestionJob.status == "completed",
-            ),
-        )
-    )
-
-
-def _resolve_current_measurement_target(
-    db: Session,
-    *,
-    identity: TargetIdentity,
-    workspace_id,
-) -> Measurement | None:
-    if identity.get("kind") != "measurement":
+def _after_snapshots(
+    action: CurationAction, cells: Sequence[SourceCell]
+) -> list[MeasurementSnapshot] | None:
+    """Return the action's after-state of each cell, or None where one cannot be replayed."""
+    recorded = (action.after_state or {}).get("measurements")
+    if not isinstance(recorded, list):
         return None
-    primary = identity.get("primary")
-    primary_source_id = None
-    if isinstance(primary, Mapping):
-        data_source_id = primary.get("data_source_id")
-        row_index = primary.get("row_index")
-        column_name = primary.get("column_name")
-        if (
-            isinstance(data_source_id, str)
-            and isinstance(row_index, int)
-            and not isinstance(row_index, bool)
-            and isinstance(column_name, str)
-        ):
-            primary_source_id = _identity_uuid("primary.data_source_id", data_source_id)
-            primary_matches = (
-                _canonical_measurement_query(db, workspace_id)
-                .filter(
-                    MeasurementRaw.data_source_id == primary_source_id,
-                    MeasurementRaw.row_index == row_index,
-                    MeasurementRaw.column_name == column_name,
-                )
-                .all()
-            )
-            if len(primary_matches) == 1:
-                return primary_matches[0][0]
-            if len(primary_matches) > 1:
-                return None
-
-    secondary_key = _identity_secondary_key(identity)
-    if secondary_key is None:
-        return None
-    acquisition_id, measurement_type_id, time_field, time_value = secondary_key
-    parsed_measurement_type_id = _identity_uuid(
-        "secondary.measurement_type_id", measurement_type_id
-    )
-    secondary_query = _canonical_measurement_query(db, workspace_id).filter(
-        Measurement.measurement_type_id == parsed_measurement_type_id,
-        getattr(Measurement, time_field) == time_value,
-    )
-    if acquisition_id is not None:
-        secondary_query = secondary_query.filter(Measurement.acquisition_id == UUID(acquisition_id))
-    if primary_source_id is not None:
-        secondary_query = secondary_query.filter(
-            MeasurementRaw.data_source_id == primary_source_id,
+    by_cell = {
+        (snapshot.get("data_source_id"), snapshot.get("column_name"), snapshot.get("row_index")): (
+            snapshot
         )
-    secondary_matches = secondary_query.all()
-    return secondary_matches[0][0] if len(secondary_matches) == 1 else None
-
-
-def _measurement_indexes(
-    rows: Sequence[tuple[Measurement, MeasurementRaw | None]],
-) -> tuple[
-    list[Measurement],
-    dict[tuple[str, int, str], Measurement],
-    dict[SecondaryKey, list[Measurement]],
-]:
-    measurements = []
-    primary_index = {}
-    secondary_index: dict[SecondaryKey, list[Measurement]] = {}
-    for measurement, raw in rows:
-        measurements.append(measurement)
-        if raw is not None:
-            primary_index[(str(raw.data_source_id), raw.row_index, raw.column_name)] = measurement
-        key = _measurement_secondary_key(measurement)
-        secondary_index.setdefault(key, []).append(measurement)
-        if key[0] is not None:
-            secondary_index.setdefault((None, *key[1:]), []).append(measurement)
-    return measurements, primary_index, secondary_index
-
-
-def _measurement_secondary_key(measurement: Measurement) -> SecondaryKey:
-    acquisition_id = (
-        str(measurement.acquisition_id) if measurement.acquisition_id is not None else None
-    )
-    if measurement.ts_utc is not None:
-        return (
-            acquisition_id,
-            str(measurement.measurement_type_id),
-            "ts_utc",
-            measurement.ts_utc,
-        )
-    return (
-        acquisition_id,
-        str(measurement.measurement_type_id),
-        "time_hours",
-        measurement.time_hours,
-    )
-
-
-def _identity_secondary_key(
-    identity: TargetIdentity,
-) -> SecondaryKey | None:
-    secondary = identity.get("secondary")
-    if not isinstance(secondary, Mapping):
+        for snapshot in recorded
+        if isinstance(snapshot, Mapping)
+    }
+    snapshots = [
+        by_cell.get((str(cell.data_source_id), cell.column_name, cell.row_index)) for cell in cells
+    ]
+    if not all(
+        snapshot is not None and isinstance(snapshot.get("quality"), str)
+        for snapshot in snapshots
+    ):
         return None
-    measurement_type_id = secondary.get("measurement_type_id")
-    if not isinstance(measurement_type_id, str):
-        return None
-    acquisition_id = secondary.get("acquisition_id")
-    if acquisition_id is not None:
-        if not isinstance(acquisition_id, str):
-            return None
-        acquisition_id = str(_identity_uuid("secondary.acquisition_id", acquisition_id))
-    ts_utc = secondary.get("ts_utc")
-    if isinstance(ts_utc, str):
-        try:
-            parsed_ts_utc = datetime.fromisoformat(ts_utc)
-        except ValueError as exc:
-            raise CurationValidationError(
-                f"Curation target identity secondary.ts_utc is {ts_utc!r}, "
-                "which is not an ISO 8601 timestamp"
-            ) from exc
-        return acquisition_id, measurement_type_id, "ts_utc", parsed_ts_utc
-    time_hours = secondary.get("time_hours")
-    if isinstance(time_hours, int | float) and not isinstance(time_hours, bool):
-        return acquisition_id, measurement_type_id, "time_hours", float(time_hours)
-    return None
-
-
-def _resolve_measurement_targets(
-    identities: Sequence[TargetIdentity],
-    primary_index: Mapping[tuple[str, int, str], Measurement],
-    secondary_index: Mapping[SecondaryKey, list[Measurement]],
-) -> list[Measurement]:
-    resolved = []
-    for identity in identities:
-        if identity.get("kind") != "measurement":
-            return []
-        measurement = None
-        primary = identity.get("primary")
-        if isinstance(primary, Mapping):
-            data_source_id = primary.get("data_source_id")
-            row_index = primary.get("row_index")
-            column_name = primary.get("column_name")
-            if (
-                isinstance(data_source_id, str)
-                and isinstance(row_index, int)
-                and not isinstance(row_index, bool)
-                and isinstance(column_name, str)
-            ):
-                measurement = primary_index.get((data_source_id, row_index, column_name))
-        if measurement is None:
-            secondary_key = _identity_secondary_key(identity)
-            secondary_matches = secondary_index.get(secondary_key, [])
-            if len(secondary_matches) == 1:
-                measurement = secondary_matches[0]
-        if measurement is None or measurement in resolved:
-            return []
-        resolved.append(measurement)
-    return resolved
+    return cast(list[MeasurementSnapshot], snapshots)
 
 
 def _column_target_exists(
     identities: Sequence[TargetIdentity],
-    generation_columns: set[tuple[str, str]],
+    data_source_id: str,
+    generation: Mapping[str, frozenset[int]],
 ) -> bool:
     if len(identities) != 1:
         return False
     identity = identities[0]
-    data_source_id = identity.get("data_source_id")
-    column_name = identity.get("column_name")
     return (
         identity.get("kind") == "column"
-        and isinstance(data_source_id, str)
-        and isinstance(column_name, str)
-        and (data_source_id, column_name) in generation_columns
+        and identity.get("data_source_id") == data_source_id
+        and identity.get("column_name") in generation
     )
 
 

@@ -1,8 +1,11 @@
-"""Endpoint for reviewing a run's normalized measurements."""
+"""Endpoint for reviewing a run's stored points."""
 
+import math
+from typing import cast
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.authorization import (
@@ -11,27 +14,18 @@ from app.core.authorization import (
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.quality import (
-    classify_reading,
-    missing_reading_sql,
-    parse_quality_filter,
-    quality_matches_filter,
-)
+from app.core.quality import MeasurementQuality, parse_quality_filter, quality_matches_filter
 from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import (
-    DataSource,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
-    MeasurementType,
-    Run,
-    Unit,
-)
+from app.models.domain import CHANNEL_QUALITY_CODES, MeasurementChannel, MeasurementType, Run
 from app.schemas.auth import Principal
-from app.schemas.bioprocess import (
-    NormalizedMeasurementPoint,
-    NormalizedMeasurementsResponse,
+from app.schemas.bioprocess import StoredPointRead, StoredPointsResponse
+from app.services.channel_fetch import (
+    EPOCH,
+    MICROSECOND,
+    NO_INSTANT,
+    StoredChannel,
+    fetch_stored_channels,
 )
 
 router = APIRouter()
@@ -45,49 +39,61 @@ def _parse_requested_qualities(quality: str | None) -> tuple[str, ...] | None:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
 
 
-def curation_rows_query(db: Session, actor: Principal, run_id: str):
-    """Return the visible run's normalized rows with a reading time, each beside its curated id.
-
-    A row is curatable when its curated id is not null. Raises the generic not-found
-    refusal when the run is not visible to the actor.
-    """
-    run_uuid = parse_id_or_not_found(run_id)
+def visible_run(db: Session, actor: Principal, run_id: str) -> Run:
+    """Return the run, or raise the generic not-found refusal when the actor cannot see it."""
     run = (
         scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id == run_uuid)
+        .filter(Run.id == parse_id_or_not_found(run_id))
         .first()
     )
     if not run:
         raise workspace_not_found()
+    return run
 
-    return (
-        scope_workspace_query(
-            db.query(
-                MeasurementNormalized,
-                DataSource,
-                MeasurementRaw,
-                MeasurementType,
-                Unit,
-                Measurement.id,
-            ).select_from(MeasurementNormalized),
-            DataSource.workspace_id,
-            actor,
+
+def _channel_points(
+    stored: StoredChannel,
+    automatic_quality: list[int] | None,
+    flag_detail: dict | None,
+) -> list[StoredPointRead]:
+    channel = stored.channel
+    points = []
+    for position in range(stored.row_index.size):
+        time_hours = float(stored.time_hours[position])
+        if math.isnan(time_hours):
+            continue
+        row_index = int(stored.row_index[position])
+        instant = int(stored.instants[position])
+        unavailable = bool(stored.unavailable[position])
+        points.append(
+            StoredPointRead(
+                run_id=str(channel.run_id),
+                data_source_id=str(channel.data_source_id),
+                column_name=channel.column_name,
+                row_index=row_index,
+                measurement_type_id=str(channel.measurement_type_id),
+                measurement_type_version=channel.measurement_type_version,
+                variable_name=stored.metric_code,
+                unit=stored.unit,
+                unit_resolution=channel.unit_resolution,
+                time_hours=time_hours,
+                ts_utc=None if instant == NO_INSTANT else EPOCH + instant * MICROSECOND,
+                value_numeric=None if unavailable else float(stored.stored_value[position]),
+                quality=cast(
+                    MeasurementQuality,
+                    CHANNEL_QUALITY_CODES[automatic_quality[position] if automatic_quality else 0],
+                ),
+                validation_flags=(flag_detail or {}).get(str(row_index)),
+                curated_value_numeric=None if unavailable else float(stored.value[position]),
+                curated_quality=CHANNEL_QUALITY_CODES[stored.quality[position]],
+            )
         )
-        .join(DataSource, MeasurementNormalized.data_source_id == DataSource.id)
-        .join(MeasurementRaw, MeasurementNormalized.raw_measurement_id == MeasurementRaw.id)
-        .join(MeasurementType, MeasurementNormalized.measurement_type_id == MeasurementType.id)
-        .outerjoin(Unit, MeasurementNormalized.unit_id == Unit.id)
-        .outerjoin(Measurement, Measurement.normalized_measurement_id == MeasurementNormalized.id)
-        .filter(
-            DataSource.run_id == run_uuid,
-            ~missing_reading_sql(MeasurementNormalized.time_hours),
-        )
-    )
+    return points
 
 
 @router.get(
     "/data/normalized",
-    response_model=NormalizedMeasurementsResponse,
+    response_model=StoredPointsResponse,
     dependencies=[Depends(require_workspace_viewer)],
 )
 @limiter.limit(DATA_LIMIT)
@@ -101,78 +107,44 @@ def get_normalized_data(
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """Return normalized rows for quality review and diagnostics, each beside its curated row.
+    """Return the run's stored points for quality review, each with its curated state.
 
-    The quality filter applies to the normalized quality. The metric and the inclusive
-    hour bounds, when given, narrow the rows in SQL.
+    The quality filter applies to the quality ingestion gave the point. The metric and the
+    inclusive hour bounds, when given, narrow the points.
     """
     allowed_qualities = _parse_requested_qualities(quality)
-    filters = []
-    if allowed_qualities is not None:
-        filters.append(MeasurementNormalized.quality.in_(allowed_qualities))
+    run = visible_run(db, actor, run_id)
+    metric_codes = None
     if measurement_type_id is not None:
-        filters.append(MeasurementNormalized.measurement_type_id == measurement_type_id)
-    if start_hours is not None:
-        filters.append(MeasurementNormalized.time_hours >= start_hours)
-    if end_hours is not None:
-        filters.append(MeasurementNormalized.time_hours <= end_hours)
-
-    rows = (
-        curation_rows_query(db, actor, run_id)
-        .add_columns(Measurement.value_numeric, Measurement.quality)
-        .filter(*filters)
-        .order_by(MeasurementType.code, MeasurementNormalized.time_hours)
-        .all()
+        metric_codes = db.scalars(
+            select(MeasurementType.code).where(MeasurementType.id == measurement_type_id)
+        ).all()
+    channels = fetch_stored_channels(
+        db,
+        run.workspace_id,
+        run_ids=[run.id],
+        metric_codes=metric_codes,
+        start_hours=start_hours,
+        end_hours=end_hours,
     )
-
-    measurements = []
-    for (
-        normalized,
-        data_source,
-        raw,
-        measurement_type,
-        unit,
-        measurement_id,
-        curated_value_numeric,
-        curated_quality,
-    ) in rows:
-        if not quality_matches_filter(normalized.quality, allowed_qualities):
-            continue
-        measurements.append(
-            NormalizedMeasurementPoint(
-                id=str(normalized.id),
-                measurement_id=str(measurement_id) if measurement_id is not None else None,
-                run_id=str(data_source.run_id),
-                data_source_id=str(normalized.data_source_id),
-                raw_measurement_id=str(normalized.raw_measurement_id),
-                measurement_type_id=str(normalized.measurement_type_id),
-                measurement_type_version=normalized.measurement_type_version,
-                variable_name=measurement_type.code,
-                variable_display_name=raw.column_name,
-                unit=unit.symbol if unit is not None else None,
-                unit_resolution=normalized.unit_resolution,
-                normalization_metadata=normalized.norm_metadata,
-                time_hours=normalized.time_hours,
-                ts_utc=normalized.ts_utc,
-                value_numeric=(
-                    normalized.value_numeric
-                    if classify_reading(normalized.value_numeric) != "missing"
-                    else None
-                ),
-                value_text=normalized.value_text,
-                quality=normalized.quality,
-                validation_flags=normalized.validation_flags,
-                curated_value_numeric=(
-                    curated_value_numeric
-                    if classify_reading(curated_value_numeric) != "missing"
-                    else None
-                ),
-                curated_quality=curated_quality,
-            )
+    automatic = {
+        channel_id: (automatic_quality, flag_detail)
+        for channel_id, automatic_quality, flag_detail in db.execute(
+            select(
+                MeasurementChannel.id, MeasurementChannel.quality, MeasurementChannel.flag_detail
+            ).where(MeasurementChannel.id.in_([stored.channel.id for stored in channels]))
         )
-
-    return NormalizedMeasurementsResponse(
-        run_id=run_id,
-        total=len(measurements),
-        measurements=measurements,
+    }
+    ranked = sorted(
+        (
+            (stored.metric_code_rank, point.time_hours, order, point)
+            for order, stored in enumerate(channels)
+            for point in _channel_points(stored, *automatic[stored.channel.id])
+            if (start_hours is None or point.time_hours >= start_hours)
+            and (end_hours is None or point.time_hours <= end_hours)
+            and quality_matches_filter(point.quality, allowed_qualities)
+        ),
+        key=lambda entry: entry[:3],
     )
+    measurements = [point for *_, point in ranked]
+    return StoredPointsResponse(run_id=run_id, total=len(measurements), measurements=measurements)

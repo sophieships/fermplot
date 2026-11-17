@@ -5743,14 +5743,6 @@
             "title": "Affected Count",
             "type": "integer"
           },
-          "affected_measurement_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Affected Measurement Ids",
-            "type": "array"
-          },
           "after_state": {
             "anyOf": [
               {
@@ -5919,8 +5911,7 @@
           "action_type",
           "status",
           "actor",
-          "affected_count",
-          "affected_measurement_ids"
+          "affected_count"
         ],
         "title": "CurationActionResponse",
         "type": "object"
@@ -5987,7 +5978,7 @@
         "type": "object"
       },
       "CurationMetric": {
-        "description": "One metric of a run and how many of its rows a curation write can target.",
+        "description": "One metric of a run and how many of its points a curation write can target.",
         "properties": {
           "count": {
             "minimum": 1.0,
@@ -6013,7 +6004,7 @@
         "type": "object"
       },
       "CurationMetricListResponse": {
-        "description": "The metrics of one run that have curatable rows.",
+        "description": "The metrics of one run that hold stored points.",
         "properties": {
           "metrics": {
             "items": {
@@ -6053,14 +6044,6 @@
             "minimum": 0.0,
             "title": "Affected Count",
             "type": "integer"
-          },
-          "affected_measurement_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "title": "Affected Measurement Ids",
-            "type": "array"
           },
           "after_state": {
             "anyOf": [
@@ -6238,7 +6221,6 @@
           "status",
           "actor",
           "affected_count",
-          "affected_measurement_ids",
           "run_data_revisions"
         ],
         "title": "CurationMutationResponse",
@@ -6729,19 +6711,18 @@
       "DeviationNoteRequest": {
         "description": "Request body for ledger-only deviation notes.",
         "properties": {
-          "measurement_ids": {
-            "items": {
-              "format": "uuid",
-              "type": "string"
-            },
-            "minItems": 1,
-            "title": "Measurement Ids",
-            "type": "array"
-          },
           "note": {
             "minLength": 1,
             "title": "Note",
             "type": "string"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/PointAddress"
+            },
+            "minItems": 1,
+            "title": "Points",
+            "type": "array"
           },
           "reason": {
             "anyOf": [
@@ -6769,61 +6750,32 @@
           }
         },
         "required": [
-          "measurement_ids",
+          "points",
           "note"
         ],
         "title": "DeviationNoteRequest",
         "type": "object"
       },
       "EditValueRequest": {
-        "description": "Request body for editing one curated measurement value.",
+        "description": "Request body for editing the value of one stored point.",
         "properties": {
+          "point": {
+            "$ref": "#/components/schemas/PointAddress"
+          },
           "reason": {
             "minLength": 1,
             "title": "Reason",
             "type": "string"
           },
-          "value_json": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "items": {},
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Json"
-          },
           "value_numeric": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Numeric"
-          },
-          "value_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Text"
+            "title": "Value Numeric",
+            "type": "number"
           }
         },
         "required": [
-          "reason"
+          "point",
+          "reason",
+          "value_numeric"
         ],
         "title": "EditValueRequest",
         "type": "object"
@@ -11350,15 +11302,14 @@
         "type": "object"
       },
       "MeasurementSelectionRequest": {
-        "description": "Request body for correction actions that select curated measurements.",
+        "description": "Request body for correction actions that select stored points.",
         "properties": {
-          "measurement_ids": {
+          "points": {
             "items": {
-              "format": "uuid",
-              "type": "string"
+              "$ref": "#/components/schemas/PointAddress"
             },
             "minItems": 1,
-            "title": "Measurement Ids",
+            "title": "Points",
             "type": "array"
           },
           "reason": {
@@ -11380,7 +11331,7 @@
           }
         },
         "required": [
-          "measurement_ids",
+          "points",
           "reason"
         ],
         "title": "MeasurementSelectionRequest",
@@ -13178,222 +13129,6 @@
         "title": "MoveResultRead",
         "type": "object"
       },
-      "NormalizedMeasurementPoint": {
-        "description": "Normalized measurement row for quality review and diagnostics.\n\n``measurement_id`` is the curated row that curation writes target; it is null\nfor a normalized row that was never curated (an unresolved unit), and so are\n``curated_value_numeric`` and ``curated_quality``, the curated row's current value\nand quality after any curation edits.",
-        "properties": {
-          "curated_quality": {
-            "anyOf": [
-              {
-                "enum": [
-                  "good",
-                  "suspect",
-                  "bad"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Curated Quality"
-          },
-          "curated_value_numeric": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Curated Value Numeric"
-          },
-          "data_source_id": {
-            "title": "Data Source Id",
-            "type": "string"
-          },
-          "id": {
-            "title": "Id",
-            "type": "string"
-          },
-          "measurement_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Id"
-          },
-          "measurement_type_id": {
-            "title": "Measurement Type Id",
-            "type": "string"
-          },
-          "measurement_type_version": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Measurement Type Version"
-          },
-          "normalization_metadata": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Normalization Metadata"
-          },
-          "quality": {
-            "anyOf": [
-              {
-                "enum": [
-                  "good",
-                  "suspect",
-                  "bad"
-                ],
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Quality"
-          },
-          "raw_measurement_id": {
-            "title": "Raw Measurement Id",
-            "type": "string"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "time_hours": {
-            "title": "Time Hours",
-            "type": "number"
-          },
-          "ts_utc": {
-            "anyOf": [
-              {
-                "format": "date-time",
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Ts Utc"
-          },
-          "unit": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Unit"
-          },
-          "unit_resolution": {
-            "$ref": "#/components/schemas/UnitResolutionState"
-          },
-          "validation_flags": {
-            "anyOf": [
-              {
-                "items": {
-                  "$ref": "#/components/schemas/ValidationFlagResponse"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Validation Flags"
-          },
-          "value_numeric": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Numeric"
-          },
-          "value_text": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Text"
-          },
-          "variable_display_name": {
-            "title": "Variable Display Name",
-            "type": "string"
-          },
-          "variable_name": {
-            "title": "Variable Name",
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "run_id",
-          "data_source_id",
-          "raw_measurement_id",
-          "measurement_type_id",
-          "variable_name",
-          "variable_display_name",
-          "unit_resolution",
-          "time_hours"
-        ],
-        "title": "NormalizedMeasurementPoint",
-        "type": "object"
-      },
-      "NormalizedMeasurementsResponse": {
-        "description": "Normalized measurement rows for a run.",
-        "properties": {
-          "measurements": {
-            "items": {
-              "$ref": "#/components/schemas/NormalizedMeasurementPoint"
-            },
-            "title": "Measurements",
-            "type": "array"
-          },
-          "run_id": {
-            "title": "Run Id",
-            "type": "string"
-          },
-          "total": {
-            "title": "Total",
-            "type": "integer"
-          }
-        },
-        "required": [
-          "run_id",
-          "total",
-          "measurements"
-        ],
-        "title": "NormalizedMeasurementsResponse",
-        "type": "object"
-      },
       "OptionRead": {
         "additionalProperties": false,
         "description": "One answer to a question and the profile fields, by path, it sets.\n\nA ``table`` option that sets nothing is another table: the file is inspected again\nwith its ``sheet`` and ``header_row``.",
@@ -13825,6 +13560,35 @@
           "retired_at"
         ],
         "title": "PlannedUnitRead",
+        "type": "object"
+      },
+      "PointAddress": {
+        "description": "The source cell of one stored point: a row of a column of a data source's file.",
+        "properties": {
+          "column_name": {
+            "maxLength": 255,
+            "minLength": 1,
+            "title": "Column Name",
+            "type": "string"
+          },
+          "data_source_id": {
+            "format": "uuid",
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "row_index": {
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Row Index",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data_source_id",
+          "column_name",
+          "row_index"
+        ],
+        "title": "PointAddress",
         "type": "object"
       },
       "PreparedAcquisition": {
@@ -27899,6 +27663,171 @@
         "title": "StartExperiment",
         "type": "object"
       },
+      "StoredPointRead": {
+        "description": "One stored point of a run, as ingestion wrote it and as curation left it.\n\n``data_source_id``, ``column_name`` and ``row_index`` are the source cell a curation\nwrite targets. ``value_numeric``, ``quality`` and ``validation_flags`` are the\ngeneration's own; ``curated_value_numeric`` and ``curated_quality`` are the point after\nthe applied point overrides.",
+        "properties": {
+          "column_name": {
+            "title": "Column Name",
+            "type": "string"
+          },
+          "curated_quality": {
+            "enum": [
+              "good",
+              "suspect",
+              "bad"
+            ],
+            "title": "Curated Quality",
+            "type": "string"
+          },
+          "curated_value_numeric": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Curated Value Numeric"
+          },
+          "data_source_id": {
+            "title": "Data Source Id",
+            "type": "string"
+          },
+          "measurement_type_id": {
+            "title": "Measurement Type Id",
+            "type": "string"
+          },
+          "measurement_type_version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Measurement Type Version"
+          },
+          "quality": {
+            "enum": [
+              "good",
+              "suspect",
+              "bad"
+            ],
+            "title": "Quality",
+            "type": "string"
+          },
+          "row_index": {
+            "title": "Row Index",
+            "type": "integer"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "time_hours": {
+            "title": "Time Hours",
+            "type": "number"
+          },
+          "ts_utc": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ts Utc"
+          },
+          "unit": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Unit"
+          },
+          "unit_resolution": {
+            "$ref": "#/components/schemas/UnitResolutionState"
+          },
+          "validation_flags": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/ValidationFlagResponse"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Validation Flags"
+          },
+          "value_numeric": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value Numeric"
+          },
+          "variable_name": {
+            "title": "Variable Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "run_id",
+          "data_source_id",
+          "column_name",
+          "row_index",
+          "measurement_type_id",
+          "variable_name",
+          "unit_resolution",
+          "time_hours",
+          "quality",
+          "curated_quality"
+        ],
+        "title": "StoredPointRead",
+        "type": "object"
+      },
+      "StoredPointsResponse": {
+        "description": "Stored points of a run.",
+        "properties": {
+          "measurements": {
+            "items": {
+              "$ref": "#/components/schemas/StoredPointRead"
+            },
+            "title": "Measurements",
+            "type": "array"
+          },
+          "run_id": {
+            "title": "Run Id",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "run_id",
+          "total",
+          "measurements"
+        ],
+        "title": "StoredPointsResponse",
+        "type": "object"
+      },
       "StudyEffectsRead": {
         "additionalProperties": false,
         "description": "The effects model of each selected active response of one study, at its revisions.",
@@ -30408,7 +30337,7 @@
         "type": "object"
       },
       "ValidationFlagResponse": {
-        "description": "Structured validation flag returned by normalized-data endpoints.",
+        "description": "Structured validation flag returned with a stored point.",
         "properties": {
           "message": {
             "title": "Message",
@@ -34754,345 +34683,11 @@
         ]
       }
     },
-    "/api/curation/measurements/mark-invalid": {
+    "/api/curation/measurements/edit-value": {
       "post": {
-        "description": "Mark curated measurements as invalid through CorrectionService.",
-        "operationId": "mark_measurements_invalid_api_curation_measurements_mark_invalid_post",
+        "description": "Edit the value of one stored point through CorrectionService.",
+        "operationId": "edit_measurement_value_api_curation_measurements_edit_value_post",
         "parameters": [
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MeasurementSelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Mark Measurements Invalid",
-        "tags": [
-          "curation"
-        ]
-      }
-    },
-    "/api/curation/measurements/mark-suspect": {
-      "post": {
-        "description": "Mark curated measurements as suspect through CorrectionService.",
-        "operationId": "mark_measurements_suspect_api_curation_measurements_mark_suspect_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MeasurementSelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Mark Measurements Suspect",
-        "tags": [
-          "curation"
-        ]
-      }
-    },
-    "/api/curation/measurements/restore-quality": {
-      "post": {
-        "description": "Restore curated measurements to good quality through CorrectionService.",
-        "operationId": "restore_measurement_quality_api_curation_measurements_restore_quality_post",
-        "parameters": [
-          {
-            "in": "header",
-            "name": "X-Workspace-ID",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Workspace-Id"
-            }
-          },
-          {
-            "in": "header",
-            "name": "X-API-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "X-Api-Key"
-            }
-          },
-          {
-            "in": "header",
-            "name": "authorization",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Authorization"
-            }
-          },
-          {
-            "in": "header",
-            "name": "Idempotency-Key",
-            "required": false,
-            "schema": {
-              "anyOf": [
-                {
-                  "type": "string"
-                },
-                {
-                  "type": "null"
-                }
-              ],
-              "title": "Idempotency-Key"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MeasurementSelectionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CurationMutationResponse"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Restore Measurement Quality",
-        "tags": [
-          "curation"
-        ]
-      }
-    },
-    "/api/curation/measurements/{measurement_id}/edit-value": {
-      "post": {
-        "description": "Edit one curated measurement value through CorrectionService.",
-        "operationId": "edit_measurement_value_api_curation_measurements__measurement_id__edit_value_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "measurement_id",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "title": "Measurement Id",
-              "type": "string"
-            }
-          },
           {
             "in": "header",
             "name": "X-Workspace-ID",
@@ -35215,6 +34810,330 @@
           }
         },
         "summary": "Edit Measurement Value",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/api/curation/measurements/mark-invalid": {
+      "post": {
+        "description": "Mark stored points as invalid through CorrectionService.",
+        "operationId": "mark_measurements_invalid_api_curation_measurements_mark_invalid_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeasurementSelectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Measurements Invalid",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/api/curation/measurements/mark-suspect": {
+      "post": {
+        "description": "Mark stored points as suspect through CorrectionService.",
+        "operationId": "mark_measurements_suspect_api_curation_measurements_mark_suspect_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeasurementSelectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Mark Measurements Suspect",
+        "tags": [
+          "curation"
+        ]
+      }
+    },
+    "/api/curation/measurements/restore-quality": {
+      "post": {
+        "description": "Restore stored points to good quality through CorrectionService.",
+        "operationId": "restore_measurement_quality_api_curation_measurements_restore_quality_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "X-Workspace-ID",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Workspace-Id"
+            }
+          },
+          {
+            "in": "header",
+            "name": "X-API-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Api-Key"
+            }
+          },
+          {
+            "in": "header",
+            "name": "authorization",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Authorization"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MeasurementSelectionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CurationMutationResponse"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          }
+        },
+        "summary": "Restore Measurement Quality",
         "tags": [
           "curation"
         ]
@@ -35973,7 +35892,7 @@
     },
     "/api/data/normalized": {
       "get": {
-        "description": "Return normalized rows for quality review and diagnostics, each beside its curated row.\n\nThe quality filter applies to the normalized quality. The metric and the inclusive\nhour bounds, when given, narrow the rows in SQL.",
+        "description": "Return the run's stored points for quality review, each with its curated state.\n\nThe quality filter applies to the quality ingestion gave the point. The metric and the\ninclusive hour bounds, when given, narrow the points.",
         "operationId": "get_normalized_data_api_data_normalized_get",
         "parameters": [
           {
@@ -36106,7 +36025,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/NormalizedMeasurementsResponse"
+                  "$ref": "#/components/schemas/StoredPointsResponse"
                 }
               }
             },
@@ -46306,7 +46225,7 @@
     },
     "/api/runs/{run_id}/curation-actions": {
       "get": {
-        "description": "List curation actions affecting curated measurements in one run.",
+        "description": "List curation actions affecting the points of one run.",
         "operationId": "list_run_curation_actions_api_runs__run_id__curation_actions_get",
         "parameters": [
           {
@@ -46422,7 +46341,7 @@
     },
     "/api/runs/{run_id}/curation-metrics": {
       "get": {
-        "description": "List the run's metrics that have curatable rows, with each one's row count.",
+        "description": "List the run's metrics that hold stored points, with each one's point count.",
         "operationId": "list_run_curation_metrics_api_runs__run_id__curation_metrics_get",
         "parameters": [
           {

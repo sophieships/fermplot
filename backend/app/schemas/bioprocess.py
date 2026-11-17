@@ -83,7 +83,7 @@ class FileUploadAcceptedResponse(BaseModel):
 
 
 class ValidationFlagResponse(BaseModel):
-    """Structured validation flag returned by normalized-data endpoints."""
+    """Structured validation flag returned with a stored point."""
 
     rule: str
     severity: Literal["info", "warn", "error"]
@@ -91,40 +91,36 @@ class ValidationFlagResponse(BaseModel):
     params: dict[str, Any] = Field(default_factory=dict)
 
 
-class NormalizedMeasurementPoint(BaseModel):
-    """Normalized measurement row for quality review and diagnostics.
+class StoredPointRead(BaseModel):
+    """One stored point of a run, as ingestion wrote it and as curation left it.
 
-    ``measurement_id`` is the curated row that curation writes target; it is null
-    for a normalized row that was never curated (an unresolved unit), and so are
-    ``curated_value_numeric`` and ``curated_quality``, the curated row's current value
-    and quality after any curation edits.
+    ``data_source_id``, ``column_name`` and ``row_index`` are the source cell a curation
+    write targets. ``value_numeric``, ``quality`` and ``validation_flags`` are the
+    generation's own; ``curated_value_numeric`` and ``curated_quality`` are the point after
+    the applied point overrides.
     """
 
-    id: str
-    measurement_id: Optional[str] = None
     run_id: str
     data_source_id: str
-    raw_measurement_id: str
+    column_name: str
+    row_index: int
     measurement_type_id: str
     measurement_type_version: Optional[int] = None
     variable_name: str
-    variable_display_name: str
     unit: Optional[str] = None
     unit_resolution: UnitResolutionState
-    normalization_metadata: Optional[dict[str, Any]] = None
     time_hours: FiniteFloat
     ts_utc: Optional[datetime] = None
     value_numeric: Optional[FiniteFloat] = None
-    value_text: Optional[str] = None
-    quality: Optional[MeasurementQuality] = None
+    quality: MeasurementQuality
     validation_flags: Optional[list[ValidationFlagResponse]] = None
     curated_value_numeric: Optional[FiniteFloat] = None
-    curated_quality: Optional[MeasurementQuality] = None
+    curated_quality: MeasurementQuality
 
 
-class NormalizedMeasurementsResponse(BaseModel):
-    """Normalized measurement rows for a run."""
+class StoredPointsResponse(BaseModel):
+    """Stored points of a run."""
 
     run_id: str
     total: int
-    measurements: list[NormalizedMeasurementPoint]
+    measurements: list[StoredPointRead]

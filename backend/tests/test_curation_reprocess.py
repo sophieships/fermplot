@@ -22,16 +22,15 @@ from app.models.domain import (
     AuditLog,
     CurationAction,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
+    MeasurementPointOverride,
     MeasurementType,
     MetricMapping,
     Run,
     UploadedFile,
 )
-from app.services.curation_replay import resolve_current_measurement_targets
-from app.services.curation_target_identity import measurement_target_identities
+from app.services.curation.points import CurationPoint, read_points
+from app.services.curation_target_identity import SourceCell, cell_target_identities
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
 from app.services.curation_errors import (
@@ -89,31 +88,20 @@ def _upload_and_ingest(
     return payload
 
 
+def _point(source_id: str | UUID, column_name: str, row_index: int) -> dict:
+    """Return the address the curation API takes for one source cell."""
+    return {"data_source_id": str(source_id), "column_name": column_name, "row_index": row_index}
+
+
 def _measurement_for_source_cell(
     db: Session,
     *,
     source_id: str | UUID,
     column_name: str,
     row_index: int,
-) -> Measurement:
-    return (
-        db.query(Measurement)
-        .join(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
-        )
-        .join(
-            MeasurementRaw,
-            MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-        )
-        .filter(
-            MeasurementRaw.data_source_id == source_id,
-            MeasurementRaw.column_name == column_name,
-            MeasurementRaw.row_index == row_index,
-        )
-        .one()
-    )
-
+) -> CurationPoint:
+    cell = SourceCell(UUID(str(source_id)), column_name, row_index)
+    return read_points(db, INGEST_WORKSPACE_ID, [cell])[cell]
 
 
 def _mark_first_glucose_invalid(db: Session, source_id: str | UUID) -> CurationAction:
@@ -127,29 +115,20 @@ def _mark_first_glucose_invalid(db: Session, source_id: str | UUID) -> CurationA
         db,
         workspace_id=INGEST_WORKSPACE_ID,
     ).mark_invalid(
-        [target.id],
+        [target.cell],
         ctx=_ctx(),
         reason="Confirmed glucose probe fault",
     )
 
-def _generation_rows(db: Session, job_id: UUID) -> dict[str, list]:
-    """Return the row identities one generation owns, not merely their counts."""
-    return {
-        "raw": sorted(
-            str(row.id)
-            for row in db.query(MeasurementRaw).filter(MeasurementRaw.job_id == job_id)
-        ),
-        "normalized": sorted(
-            (str(row.id), str(row.metric_mapping_id))
-            for row in db.query(MeasurementNormalized).filter(
-                MeasurementNormalized.job_id == job_id
-            )
-        ),
-        "curated": sorted(
-            str(row.id)
-            for row in db.query(Measurement).filter(Measurement.ingestion_job_id == job_id)
-        ),
-    }
+
+def _generation_rows(db: Session, job_id: UUID) -> list[tuple[str, str]]:
+    """Return the channels one generation owns, not merely their count."""
+    return sorted(
+        (str(channel.id), channel.column_name)
+        for channel in db.query(MeasurementChannel).filter(
+            MeasurementChannel.ingestion_job_id == job_id
+        )
+    )
 
 
 def _mapping_rows(db: Session, source_id: UUID) -> list[tuple[str, str | None, bool]]:
@@ -253,25 +232,19 @@ def test_reprocess_replays_then_reverses_current_rows(
             row_index=1,
         )
         invalid_action = service.mark_invalid(
-            [invalid_target.id],
+            [invalid_target.cell],
             ctx=_ctx(),
             reason="Confirmed glucose probe fault",
         )
         invalid_action_id = str(invalid_action.id)
-        invalid_target_id = invalid_target.id
-        origins_before = [
-            (row.acquisition_id, row.acquisition_source_segment_id, row.observation_origin)
-            for row in (invalid_target, edit_target)
-        ]
         db.commit()
         edit_action = service.edit_value(
-            edit_target.id,
+            edit_target.cell,
             ctx=_ctx(),
             reason="Corrected OD transcription",
             value_numeric=0.5,
         )
         action_ids = [invalid_action_id, str(edit_action.id)]
-        old_measurement_ids = {invalid_target_id, edit_target.id}
         db.commit()
         remap_action = _remap_column(
             payload["data_source_id"], "The third column is a temperature probe"
@@ -312,11 +285,7 @@ def test_reprocess_replays_then_reverses_current_rows(
             .all()
         )
         assert replayed_invalid.quality == "bad"
-        assert replayed_edit.value_numeric == 0.5
-        assert [
-            (row.acquisition_id, row.acquisition_source_segment_id, row.observation_origin)
-            for row in (replayed_invalid, replayed_edit)
-        ] == origins_before
+        assert replayed_edit.value == 0.5
         invalid_reversal = CorrectionService(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
@@ -334,15 +303,23 @@ def test_reprocess_replays_then_reverses_current_rows(
             reason="Restore the uploaded OD value",
         )
         db.commit()
-        db.refresh(replayed_invalid)
-        db.refresh(replayed_edit)
+        restored_invalid = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        )
+        restored_edit = _measurement_for_source_cell(
+            db,
+            source_id=payload["data_source_id"],
+            column_name="OD 600",
+            row_index=1,
+        )
 
-        assert replayed_invalid.id not in old_measurement_ids
-        assert replayed_edit.id not in old_measurement_ids
-        assert invalid_reversal.affected_measurement_ids == [str(replayed_invalid.id)]
-        assert edit_reversal.affected_measurement_ids == [str(replayed_edit.id)]
-        assert replayed_invalid.quality == "good"
-        assert replayed_edit.value_numeric == 0.25
+        assert invalid_reversal.target_identity == cell_target_identities([replayed_invalid.cell])
+        assert edit_reversal.target_identity == cell_target_identities([replayed_edit.cell])
+        assert restored_invalid.quality == "good"
+        assert restored_edit.value == 0.25
         assert db.get(MeasurementType, remapped_third_column.measurement_type_id).code == (
             "temperature"
         )
@@ -351,36 +328,6 @@ def test_reprocess_replays_then_reverses_current_rows(
             "orphaned_action_ids": [],
         }
         assert {event.target_id for event in replay_events} == set(action_ids)
-
-
-@pytest.mark.integration
-def test_secondary_correction_identity_never_selects_the_first_independent_probe(
-    requires_postgres, client, monkeypatch, tmp_path
-):
-    payload = _upload_and_ingest(
-        client, monkeypatch, tmp_path,
-        content="Time (h),OD 600,OD600\n0,1,100\n2,3,200\n",
-    )
-    with SessionLocal() as db:
-        target = _measurement_for_source_cell(
-            db, source_id=payload["data_source_id"], column_name="OD 600", row_index=0,
-        )
-        identity, = measurement_target_identities(db, [target])
-        secondary = {"kind": "measurement", "secondary": identity["secondary"]}
-        legacy = {
-            "kind": "measurement",
-            "secondary": {
-                key: value for key, value in identity["secondary"].items()
-                if key != "acquisition_id"
-            },
-        }
-        assert resolve_current_measurement_targets(
-            db, identities=[legacy], workspace_id=INGEST_WORKSPACE_ID,
-        ) == []
-        for selected in (identity, secondary):
-            assert resolve_current_measurement_targets(
-                db, identities=[selected], workspace_id=INGEST_WORKSPACE_ID,
-            ) == [target]
 
 
 @pytest.mark.integration
@@ -468,12 +415,11 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        target_id = target.id
         action = CorrectionService(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
-            [target.id],
+            [target.cell],
             ctx=_ctx(),
             reason="Confirmed glucose probe fault",
         )
@@ -490,8 +436,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
         run_before = db.get(Run, run_id)
         run_status_before = run_before.status
         revision_before = run_before.data_revision
-        assert len(rows_before["curated"]) == 6
-        assert all(mapping_id != "None" for _, mapping_id in rows_before["normalized"])
+        assert len(rows_before) == 3
 
     stored_path = upload_endpoint.resolve_upload_path(
         f"{payload['data_source_id']}/curation-reprocess.csv"
@@ -519,16 +464,7 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
             assert replacement.error_detail["original_columns"][0] == "Time (h)"
 
         # The whole attempt rolled back: nothing of it reached the database.
-        assert _generation_rows(db, replacement_job_id) == {
-            "raw": [],
-            "normalized": [],
-            "curated": [],
-        }
-        assert (
-            db.query(MeasurementRaw)
-            .filter(MeasurementRaw.job_id == replacement_job_id)
-            .count()
-        ) == 0
+        assert _generation_rows(db, replacement_job_id) == []
 
         # The prior generation, its mapping lineage and its artifacts are untouched.
         assert db.get(IngestionJob, initial_job_id).status == "completed"
@@ -547,7 +483,6 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        assert surviving.id == target_id
         assert surviving.quality == "bad"
         reversal = CorrectionService(
             db,
@@ -558,9 +493,13 @@ def test_empty_reprocess_rolls_back_and_leaves_the_prior_generation_intact(
             reason="Probe diagnosis was revised",
         )
         db.commit()
-        assert reversal.affected_measurement_ids == [str(target_id)]
-        db.refresh(surviving)
-        assert surviving.quality == "good"
+        assert reversal.target_identity == cell_target_identities([surviving.cell])
+        assert _measurement_for_source_cell(
+            db,
+            source_id=source_id,
+            column_name="Glucose (g/L)",
+            row_index=0,
+        ).quality == "good"
 
     # The source is still fully operable: a surviving column can still be remapped,
     # which the lost mapping lineage would have refused.
@@ -598,7 +537,7 @@ def test_replay_twice_after_partial_flush_is_idempotent(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
         ).edit_value(
-            target.id,
+            target.cell,
             ctx=_ctx(),
             reason="Corrected OD transcription",
             value_numeric=0.5,
@@ -607,19 +546,24 @@ def test_replay_twice_after_partial_flush_is_idempotent(
         db.commit()
 
     class DoubleReplayPipeline(IngestionPipeline):
-        states: ClassVar[list[list[tuple[str, str, float | None]]]] = []
+        states: ClassVar[list[list[tuple[str, int, str | None, float | None]]]] = []
 
         def _replay_curation_actions(self, job, data_source, actions, ctx):
             for _ in range(2):
                 super()._replay_curation_actions(job, data_source, actions, ctx)
                 self._db.flush()
                 rows = (
-                    self._db.query(Measurement)
-                    .filter(Measurement.ingestion_job_id == job.id)
-                    .order_by(Measurement.id)
+                    self._db.query(MeasurementPointOverride)
+                    .filter(MeasurementPointOverride.data_source_id == data_source.id)
+                    .order_by(
+                        MeasurementPointOverride.column_name,
+                        MeasurementPointOverride.row_index,
+                    )
                     .all()
                 )
-                self.states.append([(str(row.id), row.quality, row.value_numeric) for row in rows])
+                self.states.append(
+                    [(row.column_name, row.row_index, row.quality, row.value) for row in rows]
+                )
 
     _enqueue_reprocess(payload["data_source_id"])
     completed = _run_reprocess(pipeline_cls=DoubleReplayPipeline)
@@ -634,6 +578,7 @@ def test_replay_twice_after_partial_flush_is_idempotent(
             )
             .all()
         )
+        assert DoubleReplayPipeline.states[0] == [("OD 600", 1, None, 0.5)]
         assert DoubleReplayPipeline.states[0] == DoubleReplayPipeline.states[1]
         assert len(replay_events) == 1
 
@@ -676,12 +621,11 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
             column_name="Glucose (g/L)",
             row_index=1,
         )
-        target_b_id = target_b.id
         action = CorrectionService(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
-            [target_a.id, target_b.id],
+            [target_a.cell, target_b.cell],
             ctx=_ctx(),
             reason="Two source probes failed",
         )
@@ -706,10 +650,14 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
             column_name="Glucose (g/L)",
             row_index=1,
         )
-        target_b = db.get(Measurement, target_b_id)
         assert replayed_a.quality == "bad"
         assert untouched_a.quality == "good"
-        assert target_b is not None and target_b.quality == "bad"
+        assert _measurement_for_source_cell(
+            db,
+            source_id=source_b["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=1,
+        ).quality == "bad"
 
         reversal = CorrectionService(
             db,
@@ -720,15 +668,19 @@ def test_multi_source_action_replays_only_one_source_and_reverses_both(
             reason="Both diagnoses were revised",
         )
         db.commit()
-        db.refresh(replayed_a)
-        db.refresh(target_b)
 
-        assert reversal.affected_measurement_ids == [
-            str(replayed_a.id),
-            str(target_b.id),
-        ]
-        assert replayed_a.quality == "good"
-        assert target_b.quality == "good"
+        assert reversal.target_identity == cell_target_identities(
+            [replayed_a.cell, target_b.cell]
+        )
+        assert [
+            _measurement_for_source_cell(
+                db,
+                source_id=source["data_source_id"],
+                column_name="Glucose (g/L)",
+                row_index=row_index,
+            ).quality
+            for source, row_index in ((source_a, 0), (source_b, 1))
+        ] == ["good", "good"]
 
 
 @pytest.mark.integration
@@ -757,23 +709,19 @@ def test_reverse_action_does_not_fallback_across_primary_source(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        unrelated_b = _measurement_for_source_cell(
-            db,
-            source_id=source_b["data_source_id"],
-            column_name="Glucose (g/L)",
-            row_index=0,
-        )
-        unrelated_b_id = unrelated_b.id
         action = CorrectionService(
             db,
             workspace_id=INGEST_WORKSPACE_ID,
         ).mark_invalid(
-            [missing_target.id],
+            [missing_target.cell],
             ctx=_ctx(),
             reason="Source A probe failed",
         )
         action_id = action.id
-        db.delete(missing_target)
+        db.query(MeasurementChannel).filter(
+            MeasurementChannel.data_source_id == missing_target.cell.data_source_id,
+            MeasurementChannel.column_name == "Glucose (g/L)",
+        ).delete()
         db.commit()
 
     with SessionLocal() as db:
@@ -786,8 +734,12 @@ def test_reverse_action_does_not_fallback_across_primary_source(
                 ctx=_ctx(),
                 reason="Missing source A point cannot target source B",
             )
-        unrelated_b = db.get(Measurement, unrelated_b_id)
-        assert unrelated_b is not None and unrelated_b.quality == "good"
+        assert _measurement_for_source_cell(
+            db,
+            source_id=source_b["data_source_id"],
+            column_name="Glucose (g/L)",
+            row_index=0,
+        ).quality == "good"
 
 
 @pytest.mark.integration
@@ -807,7 +759,7 @@ def test_reprocess_replays_reversal_in_ledger_order(
         )
         service = CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID)
         invalid = service.mark_invalid(
-            [target.id],
+            [target.cell],
             ctx=_ctx(),
             reason="Initial probe diagnosis",
         )
@@ -815,7 +767,7 @@ def test_reprocess_replays_reversal_in_ledger_order(
         invalid_identity = invalid.target_identity
         db.commit()
         suspect = service.mark_suspect(
-            [target.id],
+            [target.cell],
             ctx=_ctx(),
             reason="Later review remains cautious",
         )
@@ -828,7 +780,6 @@ def test_reprocess_replays_reversal_in_ledger_order(
         )
         reversal_id = reversal.id
         replayed_action_ids = [str(suspect_id), str(reversal_id)]
-        assert target.quality == "good"
         assert reversal.target_identity == invalid_identity
         db.commit()
 
@@ -886,7 +837,7 @@ def test_correction_committed_before_replay_lock_is_replayed(
                 correction_db,
                 workspace_id=INGEST_WORKSPACE_ID,
             ).mark_invalid(
-                [target.id],
+                [target.cell],
                 ctx=_ctx(),
                 reason="Correction wins the source lock",
             )
@@ -927,7 +878,7 @@ def test_correction_committed_before_replay_lock_is_replayed(
 
 
 @pytest.mark.integration
-def test_correction_waiting_behind_reprocess_is_refused_as_stale(
+def test_correction_waiting_behind_reprocess_applies_to_the_new_generation(
     guarded_database,
     client,
     monkeypatch,
@@ -941,7 +892,7 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
             column_name="Glucose (g/L)",
             row_index=0,
         )
-        stale_measurement_id = target.id
+        waiting_cell = target.cell
     replacement_job_id = _enqueue_reprocess(payload["data_source_id"])
     replay_complete = Event()
     release_commit = Event()
@@ -967,7 +918,7 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
                 assert isinstance(result, IngestionJob)
                 return result.id, result.status
 
-        def apply_stale_correction() -> None:
+        def apply_waiting_correction() -> None:
             with Session(engine) as correction_db:
                 correction_started.set()
                 try:
@@ -975,9 +926,9 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
                         correction_db,
                         workspace_id=INGEST_WORKSPACE_ID,
                     ).mark_invalid(
-                        [stale_measurement_id],
+                        [waiting_cell],
                         ctx=_ctx(),
-                        reason="Stale correction must be refused",
+                        reason="Correction waits for the reprocess",
                     )
                     correction_db.commit()
                 finally:
@@ -986,13 +937,12 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
         with ThreadPoolExecutor(max_workers=2) as executor:
             worker = executor.submit(run_worker)
             assert replay_complete.wait(timeout=20)
-            correction = executor.submit(apply_stale_correction)
+            correction = executor.submit(apply_waiting_correction)
             assert correction_started.wait(timeout=5)
             assert correction_finished.wait(timeout=0.25) is False
             release_commit.set()
             assert worker.result(timeout=30) == (replacement_job_id, "completed")
-            with pytest.raises(CurationNotFoundError, match="Measurement selection not found"):
-                correction.result(timeout=30)
+            correction.result(timeout=30)
 
         with Session(engine) as verification_db:
             current = _measurement_for_source_cell(
@@ -1001,8 +951,10 @@ def test_correction_waiting_behind_reprocess_is_refused_as_stale(
                 column_name="Glucose (g/L)",
                 row_index=0,
             )
-            assert current.id != stale_measurement_id
-            assert current.quality == "good"
+            assert current.quality == "bad"
+            assert verification_db.query(MeasurementPointOverride).filter(
+                MeasurementPointOverride.data_source_id == waiting_cell.data_source_id
+            ).count() == 1
     finally:
         release_commit.set()
         engine.dispose()
@@ -1083,7 +1035,9 @@ def test_initial_ingestion_without_parsed_rows_is_terminal(
         assert run.status == "draft"
         assert uploaded.status == "failed"
         assert uploaded.upload_metadata["ingestion_error_code"] == "no_rows_parsed"
-        assert db.query(Measurement).filter(Measurement.run_id == run.id).count() == 0
+        assert (
+            db.query(MeasurementChannel).filter(MeasurementChannel.run_id == run.id).count() == 0
+        )
 
 
 @pytest.mark.integration
@@ -1153,40 +1107,6 @@ def test_reversal_names_a_malformed_source_id_without_a_source_cell(
 
 
 @pytest.mark.integration
-def test_reversal_names_the_timestamp_it_rejects(
-    requires_postgres,
-    client,
-    monkeypatch,
-    tmp_path: Path,
-):
-    payload = _upload_and_ingest(
-        client,
-        monkeypatch,
-        tmp_path,
-        filename="rejected-secondary-identity.csv",
-    )
-    with SessionLocal() as db:
-        action = _mark_first_glucose_invalid(db, payload["data_source_id"])
-        identity = dict(action.target_identity[0])
-        identity.pop("primary", None)
-        identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
-        action.target_identity = [identity]
-        action_id = action.id
-        db.commit()
-
-    with SessionLocal() as db:
-        with pytest.raises(CurationValidationError, match="'hour 0'"):
-            CorrectionService(
-                db,
-                workspace_id=INGEST_WORKSPACE_ID,
-            ).reverse_action(
-                action_id,
-                ctx=_ctx(),
-                reason="Reversing a correction with a corrupt identity",
-            )
-
-
-@pytest.mark.integration
 def test_replay_orphans_a_rejected_identity_and_records_the_value(
     requires_postgres,
     client,
@@ -1202,8 +1122,7 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
     with SessionLocal() as db:
         action = _mark_first_glucose_invalid(db, payload["data_source_id"])
         identity = dict(action.target_identity[0])
-        identity["primary"] = dict(identity["primary"], row_index=999)
-        identity["secondary"] = dict(identity["secondary"], ts_utc="hour 0")
+        identity["primary"] = dict(identity["primary"], row_index="row 7")
         action.target_identity = [identity]
         action_id = str(action.id)
         db.commit()
@@ -1224,4 +1143,4 @@ def test_replay_orphans_a_rejected_identity_and_records_the_value(
             )
             .one()
         )
-        assert "'hour 0'" in orphan.after_json["rejected_identity"]
+        assert "'row 7'" in orphan.after_json["rejected_identity"]

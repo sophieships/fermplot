@@ -246,7 +246,7 @@ Current state lives in ordinary tables. Reprocessing a source writes a new gener
 raw, normalized and curated rows. In the same transaction the source's rows from every
 older generation are deleted and those ingestion jobs are marked `superseded`, so a source
 holds one generation and readers need no filter to find it. A time-series reprocess
-replays the source's curation actions onto the new rows.
+replays the source's curation actions onto the new generation.
 
 ```mermaid
 flowchart LR
@@ -256,9 +256,10 @@ flowchart LR
   g1 -. job status change .-> ledger[audit ledger]
 ```
 
-Three writers change rows in place: curation (quality, metadata or the curated value,
-reversibly, never a raw or normalized row), a new run origin (elapsed time on every
-layer) and unit-evidence restamping (normalized rows).
+Two writers change rows in place: a new run origin (elapsed time on every layer) and
+unit-evidence restamping (normalized rows). Curation changes no measurement row. It
+writes point overrides (the quality or the value of one source cell, reversibly), and a
+reader applies them to the channel rows.
 
 Every command that changes data appends one row to the audit ledger with the changed
 fields before and after. The ledger is **append-only by privilege**: the application

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from uuid import UUID
 
 from sqlalchemy.orm import Session
 
-from app.models.domain import AuditAction, CurationAction, Measurement, TargetType
+from app.models.domain import AuditAction, CurationAction, TargetType
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
 from app.services.audit_snapshots import (
@@ -15,7 +15,8 @@ from app.services.audit_snapshots import (
     CurationBeforeState,
     JsonValue,
 )
-from app.services.curation_target_identity import TargetIdentity
+from app.services.curation.points import CurationPoint
+from app.services.curation_target_identity import TargetIdentity, cell_target_identities
 
 
 def record_curation_action(
@@ -26,7 +27,7 @@ def record_curation_action(
     ctx: AuditContext,
     reason: str | None,
     note: str | None,
-    measurements: list[Measurement],
+    points: Sequence[CurationPoint] = (),
     target_identity: list[TargetIdentity] | None = None,
     before_state: CurationBeforeState,
     after_state: CurationAfterState,
@@ -36,24 +37,14 @@ def record_curation_action(
     workspace_id: UUID | None = None,
     log_event_fn=log_event,
 ) -> CurationAction:
-    """Persist and audit one curation action."""
-    affected_ids = [str(measurement.id) for measurement in measurements]
-    run_ids = sorted(
-        {str(measurement.run_id) for measurement in measurements if measurement.run_id is not None}
-    )
-    file_ids = sorted(
-        {
-            str(measurement.file_id)
-            for measurement in measurements
-            if measurement.file_id is not None
-        }
-    )
+    """Persist and audit one curation action.
+
+    The action's target identity is the source cell of each point, unless one is given.
+    """
     audit_target_metadata: dict[str, JsonValue] = {
-        "measurement_count": len(affected_ids),
-        "measurement_ids": affected_ids,
+        "measurement_count": len(points),
         "action_type": action_type,
-        "run_ids": run_ids,
-        "file_ids": file_ids,
+        "run_ids": sorted({str(point.run_id) for point in points}),
     }
     if audit_metadata_extra:
         audit_target_metadata.update(dict(audit_metadata_extra))
@@ -64,8 +55,9 @@ def record_curation_action(
         actor=ctx.actor_name,
         reason=reason,
         note=note,
-        affected_measurement_ids=affected_ids,
-        target_identity=target_identity,
+        target_identity=target_identity
+        or cell_target_identities([point.cell for point in points])
+        or None,
         selection_query=dict(selection_query) if selection_query is not None else None,
         before_state=dict(before_state),
         after_state=dict(after_state),

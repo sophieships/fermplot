@@ -15,7 +15,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.upload import resolve_upload_path
-from app.db.database import ScientificReadUnavailable, SessionLocal
+from app.db.database import ScientificReadUnavailable
 from app.db.seeds.runner import seed_development
 from app.models.domain import (
     AssayResult,
@@ -423,19 +423,23 @@ def test_timeseries_carries_curated_and_unavailable_points(client, monkeypatch):
         client, monkeypatch, _csv([(0, 0.1), (1, UNAVAILABLE_SENTINEL), (2, 0.3), (3, 0.4)])
     )
     run_id = UUID(accepted["run_id"])
-    with SessionLocal() as db:
-        ids = dict(
-            db.query(Measurement.time_hours, Measurement.id).filter(Measurement.run_id == run_id)
-        )
+    points = [
+        {
+            "data_source_id": accepted["data_source_id"],
+            "column_name": "Glucose (g/L)",
+            "row_index": row_index,
+        }
+        for row_index in range(4)
+    ]
     invalid = client.post(
         "/api/curation/measurements/mark-invalid",
-        json={"measurement_ids": [str(ids[2.0])], "reason": "Probe fault"},
+        json={"points": [points[2]], "reason": "Probe fault"},
         headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert invalid.status_code == 200, invalid.text
     edited = client.post(
-        f"/api/curation/measurements/{ids[3.0]}/edit-value",
-        json={"value_numeric": 0.45, "reason": "Transcription"},
+        "/api/curation/measurements/edit-value",
+        json={"point": points[3], "value_numeric": 0.45, "reason": "Transcription"},
         headers=keyed({"X-Api-Key": API_KEY}),
     )
     assert edited.status_code == 200, edited.text

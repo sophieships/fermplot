@@ -235,10 +235,10 @@ scaled. A file the reader refuses fails the ingestion job permanently with a `re
 `{"file_kind": "timeseries" | "assay" | null}`: the kind whose parser the header fits, or
 `null` when it fits both or neither. The upload form uses it to preselect the kind.
 
-`GET /api/data/normalized` lists one run's normalized measurements with quality, validation
-flags and metric-version lineage, narrowed by `quality`, `measurement_type_id` and the
-inclusive `start_hours` and `end_hours` when given; the Quality tab reads one metric's rows
-from it.
+`GET /api/data/normalized` lists one run's stored points with source cell, validation flags
+and curated value and quality, narrowed by `quality`, `measurement_type_id` and the
+inclusive `start_hours` and `end_hours` when given; the Quality tab reads one metric's
+points from it.
 
 ### Ingestion
 
@@ -366,10 +366,10 @@ an elapsed-time-only source starts at the run's zero; `DELETE` withdraws it. Bot
 a technician and `Idempotency-Key` (`docs/contracts/source-interpretation.md`).
 
 `/api/curation/measurements/{mark-invalid,mark-suspect,restore-quality,deviation-note}`,
-`/api/curation/measurements/{id}/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
+`/api/curation/measurements/edit-value`, `/api/curation/metric-mappings/{id}/remap`,
 `/api/curation/data-sources/{id}/columns/remap-metric`,
 `/api/curation/actions/{id}/reverse`, `GET /api/runs/{run_id}/curation-actions`, and
-`GET /api/runs/{run_id}/curation-metrics` (the run's metrics with curatable rows). All
+`GET /api/runs/{run_id}/curation-metrics` (the run's metrics with stored points). All
 mutations take a scientist and `Idempotency-Key` and go through `CorrectionService`;
 remaps update the mapping and reprocess the data source. Rules: `docs/contracts/measurement-rw.md`.
 

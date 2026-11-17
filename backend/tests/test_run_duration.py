@@ -4,7 +4,7 @@ import pytest
 
 from app.core.digests import sha256_hex
 from app.db.database import SessionLocal
-from app.models.domain import Measurement, Run
+from app.models.domain import Run
 from tests.unit_resolution_support import create_run, ingest, keyed, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
@@ -14,16 +14,6 @@ RELATIVE_CSV = "Time (h),Glucose (g/L)\n5,1.0\n20,2.0\n48,3.0\n60,4.0\n"
 
 def _timestamp_csv(end: str) -> str:
     return f"Timestamp,Glucose (g/L)\n2025-01-01T00:00:00Z,1.0\n{end},3.0\n"
-
-
-def _measurement_ids_by_hour(run_id: str) -> dict[float, str]:
-    with SessionLocal() as db:
-        rows = (
-            db.query(Measurement.time_hours, Measurement.id)
-            .filter(Measurement.run_id == run_id)
-            .all()
-        )
-    return {time_hours: str(measurement_id) for time_hours, measurement_id in rows}
 
 
 def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
@@ -36,19 +26,25 @@ def test_a_run_without_an_origin_lasts_until_its_last_good_or_suspect_hour(
     relative_run = create_run("Relative hours only")
     ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), day_run)
     ingest(client, api_key, "three-days.csv", _timestamp_csv("2025-01-04T00:00:00Z"), three_day_run)
-    ingest(client, api_key, "relative.csv", RELATIVE_CSV, relative_run)
+    relative_source = ingest(client, api_key, "relative.csv", RELATIVE_CSV, relative_run)[
+        "data_source_id"
+    ]
 
     with SessionLocal() as db:
         relative = db.get(Run, relative_run)
         assert (relative.origin_ts_utc, relative.run_end_ts_utc) == (None, None)
         assert relative.duration_hours == 60.0
 
-    ids = _measurement_ids_by_hour(relative_run)
     actions = {}
-    for route, hour in (("mark-suspect", 48.0), ("mark-invalid", 60.0)):
+    for route, row_index in (("mark-suspect", 2), ("mark-invalid", 3)):
+        point = {
+            "data_source_id": relative_source,
+            "column_name": "Glucose (g/L)",
+            "row_index": row_index,
+        }
         response = client.post(
             f"/api/curation/measurements/{route}",
-            json={"measurement_ids": [ids[hour]], "reason": "Probe drift"},
+            json={"points": [point], "reason": "Probe drift"},
             headers=keyed(headers),
         )
         assert response.status_code == 200, response.text

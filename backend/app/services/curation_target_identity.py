@@ -1,71 +1,75 @@
-"""Stable identities for curated measurement corrections."""
+"""Source cells that curation targets and the identities the ledger stores for them."""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
+from dataclasses import dataclass
 from typing import TypeAlias
+from uuid import UUID
 
-from sqlalchemy.orm import Session
-
-from app.models.domain import Measurement, MeasurementNormalized, MeasurementRaw
 from app.services.audit_snapshots import JsonValue
+from app.services.curation_errors import CurationValidationError
 
 TargetIdentity: TypeAlias = dict[str, JsonValue]
 
 
-def measurement_target_identities(
-    db: Session,
-    measurements: Sequence[Measurement],
-) -> list[TargetIdentity]:
-    """Return ordered raw-lineage identities with metric/time fallbacks."""
-    normalized_ids = {
-        measurement.normalized_measurement_id
-        for measurement in measurements
-        if measurement.normalized_measurement_id is not None
-    }
-    lineage_by_normalized_id = {}
-    if normalized_ids:
-        rows = (
-            db.query(
-                MeasurementNormalized.id,
-                MeasurementRaw.data_source_id,
-                MeasurementRaw.row_index,
-                MeasurementRaw.column_name,
-            )
-            .join(
-                MeasurementRaw,
-                MeasurementNormalized.raw_measurement_id == MeasurementRaw.id,
-            )
-            .filter(MeasurementNormalized.id.in_(normalized_ids))
-            .all()
-        )
-        lineage_by_normalized_id = {row.id: row for row in rows}
+@dataclass(frozen=True, order=True)
+class SourceCell:
+    """One point's address: a row of a column of a data source's retained file."""
 
-    identities = []
-    for measurement in measurements:
-        secondary: TargetIdentity = {
-            "measurement_type_id": str(measurement.measurement_type_id),
-        }
-        if measurement.acquisition_id is not None:
-            secondary["acquisition_id"] = str(measurement.acquisition_id)
-        if measurement.ts_utc is not None:
-            secondary["ts_utc"] = measurement.ts_utc.isoformat()
-        else:
-            secondary["time_hours"] = measurement.time_hours
+    data_source_id: UUID
+    column_name: str
+    row_index: int
 
-        identity: TargetIdentity = {
+
+def cell_target_identities(cells: Sequence[SourceCell]) -> list[TargetIdentity]:
+    """Return the stored identity of each cell, in order."""
+    return [
+        {
             "kind": "measurement",
-            "secondary": secondary,
+            "primary": {
+                "data_source_id": str(cell.data_source_id),
+                "row_index": cell.row_index,
+                "column_name": cell.column_name,
+            },
         }
-        lineage = lineage_by_normalized_id.get(measurement.normalized_measurement_id)
-        if lineage is not None:
-            identity["primary"] = {
-                "data_source_id": str(lineage.data_source_id),
-                "row_index": lineage.row_index,
-                "column_name": lineage.column_name,
-            }
-        identities.append(identity)
-    return identities
+        for cell in cells
+    ]
+
+
+def identity_cell(identity: Mapping[str, JsonValue]) -> SourceCell:
+    """Return the source cell a stored measurement identity names.
+
+    Raises:
+        CurationValidationError: If the identity holds no source cell, or a field of it
+            does not hold the value its shape requires, naming the field and the value.
+    """
+    primary = identity.get("primary")
+    if identity.get("kind") != "measurement" or not isinstance(primary, Mapping):
+        raise CurationValidationError("Curation target identity names no source cell")
+    data_source_id = primary.get("data_source_id")
+    row_index = primary.get("row_index")
+    column_name = primary.get("column_name")
+    try:
+        source = UUID(data_source_id) if isinstance(data_source_id, str) else None
+    except ValueError:
+        source = None
+    if source is None:
+        raise CurationValidationError(
+            f"Curation target identity primary.data_source_id is {data_source_id!r}, "
+            "which is not a UUID"
+        )
+    if isinstance(row_index, bool) or not isinstance(row_index, int) or row_index < 0:
+        raise CurationValidationError(
+            f"Curation target identity primary.row_index is {row_index!r}, "
+            "which is not a row index"
+        )
+    if not isinstance(column_name, str):
+        raise CurationValidationError(
+            f"Curation target identity primary.column_name is {column_name!r}, "
+            "which is not a column name"
+        )
+    return SourceCell(source, column_name, row_index)
 
 
 def column_target_identity(

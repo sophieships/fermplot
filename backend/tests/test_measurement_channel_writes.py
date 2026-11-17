@@ -14,7 +14,6 @@ from app.db.database import SessionLocal
 from app.models.domain import (
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
     MeasurementType,
     Run,
@@ -23,7 +22,9 @@ from app.models.domain import (
 from app.services import measurement_channels
 from app.services.audit_context import AuditContext
 from app.services.correction_service import CorrectionService
+from app.services.curation.points import read_points
 from app.services.curation_replay import load_replay_actions
+from app.services.curation_target_identity import SourceCell
 from app.services.run_temporal_boundaries import declare_run_origin
 from app.workers.ingestion import IngestionWorker, enqueue_reprocess_job
 from tests.unit_resolution_support import (
@@ -129,15 +130,8 @@ def test_non_finite_points_keep_their_condition_in_the_channel(
 
 def _mark_invalid(source_id, column_name: str, row_index: int) -> None:
     with SessionLocal() as db:
-        target = db.scalars(
-            select(Measurement).where(
-                Measurement.observation_origin["data_source_id"].astext == str(source_id),
-                Measurement.observation_origin["column_name"].astext == column_name,
-                Measurement.observation_origin["row_index"].as_integer() == row_index,
-            )
-        ).one()
         CorrectionService(db, workspace_id=INGEST_WORKSPACE_ID).mark_invalid(
-            [target.id],
+            [SourceCell(UUID(str(source_id)), column_name, row_index)],
             ctx=AuditContext(actor_name="channel-test", source="test"),
             reason="Probe fault",
         )
@@ -175,10 +169,10 @@ def test_a_reprocess_leaves_one_uncurated_generation_of_channel_rows(client, api
     assert {key: chunk["constants"] for key, chunk in stored.items()} == {
         key: chunk["constants"] for key, chunk in rows.items()
     }
-    replayed = [key for key in stored if stored[key]["points"] != rows[key]["points"]]
-    assert len(replayed) == 1
-    assert rows[replayed[0]]["points"][0][4] == "bad"
+    assert _points(stored) == _points(rows)
+    cell = SourceCell(UUID(source_id), "OD 600", 0)
     with SessionLocal() as db:
+        assert read_points(db, INGEST_WORKSPACE_ID, [cell])[cell].quality == "bad"
         assert db.get(IngestionJob, UUID(detail["id"])).status == "superseded"
 
 

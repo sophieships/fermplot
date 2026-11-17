@@ -1,0 +1,117 @@
+"""The current state of the points curation targets, read from channel rows."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+import numpy as np
+from sqlalchemy import select, tuple_
+from sqlalchemy.orm import Session
+
+from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
+    DataSource,
+    MeasurementChannel,
+    MeasurementType,
+)
+from app.services.audit_snapshots import MeasurementSnapshot
+from app.services.channel_fetch import fetch_stored_channels
+from app.services.curation_target_identity import SourceCell
+
+
+@dataclass(frozen=True)
+class CurationPoint:
+    """One stored point as the applied point overrides leave it.
+
+    Attributes:
+        cell: Source cell of the point.
+        run_id: Run that owns the point's channel.
+        measurement_type_id: Metric of the point's channel.
+        measurement_type_version: Metric definition version of the channel's generation.
+        quality: Quality of the point.
+        value: Value in the channel's canonical unit; None where the source reported no
+            finite value.
+    """
+
+    cell: SourceCell
+    run_id: UUID
+    measurement_type_id: UUID
+    measurement_type_version: int | None
+    quality: str
+    value: float | None
+
+    def snapshot(self) -> MeasurementSnapshot:
+        """Build the audit snapshot of the point."""
+        return {
+            "data_source_id": str(self.cell.data_source_id),
+            "column_name": self.cell.column_name,
+            "row_index": self.cell.row_index,
+            "quality": self.quality,
+            "value_numeric": self.value,
+            "measurement_type_id": str(self.measurement_type_id),
+            "measurement_type_version": self.measurement_type_version,
+        }
+
+
+def read_points(
+    db: Session, workspace_id: UUID, cells: Sequence[SourceCell]
+) -> dict[SourceCell, CurationPoint]:
+    """Return the stored point of every cell that has one in the workspace."""
+    columns = {(cell.data_source_id, cell.column_name) for cell in cells}
+    if not columns:
+        return {}
+    held = db.execute(
+        select(MeasurementChannel.run_id, MeasurementType.code)
+        .join(MeasurementType, MeasurementType.id == MeasurementChannel.measurement_type_id)
+        .where(
+            MeasurementChannel.workspace_id == workspace_id,
+            tuple_(MeasurementChannel.data_source_id, MeasurementChannel.column_name).in_(
+                sorted(columns)
+            ),
+        )
+        .distinct()
+    ).all()
+    if not held:
+        return {}
+    wanted: dict[tuple[UUID, str], list[int]] = {}
+    for cell in cells:
+        wanted.setdefault((cell.data_source_id, cell.column_name), []).append(cell.row_index)
+    points: dict[SourceCell, CurationPoint] = {}
+    for stored in fetch_stored_channels(
+        db,
+        workspace_id,
+        run_ids=sorted({run_id for run_id, _ in held}),
+        metric_codes=sorted({code for _, code in held}),
+    ):
+        channel = stored.channel
+        rows = wanted.get((channel.data_source_id, channel.column_name))
+        if rows is None:
+            continue
+        for position in np.flatnonzero(np.isin(stored.row_index, rows)):
+            cell = SourceCell(
+                channel.data_source_id, channel.column_name, int(stored.row_index[position])
+            )
+            points[cell] = CurationPoint(
+                cell=cell,
+                run_id=channel.run_id,
+                measurement_type_id=channel.measurement_type_id,
+                measurement_type_version=channel.measurement_type_version,
+                quality=CHANNEL_QUALITY_CODES[stored.quality[position]],
+                value=None if stored.unavailable[position] else float(stored.value[position]),
+            )
+    return points
+
+
+def lock_cell_sources(db: Session, workspace_id: UUID, cells: Sequence[SourceCell]) -> None:
+    """Hold the cells' data sources against a reprocess until the transaction ends."""
+    db.execute(
+        select(DataSource.id)
+        .where(
+            DataSource.id.in_({cell.data_source_id for cell in cells}),
+            DataSource.workspace_id == workspace_id,
+        )
+        .order_by(DataSource.id)
+        .with_for_update(read=True, of=DataSource)
+    ).all()

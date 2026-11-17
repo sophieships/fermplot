@@ -10,7 +10,6 @@ from uuid import UUID
 import numpy as np
 from sqlalchemy import func
 from sqlalchemy.orm import Session
-from sqlalchemy.sql.elements import Null
 
 from app.models.domain import (
     ChannelIgnoreReason,
@@ -42,15 +41,14 @@ def json_safe(value: object) -> JsonValue:
 
 
 class MeasurementSnapshot(TypedDict):
-    """Serialized curated measurement state for curation before/after payloads."""
+    """State of one point, keyed by its source cell, in curation before/after payloads."""
 
-    id: str
+    data_source_id: str
+    column_name: str
+    row_index: int
     quality: str
     value_numeric: float | None
-    value_text: str | None
-    value_json: JsonValue | None
-    measurement_metadata: Mapping[str, JsonValue] | None
-    measurement_type_id: str | None
+    measurement_type_id: str
     measurement_type_version: int | None
 
 
@@ -218,28 +216,6 @@ CurationAfterState: TypeAlias = (
     | ReverseRemapAppliedAfterState
     | ReverseRemapFailedAfterState
 )
-
-
-def measurement_snapshot(measurement: Measurement) -> MeasurementSnapshot:
-    """Build the canonical curated measurement audit snapshot."""
-    value_json = measurement.value_json
-    return {
-        "id": str(measurement.id),
-        "quality": measurement.quality,
-        "value_numeric": measurement.value_numeric,
-        "value_text": measurement.value_text,
-        "value_json": None if isinstance(value_json, Null) else cast(JsonValue, value_json),
-        "measurement_metadata": cast(
-            Mapping[str, JsonValue] | None,
-            measurement.measurement_metadata,
-        ),
-        "measurement_type_id": (
-            str(measurement.measurement_type_id)
-            if measurement.measurement_type_id is not None
-            else None
-        ),
-        "measurement_type_version": measurement.measurement_type_version,
-    }
 
 
 def mapping_snapshot(
