@@ -3,8 +3,8 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import { Alert, AlertDescription } from '@/components/ui/alert';
+import { OptionSelect } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { boardsAPI } from '@/lib/api/endpoints/boards';
 import { BOARD_ITEM_LIMIT, type BoardDocument } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
@@ -89,20 +89,14 @@ export function AddToBoard({ artifactId }: { artifactId: string }) {
         </p>
       ) : (
         <div className="flex flex-wrap items-end gap-2">
-          <label className="text-sm">
+          <label className="w-56 max-w-full text-sm">
             <span className="text-muted-foreground mb-1 block text-xs">Add to board</span>
-            <select
-              className={designSelectClass}
+            <OptionSelect
               value={boardId}
-              onChange={(event) => setBoardId(event.target.value)}
-            >
-              <option value="">Choose a board</option>
-              {options.map((board) => (
-                <option key={board.id} value={board.id}>
-                  {board.title}
-                </option>
-              ))}
-            </select>
+              onChange={setBoardId}
+              placeholder="Choose a board"
+              options={options.map((board) => ({ value: board.id, label: board.title }))}
+            />
           </label>
           <Button
             variant="outline"

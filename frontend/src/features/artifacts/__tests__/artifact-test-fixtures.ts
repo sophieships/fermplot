@@ -1,5 +1,6 @@
 import { within } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
+import { chooseOption } from '@/__tests__/select-option';
 import { artifactFixture } from '@/__tests__/artifact-fixtures';
 import { ArtifactDependencyReadSchema } from '@/lib/validation/artifacts.schema';
 import type {
@@ -217,7 +218,10 @@ export async function saveInBackground(
   user: ReturnType<typeof userEvent.setup>,
   scope: HTMLElement
 ) {
-  await within(scope).findByRole('option', { name: 'Prepare in the background' });
-  await user.selectOptions(within(scope).getByLabelText('Preparation'), 'async');
+  await chooseOption(
+    within(scope).getByLabelText('Preparation'),
+    'Prepare in the background',
+    user
+  );
   await user.click(within(scope).getByRole('button', { name: 'Save artifact' }));
 }

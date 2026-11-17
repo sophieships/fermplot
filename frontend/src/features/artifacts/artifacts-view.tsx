@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { useMemo, useState } from 'react';
+import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -16,7 +17,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -45,10 +45,32 @@ import { useArtifactPages } from './hooks/use-artifacts';
  */
 type CaptureFilter = '' | 'older_version' | 'unsupported';
 
-const CAPTURE_OPTIONS: { value: CaptureFilter; label: string }[] = [
+const CAPTURE_OPTIONS: SelectOption<CaptureFilter>[] = [
   { value: '', label: 'Any version' },
   { value: 'older_version', label: OLDER_DEFINITION_LABEL },
   { value: 'unsupported', label: UNSUPPORTED_LABEL },
+];
+
+const STATE_OPTIONS: SelectOption<ArtifactState | ''>[] = [
+  { value: 'active', label: 'Active' },
+  { value: 'archived', label: 'Archived' },
+  { value: '', label: 'Any state' },
+];
+
+const KIND_OPTIONS: SelectOption<ArtifactKindName | ''>[] = [
+  { value: '', label: 'Any kind' },
+  ...(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((name) => ({
+    value: name,
+    label: KIND_LABELS[name],
+  })),
+];
+
+const DATA_OPTIONS: SelectOption<DataState | ''>[] = [
+  { value: '', label: 'Any data' },
+  ...(Object.keys(DATA_STATE_LABELS) as DataState[]).map((option) => ({
+    value: option,
+    label: DATA_STATE_LABELS[option],
+  })),
 ];
 
 function matchesCapture(artifact: ArtifactRead, filter: CaptureFilter): boolean {
@@ -138,62 +160,22 @@ export default function ArtifactsView() {
           </Alert>
         ) : null}
 
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm">
+        <div className="grid grid-cols-2 gap-3 sm:flex sm:flex-wrap sm:items-end">
+          <label className="min-w-0 text-sm sm:w-40">
             <span className="text-muted-foreground mb-1 block text-xs">State</span>
-            <select
-              className={designSelectClass}
-              value={state}
-              onChange={(event) => setState(event.target.value as ArtifactState | '')}
-            >
-              <option value="active">Active</option>
-              <option value="archived">Archived</option>
-              <option value="">Any state</option>
-            </select>
+            <OptionSelect value={state} onChange={setState} options={STATE_OPTIONS} />
           </label>
-          <label className="text-sm">
+          <label className="min-w-0 text-sm sm:w-40">
             <span className="text-muted-foreground mb-1 block text-xs">Kind</span>
-            <select
-              className={designSelectClass}
-              value={kind}
-              onChange={(event) => setKind(event.target.value as ArtifactKindName | '')}
-            >
-              <option value="">Any kind</option>
-              {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((name) => (
-                <option key={name} value={name}>
-                  {KIND_LABELS[name]}
-                </option>
-              ))}
-            </select>
+            <OptionSelect value={kind} onChange={setKind} options={KIND_OPTIONS} />
           </label>
-          <label className="text-sm">
+          <label className="min-w-0 text-sm sm:w-44">
             <span className="text-muted-foreground mb-1 block text-xs">Data</span>
-            <select
-              className={designSelectClass}
-              value={freshness}
-              onChange={(event) => setFreshness(event.target.value as DataState | '')}
-            >
-              <option value="">Any data</option>
-              {(Object.keys(DATA_STATE_LABELS) as DataState[]).map((option) => (
-                <option key={option} value={option}>
-                  {DATA_STATE_LABELS[option]}
-                </option>
-              ))}
-            </select>
+            <OptionSelect value={freshness} onChange={setFreshness} options={DATA_OPTIONS} />
           </label>
-          <label className="text-sm">
+          <label className="min-w-0 text-sm sm:w-52">
             <span className="text-muted-foreground mb-1 block text-xs">Display</span>
-            <select
-              className={designSelectClass}
-              value={capture}
-              onChange={(event) => setCapture(event.target.value as CaptureFilter)}
-            >
-              {CAPTURE_OPTIONS.map((option) => (
-                <option key={option.value} value={option.value}>
-                  {option.label}
-                </option>
-              ))}
-            </select>
+            <OptionSelect value={capture} onChange={setCapture} options={CAPTURE_OPTIONS} />
           </label>
         </div>
 

@@ -21,15 +21,11 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { OptionSelect } from '@/components/option-select';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
 import { useCurrentUser } from '@/providers/auth-provider';
-import {
-  BOARD_ITEM_LIMIT,
-  BoardDocumentSchema,
-  type BoardMode,
-} from '@/lib/validation/boards.schema';
+import { BOARD_ITEM_LIMIT, BoardDocumentSchema } from '@/lib/validation/boards.schema';
 import { cn } from '@/lib/utils';
 import { BoardAddItem } from './components/board-add-item';
 import { BoardItemCard, type MoveDirection } from './components/board-item-card';
@@ -364,18 +360,16 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
             </label>
             <label className="text-sm">
               <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
-              <select
-                className={designSelectClass}
+              <OptionSelect
+                className="w-36"
                 value={draft.mode}
                 disabled={archived}
-                onChange={(event) => setDraft({ ...draft, mode: event.target.value as BoardMode })}
-              >
-                {(['grid', 'document'] as const).map((mode) => (
-                  <option key={mode} value={mode}>
-                    {MODE_LABELS[mode]}
-                  </option>
-                ))}
-              </select>
+                onChange={(mode) => setDraft({ ...draft, mode })}
+                options={(['grid', 'document'] as const).map((mode) => ({
+                  value: mode,
+                  label: MODE_LABELS[mode],
+                }))}
+              />
             </label>
           </div>
         ) : null}

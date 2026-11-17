@@ -18,6 +18,7 @@ import {
   templatePreview,
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
@@ -237,30 +238,25 @@ describe('binding, preview and instantiation', () => {
   it('picks a response from the chosen experiment and clears it when the experiment changes', async () => {
     list.mockResolvedValue({ schema_version: 1, templates: [studyResponseTemplate()] });
     preview.mockResolvedValue(templatePreview());
+    vi.mocked(experimentsAPI.list).mockResolvedValue({
+      experiments: [
+        { id: EXPERIMENT, name: 'Titer study' },
+        { id: '30000000-0000-4000-8000-000000000002', name: 'Feed study' },
+      ],
+    } as never);
     await bind();
-
-    await screen.findByRole('option', { name: 'Titer study' });
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /^Experiment/ }),
-      'Titer study'
-    );
-    await screen.findByRole('option', { name: 'Final titer' });
+    const experiment = screen.getByRole('combobox', { name: /^Experiment/ });
     const response = screen.getByRole('combobox', { name: /^Response/ });
-    await userEvent.selectOptions(response, 'Final titer');
-    expect(response).toHaveValue(RESPONSE);
 
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /^Experiment/ }),
-      'Select experiment'
-    );
-    expect(screen.getByRole('combobox', { name: /^Response/ })).toHaveValue('');
+    await chooseOption(experiment, 'Titer study', userEvent);
+    await chooseOption(response, 'Final titer', userEvent);
+    expect(response).toHaveTextContent('Final titer');
 
-    await userEvent.selectOptions(
-      screen.getByRole('combobox', { name: /^Experiment/ }),
-      'Titer study'
-    );
-    await screen.findByRole('option', { name: 'Final titer' });
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /^Response/ }), 'Final titer');
+    await chooseOption(experiment, 'Feed study', userEvent);
+    expect(response).toHaveTextContent('Select response');
+
+    await chooseOption(experiment, 'Titer study', userEvent);
+    await chooseOption(response, 'Final titer', userEvent);
     await userEvent.type(screen.getByRole('textbox', { name: /^Board title/ }), 'Titer review');
     await userEvent.type(screen.getByRole('textbox', { name: /^Narrative/ }), 'Titer held.');
     await userEvent.click(screen.getByRole('button', { name: 'Preview' }));

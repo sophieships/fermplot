@@ -21,6 +21,7 @@ import {
   versionedBoard,
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 
 vi.mock(
   '@/lib/api/endpoints/boards',
@@ -267,9 +268,10 @@ describe('adding saved evidence to an existing board', () => {
     vi.mocked(boardsAPI.get).mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
-    await userEvent.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
-      boardIds.board
+      'Strain review',
+      userEvent
     );
     await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
 
@@ -292,9 +294,10 @@ describe('adding saved evidence to an existing board', () => {
     update.mockResolvedValueOnce(boardReceipt());
     renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
-    await userEvent.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
-      boardIds.board
+      'Strain review',
+      userEvent
     );
     const add = screen.getByRole('button', { name: 'Add to board' });
     await userEvent.click(add);
@@ -326,9 +329,10 @@ describe('adding saved evidence to an existing board', () => {
     );
     renderWithProviders(<AddToBoard artifactId={OTHER_CHART} />);
 
-    await userEvent.selectOptions(
+    await chooseOption(
       await screen.findByRole('combobox', { name: /Add to board/ }),
-      boardIds.board
+      'Strain review',
+      userEvent
     );
     await userEvent.click(screen.getByRole('button', { name: 'Add to board' }));
 
@@ -361,9 +365,10 @@ describe('writing text in place on the board', () => {
     );
     const cursor = text.value.indexOf('.');
     text.setSelectionRange(cursor, cursor);
-    await userEvent.selectOptions(
+    await chooseOption(
       within(cell).getByRole('combobox', { name: 'Insert citation' }),
-      '1 · Synthetic titer'
+      '1 · Synthetic titer',
+      userEvent
     );
 
     const preview = within(cell).getByRole('region', { name: 'Preview' });
@@ -444,9 +449,10 @@ describe('writing text in place on the board', () => {
     vi.mocked(artifactsAPI.get).mockResolvedValue(narrativeDetail(boardIds.chart));
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Ran higher.');
-    await userEvent.selectOptions(
+    await chooseOption(
       within(cell).getByRole('combobox', { name: 'Insert citation' }),
-      '1 · Synthetic titer'
+      '1 · Synthetic titer',
+      userEvent
     );
     await userEvent.click(within(cell).getByRole('button', { name: 'Add to board' }));
     await userEvent.click(screen.getByRole('button', { name: 'Remove from board' }));
@@ -516,10 +522,10 @@ describe('writing text in place on the board', () => {
     await userEvent.type(text, 'Ran higher.');
     text.setSelectionRange(10, 10);
     const picker = within(cell).getByRole('combobox', { name: 'Insert citation' });
-    await userEvent.selectOptions(picker, '1 · Synthetic titer');
+    await chooseOption(picker, '1 · Synthetic titer', userEvent);
     text.setSelectionRange(10, 20);
 
-    await userEvent.selectOptions(picker, '1 · Synthetic titer');
+    await chooseOption(picker, '1 · Synthetic titer', userEvent);
 
     expect(text).toHaveValue('Ran higher[](cite:1).');
     expect(text).toHaveFocus();
@@ -530,9 +536,10 @@ describe('writing text in place on the board', () => {
     const { cell, text } = await openTextCell();
     await userEvent.type(text, 'Ran higher.');
     text.setSelectionRange(10, 10);
-    await userEvent.selectOptions(
+    await chooseOption(
       within(cell).getByRole('combobox', { name: 'Insert citation' }),
-      '1 · Synthetic titer'
+      '1 · Synthetic titer',
+      userEvent
     );
     text.setSelectionRange(11, 11);
     await userEvent.keyboard('Fig A');
@@ -565,9 +572,9 @@ describe('writing text in place on the board', () => {
     const { cell, text } = await openTextCell();
     const picker = within(cell).getByRole('combobox', { name: 'Insert citation' });
     await userEvent.type(text, 'Ran higher.');
-    await userEvent.selectOptions(picker, '1 · Synthetic titer');
+    await chooseOption(picker, '1 · Synthetic titer', userEvent);
     text.setSelectionRange(0, 0);
-    await userEvent.selectOptions(picker, '2 · Second chart');
+    await chooseOption(picker, '2 · Second chart', userEvent);
     const preview = within(cell).getByRole('region', { name: 'Preview' });
 
     expect(text).toHaveValue('[](cite:2)Ran higher.[](cite:1)');

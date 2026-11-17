@@ -24,6 +24,7 @@ import {
 } from './board-test-fixtures';
 import { freshness } from '@/features/artifacts/__tests__/artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
   boardsAPI: { list: vi.fn(), get: vi.fn(), create: vi.fn(), update: vi.fn(), archive: vi.fn() },
@@ -273,7 +274,7 @@ describe('board arrangement', () => {
     get.mockResolvedValue(versionedBoard(boardDetail([chartItem()])));
     await open();
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: /Binding/ }), 'pinned');
+    await chooseOption(screen.getByRole('combobox', { name: /Binding/ }), 'Pinned evidence', userEvent);
     await userEvent.click(screen.getByRole('button', { name: 'Save board' }));
     await waitFor(() => expect(update).toHaveBeenCalled());
 
@@ -642,7 +643,7 @@ it('keeps Publish on a grid board, disabled with the reason', async () => {
 
 it('keeps Publish when the arrangement is switched to grid before saving', async () => {
   await open();
-  await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Arrangement' }), 'grid');
+  await chooseOption(screen.getByRole('combobox', { name: 'Arrangement' }), 'Grid', userEvent);
 
   expect(screen.getByRole('button', { name: 'Publish' })).toHaveAccessibleDescription(
     'Only document boards can be published. Save or cancel the changes before archiving.'
