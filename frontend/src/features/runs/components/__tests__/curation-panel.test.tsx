@@ -40,7 +40,7 @@ import { ingestionsAPI } from '@/lib/api/endpoints/ingestions';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
+const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const metricId = '99999999-9999-9999-9999-999999999991';
 
 function renderPanel(ui: ReactElement) {
@@ -65,7 +65,6 @@ const curationAction = {
   reason: 'Review point',
   note: null,
   affected_count: 1,
-  affected_measurement_ids: [measurementId],
   selection_query: null,
   before_state: { measurements: [] },
   after_state: { measurements: [] },
@@ -94,13 +93,15 @@ describe('CurationPanel reversal UX', () => {
     vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
       measurements: [
         {
-          id: '77777777-7777-7777-7777-777777777771',
-          measurement_id: measurementId,
+          data_source_id: sourceId,
+          column_name: 'OD 600 (AU)',
+          row_index: 0,
           measurement_type_id: metricId,
-          variable_display_name: 'OD 600 (AU)',
           unit: 'AU',
           time_hours: 1,
           value_numeric: 0.5,
+          curated_value_numeric: 0.5,
+          curated_quality: 'good',
         },
       ],
     } as never);
@@ -251,7 +252,10 @@ describe('CurationPanel reversal UX', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      expect.objectContaining({ measurement_ids: [measurementId], reason: 'Review point' }),
+      expect.objectContaining({
+        points: [{ data_source_id: sourceId, column_name: 'OD 600 (AU)', row_index: 0 }],
+        reason: 'Review point',
+      }),
       expect.any(String)
     );
     expect(await screen.findByText('Curation action applied.')).toBeInTheDocument();
@@ -404,10 +408,10 @@ describe('CurationPanel reversal UX', () => {
     vi.mocked(curationAPI.listMetricMeasurements).mockResolvedValue({
       measurements: [
         {
-          id: '77777777-7777-7777-7777-777777777771',
-          measurement_id: measurementId,
+          data_source_id: sourceId,
+          column_name: 'OD 600 (AU)',
+          row_index: 0,
           measurement_type_id: metricId,
-          variable_display_name: 'OD 600 (AU)',
           unit: 'AU',
           time_hours: 1,
           value_numeric: 0.5,

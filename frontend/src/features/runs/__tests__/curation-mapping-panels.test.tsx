@@ -25,54 +25,34 @@ import { curationAPI } from '@/lib/api/endpoints/curation';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-const measurementId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
-const lateMeasurementId = 'cccccccc-cccc-cccc-cccc-ccccccccccc2';
+const sourceId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const odTypeId = '99999999-9999-9999-9999-999999999991';
+const earlyPoint = { data_source_id: sourceId, column_name: 'OD 600 (AU)', row_index: 0 };
+const latePoint = { data_source_id: sourceId, column_name: 'OD 600 (AU)', row_index: 4 };
 
-function normalized(
-  id: string,
-  curatedId: string | null,
+function stored(
+  point: { data_source_id: string; column_name: string; row_index: number },
   typeId: string,
-  name: string,
   hours: number,
   value: number
 ) {
   return {
-    id,
-    measurement_id: curatedId,
+    ...point,
     measurement_type_id: typeId,
-    variable_display_name: name,
     unit: 'AU',
     time_hours: hours,
     value_numeric: value,
-    curated_value_numeric: curatedId === null ? null : value,
-    curated_quality: curatedId === null ? null : ('good' as const),
+    curated_value_numeric: value,
+    curated_quality: 'good' as const,
   };
 }
 
 const runMeasurements = [
-  normalized(
-    '77777777-7777-7777-7777-777777777771',
-    measurementId,
-    odTypeId,
-    'OD 600 (AU)',
-    1,
-    0.5
-  ),
-  normalized(
-    '77777777-7777-7777-7777-777777777772',
-    lateMeasurementId,
-    odTypeId,
-    'OD 600 (AU)',
-    5,
-    2
-  ),
-  normalized('77777777-7777-7777-7777-777777777773', null, odTypeId, 'OD 600 (AU)', 3, 9),
-  normalized(
-    '77777777-7777-7777-7777-777777777774',
-    'cccccccc-cccc-cccc-cccc-ccccccccccc3',
+  stored(earlyPoint, odTypeId, 1, 0.5),
+  stored(latePoint, odTypeId, 5, 2),
+  stored(
+    { data_source_id: sourceId, column_name: 'pH', row_index: 0 },
     '99999999-9999-9999-9999-999999999992',
-    'pH',
     1,
     7
   ),
@@ -92,7 +72,6 @@ const curationAction = {
   reason: 'Review point',
   note: null,
   affected_count: 1,
-  affected_measurement_ids: [measurementId],
   selection_query: null,
   before_state: { measurements: [] },
   after_state: { measurements: [] },
@@ -187,7 +166,7 @@ describe('CurationPanel', () => {
     await user.click(screen.getByRole('button', { name: 'Apply' }));
 
     expect(curationAPI.markSuspect).toHaveBeenCalledWith(
-      { measurement_ids: [measurementId], reason: 'Review point', selection_query: earlyOdQuery },
+      { points: [earlyPoint], reason: 'Review point', selection_query: earlyOdQuery },
       expect.any(String)
     );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));
@@ -234,7 +213,7 @@ describe('CurationPanel', () => {
 
     expect(apiMethod).toHaveBeenCalledWith(
       {
-        measurement_ids: [measurementId, lateMeasurementId],
+        points: [earlyPoint, latePoint],
         reason: 'Review point',
         selection_query: { measurement_type_id: odTypeId, start_hours: null, end_hours: null },
       },
@@ -259,7 +238,7 @@ describe('CurationPanel', () => {
 
     expect(curationAPI.addDeviationNote).toHaveBeenCalledWith(
       {
-        measurement_ids: [measurementId],
+        points: [earlyPoint],
         note: 'Fed-batch deviation observed',
         reason: 'Deviation review',
         selection_query: earlyOdQuery,
@@ -289,8 +268,7 @@ describe('CurationPanel', () => {
     await user.click(within(dialog).getByRole('button', { name: 'Confirm edit' }));
 
     expect(curationAPI.editValue).toHaveBeenCalledWith(
-      lateMeasurementId,
-      { reason: 'Calibration correction', value_numeric: 42.5 },
+      { point: latePoint, reason: 'Calibration correction', value_numeric: 42.5 },
       expect.any(String)
     );
     await waitFor(() => expect(onRunDataChanged).toHaveBeenCalledWith('7'));

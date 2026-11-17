@@ -41,7 +41,8 @@ import type {
   CurationAction,
   CurationMetric,
   CurationMutationResponse,
-  NormalizedMeasurement,
+  PointAddress,
+  StoredPoint,
 } from '@/lib/validation/curation.schema';
 import { countLabel } from '@/lib/count-label';
 import { formatElapsedHours, formatMeasurement } from '@/lib/format-measurement';
@@ -57,12 +58,18 @@ import { permitsWorkspaceWrite } from '../lib/workspace-role';
 const HISTORY_PAGE_SIZE = 50;
 const NO_ACTIONS: CurationAction[] = [];
 const NO_METRICS: CurationMetric[] = [];
-type CuratableMeasurement = NormalizedMeasurement & { measurement_id: string };
+const NO_POINTS: StoredPoint[] = [];
 
-const NO_MEASUREMENTS: CuratableMeasurement[] = [];
+function pointAddress(point: StoredPoint): PointAddress {
+  return {
+    data_source_id: point.data_source_id,
+    column_name: point.column_name,
+    row_index: point.row_index,
+  };
+}
 
-function isCuratable(measurement: NormalizedMeasurement): measurement is CuratableMeasurement {
-  return measurement.measurement_id !== null;
+function pointKey(point: StoredPoint): string {
+  return JSON.stringify([point.data_source_id, point.column_name, point.row_index]);
 }
 
 type CurationMode = 'mark_invalid' | 'mark_suspect' | 'restore_quality' | 'add_deviation_note';
@@ -83,12 +90,11 @@ function parseHours(value: string): number | null {
   return value.trim() === '' ? null : Number(value);
 }
 
-function measurementLabel(measurement: CuratableMeasurement): string {
-  const label = `${formatElapsedHours(measurement.time_hours)} · ${formatMeasurement(
-    measurement.curated_value_numeric,
-    measurement.unit
-  )}`;
-  return measurement.curated_quality ? `${label} · ${measurement.curated_quality}` : label;
+function pointLabel(point: StoredPoint): string {
+  return `${formatElapsedHours(point.time_hours)} · ${formatMeasurement(
+    point.curated_value_numeric,
+    point.unit
+  )} · ${point.curated_quality}`;
 }
 
 interface ReverseActionDialogProps {
@@ -196,7 +202,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const [endHours, setEndHours] = useState('');
   const [reason, setReason] = useState('');
   const [note, setNote] = useState('');
-  const [editMeasurementId, setEditMeasurementId] = useState('');
+  const [editPointKey, setEditPointKey] = useState('');
   const [editReason, setEditReason] = useState('');
   const [editValue, setEditValue] = useState('');
   const [editOpen, setEditOpen] = useState(false);
@@ -224,8 +230,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   };
   const rows = useQuery({
     queryKey: runKeys.curationRows(scopeKey, runId, rowWindow),
-    queryFn: async () =>
-      (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements.filter(isCuratable),
+    queryFn: async () => (await curationAPI.listMetricMeasurements(runId, rowWindow)).measurements,
     enabled: canCurate && metricId !== '',
     staleTime: 0,
   });
@@ -234,7 +239,7 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const { refetch: refetchRows } = rows;
   const actions = history.data?.actions ?? NO_ACTIONS;
   const metrics = metricList.data?.metrics ?? NO_METRICS;
-  const selected = rows.data ?? NO_MEASUREMENTS;
+  const selected = rows.data ?? NO_POINTS;
   const readError = history.error ?? metricList.error ?? rows.error;
   const shownError =
     error ?? command.error ?? (readError ? getApiErrorMessage(readError) : null);
@@ -265,8 +270,8 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   const reverseJob = useReversalJob(runId, settleReverseJob);
 
   async function submitSelectionAction() {
-    const ids = selected.map((measurement) => measurement.measurement_id);
-    if (ids.length === 0 || (mode !== 'add_deviation_note' && !reason.trim())) {
+    const points = selected.map(pointAddress);
+    if (points.length === 0 || (mode !== 'add_deviation_note' && !reason.trim())) {
       setError('Select measurements and enter a reason.');
       return;
     }
@@ -282,13 +287,13 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
       end_hours: parseHours(endHours),
     };
     const payload = {
-      measurement_ids: ids,
+      points,
       reason: reason.trim(),
       selection_query: selectionQuery,
     };
     if (mode === 'add_deviation_note') {
       const noted = await command.addDeviationNote({
-        measurement_ids: ids,
+        points,
         reason: reason.trim() || undefined,
         note: note.trim(),
         selection_query: selectionQuery,
@@ -308,8 +313,9 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
   async function submitEditValue() {
     const trimmedValue = editValue.trim();
     const numericValue = Number(trimmedValue);
+    const editPoint = selected.find((point) => pointKey(point) === editPointKey);
     if (
-      !selected.some((measurement) => measurement.measurement_id === editMeasurementId) ||
+      !editPoint ||
       !editReason.trim() ||
       !trimmedValue ||
       !Number.isFinite(numericValue)
@@ -319,13 +325,14 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
     }
 
     setError(null);
-    const result = await command.editValue(editMeasurementId, {
+    const result = await command.editValue({
+      point: pointAddress(editPoint),
       reason: editReason.trim(),
       value_numeric: numericValue,
     });
     if (!result) return;
     setEditOpen(false);
-    setEditMeasurementId('');
+    setEditPointKey('');
     setEditReason('');
     setEditValue('');
     await finishMutation('Value edit applied.', mutationRevision(result, runId));
@@ -458,19 +465,19 @@ export function CurationPanel({ runId, onRunDataChanged }: CurationPanelProps) {
                     <DialogHeader>
                       <DialogTitle>Confirm value edit</DialogTitle>
                       <DialogDescription className="sr-only">
-                        Correct one curated measurement value.
+                        Correct the value of one measurement.
                       </DialogDescription>
                     </DialogHeader>
                     <div className="grid gap-3">
                       <Label htmlFor="curation-edit-measurement">Measurement</Label>
-                      <Select value={editMeasurementId} onValueChange={setEditMeasurementId}>
+                      <Select value={editPointKey} onValueChange={setEditPointKey}>
                         <SelectTrigger id="curation-edit-measurement" className="w-full">
                           <SelectValue placeholder="Select measurement" />
                         </SelectTrigger>
                         <SelectContent>
-                          {selected.map((measurement) => (
-                            <SelectItem key={measurement.measurement_id} value={measurement.measurement_id}>
-                              {measurementLabel(measurement)}
+                          {selected.map((point) => (
+                            <SelectItem key={pointKey(point)} value={pointKey(point)}>
+                              {pointLabel(point)}
                             </SelectItem>
                           ))}
                         </SelectContent>
