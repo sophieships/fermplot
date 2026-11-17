@@ -29,6 +29,10 @@ class JobKind:
         admit: Called in the claim's transaction with the locked queued job; False
             leaves that job queued and the claim tries the workspace's next one.
         release: Called in the transaction that frees the job's slot.
+        settled: Called in the transaction that requeues, fails or cancels a claimed job,
+            with the code its claim ended with.
+        poll_seconds: How long the kind's loop waits after a claim that found no job.
+        poll_setting: Environment variable an operator sets to change ``poll_seconds``.
     """
 
     name: str
@@ -39,6 +43,9 @@ class JobKind:
     slots_per_workspace: int | None = None
     admit: Callable[[Session, Job], bool] | None = None
     release: Callable[[Session, Job], None] | None = None
+    settled: Callable[[Session, Job, str], None] | None = None
+    poll_seconds: float = 5.0
+    poll_setting: str | None = None
 
     @property
     def pool(self) -> str:
@@ -55,6 +62,17 @@ class JobKind:
         if self.policy.lease_seconds is None:
             raise ValueError(f"job kind {self.name} needs a lease")
         return self.policy.lease_seconds
+
+    @property
+    def wall_deadline_seconds(self) -> int:
+        """Return how long one claim may run in all.
+
+        Raises:
+            ValueError: The kind's policy sets no wall deadline.
+        """
+        if self.policy.wall_deadline_seconds is None:
+            raise ValueError(f"job kind {self.name} needs a wall deadline")
+        return self.policy.wall_deadline_seconds
 
 
 _KINDS: dict[str, JobKind] = {}

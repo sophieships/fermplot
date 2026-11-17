@@ -1,19 +1,19 @@
 """Claim, renew, finish, release and reap jobs, each write fenced by the lease token.
 
-``docs/contracts/jobs.md`` holds the rules. Nothing here commits: each function writes
-on its caller's transaction.
+``docs/contracts/jobs.md`` holds the rules. Each function writes on its caller's
+transaction; ``transact`` is how a worker thread commits one.
 """
 
 from __future__ import annotations
 
 import logging
-from collections.abc import Container
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
 
-from sqlalchemy import ColumnElement, Connection, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, Connection, Engine, and_, func, or_, select, update
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
@@ -23,6 +23,8 @@ from app.core.job_status import JOB, JobActor, JobRefusal, JobState
 from app.core.state_machine import move_locked
 from app.db.results import affected_rows
 from app.models.domain import Job
+from app.services.command_receipts import CommandBusyError
+from app.services.platform_commands import execute_bounded_command
 from app.services.scientific_admission import lock_workspace_control
 from app.workers.attempt_updates import bound_control_session, name_backend
 from app.workers.job_kinds import JobKind, kind_named, pool_kinds, registered_kinds
@@ -33,6 +35,18 @@ ADMIT_SCAN_LIMIT = 16
 _TERMINATE_GRACE = timedelta(seconds=TERMINATE_GRACE_SECONDS)
 _NO_BACKEND = {"backend_pid": None, "backend_start": None, "backend_application_name": None}
 _OCCUPIES_SLOT = or_(Job.state == JobState.RUNNING, Job.backend_pid.is_not(None))
+CONTROL_FAULTS = (DBAPIError, CommandBusyError)
+
+
+def transact[Result](engine: Engine, work: Callable[[Session], Result]) -> Result:
+    """Run ``work`` in one transaction on ``engine`` and commit it.
+
+    Raises:
+        DBAPIError: The database refused a statement.
+        CommandBusyError: A lock or statement timeout or a deadlock ended the transaction.
+    """
+    with Session(engine) as db:
+        return execute_bounded_command(db, lambda _deadline: work(db))
 
 
 @dataclass(frozen=True)
@@ -224,19 +238,55 @@ def clear_backend(db: Session, claim: JobClaim) -> bool:
     return _write_backend(db, claim, _NO_BACKEND)
 
 
+def stop_backend(db: Session, claim: JobClaim, *, terminate: bool) -> bool:
+    """Cancel or terminate the claim's registered backend; True means it is confirmed gone."""
+    bound_control_session(db)
+    job = db.execute(
+        select(Job).where(Job.id == claim.job_id, Job.lease_token == claim.token)
+    ).scalar_one_or_none()
+    return job is None or stop_registered_backend(db, job, terminate=terminate)
+
+
+def publishable(db: Session, claim: JobClaim) -> Job:
+    """Lock the claimed job before its kind publishes, in the transaction ``finish`` ends.
+
+    Raises:
+        JobRefused: The lease is lost or has run out, the deadline has passed or
+            cancellation was requested.
+    """
+    job = _leased(db, claim)
+    if job is None:
+        raise JobRefused(JobRefusal.LEASE_LOST)
+    refusal = _refusal(job, database_now(db))
+    if refusal is not None:
+        raise JobRefused(refusal)
+    return job
+
+
 def _free_slot(db: Session, job: Job) -> None:
     release = kind_named(job.kind).release
     if job.backend_pid is None and release is not None:
         release(db, job)
 
 
-def _settle(db: Session, job: Job, target: JobState, *, backend_gone: bool, **values: Any) -> str:
+def _settle(
+    db: Session,
+    job: Job,
+    target: JobState,
+    *,
+    backend_gone: bool,
+    code: str | None = None,
+    **values: Any,
+) -> str:
     """Move a locked running job to ``target``, keeping an unconfirmed backend registered."""
     if backend_gone:
         values |= _NO_BACKEND
     move_locked(job, JOB, Job.state, target=target, actor=JobActor.WORKER, values=values)
     db.flush()
     _free_slot(db, job)
+    settled = kind_named(job.kind).settled
+    if code is not None and settled is not None:
+        settled(db, job, code)
     return target
 
 
@@ -245,7 +295,7 @@ def _route(
 ) -> str:
     """Cancel, requeue or fail a locked running job whose claim ended without publishing."""
     if job.cancel_requested_at is not None:
-        return _settle(db, job, JobState.CANCELLED, backend_gone=backend_gone)
+        return _settle(db, job, JobState.CANCELLED, backend_gone=backend_gone, code=code)
     if retryable and job.attempt_count < job.max_attempts:
         if not backend_gone:
             return JobState.RUNNING
@@ -261,10 +311,17 @@ def _route(
             job,
             JobState.QUEUED,
             backend_gone=True,
+            code=code,
             run_after=database_now(db) + timedelta(seconds=delay),
         )
     return _settle(
-        db, job, JobState.FAILED, backend_gone=backend_gone, error_code=code, error_detail=detail
+        db,
+        job,
+        JobState.FAILED,
+        backend_gone=backend_gone,
+        code=code,
+        error_code=code,
+        error_detail=detail,
     )
 
 
@@ -292,12 +349,17 @@ def finish(
         refusal = _refusal(job, database_now(db))
         if refusal is not None:
             raise JobRefused(refusal)
-    outcome = (
-        {"error_code": error_code, "error_detail": error_detail}
-        if state == JobState.FAILED
-        else {}
+    if state != JobState.FAILED:
+        return _settle(db, job, state, backend_gone=backend_confirmed)
+    return _settle(
+        db,
+        job,
+        state,
+        backend_gone=backend_confirmed,
+        code=error_code,
+        error_code=error_code,
+        error_detail=error_detail,
     )
-    return _settle(db, job, state, backend_gone=backend_confirmed, **outcome)
 
 
 def release(
@@ -311,17 +373,21 @@ def release(
     """End a claim that did not publish: cancel, requeue or fail its job.
 
     A retryable ``code`` stays ``running`` for ``reap`` while the backend is unconfirmed.
+    A reported ``deadline_exceeded`` becomes ``lease_expired`` when the lease ran out first.
     Returns the state, or None when the claim no longer holds the lease.
     """
     job = _leased(db, claim)
     if job is None:
         return None
+    if code == JobRefusal.DEADLINE_EXCEEDED:
+        # The owner's clock saw the deadline; the database names the bound that ran out first.
+        code = _lapse(job, database_now(db)) or code
     return _route(
         db,
         job,
         code,
         detail,
-        retryable=code in kind_named(job.kind).retryable,
+        retryable=code == JobRefusal.LEASE_EXPIRED or code in kind_named(job.kind).retryable,
         backend_gone=backend_confirmed,
     )
 
