@@ -34,10 +34,12 @@ vi.mock('@/lib/api/endpoints/artifacts', () => ({
     list: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    principal: { active_workspace: { id: 'w', role: session.role } },
     isSwitching: false,
   }),
 }));
@@ -56,6 +58,7 @@ const read = vi.mocked(artifactsAPI.get);
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = 'technician';
   navigation.pathname = '/artifacts/a';
   read.mockResolvedValue(versionedDetail());
   vi.mocked(artifactsAPI.versions).mockResolvedValue({
@@ -222,6 +225,45 @@ describe('artifact evidence', () => {
     expect(
       await screen.findByText('This artifact is not visible in this workspace.')
     ).toBeInTheDocument();
+  });
+});
+
+describe('artifact access by workspace role', () => {
+  const writes = ['New version', 'Update data', 'Archive', 'Cancel'];
+
+  function serveRunningJob() {
+    vi.mocked(artifactsAPI.requests).mockResolvedValue({
+      schema_version: 1,
+      items: [requestRead()],
+      next_cursor: null,
+    });
+  }
+
+  it('shows a viewer the artifact and its jobs with no control that writes', async () => {
+    session.role = 'viewer';
+    serveRunningJob();
+    const user = userEvent.setup();
+    render();
+    expect(await screen.findByTestId('chart')).toBeInTheDocument();
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
+    expect(await screen.findByText('Running')).toBeInTheDocument();
+
+    for (const name of writes) {
+      expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+    }
+  });
+
+  it('gives a technician every artifact control', async () => {
+    serveRunningJob();
+    const user = userEvent.setup();
+    render();
+    await screen.findByTestId('chart');
+    await user.click(await screen.findByRole('tab', { name: 'Jobs' }));
+    await screen.findByText('Running');
+
+    for (const name of writes) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
   });
 });
 

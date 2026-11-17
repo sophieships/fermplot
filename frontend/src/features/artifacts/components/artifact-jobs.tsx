@@ -24,10 +24,12 @@ import { isOpenRequest, type useArtifactRequests } from '../hooks/use-artifacts'
 export function ArtifactJobs({
   artifactId,
   query,
+  canCancel,
   onOpenMaterialization,
 }: {
   artifactId: string;
   query: ReturnType<typeof useArtifactRequests>;
+  canCancel: boolean;
   onOpenMaterialization: () => void;
 }) {
   const command = useArtifactCommand(artifactId);
@@ -95,14 +97,16 @@ export function ArtifactJobs({
                 </TableCell>
                 <TableCell>
                   {isOpenRequest(request) ? (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      disabled={command.busy || request.cancel_requested_at !== null}
-                      onClick={() => void command.cancelRequest(request.id)}
-                    >
-                      Cancel
-                    </Button>
+                    canCancel ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        disabled={command.busy || request.cancel_requested_at !== null}
+                        onClick={() => void command.cancelRequest(request.id)}
+                      >
+                        Cancel
+                      </Button>
+                    ) : null
                   ) : request.materialization_id ? (
                     <Button variant="outline" size="sm" onClick={onOpenMaterialization}>
                       View results
