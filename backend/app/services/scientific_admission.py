@@ -5,14 +5,14 @@ see room for the last slot. Execution occupancy is the number of unreleased atte
 never a counter that a failed process would have to decrement.
 
 One pool serves every interactive preparation: typed queries, response previews, artifact
-previews and the artifact materialization attempts a supervisor claims. Moving the same
-work to another route cannot multiply a principal's allowance.
+previews and the claims of artifact materialization jobs. Moving the same work to another
+route cannot multiply a principal's allowance.
 """
 
 from datetime import timedelta
 from uuid import UUID, uuid4
 
-from sqlalchemy import and_, delete, func, or_, select, text
+from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
@@ -20,7 +20,7 @@ from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
 from app.core.clock import statement_time, database_now
 from app.db.results import affected_rows
 from app.models.domain import (
-    ArtifactMaterializationAttempt,
+    Job,
     ResponseJob,
     ResponseJobAttempt,
     ScientificPreparationAdmission,
@@ -65,13 +65,11 @@ def _references(model, admission_id):
     return select(model.id).where(model.admission_id == admission_id).exists()
 
 
-def _held_attempt(admission_id):
+def _held_job():
+    """Match an admission whose job still has a backend registered, whatever its expiry."""
     return (
-        select(ArtifactMaterializationAttempt.id)
-        .where(
-            ArtifactMaterializationAttempt.admission_id == admission_id,
-            occupies_slot(ArtifactMaterializationAttempt),
-        )
+        select(Job.id)
+        .where(Job.id == ScientificPreparationAdmission.job_id, Job.backend_pid.is_not(None))
         .exists()
     )
 
@@ -173,7 +171,7 @@ def admit_preparation(
                 or_(
                     and_(model.finished_at.is_(None), model.expires_at > moment - _OVERRUN),
                     _held_preview(model.id),
-                    _held_attempt(model.id),
+                    _held_job(),
                 ),
             )
         ).scalar_one()
@@ -216,13 +214,12 @@ def finish_preparation(db: Session, token: UUID) -> bool:
 def expire_preparations(db: Session) -> int:
     """Delete long-expired admissions that no live preview process still occupies.
 
-    A preview or materialization attempt that recorded a child or a backend keeps its row
-    until that identity is proven released, so cleanup can never erase an unconfirmed
-    process. A preview no consumer claimed started nothing and is deleted with its
-    admission. A materialization attempt is durable control state that is never deleted and
-    references its admission, so an admission any attempt consumed is retained with it. An
-    admission keeps its row while any preview row still names it, so a release committed
-    between the two deletes leaves both rows for the next sweep.
+    A preview that recorded a child or a backend, and a job with a backend registered,
+    keep their admission until that identity is proven released, so cleanup can never
+    erase an unconfirmed process. A preview no consumer claimed started nothing and is
+    deleted with its admission. An admission keeps its row while any preview row still
+    names it, so a release committed between the two deletes leaves both rows for the
+    next sweep.
     """
     stale = ScientificPreparationAdmission.expires_at < statement_time() - EXPIRY_SWEEP_AGE
     db.execute(
@@ -237,10 +234,37 @@ def expire_preparations(db: Session) -> int:
         delete(ScientificPreparationAdmission).where(
             stale,
             ~_references(ScientificPreviewAttempt, ScientificPreparationAdmission.id),
-            ~_references(ArtifactMaterializationAttempt, ScientificPreparationAdmission.id),
+            ~_held_job(),
         )
     )
     return affected_rows(result)
+
+
+def admit_job(db: Session, job: Job, *, ttl_seconds: int) -> bool:
+    """Charge a claim of ``job`` to its principal's allowance; False when there is no room."""
+    try:
+        admission = admit_preparation(
+            db, workspace_id=job.workspace_id, principal_id=job.principal_id,
+            ttl_seconds=ttl_seconds,
+        )
+    except AdmissionRefused:
+        return False
+    admission.job_id = job.id
+    db.flush()
+    return True
+
+
+def release_job(db: Session, job: Job) -> None:
+    """Free the allowance the claims of ``job`` hold."""
+    db.execute(
+        update(ScientificPreparationAdmission)
+        .where(
+            ScientificPreparationAdmission.job_id == job.id,
+            ScientificPreparationAdmission.finished_at.is_(None),
+        )
+        .values(finished_at=statement_time())
+        .execution_options(synchronize_session=False)
+    )
 
 
 def finish_admission(db: Session, admission_id: UUID) -> bool:

@@ -9,11 +9,11 @@ This inventory places every machine in
 hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
-The evidence's 43 that remain are 5 declared, 18 enforced by a hand-written guard and 20
+The evidence's 42 that remain are 5 declared, 17 enforced by a hand-written guard and 20
 left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
-seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 50 in all. Source
-profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 52 in
-all. The analysis run row is
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 49 in all. Source
+profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 51 in
+all. A materialization request is a job, and its row has no states of its own. The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
@@ -26,7 +26,7 @@ readiness status) have no stored moves and are not placed.
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
 | Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
 | Response job | `RESPONSE_JOB` (`core/response_job_status.py`) | `fermplot_guard_response_job` (0023, 0064, 0068), queued-row CHECK (0071) |
-| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md) |
+| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded |
 | Contained attempt, session, delegated credential | predicates only: `services/attempt_state.py`, `session_live`, `delegated_credential_live` | hand-written guards, below |
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
@@ -48,7 +48,6 @@ A machine with neither is under "Left implicit".
 | Preview attempt | `fermplot_guard_scientific_preview_attempt` (0026, 0027) | changed identity, a finished preview changed, any edit after release |
 | Preview payload delivery | `fermplot_guard_scientific_preview_attempt` (0027) | a payload written back onto a finished preview, any edit of a released preview but clearing its payload and size; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
 | Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
-| Materialization request and attempt | `fermplot_guard_artifact_request` (0029), `fermplot_guard_artifact_attempt` (0029, 0063), queued-request CHECK (0071) | a delete, changed identity, an edited terminal request, a control revision that does not advance, cancellation rewritten, a queued request with a cancel marker, a fixed child changed, a lease moved back |
 | Storage reservation | `guard_scientific_reservation`, `check_retained_reservations` (0022) | a delete, changed identity, remaining bytes that grow, any change once it leaves `active`, accounting that differs from the volume's |
 | Artifact and board archive | `fermplot_guard_artifact` (0029), `fermplot_guard_board` (0030), `fermplot_guard_archived_board_child` (0069) | a delete, an edit of an archived artifact or board, an item or citation written under an archived board |
 | Board item origin | `fermplot_guard_board_item` (0030) | changed identity, artifact or template provenance, any origin move but `template` to `detached`; position, binding, pins, caption and layout stay writable, and the guard runs on `UPDATE` only |

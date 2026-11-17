@@ -1,7 +1,7 @@
-"""The claim, heartbeat, lapse, backend stop and finalisation of each attempt family.
+"""The claim, heartbeat, lapse, backend stop and finalisation of a response attempt.
 
-The worker's attempt loop serves response jobs and artifact materializations alike; a
-``Consumer`` supplies the parts that differ between them.
+A ``Consumer`` supplies the parts of the worker's attempt loop that belong to the
+attempt's family.
 """
 
 from __future__ import annotations
@@ -10,7 +10,6 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import Engine, select as sql_select
 from sqlalchemy.orm import Session
@@ -20,8 +19,6 @@ from app.core.null_text import nul_location
 from app.core.response_job_status import ResponseFailureCode
 from app.models.domain import ResponseJobAttempt
 from app.services.attempt_state import LEASE_EXPIRED, lapse
-from app.workers import artifact_control
-from app.workers.artifact_control import ArtifactClaim
 from app.workers.attempt_updates import bound_control_session
 from app.workers.response_control import (
     PUBLISHED,
@@ -33,7 +30,6 @@ from app.workers.response_control import (
 )
 
 RESPONSE_ACTOR = "response-supervisor"
-ARTIFACT_ACTOR = "artifact-supervisor"
 
 
 @dataclass(frozen=True)
@@ -123,60 +119,4 @@ RESPONSE_CONSUMER = Consumer(
     stop_backend=_stop_response_backend,
     report_valid=_response_report_valid,
     finalize=_finalize_response,
-)
-
-
-def _artifact_heartbeat(engine: Engine, claim: ArtifactClaim, lease_seconds: int) -> str | None:
-    with Session(engine) as db:
-        renewed = artifact_control.heartbeat_attempt(db, claim, lease_seconds=lease_seconds)
-        bound_control_session(db)
-        reason = artifact_control.attempt_refused(db, claim)
-    if not renewed:
-        return reason or "lease_expired"
-    return reason
-
-
-def _artifact_lapse(engine: Engine, claim: ArtifactClaim) -> str | None:
-    with Session(engine) as db:
-        bound_control_session(db)
-        return artifact_control.attempt_lapse(db, claim)
-
-
-def _stop_artifact_backend(engine: Engine, claim: ArtifactClaim, terminate: bool) -> bool:
-    with Session(engine) as db:
-        bound_control_session(db)
-        confirmed = artifact_control.stop_artifact_backend(
-            db, claim.attempt_id, claim.token, terminate=terminate
-        )
-        db.commit()
-    return confirmed
-
-
-def _artifact_report_valid(report: dict) -> bool:
-    if report.get("outcome") != artifact_control.PUBLISHED:
-        return True
-    if not isinstance(report.get("materialization_id"), str):
-        return False
-    try:
-        UUID(report["materialization_id"])
-    except ValueError:
-        return False
-    return True
-
-
-def _finalize_artifact(
-    db: Session, claim: ArtifactClaim, *, detail: dict | None, **outcome
-) -> str | None:
-    return artifact_control.finalize_attempt(
-        db, request_id=claim.request_id, actor_name=ARTIFACT_ACTOR, **outcome
-    )
-
-
-ARTIFACT_CONSUMER = Consumer(
-    claim_next=artifact_control.claim_next_request,
-    heartbeat=_artifact_heartbeat,
-    lapse=_artifact_lapse,
-    stop_backend=_stop_artifact_backend,
-    report_valid=_artifact_report_valid,
-    finalize=_finalize_artifact,
 )

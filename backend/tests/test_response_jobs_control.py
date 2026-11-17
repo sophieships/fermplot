@@ -144,7 +144,7 @@ def test_a_response_job_runs_three_immediate_attempts_on_a_two_minute_lease(
     responses, monkeypatch, tmp_path
 ):
     client, engine, actor, catalogue = responses
-    settings = job_loop_settings(monkeypatch, tmp_path, "response")
+    settings = job_loop_settings(monkeypatch, tmp_path)
     _queued_jobs(client, engine, catalogue, runs=1)
     windows, states = [], []
     with Session(engine) as db:

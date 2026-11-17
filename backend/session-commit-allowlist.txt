@@ -43,12 +43,9 @@ backend/app/services/derived_metrics.py::DerivedMetricService.recompute_run
 backend/app/services/retained_execution.py::_scientific_snapshot
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/services/retained_storage.py::storage_transaction
-backend/app/workers/artifact_control.py::claim_next_request
-backend/app/workers/artifact_control.py::heartbeat_attempt
 backend/app/workers/artifact_control.py::publish_materialization
 backend/app/workers/attempt_updates.py::_record_backend
 backend/app/workers/ingestion.py::IngestionWorker.heartbeat
-backend/app/workers/job_consumers.py::_stop_artifact_backend
 backend/app/workers/job_consumers.py::_stop_response_backend
 backend/app/workers/job_threads.py::AttemptLoop._finalise
 backend/app/workers/job_threads.py::PreviewLoop._finalise
@@ -59,9 +56,7 @@ backend/app/workers/response_control.py::claim_next_attempt
 backend/app/workers/response_control.py::heartbeat_attempt
 backend/app/workers/response_watchdog.py::ResponseWatchdog._expire_preparations
 backend/app/workers/response_watchdog.py::ResponseWatchdog._recover
-backend/app/workers/response_watchdog.py::ResponseWatchdog._recover_artifact
 backend/app/workers/response_watchdog.py::ResponseWatchdog._recover_preview
-backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_artifact_backend
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_backend
 backend/app/workers/response_watchdog.py::ResponseWatchdog._stop_preview
 backend/app/workers/session_purge.py::purge_once

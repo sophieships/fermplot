@@ -11,8 +11,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
 - `storage_reservation`, `past_deadline`: active for longer than the owner sweep's age
   plus one interval (25 hours by default), so the sweep has run on it and left it, or
   the ingestion worker is not sweeping. The worker log names the reason.
-- `contained_attempt`, `past_deadline`: an unreleased response, preview or artifact
-  attempt whose lease or wall deadline (a preview's deadline) ended more than
+- `contained_attempt`, `past_deadline`: an unreleased response or preview attempt
+  whose lease or wall deadline (a preview's deadline) ended more than
   one reaper pass ago (`RESPONSE_WATCHDOG_INTERVAL_SECONDS` plus 15 s, 20 s by default).
   A finished attempt stops renewing its lease, so this includes one whose backend
   absence is still unproven. A retryable failure then keeps its job `running` and its
@@ -21,8 +21,8 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   missing; the worker log names the attempt. The reaper acts on attempts from any host
   or PID namespace, so with the worker running only an attempt whose backend cannot be
   confirmed absent stays listed. A listed response attempt still holds one of its
-  workspace's execution slots, and a listed preview or artifact attempt holds its
-  preparation slot while it has a backend registered. Do not edit the rows by hand.
+  workspace's execution slots, and a listed preview attempt holds its preparation slot
+  while it has a backend registered. Do not edit the rows by hand.
 - `corpus_load`, `owner_absent`: a corpus load ledger still `running` while no session
   holds its workspace's corpus lock, so no loader is working on it. The next load of that
   workspace and corpus takes it over. A load that stopped at its `--limit` ends its
@@ -39,12 +39,20 @@ stuck row, each with its `machine` and `stuck`: `past_deadline` or `owner_absent
   not hide the job. The worker is down or `FEATURE_RESPONSES_ENABLED` is off; a
   disabled capability leaves jobs queued rather than failing them. Nothing sweeps a
   queued job; it waits until the worker claims it or a scientist cancels it.
-- `artifact_request`, `owner_absent`: a `queued` request out of attempts, or one that has
-  waited 720 s while the worker claimed no materialization in the last 720 s. Nothing
-  sweeps it.
+- `job`, `owner_absent`: a `queued` job out of attempts, or one due for 720 s while the
+  worker claimed and finished no job of its `kind` in the last 720 s. The worker is down.
+  Nothing sweeps a queued job; it waits until the worker claims it or its request is
+  cancelled. An artifact materialization request is a job of kind
+  `artifact_materialization` with the request's id.
+- `job`, `past_deadline`: a `running` job whose lease or wall deadline ended, or an ended
+  job with a backend still registered, more than one reaper pass ago. The reaper requeues
+  or fails the first and frees the slot of the second once the backend is confirmed
+  absent, so with the worker running only a job whose backend cannot be confirmed absent
+  stays listed; `backend_registered` says so. A listed job holds its slot, and a listed
+  materialization holds its preparation slot. Do not edit the rows by hand.
 - `preparation_admission`, `past_deadline`: an admission expired for longer than the
-  reaper's one-minute cleanup age plus one pass, and held by no backend and no
-  materialization attempt, so the reaper's cleanup should have deleted it. The worker is
+  reaper's one-minute cleanup age plus one pass, and held by no backend of a preview or
+  a job, so the reaper's cleanup should have deleted it. The worker is
   not running its reaper.
 
 A machine adds its rows in `MACHINES` in `backend/app/db/stuck_states.py`.

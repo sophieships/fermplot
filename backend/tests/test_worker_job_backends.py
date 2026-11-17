@@ -1,5 +1,6 @@
 """Job threads register the SQL backend their work uses and leave none behind."""
 
+from dataclasses import replace
 from functools import partial
 from threading import Event
 from time import monotonic
@@ -11,17 +12,18 @@ from sqlalchemy.orm import Session
 
 from app.models.domain import (
     ArtifactMaterialization,
-    ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
+    Job,
     ResponseJobAttempt,
+    ScientificPreparationAdmission,
     ScientificPreviewAttempt,
 )
 from app.schemas.response_preview import PreviewChildFailure
 from app.services.response_preview import cancel_preview
-from app.workers import artifact_child, job_consumers
-from app.workers.artifact_control import PUBLISHED
-from app.workers.job_consumers import ARTIFACT_CONSUMER
-from app.workers.job_threads import AttemptLoop, PreviewLoop
+from app.workers import job_consumers
+from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
+from app.workers.job_loop import KindLoop
+from app.workers.job_threads import PreviewLoop
 from app.workers.preview_control import PreviewGuard
 from app.workers.response_control import AttemptRefused, ResponseAttemptGuard, control_engine
 from tests.artifact_fixtures import (
@@ -203,15 +205,13 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     head = _detail(series_study, artifact_id)["head_materialization"]["id"]
     _async_refresh(series_study, artifact_id)
-    loop = AttemptLoop(
-        engine, host=HOST, start_ticks=0, consumer=ARTIFACT_CONSUMER,
-        body=partial(artifact_child.run_attempt, database_url=_database_url(engine)),
-    )
+    kind = replace(ARTIFACT_KIND, body=partial(run_attempt, database_url=_database_url(engine)))
+    loop = KindLoop(engine, kind, host=HOST, start_ticks=0)
 
     def registered():
         with Session(engine) as db:
-            attempt = db.scalars(select(ArtifactMaterializationAttempt)).one_or_none()
-            return attempt is not None and attempt.backend_pid is not None and attempt
+            job = db.scalars(select(Job)).one()
+            return job.backend_pid is not None and job
 
     with Session(engine) as blocker:
         # The preparation reads measurement_channels, so it registers its backend and then waits
@@ -229,11 +229,11 @@ def test_artifact_work_registers_its_backend_and_leaves_none_behind(series_study
 
     assert not backend_alive(engine, **identity)
     with Session(engine) as db:
-        recorded = db.scalars(select(ArtifactMaterializationAttempt)).one()
-        assert recorded.terminal_reason != PUBLISHED
+        recorded = db.scalars(select(Job)).one()
+        assert recorded.state != "succeeded"
         assert recorded.backend_pid is None and recorded.backend_start is None
         assert recorded.backend_application_name is None
-        assert recorded.released_at is not None
+        assert db.query(ScientificPreparationAdmission).filter_by(finished_at=None).count() == 0
         assert db.query(ArtifactMaterialization).count() == 1
         assert db.scalars(select(ArtifactMaterializationRequest)).one().materialization_id is None
     assert _detail(series_study, artifact_id)["head_materialization"]["id"] == head

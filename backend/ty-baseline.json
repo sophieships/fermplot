@@ -376,12 +376,6 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 28,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 12,
         "endColumn": 61,
         "lineCount": 1
@@ -723,12 +717,6 @@
         "startColumn": 11,
         "endColumn": 22,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 59,
-        "lineCount": 1
       }
     ],
     "app/db/corpus/replace.py": [
@@ -943,12 +931,6 @@
     ],
     "app/db/stuck_states.py": [
       {
-        "rule": "unsupported-operator",
-        "startColumn": 16,
-        "endColumn": 47,
-        "lineCount": 2
-      },
-      {
         "rule": "not-iterable",
         "startColumn": 39,
         "endColumn": 57,
@@ -970,7 +952,7 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 11,
-        "lineCount": 18
+        "lineCount": 17
       },
       {
         "rule": "invalid-argument-type",
@@ -1587,18 +1569,6 @@
         "startColumn": 32,
         "endColumn": 36,
         "lineCount": 1
-      },
-      {
-        "rule": "redundant-cast",
-        "startColumn": 25,
-        "endColumn": 75,
-        "lineCount": 1
-      },
-      {
-        "rule": "redundant-cast",
-        "startColumn": 25,
-        "endColumn": 75,
-        "lineCount": 1
       }
     ],
     "app/services/delegated_credentials.py": [
@@ -2165,14 +2135,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/retained_measurements.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 23,
-        "endColumn": 32,
-        "lineCount": 1
-      }
-    ],
     "app/services/retained_storage.py": [
       {
         "rule": "deprecated",
@@ -2348,24 +2310,6 @@
         "rule": "missing-union-attribute",
         "startColumn": 23,
         "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 42,
-        "endColumn": 73,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 8,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 67,
-        "endColumn": 94,
         "lineCount": 1
       },
       {
@@ -2636,26 +2580,8 @@
       },
       {
         "rule": "invalid-argument-type",
-        "startColumn": 25,
-        "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "missing-union-attribute",
-        "startColumn": 39,
-        "endColumn": 63,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 70,
         "lineCount": 1
       },
       {
@@ -2700,32 +2626,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 42,
         "endColumn": 92,
-        "lineCount": 1
-      }
-    ],
-    "app/workers/artifact_control.py": [
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 46,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 4,
-        "endColumn": 62,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-parameter-default",
-        "startColumn": 42,
-        "endColumn": 84,
         "lineCount": 1
       }
     ],
@@ -2822,30 +2722,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 54,
         "endColumn": 92,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 52,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 60,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 66,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 68,
         "lineCount": 1
       }
     ],

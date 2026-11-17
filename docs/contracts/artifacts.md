@@ -5,16 +5,17 @@ the commands that publish saved evidence. Related contracts:
 [typed scientific queries](scientific-queries.md),
 [retained scientific inputs](retained-scientific-inputs.md),
 [scientific response jobs](scientific-response-jobs.md),
+[jobs](jobs.md),
 [workspace ownership](workspace-ownership.md).
 
 ## The graph and what the database enforces (2026-09-06)
 
-Revision `artifact_graph_20260906_01` adds seven tables. `artifacts` is a workspace-owned
-identity; `artifact_versions` is its immutable definition history; `artifact_input_manifests`
-is the frozen input identity of one capture, with `artifact_dependencies` as its ordered
-normalized edges; `artifact_materializations` is the immutable saved payload;
-`artifact_materialization_requests` and `artifact_materialization_attempts` are the durable
-control rows for preparation that cannot be completed inside a command.
+The graph has six tables. `artifacts` is a workspace-owned identity; `artifact_versions`
+is its immutable definition history; `artifact_input_manifests` is the frozen input
+identity of one capture, with `artifact_dependencies` as its ordered normalized edges;
+`artifact_materializations` is the immutable saved payload;
+`artifact_materialization_requests` names the preparation a command could not complete,
+and the job with the same id runs it ("Typed asynchronous materialization").
 
 Parent chains are relational, not advisory.
 
@@ -270,13 +271,17 @@ measurement now reports `artifact_payload_count` and `artifact_payload_bytes` fo
 volume and the workspace, from two aggregates beside the existing ledger counts. The
 operator sees the growth; it is measurement, not admission accounting.
 
-## Typed asynchronous materialization (2026-09-06)
+## Typed asynchronous materialization (2026-11-16)
 
 `preparation: "async"` on create, version or refresh records the intended definition
-instead of preparing it. The request stores the exact normalized definition, the version
-it may publish evidence for, the head materialization the caller observed, the initiating
-credential identity (never a bearer secret) and the receipt that admitted it. It fabricates
-no response, spec, job or source row; the control tables are its own.
+instead of preparing it. The command writes two rows with one id on its own transaction:
+a job of kind `artifact_materialization` ([jobs](jobs.md)) and the request, which is the
+job's subject. The request stores the exact normalized definition, the version it may
+publish evidence for and the head materialization the caller observed. The job stores
+the state, the attempt count, the cancellation, the failure code, the initiating
+credential identity (never a bearer secret) and the receipt that admitted it. The request
+references its job, so neither exists without the other, and a command that rolls back
+leaves neither.
 
 Only a kind whose catalogue entry says `supports_async_preparation` accepts it;
 `markdown:v1` prepares inline only and answers
@@ -291,46 +296,52 @@ the request succeeds.
 An async version inserts its definition but does **not** advance the head. Publication
 advances the head version, the head materialization and the artifact's title together,
 under the composite foreign key that requires the first two to match, so a completion that
-arrives after a newer head exists installs nothing. Success can only name a materialization of exactly
-`target_version_id`, which the database enforces. A partial unique index allows at most
-one queued or running request per version. Failed, cancelled and stale attempts publish
-no payload, and a queued request that is cancelled ends immediately while a running one
-records the cancellation on both the request and its unreleased attempt, so the
-attempt's guard refuses at its next checkpoint. Pending control state is never
-presented as a successful materialization.
+arrives after a newer head exists installs nothing. Success can only name a materialization
+of exactly `target_version_id`, which the database enforces.
+
+**What the database keeps.** The job's `dedupe_key` is the target version, so a version
+has at most one `queued` or `running` request; a second answers
+`409 artifact_materialization_in_flight`. A request is never deleted, only its
+`materialization_id` is ever written, and it is written once. A deferred constraint
+trigger on both tables requires at commit that the job is `succeeded` exactly when the
+request names its materialization. Pending control state is never presented as a
+successful materialization.
+
+**The public shape.** The request routes read `state`, `attempt_count`, `failure_code`,
+`cancel_requested_at` and `finished_at` from the job. `control_revision` is the job's
+revision plus one. Cancelling a `queued` request ends it at once; cancelling a `running`
+one marks the job, and its claim ends `cancelled` at its next heartbeat. The codes
+`worker_stopped` and `busy_contention` retry, as a lapsed lease does, within three
+attempts and with no delay. A request with a cancellation ends `cancelled` whatever code
+its claim ended with, so a stop signal alone never cancels a request.
 
 **One shared allowance.** A claim takes a slot from the same
 `scientific_preparation_admissions` pool the typed queries, the response preview and the
-artifact preview take, charged to the request's own principal, and the attempt row names
-that admission. There is no private per-workspace ceiling beside it: a principal already
-holding its two concurrent preparations leaves its requests queued rather than starting
-another attempt, and a materialization in flight is visible to the next interactive query
-as an occupied slot. The slot is given back only when the attempt is released, which
-requires that its job body has returned, or its lease or deadline has lapsed with no job
-thread of the releasing worker running it, and that its backend is confirmed absent; an
-attempt that recorded a backend keeps its admission past the admission's own expiry,
-exactly as a preview does. An admission a materialization attempt consumed is retained
-with that attempt rather than expired, because the attempt is durable control state. A
-transient failure returns its request to `queued` only once that release has happened, so
-a replacement attempt is never started beside a backend that may still be working.
+artifact preview take, charged to the request's own principal, and the admission names
+the job. There is no private per-workspace ceiling beside it: a principal already holding
+its two concurrent preparations leaves its requests queued, and a materialization in
+flight is visible to the next interactive query as an occupied slot. The claim looks at
+the workspace's 16 oldest due requests for one whose principal has room. The slot is
+given back in the transaction that frees the job's slot: when the claim ends, or, when a
+backend is still registered, once the reaper has confirmed that backend absent. Such an
+admission counts past its own expiry.
 
-**Publication fences.** The publication transaction locks the request, then the attempt,
-then the artifact — the order recovery takes them too. It refuses an attempt whose lease
-has run out, reauthorizes the initiating credential under those locks, requires the head
-the request observed to still be the current head, re-fences the input vector, and
-re-checks both the absolute wall deadline and the credential's expiry immediately before
-the commit. Only a refused authorization is `authorization_revoked`; a lock timeout or a
-lost connection stays transient and is retried.
+**Publication.** One transaction locks the job, then the request, then the artifact. It
+refuses a claim that lost its lease, whose lease or wall deadline ran out or whose
+cancellation was requested, reauthorizes the initiating credential under those locks,
+requires the head the request observed to still be the current head, re-fences the input
+vector, inserts the evidence, ends the job `succeeded` and re-checks the credential's
+expiry immediately before the commit. Only a refused authorization is
+`authorization_revoked`; a lock timeout or a lost connection is `busy_contention` and is
+retried. The strict audit row of the publication carries the claim's lease token as its
+idempotency key.
 
-**Recovery.** The preparation snapshot registers its database backend by PID, start time
-and application name, so its identity is provable rather than assumed. The worker's
-reaper (`workers/response_watchdog.py`) recovers artifact attempts alongside scalar
-attempts and previews, whatever host or PID namespace claimed them: once an attempt's
-lease or deadline has lapsed it terminates the registered backend by exact identity,
-finalises the attempt, and releases the slot only once that backend is confirmed absent.
-It leaves an attempt that a job thread of its own worker is running, and one whose lease
-and deadline still hold. An attempt selected only by its SQL deadline has its backend
-cancelled, then terminated 5 s later, while the attempt stays with its owner.
+**The worker.** The kind's loop, its heartbeat, the worker stop and the reaper are the
+ones every job kind has ([jobs](jobs.md), "The worker loop"). The preparation snapshot
+registers its database backend on the job by PID, start time and application name
+(`fermplot-artifact-science:<lease token>`). Every move the worker makes on a request
+(to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row by
+`job-worker` with the state before and after and the code the claim ended with.
 
 ## What a listed artifact covers (2026-10-10)
 
@@ -424,33 +435,3 @@ The ruff allowlist, by reason:
   `app/workers/response_child.py`.
 - HTTP transport: `app/mcp/client.py`, `app/mcp/tools.py`.
 - Log lines and spreadsheet cells: `app/core/performance.py`, `app/services/csv_safety.py`.
-
-## A stop signal is not a cancellation (2026-11-07)
-
-This amends typed asynchronous materialization. A materialization body stopped because
-its worker is stopping reports `worker_stopped`, not `cancelled`. `worker_stopped` is
-transient, beside `lease_expired` and `busy_contention`, and retries within the request's
-three attempts. A cancellation is
-recorded on the request, and a request with a cancellation becomes `cancelled` whatever
-code its attempt reports, so a signal alone never ends a request as cancelled.
-
-## One live attempt per request and the attempt guard (2026-11-07)
-
-This amends typed asynchronous materialization. Revision `artifact_attempt_20261107_01`
-adds a partial unique index that allows a request at most one unreleased attempt, so a
-replacement attempt can never be inserted beside one whose backend is not confirmed
-absent. The attempt guard enforces the rules the response attempt guard does: an attempt's
-cancellation is recorded once, its lease and heartbeat only move forward, and a finished
-attempt keeps its lease, heartbeat and child identity and accepts no new backend
-registration (clearing one is still allowed). Every move the worker makes on a request
-(to `queued`, `failed` or `cancelled`) stages a strict `artifact_request` audit row naming
-the actor that made it, the state before and after, and the attempt's outcome code.
-
-## A worker stop ends the running attempt (2026-11-08)
-
-This amends "A stop signal is not a cancellation". When the worker is stopping, the
-materialization job thread's watch sets the body's stop event, the body's guard refuses
-with `worker_stopped` at its next checkpoint, and the thread terminates the registered
-backend and finalises the attempt as `worker_stopped`, which retries within the request's
-three attempts (`docs/contracts/scientific-response-jobs.md`, "A worker stop ends the
-running attempt").

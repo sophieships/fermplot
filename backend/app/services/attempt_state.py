@@ -1,8 +1,8 @@
 """Decide whether a contained attempt is live and whether it holds a slot.
 
-Response job attempts, response previews and artifact materialization attempts share
-these predicates: the SQL forms for queries and fences, the Python forms for a row
-already read. Every caller compares them with the database clock.
+Response job attempts and response previews share these predicates: the SQL forms for
+queries and fences, the Python forms for a row already read. Every caller compares them
+with the database clock.
 """
 
 from datetime import datetime
@@ -10,23 +10,13 @@ from datetime import datetime
 from sqlalchemy import ColumnElement, and_, or_
 
 from app.core.clock import clock_time
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ResponseJobAttempt,
-    ScientificPreviewAttempt,
-)
+from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
 
 LEASE_EXPIRED = "lease_expired"
 DEADLINE_EXCEEDED = "deadline_exceeded"
 
-type AttemptModel = (
-    type[ResponseJobAttempt]
-    | type[ArtifactMaterializationAttempt]
-    | type[ScientificPreviewAttempt]
-)
-type ContainedAttempt = (
-    ResponseJobAttempt | ArtifactMaterializationAttempt | ScientificPreviewAttempt
-)
+type AttemptModel = type[ResponseJobAttempt] | type[ScientificPreviewAttempt]
+type ContainedAttempt = ResponseJobAttempt | ScientificPreviewAttempt
 
 
 def _deadline(attempt):
@@ -80,8 +70,8 @@ def occupies_slot(model: AttemptModel) -> ColumnElement[bool]:
     """Match an attempt that holds its slot.
 
     A response attempt holds one of its workspace's execution slots from claim to release.
-    A preview or materialization attempt is charged to its preparation admission, and holds
-    that slot past the admission's own expiry only while it recorded a child or a backend:
+    A preview is charged to its preparation admission, and holds that slot past the
+    admission's own expiry only while it recorded a child or a backend:
     those are what release has to prove absent, and a child started before either is
     recorded is never sent GO without that record.
     """

@@ -156,9 +156,10 @@ that commit on their own:
   file past its `expires_at` that no promotion has locked, in every workspace, in one
   `storage_transaction` with no receipt or audit row. It then removes each file and abandons its reservation; a failure
   there leaves the reservation to the upload reconciler.
-- **Scientific job workers.** The worker's response, preview and artifact job threads
-  (`app/workers/job_threads.py`, `response_*`, `preview_*`, `artifact_*`) commit their own
-  transactions.
+- **Scientific job workers.** The worker's response, preview and job-kind threads
+  (`app/workers/job_threads.py`, `job_loop.py`, `response_*`, `preview_*`,
+  `artifact_control.py`) commit their own transactions. A job kind's control writes go
+  through `transact` (`app/workers/job_queue.py`), which uses the bounded command runner.
   Every write names the attempt's claim token, so a superseded owner matches no row; the
   workspace comes from the claimed row; the worker restores the initiating authority
   (`app/services/initiating_authority.py`) and re-checks it before reading science, and
@@ -196,7 +197,8 @@ job rules, and a publication never increments a run's data revision.
 
 `docs/contracts/jobs.md` holds the rules of the one `jobs` table. A command enqueues on
 its own transaction through `enqueue` (`app/services/jobs.py`), so the job commits with
-the receipt; no job kind uses the table yet.
+the receipt. Artifact materialization is the first kind: `enqueue_request`
+(`app/services/artifact_requests.py`) writes the job and its request row together.
 
 ## Measurement writers
 

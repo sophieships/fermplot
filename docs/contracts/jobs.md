@@ -8,9 +8,10 @@ A job is one piece of background work a command asked for. Every job is one row 
 `jobs`, whatever its kind. `app/models/jobs.py` holds the table,
 `app/services/jobs.py` the request side (enqueue, cancel, read) and
 `app/workers/job_queue.py` the worker side (claim, heartbeat, finish, release, reap).
-`app/workers/job_kinds.py` registers what each kind runs and its limits. No product
-kind uses the table yet; response jobs, artifact materialization and ingestion keep
-their own tables until each moves here.
+`app/workers/job_kinds.py` registers what each kind runs and its limits, and
+`app/workers/job_loop.py` runs each kind on a worker thread. Artifact materialization is
+the first kind ([artifacts](artifacts.md), "Typed asynchronous materialization");
+response jobs and ingestion keep their own tables until each moves here.
 
 ## The row
 
@@ -102,3 +103,36 @@ run out and jobs that ended with a backend still registered:
 
 A job past its SQL deadline with a backend still open has that backend cancelled, then
 terminated after the grace period; the job stays with its owner.
+
+## The worker loop
+
+The worker starts one thread per registered kind (`KindLoop`). The thread claims one job
+at a time and calls the kind's body in the worker process, with a watch thread beside it.
+
+- The body publishes in the same transaction as `finish` and returns, or raises
+  `JobRefused` with its failure code. The loop then calls `release` with that code.
+- The watch renews the lease every heartbeat interval. A refusal (`cancelled`,
+  `lease_lost`, `lease_expired`, `deadline_exceeded`) sets the body's stop event and
+  becomes the code of a body that did not publish.
+- When the worker stops, the watch sets the stop event with `worker_stopped`, and the
+  loop cancels and then terminates the registered backend. A kind that lists
+  `worker_stopped` as retryable returns to the queue.
+- `release` requeues a job whose lease lapsed, whatever the kind lists. A
+  `deadline_exceeded` the body reported from its own clock becomes `lease_expired` when
+  the database says the lease ran out first.
+- A body still running one grace period after its wall deadline ends the worker process
+  with exit code 70, and the reaper of the restarted worker recovers the job.
+- The reaper thread calls `reap` every pass, on its own connection, after the pass over
+  response attempts and previews. It leaves the claims the loops of its own process are
+  running.
+
+Each worker transaction goes through `transact` (`job_queue.py`), which runs it with the
+command statement and lock timeouts and commits it. A timeout skips that heartbeat or
+loop pass; the lease bounds what a missed heartbeat can cost.
+
+A kind may register three hooks. `admit` runs in the claim's transaction with the locked
+job and may refuse it; the claim then tries the workspace's next due job, up to 16 of
+them. `release` runs in the transaction that frees the job's slot. `settled` runs in the
+transaction that requeues, fails or cancels a claimed job, with the code the claim ended
+with. A kind names its poll interval and may name the environment variable that changes
+it.

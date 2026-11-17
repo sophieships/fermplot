@@ -27,7 +27,9 @@ from app.models.domain import (
     UploadedFile,
 )
 from app.services.pilot_catalogue_plans import register_pilot_plan
-from app.workers.artifact_child import run_attempt as run_materialization
+from app.workers import job_queue
+from app.workers.artifact_control import ARTIFACT_KIND, run_attempt as run_materialization
+from app.workers.job_queue import JobRefused, transact
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import claim_next_attempt
 from tests.response_fixtures import IN_PROCESS_WALL_SECONDS, _plan, _spec, run_claimed
@@ -404,11 +406,28 @@ def _database_url(engine):
     return engine.url.render_as_string(hide_password=False)
 
 
-def materialize(claim, engine, stop=None) -> dict:
-    """Run one claimed materialization in this process, as its child would."""
-    return run_materialization(
-        claim, database_url=_database_url(engine), stop=stop or Event(),
-        wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+def claim_materialization(engine, kind=ARTIFACT_KIND):
+    """Claim the next queued materialization job, as the worker's loop would."""
+    return transact(engine, lambda db: job_queue.claim(db, kind, owner="artifact-test"))
+
+
+def materialize(claim, engine, stop=None) -> str | None:
+    """Run one claimed materialization in this process; return the code it was refused with."""
+    try:
+        run_materialization(
+            claim, database_url=_database_url(engine), stop=stop or Event(),
+            wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
+        )
+    except JobRefused as refused:
+        return refused.code
+    return None
+
+
+def release_materialization(engine, claim, code, *, backend_confirmed=True):
+    """End a claim that did not publish, as the worker's loop would; return the job state."""
+    return transact(
+        engine,
+        lambda db: job_queue.release(db, claim, code, backend_confirmed=backend_confirmed),
     )
 
 

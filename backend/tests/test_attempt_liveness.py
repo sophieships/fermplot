@@ -1,24 +1,26 @@
 """Every reader names an attempt's lapse the same way: whichever bound ran out first."""
 
+from dataclasses import replace
 from datetime import timedelta
 from threading import Event
 from time import monotonic
 
 import pytest
+from sqlalchemy import text
 from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ArtifactMaterializationRequest,
-    ResponseJob,
-    ResponseJobAttempt,
-)
-from app.workers import response_watchdog
-from app.workers.artifact_control import claim_next_request
-from app.workers.job_consumers import ARTIFACT_CONSUMER, RESPONSE_CONSUMER
+from app.models.domain import Job, ResponseJob, ResponseJobAttempt
+from app.workers import job_queue, response_watchdog
+from app.workers.artifact_control import ARTIFACT_KIND
+from app.workers.job_consumers import RESPONSE_CONSUMER
+from app.workers.job_queue import transact
 from app.workers.response_control import AttemptRefused, ResponseAttemptGuard
-from tests.artifact_fixtures import HOST as ARTIFACT_HOST
-from tests.artifact_fixtures import _async_refresh, _created_artifact, _timeseries_spec
+from tests.artifact_fixtures import (
+    _async_refresh,
+    _created_artifact,
+    _timeseries_spec,
+    claim_materialization,
+)
 from tests.artifact_fixtures import series_study as series_study
 from tests.response_fixtures import _claim, _queued_jobs, response_job_loop
 from tests.response_fixtures import backdate_attempt as backdate_attempt
@@ -52,14 +54,15 @@ def _lapsed_response_attempt(responses, backdate_attempt, order):
     return engine, claimed
 
 
-def _lapsed_artifact_attempt(series_study, backdate_attempt, order):
+def _lapsed_artifact_claim(series_study, backdate_row, order):
     artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
     _async_refresh(series_study, artifact_id)
-    with Session(series_study.engine) as db:
-        claim = claim_next_request(
-            db, host=ARTIFACT_HOST, supervisor_pid=4243, supervisor_start_ticks=7, **BOUNDS[order]
-        )
-    backdate_attempt(ArtifactMaterializationAttempt, claim.attempt_id, CLAIMED_AGO)
+    bounded = replace(ARTIFACT_KIND, policy=replace(ARTIFACT_KIND.policy, **BOUNDS[order]))
+    claim = claim_materialization(series_study.engine, bounded)
+    backdate_row(
+        "jobs", claim.job_id, CLAIMED_AGO,
+        "claimed_at", "lease_expires_at", "sql_deadline_at", "wall_deadline_at",
+    )
     return series_study.engine, claim
 
 
@@ -98,25 +101,32 @@ def test_the_watchdog_names_the_bound_that_ran_out_first(
 
 @pytest.mark.parametrize("order", BOUNDS)
 def test_an_artifact_heartbeat_names_the_bound_that_ran_out_first(
-    series_study, backdate_attempt, order
+    series_study, backdate_row, order
 ):
-    engine, claim = _lapsed_artifact_attempt(series_study, backdate_attempt, order)
+    engine, claim = _lapsed_artifact_claim(series_study, backdate_row, order)
 
-    assert ARTIFACT_CONSUMER.heartbeat(engine, claim, 120) == NAMED[order]
+    assert transact(engine, lambda db: job_queue.heartbeat(db, claim)) == NAMED[order]
 
 
 @RECOVERED
-def test_the_watchdog_names_an_artifact_attempts_first_lapse(
-    series_study, backdate_attempt, order, reason, state
+def test_the_reaper_names_an_artifact_claims_first_lapse(
+    series_study, backdate_row, order, reason, state
 ):
-    engine, claim = _lapsed_artifact_attempt(series_study, backdate_attempt, order)
+    engine, claim = _lapsed_artifact_claim(series_study, backdate_row, order)
 
-    assert response_watchdog.ResponseWatchdog(engine).run_once() == 1
+    assert transact(engine, job_queue.reap) == 1
 
     with Session(engine) as db:
-        attempt = db.get_one(ArtifactMaterializationAttempt, claim.attempt_id)
-        assert attempt.terminal_reason == reason
-        assert db.get_one(ArtifactMaterializationRequest, claim.request_id).state == state
+        job = db.get_one(Job, claim.job_id)
+        moved = db.execute(
+            text(
+                "SELECT after_json->>'attempt_outcome' FROM audit_logs"
+                " WHERE target_type = 'artifact_request' AND target_id = :id"
+                " AND actor = 'job-worker'"
+            ),
+            {"id": str(claim.job_id)},
+        ).scalars().all()
+    assert (job.state, moved) == (state, [reason])
 
 
 def test_a_job_at_its_local_deadline_names_an_earlier_lease_lapse(responses, tmp_path):

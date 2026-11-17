@@ -56,16 +56,6 @@ class ArtifactEdgeKind(StrEnum):
     MATERIALIZATION = "materialization"
 
 
-class ArtifactRequestState(StrEnum):
-    """Lifecycle of one durable asynchronous materialization request."""
-
-    QUEUED = "queued"
-    RUNNING = "running"
-    SUCCEEDED = "succeeded"
-    FAILED = "failed"
-    CANCELLED = "cancelled"
-
-
 # ``payload_bytes`` is the canonical encoding preparation measured and refuses above.
 # PostgreSQL renders jsonb back with a space after every ``:`` and ``,``, which is fewer
 # than one extra byte per canonical byte, so twice the canonical ceiling is a backstop a
@@ -664,65 +654,34 @@ class ArtifactDependency(Base):
 
 
 class ArtifactMaterializationRequest(Base):
-    """Durable typed request for preparation too expensive to complete inside a command.
+    """What one materialization job prepares and may publish; the job row is ``jobs.id``.
 
     The request stores the exact intended definition, the version it may publish to and
     the head it expected, so a completion that arrives after a newer head exists is
-    refused rather than installed. A database trigger freezes identity and attribution,
-    requires ``control_revision`` to advance, and refuses any change once terminal.
-    Success can only name a materialization of exactly ``target_version_id``, which the
-    composite foreign key enforces.
+    refused rather than installed. The job holds the state, the attempts, the outcome and
+    the initiating credential. A trigger freezes every column but ``materialization_id``,
+    which is written once, and a deferred constraint trigger keeps it present exactly
+    when the job succeeded. Success can only name a materialization of exactly
+    ``target_version_id``, which the composite foreign key enforces.
 
     Attributes:
-        id: Request identity.
+        id: Request identity, which is its job's.
         workspace_id: Workspace of the artifact.
         artifact_id: Artifact whose evidence is being prepared.
         target_version_id: Definition this request may publish evidence for.
         expected_head_materialization_id: Head observed when the request was accepted.
         kind: Artifact kind pinned at admission.
         request_digest: SHA-256 of the canonical intended definition and input vector.
-        intent: Frozen normalized definition and bindings the attempt must prepare.
-        receipt_id: Command receipt that admitted the request.
-        principal_id: Server-derived initiating identity.
-        principal_type: Human or service identity discriminator.
-        actor_name: Initiating display name.
-        credential_kind: Session, API key or registered development authentication.
-        session_id: Session family to recheck, when session-authenticated.
-        credential_expires_at: Signed expiry; publication rechecks it for a delegation
-            and the live family for a session.
-        api_key_fingerprint: SHA-256 of the verifier, never the verifier itself.
-        state: ``ArtifactRequestState``.
-        failure_code: Closed safe reason when failed.
-        attempt_count: Attempts claimed so far, at most three.
+        intent: Frozen normalized definition and bindings the job must prepare.
         materialization_id: Immutable evidence published on success.
-        control_revision: Public counter advanced once per state change.
-        cancel_requested_at: When cancellation was requested, if ever.
         created_at: Admission time.
-        finished_at: Terminal time.
     """
 
     __tablename__ = "artifact_materialization_requests"
     __table_args__ = (
         UniqueConstraint("id", "workspace_id", name="uq_artifact_requests_id_workspace"),
         CheckConstraint(
-            vocabulary_check("state", ArtifactRequestState), name="chk_artifact_requests_state"
-        ),
-        CheckConstraint(
-            "(state IN ('succeeded','failed','cancelled')) = (finished_at IS NOT NULL) "
-            "AND (state = 'succeeded') = (materialization_id IS NOT NULL) "
-            "AND (state = 'failed') = (failure_code IS NOT NULL) "
-            "AND (state <> 'cancelled' OR cancel_requested_at IS NOT NULL) "
-            "AND (state <> 'running' OR attempt_count > 0)",
-            name="chk_artifact_requests_outcome",
-        ),
-        CheckConstraint(
-            "state <> 'queued' OR cancel_requested_at IS NULL",
-            name="chk_artifact_requests_queued_uncancelled",
-        ),
-        CheckConstraint(
-            vocabulary_check("kind", ArtifactKind)
-            + " AND request_digest ~ '^[0-9a-f]{64}$'"
-            " AND attempt_count BETWEEN 0 AND 3 AND control_revision > 0",
+            vocabulary_check("kind", ArtifactKind) + " AND request_digest ~ '^[0-9a-f]{64}$'",
             name="chk_artifact_requests_identity",
         ),
         CheckConstraint(
@@ -730,10 +689,12 @@ class ArtifactMaterializationRequest(Base):
             f"AND octet_length(intent::text) <= {ARTIFACT_SPEC_BYTES}",
             name="chk_artifact_requests_intent",
         ),
-        CheckConstraint(
-            "principal_type IN ('user','service')", name="chk_artifact_requests_principal"
+        ForeignKeyConstraint(
+            ["id", "workspace_id"],
+            ["jobs.id", "jobs.workspace_id"],
+            name="artifact_requests_job_fkey",
+            ondelete="RESTRICT",
         ),
-        CheckConstraint(_ARTIFACT_AUTHORITY, name="chk_artifact_requests_authority"),
         ForeignKeyConstraint(
             ["target_version_id", "artifact_id", "workspace_id"],
             [
@@ -755,25 +716,6 @@ class ArtifactMaterializationRequest(Base):
             name="artifact_requests_materialization_fkey",
             ondelete="RESTRICT",
         ),
-        ForeignKeyConstraint(
-            ["receipt_id", "workspace_id"],
-            ["command_receipts.id", "command_receipts.workspace_id"],
-            name="artifact_requests_receipt_fkey",
-            ondelete="RESTRICT",
-            deferrable=True,
-            initially="DEFERRED",
-        ),
-        Index(
-            "idx_artifact_requests_queued",
-            "created_at",
-            postgresql_where=text("state = 'queued'"),
-        ),
-        Index(
-            "uq_artifact_requests_live_version",
-            "target_version_id",
-            unique=True,
-            postgresql_where=text("state IN ('queued','running')"),
-        ),
     )
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
@@ -789,155 +731,7 @@ class ArtifactMaterializationRequest(Base):
     kind: Mapped[str] = mapped_column(String(24), nullable=False)
     request_digest: Mapped[str] = mapped_column(String(64), nullable=False)
     intent: Mapped[Any] = mapped_column(JSONB, nullable=False)
-    receipt_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    principal_type: Mapped[str] = mapped_column(String(10), nullable=False)
-    actor_name: Mapped[str] = mapped_column(String(255), nullable=False)
-    credential_kind: Mapped[str] = mapped_column(String(12), nullable=False)
-    session_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    credential_expires_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    api_key_fingerprint: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    state: Mapped[str] = mapped_column(String(12), nullable=False, server_default=text("'queued'"))
-    failure_code: Mapped[str | None] = mapped_column(String(48), nullable=True)
-    attempt_count: Mapped[int] = mapped_column(
-        SmallInteger, nullable=False, server_default=text("0")
-    )
     materialization_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True)
-    control_revision: Mapped[int] = mapped_column(
-        BigInteger, nullable=False, server_default=text("1")
-    )
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
     created_at: Mapped[datetime] = mapped_column(
         TIMESTAMP(timezone=True), nullable=False, server_default=text("CURRENT_TIMESTAMP")
     )
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-
-
-class ArtifactMaterializationAttempt(Base):
-    """One fenced claim of a materialization request by one supervisor process.
-
-    Identity, token, host identity and the original absolute deadlines are immutable.
-    The attempt occupies a workspace preparation slot until ``released_at``, which is
-    only allowed once the attempt is finished and its child's exit is proven; clearing
-    the registered database backend is not exit evidence.
-
-    Attributes:
-        id: Attempt identity.
-        workspace_id: Workspace whose slot the attempt occupies.
-        request_id: Claimed request.
-        admission_id: Shared interactive preparation slot this attempt occupies.
-        attempt_number: Claim ordinal within the request, from 1.
-        token: Fence token a stale attempt can never match.
-        service_instance_id: Supervisor service instance that claimed the request.
-        host_boot_id: Kernel boot identity of the claiming host.
-        pid_namespace_inode: PID namespace of the claiming service.
-        supervisor_pid: Claiming supervisor process.
-        supervisor_start_ticks: Kernel start ticks of that supervisor, proving PID identity.
-        child_pid: Contained child process, once started.
-        child_start_ticks: Kernel start ticks of that child, proving PID identity.
-        claimed_at: Claim time.
-        sql_deadline_at: Absolute preparation deadline, never renewed.
-        wall_deadline_at: Absolute wall deadline, never renewed.
-        lease_expires_at: Renewable heartbeat lease expiry.
-        heartbeat_at: Last heartbeat.
-        cancel_requested_at: When cancellation reached this attempt.
-        backend_pid: Registered scientific database backend, while a snapshot is open.
-        backend_start: Start time of that backend.
-        backend_application_name: Application name that backend carries.
-        finished_at: When the attempt stopped doing work.
-        terminal_reason: Closed reason the attempt ended.
-        exit_confirmed_at: When the child's exit was verified through its pidfd.
-        released_at: When the slot was released.
-    """
-
-    __tablename__ = "artifact_materialization_attempts"
-    __table_args__ = (
-        UniqueConstraint("token", name="uq_artifact_attempts_token"),
-        UniqueConstraint("admission_id", name="uq_artifact_attempts_admission"),
-        UniqueConstraint("request_id", "attempt_number", name="uq_artifact_attempts_number"),
-        CheckConstraint("attempt_number BETWEEN 1 AND 3", name="chk_artifact_attempts_number"),
-        CheckConstraint(
-            "claimed_at < sql_deadline_at AND sql_deadline_at <= wall_deadline_at "
-            "AND lease_expires_at > claimed_at AND heartbeat_at >= claimed_at",
-            name="chk_artifact_attempts_deadlines",
-        ),
-        CheckConstraint(
-            "(child_pid IS NULL) = (child_start_ticks IS NULL) "
-            "AND (child_pid IS NULL OR child_pid > 0) AND supervisor_pid > 0 "
-            "AND supervisor_start_ticks >= 0 AND pid_namespace_inode > 0 "
-            "AND (backend_pid IS NULL) = (backend_start IS NULL) "
-            "AND (backend_pid IS NULL) = (backend_application_name IS NULL)",
-            name="chk_artifact_attempts_process",
-        ),
-        CheckConstraint(
-            "(finished_at IS NULL) = (terminal_reason IS NULL) "
-            "AND (exit_confirmed_at IS NULL OR finished_at IS NOT NULL) "
-            "AND (released_at IS NULL OR (finished_at IS NOT NULL "
-            "AND exit_confirmed_at IS NOT NULL AND backend_pid IS NULL))",
-            name="chk_artifact_attempts_terminal",
-        ),
-        ForeignKeyConstraint(
-            ["request_id", "workspace_id"],
-            [
-                "artifact_materialization_requests.id",
-                "artifact_materialization_requests.workspace_id",
-            ],
-            name="artifact_attempts_request_fkey",
-            ondelete="RESTRICT",
-        ),
-        ForeignKeyConstraint(
-            ["admission_id"],
-            ["scientific_preparation_admissions.id"],
-            name="artifact_attempts_admission_fkey",
-            ondelete="RESTRICT",
-        ),
-        Index(
-            "idx_artifact_attempts_occupancy",
-            "workspace_id",
-            postgresql_where=text("released_at IS NULL"),
-        ),
-        Index(
-            "uq_artifact_attempts_unreleased",
-            "request_id",
-            unique=True,
-            postgresql_where=text("released_at IS NULL"),
-        ),
-    )
-    id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
-    )
-    workspace_id: Mapped[uuid.UUID] = mapped_column(
-        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
-    )
-    request_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    admission_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    attempt_number: Mapped[int] = mapped_column(SmallInteger, nullable=False)
-    token: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    service_instance_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    host_boot_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
-    pid_namespace_inode: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    supervisor_pid: Mapped[int] = mapped_column(Integer, nullable=False)
-    supervisor_start_ticks: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    child_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    child_start_ticks: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    claimed_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    sql_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    wall_deadline_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    lease_expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    heartbeat_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
-    cancel_requested_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    backend_pid: Mapped[int | None] = mapped_column(Integer, nullable=True)
-    backend_start: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    backend_application_name: Mapped[str | None] = mapped_column(String(64), nullable=True)
-    finished_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)
-    terminal_reason: Mapped[str | None] = mapped_column(String(40), nullable=True)
-    exit_confirmed_at: Mapped[datetime | None] = mapped_column(
-        TIMESTAMP(timezone=True), nullable=True
-    )
-    released_at: Mapped[datetime | None] = mapped_column(TIMESTAMP(timezone=True), nullable=True)

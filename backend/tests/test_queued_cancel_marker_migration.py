@@ -3,11 +3,9 @@
 import pytest
 from sqlalchemy import text
 
-from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _alembic
 from tests.response_fixtures import response_job_probe as response_job_probe
 from tests.response_fixtures import responses as responses
-from tests.test_attempt_stamps_clock import _queued_request
 from tests.test_queued_cancel_marker import STRAND
 
 pytestmark = pytest.mark.integration
@@ -20,34 +18,13 @@ _CANCEL = (
 )
 
 
-def _queued_job(request):
-    probe = request.getfixturevalue("response_job_probe")
-    engine = request.getfixturevalue("responses")[1]
-    with engine.begin() as connection:
-        return engine, probe.insert(connection, "queued")
-
-
-def _queued_materialization(request):
-    study = request.getfixturevalue("series_study")
-    return study.engine, _queued_request(study)
-
-
-@pytest.mark.parametrize(
-    ("queue", "table", "constraint"),
-    [
-        (_queued_job, "response_jobs", "chk_response_jobs_queued_uncancelled"),
-        (
-            _queued_materialization,
-            "artifact_materialization_requests",
-            "chk_artifact_requests_queued_uncancelled",
-        ),
-    ],
-    ids=["response_job", "artifact_request"],
-)
 def test_a_stored_stranded_row_blocks_the_upgrade_until_it_is_finished(
-    request, guarded_database, queue, table, constraint
+    guarded_database, responses, response_job_probe
 ):
-    engine, row_id = queue(request)
+    engine = responses[1]
+    table, constraint = "response_jobs", "chk_response_jobs_queued_uncancelled"
+    with engine.begin() as connection:
+        row_id = response_job_probe.insert(connection, "queued")
     downgraded = _alembic(guarded_database, "downgrade", PREVIOUS_REVISION)
     assert downgraded.returncode == 0, downgraded.stderr
     with engine.begin() as connection:

@@ -1,10 +1,9 @@
 """Watchdog that recovers work whose owner stopped or refused it.
 
-It acts on durable scalar attempts, previews and artifact materialization attempts,
-cancels then terminates the registered scientific backend by PID, start time and
-application name, and releases a slot once the owner can no longer run the work. It
-acts on attempts claimed anywhere and leaves alone only those a job loop of its own
-process is running.
+It acts on durable scalar attempts and previews, cancels then terminates the registered
+scientific backend by PID, start time and application name, and releases a slot once the
+owner can no longer run the work. It acts on attempts claimed anywhere and leaves alone
+only those a job loop of its own process is running.
 """
 
 from __future__ import annotations
@@ -20,19 +19,11 @@ from sqlalchemy.exc import DBAPIError
 from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ResponseJobAttempt,
-    ScientificPreviewAttempt,
-)
+from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
 from app.core.clock import database_now
 from app.services.attempt_state import awaiting_release, lapse, within_bounds
 from app.services.scientific_admission import expire_preparations
 from app.workers.attempt_updates import bound_control_session
-from app.workers.artifact_control import (
-    finalize_attempt as finalize_artifact_attempt,
-    stop_artifact_backend,
-)
 from app.workers.preview_control import finalize_preview, stop_preview_backend
 from app.workers.response_control import finalize_attempt, stop_registered_backend
 
@@ -71,11 +62,7 @@ class ResponseWatchdog:
 
     def run_once(self) -> int:
         """Recover local refused, expired or unreleased work and end overdue backends."""
-        recovered = (
-            self._recover_attempts()
-            + self._recover_previews()
-            + self._recover_artifact_attempts()
-        )
+        recovered = self._recover_attempts() + self._recover_previews()
         self._expire_preparations()
         return recovered
 
@@ -127,77 +114,6 @@ class ResponseWatchdog:
         previews = self._recoverable(ScientificPreviewAttempt, ScientificPreviewAttempt.created_at)
         return sum(1 for preview in previews if self._recover_preview(preview))
 
-    def _recover_artifact_attempts(self) -> int:
-        """End and release materialization attempts their owner can no longer finish."""
-        attempts = self._recoverable(
-            ArtifactMaterializationAttempt, ArtifactMaterializationAttempt.claimed_at
-        )
-        return sum(1 for attempt in attempts if self._recover_artifact(attempt))
-
-    def _recover_artifact(self, attempt: ArtifactMaterializationAttempt) -> bool:
-        now = self._moment()
-        reason = self._reason(attempt, now)
-        if reason is None:
-            # Only the preparation deadline selected it: end the registered backend and
-            # leave the attempt to its owner.
-            return self._stop_artifact_backend(
-                attempt,
-                terminate=attempt.sql_deadline_at + timedelta(seconds=TERMINATE_GRACE_SECONDS)
-                <= now,
-            )
-        if self._owner_alive(attempt, now):
-            return False
-        backend_confirmed = self._stop_artifact_backend(attempt, terminate=True)
-        with Session(self._engine) as db:
-            state = finalize_artifact_attempt(
-                db,
-                request_id=attempt.request_id,
-                attempt_id=attempt.id,
-                token=attempt.token,
-                code=reason,
-                exit_confirmed=True,
-                backend_confirmed=backend_confirmed,
-                actor_name=WATCHDOG_ACTOR,
-            )
-            db.commit()
-        if state is None:
-            logger.info(
-                "Materialization attempt %s was finalised by its owner before the watchdog",
-                attempt.id,
-            )
-            return False
-        if not backend_confirmed:
-            logger.warning(
-                "Materialization attempt %s remains occupied pending containment proof",
-                attempt.id,
-            )
-            return False
-        logger.warning(
-            "Watchdog released materialization attempt %s (%s); request now %s",
-            attempt.id,
-            reason,
-            state,
-        )
-        return True
-
-    def _stop_artifact_backend(
-        self, attempt: ArtifactMaterializationAttempt, *, terminate: bool
-    ) -> bool:
-        try:
-            with Session(self._engine) as db:
-                bound_control_session(db)
-                confirmed = stop_artifact_backend(
-                    db, attempt.id, attempt.token, terminate=terminate
-                )
-                db.commit()
-            return confirmed
-        except DBAPIError:
-            logger.exception(
-                "Backend stop unconfirmed for materialization attempt %s; recovery retained",
-                attempt.id,
-            )
-            return False
-
     def _preview_reason(self, preview: ScientificPreviewAttempt) -> str:
         if preview.finished_at is not None:
             return preview.terminal_reason
@@ -244,9 +160,7 @@ class ResponseWatchdog:
             )
             return False
 
-    def _reason(
-        self, attempt: ResponseJobAttempt | ArtifactMaterializationAttempt, now: datetime
-    ) -> str | None:
+    def _reason(self, attempt: ResponseJobAttempt, now: datetime) -> str | None:
         if attempt.finished_at is not None:
             return attempt.terminal_reason
         if attempt.cancel_requested_at is not None:

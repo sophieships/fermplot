@@ -370,21 +370,22 @@ def claim_under(engine, host: HostIdentity):
         return claim_next_attempt(db, host=host, supervisor_pid=4242, supervisor_start_ticks=1)
 
 
-def job_loop_settings(monkeypatch, tmp_path, family: str) -> dict:
-    """Return the keyword arguments the worker gives the ``response`` or ``artifact`` attempt loop."""
+def job_loop_settings(monkeypatch, tmp_path) -> dict:
+    """Return the keyword arguments the worker gives the response attempt loop."""
     for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
         monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()
     doubles = {
         "local_identity": lambda: (mock.MagicMock(), 0), "control_engine": mock.MagicMock(),
-        "AttemptLoop": loop, "PreviewLoop": mock.MagicMock(), "ResponseWatchdog": mock.MagicMock(),
+        "AttemptLoop": loop, "PreviewLoop": mock.MagicMock(), "KindLoop": mock.MagicMock(),
+        "ResponseWatchdog": mock.MagicMock(),
         "threading": mock.MagicMock(),
     }
     for name, double in doubles.items():
         monkeypatch.setattr(job_threads, name, double)
     job_threads.start_job_threads(mock.MagicMock())
-    return loop.call_args_list[["response", "artifact"].index(family)].kwargs
+    return loop.call_args.kwargs
 
 
 _PROBE_COPIED = (

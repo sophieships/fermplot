@@ -19,6 +19,7 @@ from typing import Any
 from sqlalchemy.exc import DBAPIError
 
 from app.core.attempt_policies import TERMINATE_GRACE_SECONDS
+from app.services.command_receipts import CommandBusyError
 from app.workers.response_control import PUBLISHED
 from app.workers.thread_death import WORKER_FATAL_EXIT_CODE
 
@@ -75,7 +76,7 @@ class _Watch:
     def _beat(self) -> str | None:
         try:
             return self._heartbeat()
-        except DBAPIError:
+        except (DBAPIError, CommandBusyError):
             logger.warning("Missed a heartbeat; the lease bounds the attempt", exc_info=True)
             return None
 

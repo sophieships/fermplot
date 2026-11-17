@@ -143,7 +143,7 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
     ("RESPONSE_WALL_DEADLINE_SECONDS", "response-jobs", "wall_deadline_seconds", 600, True),
     ("RESPONSE_SUPERVISOR_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
     ("RESPONSE_PREVIEW_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
-    ("ARTIFACT_SUPERVISOR_POLL_SECONDS", "artifact-jobs", "poll_seconds", 2.0, False),
+    ("ARTIFACT_SUPERVISOR_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
     ("RESPONSE_WATCHDOG_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
 ])
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)

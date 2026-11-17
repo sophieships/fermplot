@@ -3,8 +3,9 @@
 The `worker` compose service (`python -m app.workers`) runs scientific jobs beside
 ingestion (`workers/job_threads.py`). Three loop threads, one each for response jobs,
 artifact materializations and response previews, each claim one job at a time and call
-its job body in the worker process. A fourth thread, the reaper, recovers attempts no
-loop of this process is running. SIGTERM stops all of them with ingestion.
+its job body in the worker process. An artifact materialization is a job of the `jobs`
+table and its thread is the loop every job kind has (`docs/contracts/jobs.md`). A fourth
+thread, the reaper, recovers attempts and jobs no loop of this process is running. SIGTERM stops all of them with ingestion.
 
 ## What it needs
 
@@ -107,4 +108,5 @@ recompute command after the cause is fixed. A job with a cancellation request en
 
 An artifact materialization request retries `lease_expired`, `worker_stopped` and
 `busy_contention`, within the same three attempts. A request with a cancellation ends
-`cancelled` whatever code its attempt reports.
+`cancelled` whatever code its claim ended with. Its other codes are in
+`docs/contracts/jobs.md` and `docs/contracts/artifacts.md`.
