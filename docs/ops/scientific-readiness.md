@@ -24,8 +24,9 @@ appear in manifests.
 Each manifest contains at most 1,000 observations from one run and pins its data
 revision. The inventory requires a new output directory and does not overwrite one.
 
-- `safe`: actual creation evidence matches, or the retained reported unit and value
-  prove the approved conversion. A curated value correction is preserved.
+- `safe`: actual creation evidence matches, or the retained reported unit and values
+  prove the approved conversion for the whole channel. A curated value correction is
+  preserved.
 - `repairable`: old evidence is insufficient, retained source bytes match their
   checksum, and an explicit approved source mapping supports queued reprocessing.
 - `withheld`: evidence does not support admission. Rows outside the approved pilot
@@ -99,21 +100,24 @@ make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /pri
 make scientific-readiness READINESS_ARGS='--workspace WORKSPACE_UUID --plan /private/pilot.json --restamp-apply --actor "Operator name" --reason "Superseded catalogue digest"'
 ```
 
-A channel row is restamped with its metric's current fingerprint only when its metric
-is in the approved plan, its recorded evidence (metric and version, source, effective and
-canonical unit, resolution) matches the channel and the metric's current default unit,
-its header unit re-resolves through current aliases, and every point's reported value
-re-converts to its stored value under the current units. A channel whose source reported
-no unit (resolution `absent`, no source or effective unit, an empty header unit) is
-restamped even when its metric's default unit changed: it is withheld under every
-canonical target. Every other channel row keeps its fingerprint and stays stale, and its
-points are counted under `still_stale` by reason. One point that fails keeps its whole
-channel row stale. `examined` and `restamped` count points. Both modes walk the
-workspace's stale channel rows one run at a time, at most 100 channel rows and about
-100,000 points per page, one transaction each with the apply budget above; apply locks
-the page's sources and run, refuses a page with active ingestion, advances the run's
-revision and audits it. Values, quality, reviews and mappings are not changed. Channel
-rows that stay stale need the reviewed apply and repair path above.
+A channel is restamped with its metric's current fingerprint only when its metric is in
+the approved plan, the recorded evidence of each stale row (metric and version, source,
+effective and canonical unit, resolution) matches the row and the metric's current
+default unit, its header unit re-resolves through current aliases, and every point's
+reported value re-converts to its stored value under the current units. A channel stored
+in another unit than its source must also hold one finite, non-zero value: zero converts
+under any factor and proves nothing. A channel whose source reported no unit (resolution
+`absent`, no source or effective unit, an empty header unit) is restamped even when its
+metric's default unit changed: it is withheld under every canonical target. Every other
+channel keeps its fingerprint and stays stale, and the points of its stale rows are
+counted under `still_stale` by reason. One row that fails keeps its whole channel stale.
+`examined` and `restamped` count points. Both modes walk the workspace's stale channels
+one run at a time. A page takes whole channels while they fit in 100 channel rows and
+100,000 points, and always takes the first. Each page is one transaction with the apply
+budget above; apply locks the page's sources and run, refuses a page with active
+ingestion, advances the run's revision and audits it. Values, quality, reviews and
+mappings are not changed. Channels that stay stale need the reviewed apply and repair path
+above.
 
 Print the total across workspaces after a deploy, once the backend is healthy (`dcp` is
 the compose alias from `deploy-production.md`):

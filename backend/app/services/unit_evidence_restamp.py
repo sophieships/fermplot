@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Sequence
 from uuid import UUID
 
-from sqlalchemy import literal, select, tuple_, update
+from sqlalchemy import func, literal, select, tuple_, update
+from sqlalchemy.dialects.postgresql import ARRAY
+from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import INGESTION_ACTIVE
@@ -31,7 +34,7 @@ from app.services.scientific_catalog import (
 )
 from app.services.scientific_readiness import ChannelLineage, ReadinessInventory
 
-RESTAMP_CHANNELS = 100
+RESTAMP_ROWS = 100
 RESTAMP_POINTS = 100_000
 
 
@@ -53,13 +56,13 @@ def _unit_never_reported(channel: MeasurementChannel, mapping: MetricMapping | N
 def superseded_evidence_reason(
     inventory: ReadinessInventory, lineage: ChannelLineage
 ) -> str | None:
-    """Return why a channel's superseded evidence cannot be restamped, or None if it holds.
+    """Return why a channel row's superseded evidence cannot be restamped, or None if it holds.
 
-    The recorded mapping decision must still describe the channel and the current
-    catalogue, and every point's reported value must re-resolve and re-convert to its
-    stored value under the approved current units. A channel whose source never
-    reported a unit is withheld under every canonical target, so a changed target does
-    not change its admission.
+    The recorded mapping decision must still describe the row and the current catalogue,
+    and the reported unit and values must still explain every stored value of the row's
+    channel under the approved current units. A channel whose source never reported a unit
+    is withheld under every canonical target, so a changed target does not change its
+    admission.
     """
     channel = lineage.stored.channel
     approval = inventory.approvals.get(channel.measurement_type_id)
@@ -82,7 +85,7 @@ def superseded_evidence_reason(
         return "unit_evidence_changed"
     if unreported:
         return None
-    if not inventory.historical_points(lineage, approval).all():
+    if not inventory.channel_is_historical(lineage, approval):
         return "unit_evidence_changed"
     return None
 
@@ -92,7 +95,7 @@ def restamp_superseded_evidence(
     workspace_id: UUID,
     plan: PilotCataloguePlan,
     *,
-    after: tuple[UUID, UUID] | None,
+    after: Sequence[UUID] | None,
     ctx: AuditContext | None,
     reason: str | None,
     deadline: float,
@@ -101,49 +104,61 @@ def restamp_superseded_evidence(
 
     A channel row recorded under a superseded fingerprint (an older global catalogue digest
     or an earlier per-metric digest) gets its metric's current fingerprint when the recorded
-    unit decision still matches the channel and the current catalogue, and every point's
-    reported value still converts to its stored value. Any other channel row keeps its
-    fingerprint and stays stale. A page holds channel rows of one run, keyed by
-    ``(run_id, channel id)``, so it needs one revision and one audit; the report counts
-    their points. Without ``ctx`` the page is read-only. With it, the caller commits the
-    restamp, the run revision and its audit together. Values, quality, reviews and mappings
-    are not changed.
+    unit decision still matches the row and the current catalogue, and the reported unit and
+    values still explain every stored value of its channel. A channel is restamped whole:
+    one stale row that fails keeps every stale row of the channel stale.
+
+    A page holds whole channels of one run, keyed by ``(run_id, ingestion job, acquisition
+    source segment)``, so it needs one revision and one audit. It takes channels while they
+    fit in ``RESTAMP_ROWS`` channel rows and ``RESTAMP_POINTS`` points, and always takes
+    the first. The report counts the points of stale rows. Without ``ctx`` the page is
+    read-only. With it, the caller commits the restamp, the run revision and its audit
+    together. Values, quality, reviews and mappings are not changed.
     """
     if ctx is not None and (not ctx.actor_name.strip() or not (reason or "").strip()):
         raise ValueError("Operator identity and restamp reason are required")
+    channel_key = (
+        MeasurementChannel.run_id,
+        MeasurementChannel.ingestion_job_id,
+        MeasurementChannel.acquisition_source_segment_id,
+    )
     page = (
         select(
-            MeasurementChannel.id,
-            MeasurementChannel.run_id,
+            *channel_key,
             MeasurementChannel.data_source_id,
             MeasurementChannel.acquisition_id,
-            MeasurementChannel.point_count,
+            func.array_agg(MeasurementChannel.id, type_=ARRAY(PG_UUID(as_uuid=True))).label(
+                "row_ids"
+            ),
+            func.sum(MeasurementChannel.point_count).label("points"),
         )
-        .where(
-            MeasurementChannel.workspace_id == workspace_id,
-            stale_evidence_condition(unit_evidence_fingerprints(db)),
+        .where(MeasurementChannel.workspace_id == workspace_id)
+        .group_by(
+            *channel_key, MeasurementChannel.data_source_id, MeasurementChannel.acquisition_id
         )
-        .order_by(MeasurementChannel.run_id, MeasurementChannel.id)
-        .limit(RESTAMP_CHANNELS)
+        .having(func.bool_or(stale_evidence_condition(unit_evidence_fingerprints(db))))
+        .order_by(*channel_key)
+        .limit(RESTAMP_ROWS)
     )
     if after is not None:
-        page = page.where(
-            tuple_(MeasurementChannel.run_id, MeasurementChannel.id)
-            > tuple_(literal(after[0]), literal(after[1]))
-        )
+        page = page.where(tuple_(*channel_key) > tuple_(*(literal(part) for part in after)))
     found = db.execute(page).all()
     if not found:
         return {
             "applied": ctx is not None, "examined": 0, "restamped": 0, "reasons": {},
             "last_key": None,
         }
-    candidates, points = [], 0
-    for row in found:
-        over = candidates and points + row.point_count > RESTAMP_POINTS
-        if row.run_id != found[0].run_id or over:
+    candidates, rows, points = [], 0, 0
+    for channel in found:
+        over = (
+            rows + len(channel.row_ids) > RESTAMP_ROWS
+            or points + channel.points > RESTAMP_POINTS
+        )
+        if channel.run_id != found[0].run_id or (candidates and over):
             break
-        candidates.append(row)
-        points += row.point_count
+        candidates.append(channel)
+        rows += len(channel.row_ids)
+        points += channel.points
     run_id = candidates[0].run_id
     if ctx is not None:
         if db.scalar(
@@ -166,37 +181,48 @@ def restamp_superseded_evidence(
     epoch = read_catalog_epoch(db)
     inventory = ReadinessInventory(db, workspace_id, plan, deadline=deadline)
     current = set(inventory.unit_fingerprints.values())
-    wanted = {row.id for row in candidates}
-    channels = inventory.channel_lineage(
-        [
-            stored
-            for stored in inventory.stored_channels(
-                run_id, sorted({row.acquisition_id for row in candidates})
-            )
-            if stored.channel.id in wanted
-        ]
-    )
+    channels: dict[tuple[UUID, UUID], list[ChannelLineage]] = {}
+    for lineage in inventory.channel_lineage(
+        inventory.stored_channels(
+            run_id,
+            sorted({channel.acquisition_id for channel in candidates}),
+            sorted(row_id for channel in candidates for row_id in channel.row_ids),
+        )
+    ):
+        channel = lineage.stored.channel
+        fingerprint = (channel.unit_evidence or {}).get("catalogue_fingerprint")
+        if fingerprint is not None and fingerprint not in current:
+            channels.setdefault(
+                (channel.ingestion_job_id, channel.acquisition_source_segment_id), []
+            ).append(lineage)
     reasons: Counter = Counter()
-    restamped = 0
-    for lineage in channels:
+    examined = restamped = 0
+    for stale in channels.values():
         inventory.check_budget()
-        stored = lineage.stored
-        channel = stored.channel
-        evidence = channel.unit_evidence or {}
-        if evidence.get("catalogue_fingerprint") in current:
-            continue
-        failure = superseded_evidence_reason(inventory, lineage)
+        size = sum(lineage.stored.row_index.size for lineage in stale)
+        examined += size
+        failure = next(
+            (
+                found_reason
+                for lineage in stale
+                if (found_reason := superseded_evidence_reason(inventory, lineage)) is not None
+            ),
+            None,
+        )
         if failure is not None:
-            reasons[failure] += stored.row_index.size
+            reasons[failure] += size
             continue
-        restamped += stored.row_index.size
-        if ctx is not None:
+        restamped += size
+        if ctx is None:
+            continue
+        for lineage in stale:
+            channel = lineage.stored.channel
             db.execute(
                 update(MeasurementChannel)
                 .where(MeasurementChannel.id == channel.id)
                 .values(
                     unit_evidence={
-                        **evidence,
+                        **(channel.unit_evidence or {}),
                         "catalogue_fingerprint": inventory.unit_fingerprints[
                             str(channel.measurement_type_id)
                         ],
@@ -205,10 +231,14 @@ def restamp_superseded_evidence(
             )
     report = {
         "applied": ctx is not None,
-        "examined": sum(lineage.stored.row_index.size for lineage in channels),
+        "examined": examined,
         "restamped": restamped,
         "reasons": dict(sorted(reasons.items())),
-        "last_key": [str(run_id), str(candidates[-1].id)],
+        "last_key": [
+            str(run_id),
+            str(candidates[-1].ingestion_job_id),
+            str(candidates[-1].acquisition_source_segment_id),
+        ],
     }
     if ctx is None or not restamped:
         return report

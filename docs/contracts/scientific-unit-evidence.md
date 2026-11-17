@@ -283,24 +283,31 @@ section says "row" of a measurement, readiness means a channel row or one of its
   overrides, quality and review; the column mapping; the source and its retained file; the
   acquisition; and the catalogue and plan. A point override or a mapping edit after the
   inventory refuses the apply.
-- Retained evidence admits a point (`retained_source_unit_evidence`) when all of these
-  hold. The channel's metric version is the current one. Its unit is the approved
-  canonical unit. Its resolution is `resolved`. Its source unit is approved, and the unit
-  symbol on its column mapping (`unit_symbol_raw`) still resolves to that unit through the
-  current aliases. The point's reported value converts to its stored value under the
-  current units. The reported value is the channel's `source_value` where the source unit
-  differs from the canonical unit, and the stored value otherwise. A channel row that
-  differs in unit and holds no `source_value` (written before #2165) proves nothing and
-  needs a reprocess. The proof compares nothing else: a channel row holds no
-  conversion-rule text.
+- Retained evidence admits the points of a channel (`retained_source_unit_evidence`) only
+  as a whole. A channel is the rows of one ingestion job and one acquisition source
+  segment. All of these must hold for every row of the channel. Its metric version is the
+  current one. Its unit is the approved canonical unit. Its resolution is `resolved`. Its
+  source unit is approved, and the unit symbol on its column mapping (`unit_symbol_raw`)
+  still resolves to that unit through the current aliases. Every point's reported value
+  converts to its stored value under the current units. The reported value is the row's
+  `source_value` where the source unit differs from the canonical unit, and the stored
+  value otherwise. A row that differs in unit and holds no `source_value` (written before
+  #2165) proves nothing.
+- A value that converts under any factor proves no conversion. Zero, NaN and the
+  infinities convert to themselves whatever the factor is. So a channel whose source unit
+  differs from its canonical unit must also hold at least one finite, non-zero reported
+  value. A channel that fails any part of the rule is not admitted at any point, stays
+  stale and needs a reprocess.
 - The apply writes a measurement's review to the channel row's `unit_review` and nowhere
   else.
-- A restamp judges a channel row as a whole, because the row holds its evidence once. It
-  stamps the metric's current fingerprint when the recorded evidence matches the channel
-  and every point passes the retained-evidence rule above; a channel with no reported,
-  effective or header unit keeps its rule from "The workspace-admin unitless review is
-  removed (2026-10-28)". One point that fails keeps the whole channel row stale. The report
-  counts points. A page holds at most 100 channel rows and about 100,000 points of one run.
+- A restamp judges a channel as a whole. It stamps the metric's current fingerprint on
+  the channel's stale rows when each one's recorded evidence matches the row and the
+  channel passes the retained-evidence rule above; a channel with no reported, effective
+  or header unit keeps its rule from "The workspace-admin unitless review is removed
+  (2026-10-28)". One stale row that fails keeps every stale row of its channel stale. The
+  report counts the points of stale rows. A page holds whole channels of one run: it takes
+  channels while they fit in 100 channel rows and 100,000 points, and always takes the
+  first.
 - A workspace is stale when it stores a channel row whose evidence names a fingerprint
   that no metric has now. The deployment total (`stale-count`) sums the points of such
   rows outside archived workspaces.

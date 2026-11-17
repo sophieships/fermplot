@@ -893,14 +893,6 @@
         "lineCount": 1
       }
     ],
-    "app/db/scientific_readiness.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 48,
-        "endColumn": 59,
-        "lineCount": 1
-      }
-    ],
     "app/db/stuck_states.py": [
       {
         "rule": "not-iterable",
@@ -1831,12 +1823,6 @@
         "startColumn": 20,
         "endColumn": 25,
         "lineCount": 1
-      },
-      {
-        "rule": "missing-attribute",
-        "startColumn": 11,
-        "endColumn": 14,
-        "lineCount": 8
       }
     ],
     "app/services/prepared_study.py": [

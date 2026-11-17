@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import math
-import re
 from collections import Counter
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
@@ -17,7 +16,7 @@ from sqlalchemy import select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import INGESTION_ACTIVE
-from app.core.digests import ASCII_COMPACT_FINITE, Sha256Stream, canonical_digest, sha256_hex
+from app.core.digests import ASCII_COMPACT_FINITE, canonical_digest, sha256_hex
 from app.models.domain import (
     CHANNEL_QUALITY_CODES,
     Acquisition,
@@ -41,10 +40,12 @@ from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.channel_cells import point_reviews, reported_values
+from app.services.channel_cells import point_reviews
 from app.services.channel_fetch import StoredChannel, fetch_stored_channels
 from app.services.channel_series import point_reasons
 from app.services.measurement_channels import with_point_reviews
+from app.services.retained_source_state import retained_source_state
+from app.services.retained_unit_proof import reported_values_explain_channel
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
@@ -59,11 +60,9 @@ from app.services.scientific_eligibility import (
 )
 from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import UnitResolver
-from app.services.upload_storage import resolve_upload_path
 
 BATCH_SIZE = 1000
 ACQUISITION_PAGE = 50
-SOURCE_BYTE_LIMIT = 256 * 1024 * 1024
 _CHANNEL_EVIDENCE = (
     "id",
     "run_id",
@@ -113,6 +112,10 @@ def _identity(value: UUID | None) -> str | None:
     return str(value) if value is not None else None
 
 
+def _channel_key(stored: StoredChannel) -> tuple[UUID, UUID]:
+    return stored.channel.ingestion_job_id, stored.channel.acquisition_source_segment_id
+
+
 def _same_number(left: float | None, right: float | None) -> bool:
     if left is None or right is None:
         return left is right
@@ -125,6 +128,7 @@ class ChannelLineage:
 
     Attributes:
         stored: The channel row and its points.
+        chunks: Every row of the same channel in the same fetch, this one included.
         mapping: Column mapping the generation was normalized by.
         source: Source whose retained file holds the channel.
         uploaded: Retained file of the source.
@@ -134,6 +138,7 @@ class ChannelLineage:
     """
 
     stored: StoredChannel
+    chunks: list[StoredChannel]
     mapping: MetricMapping | None
     source: DataSource
     uploaded: UploadedFile | None
@@ -231,7 +236,7 @@ class ReadinessInventory:
             units, [(alias.alias, self.units[alias.unit_id]) for alias in aliases]
         )
         self._source_cache: dict[UUID, str] = {}
-        self._historical: tuple[UUID, NDArray[np.bool_]] | None = None
+        self._historical: tuple[tuple[UUID, UUID], bool] | None = None
 
     def check_budget(self) -> None:
         """Check Python work between pages and file chunks, alongside SQL timeouts."""
@@ -245,54 +250,41 @@ class ReadinessInventory:
             return "not_applicable"
         if source.id in self._source_cache:
             return self._source_cache[source.id]
-        if uploaded is None or not uploaded.file_path:
-            state = "missing"
-        elif not source.checksum or not re.fullmatch(r"[0-9a-fA-F]{64}", source.checksum):
-            state = "checksum_missing"
-        else:
-            try:
-                path = resolve_upload_path(uploaded.file_path)
-                size = path.stat().st_size
-                if size > SOURCE_BYTE_LIMIT:
-                    state = "source_too_large"
-                else:
-                    digest = Sha256Stream()
-                    consumed = 0
-                    with path.open("rb") as handle:
-                        while chunk := handle.read(1024 * 1024):
-                            self.check_budget()
-                            consumed += len(chunk)
-                            if consumed > SOURCE_BYTE_LIMIT:
-                                raise ValueError("Source byte limit exceeded")
-                            digest.update(chunk)
-                    state = (
-                        "verified"
-                        if digest.hexdigest() == source.checksum.lower()
-                        else "checksum_mismatch"
-                    )
-            except TimeoutError:
-                raise
-            except FileNotFoundError:
-                state = "missing"
-            except (OSError, ValueError):
-                state = "unreadable"
+        state = retained_source_state(source, uploaded, self.check_budget)
         if len(self._source_cache) >= 256:
             self._source_cache.clear()
         self._source_cache[source.id] = state
         return state
 
     def stored_channels(
-        self, run_id: UUID, acquisition_ids: Sequence[UUID]
+        self,
+        run_id: UUID,
+        acquisition_ids: Sequence[UUID],
+        channel_ids: Sequence[UUID] | None = None,
     ) -> list[StoredChannel]:
-        """Fetch a run's channel rows of the acquisitions as the database holds them now."""
+        """Fetch channel rows of a run as the database holds them now.
+
+        The rows are the named ones, or every row of the acquisitions. Either way the
+        acquisitions are the ones the rows belong to.
+        """
         self.check_budget()
+        if channel_ids is None:
+            channel_ids = self.db.scalars(
+                select(MeasurementChannel.id).where(
+                    MeasurementChannel.workspace_id == self.workspace_id,
+                    MeasurementChannel.run_id == run_id,
+                    MeasurementChannel.acquisition_id.in_(acquisition_ids),
+                )
+            ).all()
         # The fetch does not refresh a row this session already holds, and an apply must
         # reread its evidence under the locks it has just taken.
-        for held in list(self.db.identity_map.values()):
-            if isinstance(held, (MeasurementChannel, Acquisition)):
-                self.db.expire(held)
+        for model, keys in ((MeasurementChannel, channel_ids), (Acquisition, acquisition_ids)):
+            for key in keys:
+                held = self.db.identity_map.get(self.db.identity_key(model, key))
+                if held is not None:
+                    self.db.expire(held)
         return fetch_stored_channels(
-            self.db, self.workspace_id, run_ids=[run_id], acquisition_ids=acquisition_ids
+            self.db, self.workspace_id, run_ids=[run_id], channel_ids=channel_ids
         )
 
     def channel_lineage(self, channels: list[StoredChannel]) -> list[ChannelLineage]:
@@ -322,12 +314,16 @@ class ReadinessInventory:
                 .execution_options(populate_existing=True)
             )
         }
+        chunks: dict[tuple[UUID, UUID], list[StoredChannel]] = {}
+        for stored in channels:
+            chunks.setdefault(_channel_key(stored), []).append(stored)
         lineage = []
         for stored in channels:
             reviews, review_of = point_reviews(stored)
             lineage.append(
                 ChannelLineage(
                     stored,
+                    chunks[_channel_key(stored)],
                     mappings.get(stored.channel.metric_mapping_id),
                     *sources[stored.channel.data_source_id],
                     point_reasons(stored, self.unit_fingerprints),
@@ -531,7 +527,7 @@ class ReadinessInventory:
         elif (
             isinstance(record, PointRecord)
             and record.unit_reason != MAPPING_UNCONFIRMED
-            and self.historical_points(record.lineage, approval)[record.position]
+            and self.channel_is_historical(record.lineage, approval)
         ):
             status, action, reason = "safe", "admit", "retained_source_unit_evidence"
         elif isinstance(record, AssayRecord) and self._historical_assay(record.assay, approval):
@@ -567,47 +563,27 @@ class ReadinessInventory:
             ),
         )
 
-    def historical_points(
-        self, lineage: ChannelLineage, approval: PilotMetricApproval
-    ) -> NDArray[np.bool_]:
-        """Mark the points whose stored value the reported value and unit still explain.
+    def channel_is_historical(self, lineage: ChannelLineage, approval: PilotMetricApproval) -> bool:
+        """Whether the reported unit and values still explain every stored value of a channel.
 
         The unit symbol the source wrote is the one the channel's column mapping keeps.
+        Zero and non-finite values convert to themselves under every factor, so a channel
+        stored in another unit than its source needs one finite, non-zero value as well.
         """
-        stored, mapping = lineage.stored, lineage.mapping
-        channel = stored.channel
-        if self._historical is not None and self._historical[0] == channel.id:
-            return self._historical[1]
-        held = np.zeros(stored.row_index.size, dtype=np.bool_)
-        source = self.units.get(channel.source_unit_id)
-        values = reported_values(stored)
-        if (
-            channel.unit_id == approval.canonical_unit_id
-            and channel.measurement_type_version
-            == self.metrics[approval.metric_id].current_version
-            and channel.unit_resolution == "resolved"
-            and source is not None
-            and source.id in approval.source_unit_ids
-            and mapping is not None
-            and self.resolver.resolve(mapping.unit_symbol_raw).unit is source
-            and values is not None
-        ):
-            target = self.units[approval.canonical_unit_id]
-            if source.id == target.id:
-                held[:] = True
-            else:
-                expected = np.array(
-                    [
-                        normalize_value(value, source, target) if math.isfinite(value) else value
-                        for value in values.tolist()
-                    ],
-                    dtype=np.float64,
-                )
-                held = (stored.stored_value == expected) | (
-                    np.isnan(stored.stored_value) & np.isnan(expected)
-                )
-        self._historical = (channel.id, held)
-        return held
+        key = _channel_key(lineage.stored)
+        if self._historical is None or self._historical[0] != key:
+            self._historical = (
+                key,
+                reported_values_explain_channel(
+                    lineage.chunks,
+                    lineage.mapping,
+                    approval,
+                    units=self.units,
+                    resolver=self.resolver,
+                    metric_version=self.metrics[approval.metric_id].current_version,
+                ),
+            )
+        return self._historical[1]
 
     def _historical_assay(self, result: AssayResult, approval: PilotMetricApproval) -> bool:
         if (

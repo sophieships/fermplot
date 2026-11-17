@@ -1,7 +1,5 @@
 """A unit review is written to the channel row that stores the reviewed points."""
 
-import json
-from datetime import datetime, timezone
 from itertools import islice
 from time import monotonic
 from uuid import UUID
@@ -16,14 +14,10 @@ from app.models.domain import (
     MeasurementType,
     MetricMapping,
     Run,
-    Unit,
-    UnitAlias,
     UploadedFile,
 )
-from app.schemas.catalogue_readiness import PilotCataloguePlan
 from app.schemas.scientific_readiness import ReadinessBatch
 from app.services.audit_context import AuditContext
-from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.scientific_readiness import (
     ReadinessInventory,
@@ -32,7 +26,7 @@ from app.services.scientific_readiness import (
 )
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 from app.services.upload_storage import resolve_upload_path
-from tests.unit_resolution_support import create_run, ingest, prepare_ingest_env
+from tests.unit_resolution_support import create_run, glucose_plan, ingest, prepare_ingest_env
 
 pytestmark = pytest.mark.integration
 
@@ -65,33 +59,18 @@ def _unreviewed_source(client, api_key, name: str, content: str) -> UUID:
     return run_id
 
 
-def _plan(db) -> PilotCataloguePlan:
-    metrics = db.scalars(select(MeasurementType)).all()
-    units = db.scalars(select(Unit)).all()
-    metric = next(row for row in metrics if row.code == "glucose")
-    source = next(row for row in units if row.symbol == "mg/L")
-    return PilotCataloguePlan.model_validate_json(json.dumps({
-        "schema_version": 2,
-        "expected_catalogue_digest": catalogue_snapshot(
-            metrics, units, db.scalars(select(UnitAlias)).all(),
-        )["catalogue_digest"],
-        "reviewer": "Synthetic test fixture",
-        "reviewed_at": datetime.now(timezone.utc).isoformat(),
-        "metrics": [{"metric_id": str(metric.id), "canonical_unit_id": str(metric.default_unit_id),
-                     "absent_unit": "withhold", "source_unit_ids": [str(source.id)],
-                     "rationale": "Synthetic conversion oracle", "conversions": []}],
-    }))
+def _review_run(run_id: UUID, rows: set[int] | None = None) -> int:
+    """Apply a review to the run's stored points in order and return the batch count.
 
-
-def _review_run(run_id: UUID) -> int:
-    """Apply a review to the run's stored points in order and return the batch count."""
+    ``rows`` keeps the review to the points of those source rows.
+    """
     with SessionLocal() as db:
-        plan = _plan(db)
+        plan = glucose_plan(db)
         workspace_id = db.get(Run, run_id).workspace_id
         points = db.scalar(
             select(func.sum(MeasurementChannel.point_count))
             .where(MeasurementChannel.run_id == run_id)
-        )
+        ) if rows is None else len(rows)
     batches = 0
     for start in range(0, points, BATCH_OBSERVATIONS):
         with SessionLocal() as db:
@@ -100,6 +79,7 @@ def _review_run(run_id: UUID) -> int:
                 record
                 for record in inventory.measurement_records(None, None)
                 if record.run_id == run_id
+                and (rows is None or record.lineage.stored.row_index[record.position] in rows)
             )
             batch = ReadinessBatch(
                 schema_version=2,
@@ -132,8 +112,12 @@ def _store(db, run_id: UUID, values: dict[int, float]) -> None:
     db.commit()
 
 
-def _unconverted(db, run_id: UUID, row_index: int) -> None:
-    _store(db, run_id, {row_index: 5000.0})
+def _unconverted(db, run_id: UUID) -> dict[int, float]:
+    """Store values the reported ones do not convert to, and return the converted values."""
+    channel = _channel(db, run_id)
+    converted = dict(zip(channel.row_index, channel.value, strict=True))
+    _store(db, run_id, dict.fromkeys(converted, 5000.0))
+    return converted
 
 
 def _channel(db, run_id: UUID, column: str = "Glucose (mg/L)") -> MeasurementChannel:
@@ -168,17 +152,20 @@ def test_a_fully_reviewed_long_channel_stores_a_small_unit_review(api_key, clien
         assert set(_reasons_by_row(db, run_id)) == {None}
 
 
-def test_mixed_decisions_of_one_batch_reach_the_channel_points_they_cover(api_key, client):
+def test_decisions_of_two_batches_reach_the_channel_points_they_cover(api_key, client):
     run_id = _unreviewed_run(client, api_key, "mixed-decisions", 4)
     neighbour = _unreviewed_run(client, api_key, "unreviewed-neighbour", 1)
     kept = {"schema_version": 2, "groups": [
         {"decision": "withheld", "manifest_digests": [], "rows": [[0, 0]]},
     ]}
     with SessionLocal() as db:
-        _unconverted(db, run_id, 2)
+        converted = _unconverted(db, run_id)
         _channel(db, neighbour).unit_review = kept
         db.commit()
-    assert _review_run(run_id) == 1
+    assert _review_run(run_id, {2}) == 1
+    with SessionLocal() as db:
+        _store(db, run_id, converted)
+    assert _review_run(run_id, {0, 1, 3}) == 1
     with SessionLocal() as db:
         assert _reasons_by_row(db, run_id) == [None, None, "observation_withheld", None]
         assert _groups(db, run_id) == {"safe": [[0, 1], [3, 3]], "withheld": [[2, 2]]}
@@ -186,7 +173,7 @@ def test_mixed_decisions_of_one_batch_reach_the_channel_points_they_cover(api_ke
         (digests, others) = [
             group["manifest_digests"] for group in _channel(db, run_id).unit_review["groups"]
         ]
-        assert len(digests) == 1 and digests == others
+        assert len(digests) == 1 and len(others) == 1 and digests != others
 
 
 def test_a_review_of_one_column_leaves_the_other_columns_of_its_rows_unreviewed(api_key, client):
@@ -217,12 +204,17 @@ def test_reviewed_points_either_side_of_rows_the_channel_lacks_share_one_range(a
 def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):
     run_id = _unreviewed_run(client, api_key, "later-review", 4)
     with SessionLocal() as db:
-        _unconverted(db, run_id, 2)
-    _review_run(run_id)
+        converted = _unconverted(db, run_id)
+    _review_run(run_id, {2})
     with SessionLocal() as db:
+        assert _groups(db, run_id) == {"withheld": [[2, 2]]}
+        _store(db, run_id, converted)
+    _review_run(run_id, {0, 1, 3})
+    with SessionLocal() as db:
+        _unconverted(db, run_id)
         source = db.scalars(select(DataSource).where(DataSource.run_id == run_id)).one()
         resolve_upload_path(db.get(UploadedFile, source.uploaded_file_id).file_path).unlink()
-    _review_run(run_id)
+    _review_run(run_id, {2})
     with SessionLocal() as db:
         assert _reasons_by_row(db, run_id) == [None, None, "evidence_unresolved", None]
         assert _groups(db, run_id) == {"safe": [[0, 1], [3, 3]], "unresolved": [[2, 2]]}
@@ -231,13 +223,12 @@ def test_a_later_review_moves_its_point_to_the_new_decision(api_key, client):
 def test_a_review_inside_a_reviewed_range_splits_the_range(api_key, client):
     run_id = _unreviewed_run(client, api_key, "split-range", 6)
     with SessionLocal() as db:
-        converted = dict(zip(_channel(db, run_id).row_index, _channel(db, run_id).value, strict=True))
-        _store(db, run_id, dict.fromkeys(range(6), 5000.0))
+        converted = _unconverted(db, run_id)
     _review_run(run_id)
     with SessionLocal() as db:
         assert _groups(db, run_id) == {"withheld": [[0, 5]]}
-        _store(db, run_id, {row: converted[row] for row in (2, 3)})
-    _review_run(run_id)
+        _store(db, run_id, converted)
+    _review_run(run_id, {2, 3})
     with SessionLocal() as db:
         assert _groups(db, run_id) == {"withheld": [[0, 1], [4, 5]], "safe": [[2, 3]]}
         assert _reasons_by_row(db, run_id) == [

@@ -1,16 +1,16 @@
 """A blank unit adopts the metric's canonical unit only where the active plan says so."""
 
+from uuid import UUID
+
 import pytest
 from sqlalchemy import select
 
 from app.db.database import SessionLocal
-from app.models.domain import MeasurementNormalized, MeasurementType, Unit
-from app.services.measurement_channels import follow_restamped_evidence
+from app.models.domain import MeasurementChannel, MeasurementType, Unit
 from tests.unit_resolution_support import (
     activate_ph_plan,
     create_run,
     ingest,
-    normalized_rows,
     prepare_ingest_env,
     run_data_admission,
 )
@@ -31,17 +31,16 @@ def api_key(requires_postgres, monkeypatch, tmp_path):
 
 def _unconfirmed_fuzzy(run_id: str, column: str) -> None:
     with SessionLocal() as db:
-        rows = normalized_rows(run_id, column)
-        for row in rows:
-            normalized = db.get(MeasurementNormalized, row.id)
-            evidence = {**normalized.norm_metadata["scientific_unit_evidence"],
-                        "mapping_resolution_method": "fuzzy", "mapping_confirmed": False}
-            normalized.norm_metadata = {**normalized.norm_metadata,
-                                        "scientific_unit_evidence": evidence}
-        db.flush()
-        follow_restamped_evidence(
-            db, {(row.job_id, row.acquisition_source_segment_id) for row in rows}
-        )
+        for channel in db.scalars(
+            select(MeasurementChannel).where(
+                MeasurementChannel.run_id == UUID(run_id),
+                MeasurementChannel.column_name == column,
+            )
+        ):
+            channel.unit_evidence = {
+                **channel.unit_evidence,
+                "mapping_resolution_method": "fuzzy", "mapping_confirmed": False,
+            }
         db.commit()
 
 
