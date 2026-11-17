@@ -42,8 +42,7 @@ Table groups, by name in `schema.sql`:
   ledger; `remap_metric` actions reprocess the affected data source).
 - Metric catalog: `units`, `measurement_types` (with per-metric `quality_rules` JSONB),
   `metric_revisions`, `metric_hierarchies`, `metric_mappings`.
-- Analysis: `analysis_runs`, `analysis_results`, `derived_metrics` (append-only run-scoped
-  materialisations with a lineage hash; version allocation is serialised per key).
+- Analysis: `analysis_runs`, `analysis_results`.
 - Audit: `audit_logs` (partitioned); `system_settings`.
 
 Workspace-owned tables carry a NOT NULL `workspace_id`; same-workspace lineage is enforced

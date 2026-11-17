@@ -20,8 +20,8 @@ import type { DataRevision } from '@/lib/validation/common.schema';
 import { countLabel } from '@/lib/count-label';
 import { formatTimestamp } from '@/lib/format-timestamp';
 
-// Index keys: warnings carry no id and code+message can be byte-identical (two
-// missing_role warnings for `product`). The list is never reordered or filtered here.
+// Index keys: warnings carry no id and code+message can be byte-identical. The list is
+// never reordered or filtered here.
 function WarningDisclosure({
   warnings,
   idPrefix,

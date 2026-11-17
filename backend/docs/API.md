@@ -124,7 +124,7 @@ The per-route mapping is the `@limiter.limit` decorator on each handler under
 | `RATE_LIMIT_LOGIN` | `10/minute` | `POST /api/auth/login`, `/demo`, `/accept-invite`, `/password-reset` |
 | `RATE_LIMIT_ACCESS_REQUEST` | `5/minute` | `POST /api/auth/request-access` |
 | `RATE_LIMIT_PASSWORD_RESET` | `5/minute` | `POST /api/auth/forgot-password` |
-| `RATE_LIMIT_QUERY` | `20/minute` | `/derived-metrics/recompute`, `/metrics/resolve` |
+| `RATE_LIMIT_QUERY` | `20/minute` | `/metrics/resolve`, source-profile and source-file preview reads |
 
 ## Errors
 
@@ -375,25 +375,13 @@ remaps update the mapping and reprocess the data source. Rules: `docs/contracts/
 
 ### Analysis
 
-`GET /api/analysis-runs` (filter by `file_id`, `run_id`), `GET /api/analysis-runs/{id}`,
-`GET /api/runs/{run_id}/derived-metrics`, `POST /api/runs/{run_id}/derived-metrics/recompute`.
+`GET /api/analysis-runs` (filter by `run_id`), `GET /api/analysis-runs/{id}`.
 
-An analysis run stores method version, parameters, input query and measurement ids,
-quality filter (default excludes `bad`), selected variables, warnings and
-scalar/series/window results. Run and result `warnings` are lists of
+An analysis run is a retained study-response execution: it stores method version, spec,
+input manifest, quality filter, warnings and its scalar result. Run and result `warnings` are lists of
 `{code, message, detail}` entries; a `scientific_scalar` result records one
 `resolver_exclusion` entry per resolver reason that excluded selected records, with the
-`reason` and `count` in `detail`. Derived metrics are append-only per run, keyed by result
-type, source variable, method version and version; reads and recomputes default to
-`good,suspect`, responses carry `requested_quality_filter` and each row
-`computed_quality_filter`; rows written before quality filters were captured have a `NULL`
-filter and never match a filtered read, so recompute the run to see them. Concurrent
-recomputes serialise version allocation with an advisory lock. Each row's `unit` is
-composed by the server from the parent run's `selected_variables` (growth rate `1/h`,
-productivity product-unit per hour, yield product over substrate) and is `null` when
-`value_numeric` is `null` or a role unit is missing; clients must not infer it. `stale:
-true` means the lineage hash of the curated inputs no longer matches. Run data and
-comparison never read derived metrics.
+`reason` and `count` in `detail`.
 
 ### Activity
 
