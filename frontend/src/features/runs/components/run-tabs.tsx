@@ -94,7 +94,12 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
         />
       </TabsContent>
       <TabsContent value="analysis" className="mt-4 min-w-0">
-        <AnalysisTab key={run.id} runId={run.id} />
+        <AnalysisTab
+          key={run.id}
+          runId={run.id}
+          dataRevision={run.data_revision}
+          catalogFingerprint={run.catalog_fingerprint}
+        />
       </TabsContent>
       <TabsContent value="assays" className="mt-4 min-w-0">
         <AssaysTab key={run.id} runId={run.id} onAssaysChanged={onRunDataChanged} />

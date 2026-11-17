@@ -1,33 +1,14 @@
 import {
   type AnalysisRunListResponse,
   AnalysisRunListResponseSchema,
-  type DerivedMetricListResponse,
-  DerivedMetricListResponseSchema,
-  type DerivedMetricRecomputeRequest,
-  DerivedMetricRecomputeRequestSchema,
-  type DerivedMetricRecomputeResponse,
-  DerivedMetricRecomputeResponseSchema,
 } from '@/lib/validation/analysis.schema';
 import { apiClient } from '../client';
-import { ValidationError } from '../errors';
 import type { RequestConfig } from '../types';
-
-function parseRequest<T>(schema: { parse: (value: unknown) => T }, data: unknown): T {
-  try {
-    return schema.parse(data);
-  } catch (error) {
-    throw new ValidationError('Request validation failed', error);
-  }
-}
 
 interface AnalysisRunsListParams {
   run_id?: string;
   limit?: number;
   offset?: number;
-}
-
-interface DerivedMetricsParams {
-  quality?: string;
 }
 
 export const analysisAPI = {
@@ -37,22 +18,4 @@ export const analysisAPI = {
       params: params ? { ...params } : undefined,
       schema: AnalysisRunListResponseSchema,
     }),
-
-  derivedMetrics: (runId: string, params?: DerivedMetricsParams, config: RequestConfig = {}) =>
-    apiClient.get<DerivedMetricListResponse>(`/runs/${encodeURIComponent(runId)}/derived-metrics`, {
-      ...config,
-      params: params ? { ...params } : undefined,
-      schema: DerivedMetricListResponseSchema,
-    }),
-
-  recompute: (
-    runId: string,
-    data: DerivedMetricRecomputeRequest = {},
-    config: RequestConfig = {}
-  ) =>
-    apiClient.post<DerivedMetricRecomputeResponse>(
-      `/runs/${encodeURIComponent(runId)}/derived-metrics/recompute`,
-      parseRequest(DerivedMetricRecomputeRequestSchema, data),
-      { ...config, schema: DerivedMetricRecomputeResponseSchema }
-    ),
 };

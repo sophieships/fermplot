@@ -18,7 +18,6 @@ const state = vi.hoisted(() => ({
   getEvents: vi.fn(),
   getBlob: vi.fn(),
   listAnalysisRuns: vi.fn(),
-  derivedMetrics: vi.fn(),
   downloadBlob: vi.fn(),
   role: 'admin' as string | undefined,
 }));
@@ -41,8 +40,6 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: {
     list: state.listAnalysisRuns,
-    derivedMetrics: state.derivedMetrics,
-    recompute: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 vi.mock('@/providers/auth-provider', () => ({
@@ -89,7 +86,6 @@ beforeEach(() => {
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({ analysis_runs: [], total: 0, has_more: false });
-  state.derivedMetrics.mockResolvedValue({ metrics: [], requested_quality_filter: ['good'], computed_quality_filters: [] });
   state.getBlob.mockResolvedValue({
     blob: new Blob(['PK'], { type: 'application/zip' }),
     filename: 'run-a-1234abcd.zip',

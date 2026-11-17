@@ -31,7 +31,7 @@ the consumed species' delivered grams, and `max_bracket_gap_hours` 0.5.
 
 | Quantity | Computed by | Compared with | Runs in the row |
 | --- | --- | --- | --- |
-| `growth_rate_chosen_window` | `GrowthMethod.run`, the Analysis tab's growth rate (`contracts/run-data.md`, "Growth rate window") | `signatures.mu_max_fit_1_per_h` | every run with that field |
+| `growth_rate_chosen_window` | `suggest_growth` (`services/growth_suggestion.py`), the Analysis tab's suggested growth rate (`contracts/run-data.md`, "Growth rate window"), with every reading `good` | `signatures.mu_max_fit_1_per_h` | every run with that field |
 | `growth_rate_truth_window` | `rate:v1` log-linear through `scientific_methods.evaluate`, over `signatures.exponential_window_h` | `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_interval_coverage` | the 95% interval `rate_interval` derives for that same result (`contracts/scientific-specifications.md`) | whether it holds `mu_max_fit_1_per_h` | runs with both fields |
 | `growth_rate_on_amounts` | `growth_rate_on_amounts:v1` on biomass over the truth window as an `interval` window | `mu_max_fit_1_per_h + D` | runs with both fields |

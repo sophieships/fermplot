@@ -16,7 +16,7 @@ const state = vi.hoisted(() => ({
   get: vi.fn(),
   getEvents: vi.fn(),
   listAnalysisRuns: vi.fn(),
-  derivedMetrics: vi.fn(),
+  growthSuggestion: vi.fn(),
 }));
 
 vi.mock('next/navigation', () => import('@/__tests__/navigation-mock'));
@@ -34,13 +34,13 @@ vi.mock('@/lib/api/endpoints/runs', () => ({
       etag: null,
     })),
     getEvents: state.getEvents,
+    growthSuggestion: state.growthSuggestion,
+    getData: vi.fn(() => new Promise<never>(() => {})),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/runs')>);
 vi.mock('@/lib/api/endpoints/analysis', () => ({
   analysisAPI: {
     list: state.listAnalysisRuns,
-    derivedMetrics: state.derivedMetrics,
-    recompute: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 vi.mock('@/providers/auth-provider', () => ({
@@ -86,19 +86,13 @@ describe('run detail tab addressing', () => {
     vi.clearAllMocks();
     state.get.mockResolvedValue(run());
     state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
+    state.growthSuggestion.mockReturnValue(new Promise<never>(() => {}));
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [analysisRun()],
       total: 1,
       limit: 20,
       offset: 0,
       has_more: false,
-    });
-    state.derivedMetrics.mockResolvedValue({
-      run_id: runId,
-      requested_quality_filter: ['good', 'suspect'],
-      computed_quality_filters: [],
-      metrics: [],
-      total: 0,
     });
   });
 
@@ -108,7 +102,11 @@ describe('run detail tab addressing', () => {
 
     expect(await screen.findByTestId('run-analysis-tab')).toBeInTheDocument();
     await waitFor(() =>
-      expect(state.derivedMetrics).toHaveBeenCalledWith(runId, { quality: 'good,suspect' })
+      expect(state.growthSuggestion).toHaveBeenCalledWith(
+        runId,
+        { metric_id: undefined, quality: 'good' },
+        expect.anything()
+      )
     );
   });
 
@@ -287,13 +285,6 @@ describe('run detail overview corpus details', () => {
       limit: 20,
       offset: 0,
       has_more: false,
-    });
-    state.derivedMetrics.mockResolvedValue({
-      run_id: runId,
-      requested_quality_filter: ['good', 'suspect'],
-      computed_quality_filters: [],
-      metrics: [],
-      total: 0,
     });
   });
 

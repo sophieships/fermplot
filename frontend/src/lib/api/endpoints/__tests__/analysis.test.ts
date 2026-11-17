@@ -14,7 +14,6 @@ Object.defineProperty(window, 'location', {
 
 const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const analysisRunId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-const metricId = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
 const analysisRunResponse = {
   id: analysisRunId,
@@ -29,23 +28,6 @@ const analysisRunResponse = {
   results: [],
 };
 
-const derivedMetricResponse = {
-  id: metricId,
-  run_id: runId,
-  result_type: 'growth_rate',
-  variable_code: 'od_600',
-  variable_display_name: 'OD 600',
-  method_version: 'growth_rate.v2',
-  version: 1,
-  lineage_hash: 'abc',
-  current_lineage_hash: 'abc',
-  stale: false,
-  value_numeric: 0.42,
-  value_json: { scalar_outputs: { growth_rate: 0.42 } },
-  computed_quality_filter: ['good', 'suspect'],
-  created_at: '2026-08-10T09:00:00Z',
-};
-
 describe('analysis API client', () => {
   const mockFetch = global.fetch as ReturnType<typeof vi.fn>;
 
@@ -53,81 +35,24 @@ describe('analysis API client', () => {
     mockFetch.mockReset();
   });
 
-  it.each([
-    {
-      reads: 'the analysis-run list filtered by run',
-      body: {
+  it('reads the analysis-run list filtered by run', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
         analysis_runs: [analysisRunResponse],
         total: 1,
         limit: 50,
         offset: 0,
         has_more: false,
-      },
-      request: () => analysisAPI.list({ run_id: runId, limit: 50 }),
-      url: `http://localhost:3100/api/analysis-runs?run_id=${runId}&limit=50`,
-      expected: { analysis_runs: [{ id: analysisRunId }] },
-    },
-    {
-      reads: 'derived metrics for a run under a quality filter',
-      body: {
-        run_id: runId,
-        requested_quality_filter: ['good'],
-        computed_quality_filters: [['good']],
-        current_lineage_hash: 'abc',
-        metrics: [derivedMetricResponse],
-        total: 1,
-      },
-      request: () => analysisAPI.derivedMetrics(runId, { quality: 'good' }),
-      url: `http://localhost:3100/api/runs/${runId}/derived-metrics?quality=good`,
-      expected: { requested_quality_filter: ['good'], metrics: [{ version: 1 }] },
-    },
-  ])('reads $reads', async ({ body, request, url, expected }) => {
-    mockFetch.mockResolvedValueOnce(jsonResponse(body));
-
-    await expect(request()).resolves.toMatchObject(expected);
-
-    expect(mockFetch).toHaveBeenCalledWith(url, expect.any(Object));
-  });
-
-  it('attempts each write exactly once', async () => {
-    mockFetch.mockResolvedValue(
-      new Response(JSON.stringify({ detail: 'boom' }), {
-        status: 500,
-        statusText: 'Server Error',
-        headers: { 'Content-Type': 'application/json' },
       })
     );
 
-    await expect(analysisAPI.recompute(runId, { quality: 'good' })).rejects.toThrow();
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-
-    mockFetch.mockClear();
-    await expect(
-      analysisAPI.recompute(runId, { quality: 'good' }, { retry: { times: 3, delay: 1 } })
-    ).rejects.toThrow();
-    expect(mockFetch).toHaveBeenCalledTimes(1);
-  });
-
-  it('posts a recompute with its quality filter', async () => {
-    mockFetch.mockResolvedValueOnce(
-      jsonResponse({
-        analysis_run: analysisRunResponse,
-        requested_quality_filter: ['good', 'suspect'],
-        current_lineage_hash: 'abc',
-        metrics: [derivedMetricResponse],
-      })
-    );
-
-    const recomputed = await analysisAPI.recompute(runId, { quality: 'good,suspect' });
+    await expect(analysisAPI.list({ run_id: runId, limit: 50 })).resolves.toMatchObject({
+      analysis_runs: [{ id: analysisRunId }],
+    });
 
     expect(mockFetch).toHaveBeenCalledWith(
-      `http://localhost:3100/api/runs/${runId}/derived-metrics/recompute`,
-      expect.objectContaining({
-        method: 'POST',
-        body: JSON.stringify({ quality: 'good,suspect' }),
-      })
+      `http://localhost:3100/api/analysis-runs?run_id=${runId}&limit=50`,
+      expect.any(Object)
     );
-    expect(recomputed.metrics).toHaveLength(1);
-    expect(recomputed.analysis_run).toMatchObject({ id: analysisRunId, status: 'completed' });
   });
 });

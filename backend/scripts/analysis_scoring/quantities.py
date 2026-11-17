@@ -9,13 +9,12 @@ entry in ``QUANTITIES`` and, for a relative-error or coverage quantity, its limi
 from __future__ import annotations
 
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
 
 import numpy as np
 
-from app.core.calculations import BioprocessCalculator
 from app.schemas.rate_interval import rate_interval
 from app.schemas.retained_inputs import RetainedRateFit, RetainedScalarResult
 from app.schemas.scientific_specs import (
@@ -34,8 +33,7 @@ from app.schemas.scientific_specs import (
     SpecOutput,
     SpecSelection,
 )
-from app.services.analysis_methods import GrowthMethod
-from app.services.audit_snapshots import AnalysisVariableState, AnalysisWarning
+from app.services.growth_suggestion import SuggestionPoint, suggest_growth
 from app.services.scientific_balance import BalanceResult, evaluate_balance
 from app.services.scientific_methods import (
     Observation,
@@ -135,22 +133,6 @@ def _biomass(run: CorpusRun) -> tuple[str, Readings] | None:
     return None
 
 
-def _variable(column: str, readings: Readings) -> AnalysisVariableState:
-    return {
-        "code": "biomass",
-        "times": list(readings.times_hours),
-        "values": list(readings.values),
-        "measurement_ids": [],
-        "display_name": column,
-        "unit": None,
-        "units": [],
-        "method": None,
-        "basis": None,
-        "qualities": ["good"] * len(readings.values),
-        "measurement_type_id": None,
-    }
-
-
 def _observations(readings: Readings, scale: float = 1.0) -> list[Observation]:
     return [
         Observation(
@@ -203,26 +185,26 @@ def _vessel(run: CorpusRun) -> dict[BalanceRole, RunEvaluationInput]:
     return inputs
 
 
-def _warning_codes(warnings: Sequence[AnalysisWarning]) -> str:
-    return ",".join(str(warning["code"]) for warning in warnings)
-
-
 def growth_chosen_window(run: CorpusRun) -> RunScore:
-    """The product's growth method on the run's biomass, against ``mu_max_fit_1_per_h``."""
+    """The product's suggested growth rate on the run's biomass, against ``mu_max_fit_1_per_h``."""
     mu = _growth_truth(run)
     if mu is None:
         return None
     biomass = _biomass(run)
-    result = GrowthMethod(BioprocessCalculator()).run(
-        {} if biomass is None else {"biomass": _variable(*biomass)}
+    if biomass is None:
+        return Refused("no_biomass_metric")
+    _column, readings = biomass
+    suggestion = suggest_growth(
+        [
+            SuggestionPoint(time, value, "good")
+            for time, value in zip(readings.times_hours, readings.values, strict=True)
+        ]
     )
-    if not result.result_specs:
-        return Refused(_warning_codes(result.warnings))
-    (spec,) = result.result_specs
-    rate = spec.get("scalar_outputs", {}).get("growth_rate")
-    if isinstance(rate, float):
-        return Measured(rate, mu)
-    return Refused(_warning_codes(spec.get("warnings", [])))
+    if suggestion.rate is None:
+        return Refused("no_window")
+    if suggestion.rate.value is None:
+        return Refused(str(suggestion.rate.reason))
+    return Measured(suggestion.rate.value, mu)
 
 
 def _rate_v1(readings: Readings, start: float, end: float) -> ScalarResult:

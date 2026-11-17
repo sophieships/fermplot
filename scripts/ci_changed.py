@@ -74,12 +74,12 @@ DEPENDENCY_FILES = (
     "backend/uv.lock",
 )
 SCIENTIFIC_INPUTS = (
-    "backend/app/core/calculations.py",
     "backend/app/core/exact_ratio.py",
     "backend/app/db/corpus/",
     "backend/app/schemas/scientific_specs.py",
     "backend/app/services/analysis_methods.py",
     "backend/app/services/derived_metrics.py",
+    "backend/app/services/growth_window.py",
     "backend/app/services/scientific_",
     "backend/app/services/retained_execution.py",
     "backend/app/services/unit_conversion.py",

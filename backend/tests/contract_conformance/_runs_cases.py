@@ -72,4 +72,5 @@ PINS = [
     {'id': 'runs-70', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['status', '\x00']], 'body': None, 'location': ['query', 'status'], 'missing': False},
     {'id': 'runs-71', 'method': 'GET', 'path': '/api/runs/facets', 'query': [['tag', '\x00']], 'body': None, 'location': ['query', 'tag'], 'missing': False},
     {'id': 'runs-74', 'method': 'GET', 'path': '/api/runs/{run_id}/acquisitions', 'query': [['search', '\x00']], 'body': None, 'location': ['query', 'search'], 'missing': False},
+    {'id': 'runs-79', 'method': 'GET', 'path': '/api/runs/{run_id}/growth-suggestion', 'query': [['quality', 'bad']], 'body': None, 'missing': False},
 ]

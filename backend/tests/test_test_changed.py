@@ -453,7 +453,7 @@ SCORING_TESTS = ["backend/tests/test_analysis_scoring.py", "backend/tests/test_s
 @pytest.mark.parametrize("path", [
     "backend/app/services/scientific_balance.py",
     "backend/app/services/reactor_balance.py",
-    "backend/app/core/calculations.py",
+    "backend/app/services/growth_window.py",
     "backend/app/services/scientific_methods.py",
     "backend/scripts/analysis_scoring/quantities.py",
     "backend/scripts/analysis_scoring/tolerances.json",

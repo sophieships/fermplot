@@ -78,8 +78,6 @@ vi.mock('@/lib/api/endpoints/analysis', () => ({
       offset: 0,
       has_more: false,
     }),
-    derivedMetrics: vi.fn(),
-    recompute: vi.fn(),
   },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/analysis')>);
 
