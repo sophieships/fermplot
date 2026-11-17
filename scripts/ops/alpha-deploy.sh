@@ -115,7 +115,7 @@ classify() {
 # failed run: going back under it would start the old writers while it migrates.
 run_deploy() {
     local name status=0 deadline answer
-    name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$1"
+    name="alpha-deploy-$(date -u +%Y%m%dT%H%M%SZ)-$$-$1"
     remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/detached.sh $name $TOOLS/deploy.sh" || status=$?
     [ "$status" -eq 255 ] || return "$status"
     echo "alpha-deploy: the ssh session dropped; waiting up to $WAIT s for ~/$name.log.exit on $HOST" >&2
