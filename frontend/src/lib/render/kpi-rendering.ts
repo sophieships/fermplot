@@ -95,7 +95,7 @@ export function kpiFacts(payload: KpiPayload): RenderFact[] {
     .map(([reason, count]) => `${humanizeCode(reason)}: ${count}`)
     .join('; ');
   return [
-    { label: 'Response', value: `${payload.response_label} (${payload.response_id})` },
+    { label: 'Response', value: payload.response_label },
     { label: 'Objective', value: humanizeCode(payload.objective) },
     { label: 'Statistic', value: KPI_STATISTIC_LABELS[payload.statistic] },
     { label: 'Scope', value: kpiScope(payload) },

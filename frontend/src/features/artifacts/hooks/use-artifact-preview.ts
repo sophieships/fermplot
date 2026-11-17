@@ -42,7 +42,7 @@ export function useArtifactPreview() {
           read.payload,
           title,
           { ...PREVIEW_RENDER, theme },
-          { profile: read.renderer_profile, build: read.renderer_build }
+          read.renderer_build
         );
         setPreview(
           result.supported

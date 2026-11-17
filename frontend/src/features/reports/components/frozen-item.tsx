@@ -12,10 +12,7 @@ export function FrozenItem({ item }: { item: PublicationItem }) {
     item.payload,
     item.title,
     { ...PUBLICATION_RENDER_OPTIONS, theme },
-    {
-      profile: item.captured_renderer_profile,
-      build: item.captured_renderer_build,
-    }
+    item.captured_renderer_build
   );
   return (
     <section

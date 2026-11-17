@@ -59,7 +59,7 @@ function SavedEvidence({
         materialization.payload,
         title,
         { ...DETAIL_RENDER, theme },
-        { profile: materialization.renderer_profile, build: materialization.renderer_build }
+        materialization.renderer_build
       ),
     [materialization, theme, title]
   );

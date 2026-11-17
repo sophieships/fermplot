@@ -39,10 +39,7 @@ export function BoardItemEvidence({
       materialization.payload,
       title,
       { ...render, theme },
-      {
-        profile: materialization.renderer_profile,
-        build: materialization.renderer_build,
-      }
+      materialization.renderer_build
     );
   }, [materialization, render, theme, title]);
 

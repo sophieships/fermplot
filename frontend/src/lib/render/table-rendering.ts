@@ -126,9 +126,10 @@ export function matrixCoverage(matrix: PreparedStudy): MatrixCoverage {
 
 export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverage): RenderFact[] {
   const matrix = payload.matrix;
+  const responseLabels = new Map(matrix.responses.map((response) => [response.id, response.label]));
   return [
-    { label: 'Experiment', value: `${matrix.experiment_name} (${matrix.experiment_id})` },
-    { label: 'Approved plan', value: matrix.active_plan_id ?? 'none registered' },
+    { label: 'Experiment', value: matrix.experiment_name },
+    { label: 'Approved plan', value: matrix.active_plan_id ? 'registered' : 'none registered' },
     {
       label: 'Cohort',
       value: `${matrix.totals.home_runs} experiment runs, ${matrix.totals.references} references, ${matrix.totals.unexecuted_units} planned units without an execution`,
@@ -151,7 +152,7 @@ export function matrixFacts(payload: ResponseTablePayload, counts: MatrixCoverag
     {
       label: 'Response specifications',
       value: matrix.specs
-        .map((spec) => `${spec.response_id} v${spec.version}`)
+        .map((spec) => `${responseLabels.get(spec.response_id) ?? 'Response'} v${spec.version}`)
         .join(', '),
     },
   ];
