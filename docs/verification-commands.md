@@ -127,7 +127,9 @@ merge train's status on it.
 A pull request with the `queue` label lands through the merge train
 (`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
 pull requests whose `CI success` passed, at most five, into a `train/<main sha>` branch
-and dispatches CI on it, which runs every lane. A green run merges them into main in
+and dispatches CI on it, which runs every lane. That run's last job, `Advance the merge
+train`, starts the train workflow again, because GitHub starts no `workflow_run` for a
+run the train dispatched. A green run merges them into main in
 order, checks that main's tree is the tree the run tested, and puts a `merge train`
 commit status on main's new head; those merges start no main run. A red run with one
 pull request removes its label and comments with the run; with several it labels each
