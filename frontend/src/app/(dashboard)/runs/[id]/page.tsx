@@ -15,6 +15,7 @@ import { RunTabs } from '@/features/runs/components/run-tabs';
 import { useRunDetail } from '@/features/runs/hooks/use-run-detail';
 import { useRunEvents } from '@/features/runs/hooks/use-run-events';
 import { useRunTab } from '@/features/runs/hooks/use-run-tab';
+import { landingRunTab } from '@/features/runs/lib/run-detail-tabs';
 import { RunStatus } from '@/lib/run-status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
@@ -22,11 +23,11 @@ function RunDetailContent() {
   const params = useParams<{ id: string }>();
   const runId = params.id;
   const router = useRouter();
-  const { activeTab, selectTab } = useRunTab(runId);
   const { principal } = useCurrentUser();
   const workspaceRole = principal?.active_workspace?.role;
 
   const { run, loading, notFound, error, reload, refreshData } = useRunDetail(runId);
+  const { activeTab, selectTab } = useRunTab(runId, run?.id === runId ? landingRunTab(run) : null);
   // Read on every tab, not only Data: the tab strip prints the count.
   const chartEvents = useRunEvents(runId, {
     enabled: run !== null,

@@ -239,6 +239,7 @@ describe('Run detail Compare button', () => {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });
+    navigation.search = 'tab=overview';
     renderWithProviders(<RunDetailPage />);
 
     const page = await screen.findByTestId('run-detail-page');
