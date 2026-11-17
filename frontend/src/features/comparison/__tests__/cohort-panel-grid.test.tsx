@@ -70,7 +70,8 @@ const PANEL: CohortPanel = {
       runId: 'run-a',
       runName: 'run_a',
       slot: 0,
-      reusesColor: false,
+      dash: 0,
+      condition: null,
       samples: [
         {
           observationOrigin: fixtureOrigin(),
@@ -245,14 +246,15 @@ describe('CohortPanelGrid hover', () => {
       } as DOMRect;
     });
 
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockReturnValue(360);
+    vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockReturnValue(200);
+
     const [titer] = screen.getAllByTestId('metric-panel');
     await user.click(titer);
     fireEvent.mouseMove(titer, { clientX: 400, clientY: 120 });
 
     const card = screen.getByTestId('metric-hover-card');
-    const left = Number.parseFloat(card.style.left);
-    expect(left).toBeGreaterThanOrEqual(0);
-    expect(left + Number.parseFloat(card.style.width)).toBeLessThanOrEqual(480);
+    expect([card.style.left, card.style.top]).toEqual(['28px', '132px']);
   });
 });
 
@@ -358,7 +360,7 @@ describe('sheet widths survive tailwind-merge', () => {
   it('gives the 375 cohort sheet the design’s 343, not the base 3/4', () => {
     render(
       <CohortMobileSheet
-        runs={[{ id: 'a', name: 'run_a', slot: 0, failed: false }]}
+        runs={[{ id: 'a', name: 'run_a', slot: 0, dash: 0, condition: null, failed: false }]}
         cap={12}
         slotColor={() => 'rgb(0,0,0)'}
         open={true}

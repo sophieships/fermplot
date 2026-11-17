@@ -899,8 +899,8 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     {
       key: 'run-c',
       name: 'run_1003_ph_probe_flatline',
-      slot: 8,
-      heavy: true,
+      slot: 0,
+      dash: 1,
       points: [[0, 4]],
       gapSpans: [],
       flaggedPoints: [],
@@ -921,11 +921,11 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     expect(lines.map((line) => line.itemStyle?.color)).toEqual([
       panelSlotColor(0, TEST_CHART_THEME),
       panelSlotColor(1, TEST_CHART_THEME),
-      panelSlotColor(8, TEST_CHART_THEME),
+      panelSlotColor(0, TEST_CHART_THEME),
     ]);
   });
 
-  it('draws the runs past the eighth, which reuse a colour, with a solid line twice as wide', () => {
+  it('dashes a run that shares a colour with an earlier one', () => {
     const option = buildMetricPanelOption(input({ points: [], series: cohort }));
     const lines = seriesOf(option).filter(
       (entry) => entry.type === 'line' && entry.id !== RUN_EVENT_SERIES_ID
@@ -934,7 +934,7 @@ describe('buildMetricPanelOption — a cohort on one panel (#569)', () => {
     expect(lines.map((line) => line.lineStyle)).toEqual([
       { width: 1.5 },
       { width: 1.5 },
-      { width: 3 },
+      { width: 1.5, type: [6, 3], cap: 'round' },
     ]);
   });
 

@@ -17,7 +17,7 @@ import {
   panelSlotColor,
   panelXAxisLabel,
   panelXAxisName,
-  seriesLineWidth,
+  SERIES_LINE_WIDTH_PX,
 } from '@/components/charts/metric-panel-option';
 import { runEventMarkLine } from '@/components/charts/run-event-markers';
 import {
@@ -90,6 +90,14 @@ export interface CompareOverlayInput {
 /** The dash pattern of a plotted metric: the first is solid, the second dashed. */
 export function overlayMetricDash(metricIndex: number): [number, number] | null {
   return metricIndex > 0 ? SECOND_METRIC_DASH : null;
+}
+
+/**
+ * In Overlay a dash marks the metric, so runs that share a colour step up in width instead of
+ * taking the dash they draw with in Grid.
+ */
+export function overlayRunLineWidth(dash: number): number {
+  return SERIES_LINE_WIDTH_PX + dash;
 }
 
 /**
@@ -299,7 +307,7 @@ export function buildCompareOverlayOption(input: CompareOverlayInput): CompareOv
       panel.series.map((entry): LineSeriesOption => {
         const color = panelSlotColor(entry.slot, theme);
         const dash = overlayMetricDash(metricOrder.get(panel.code) ?? 0);
-        const width = seriesLineWidth(entry.reusesColor);
+        const width = overlayRunLineWidth(entry.dash);
         return dimSeries<LineSeriesOption>({
           ...baseSeries(),
           name: `${entry.seriesName} — ${panel.name}`,

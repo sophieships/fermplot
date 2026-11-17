@@ -213,7 +213,7 @@ describe('MetricHoverCard', () => {
         clockOriginMs={null}
         rows={rows}
         slotColor={(slot) => `rgb(${slot}, 0, 0)`}
-        position={{ left: 0, top: 0 }}
+        anchor={{ x: 0, y: 0 }}
         {...props}
       />
     );
@@ -340,7 +340,7 @@ describe('MetricHoverCard', () => {
     );
 
     const rows = screen.getByTestId('hover-card-rows');
-    expect(rows.style.gridTemplateColumns).toBe('12px minmax(0, 1fr) auto 14px');
+    expect(rows.style.gridTemplateColumns).toBe('16px minmax(0, 1fr) auto 14px');
     for (const row of ['a', 'b']) {
       const value = screen.getByTestId(`hover-row-value-${row}`);
       expect(value).toHaveClass('text-right');

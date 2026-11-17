@@ -14,6 +14,7 @@ import {
   cohortUnitNote,
   cohortXDomain,
   panelUnit,
+  sortHoverRows,
 } from '../lib/compare-cohort';
 import { aggregateSamples, columnTieCount } from '../lib/compare-summary';
 
@@ -90,7 +91,7 @@ function panelsOf(
     comparison: comparisonOf(entries),
     metricCodes: ['titer'],
     runIds,
-    runSlots: new Map(runIds.map((runId, index) => [runId, index])),
+    runStyles: new Map(runIds.map((runId, slot) => [runId, { slot, dash: 0, condition: null }])),
     runNames: NAMES,
     units,
     mode,
@@ -331,7 +332,7 @@ describe('cohortPanels — flagged points', () => {
       comparison: comparisonOf(entries),
       metricCodes: ['titer'],
       runIds: [RUN_A],
-      runSlots: new Map([[RUN_A, 0]]),
+      runStyles: new Map([[RUN_A, { slot: 0, dash: 0, condition: null }]]),
       runNames: NAMES,
       units: 'strict',
       mode: 'relative',
@@ -444,5 +445,36 @@ describe('cohortPanels — series names (#894)', () => {
       'run_a · acquisition 1',
       'run_a · acquisition 2',
     ]);
+  });
+});
+
+describe('sortHoverRows', () => {
+  const row = (code: string, slot: number, value: number | null, group?: string, nearby = true) => ({
+    code,
+    name: code,
+    unit: null,
+    value,
+    observationHours: 1,
+    nearby,
+    slot,
+    group,
+  });
+
+  it('groups rows by condition in palette order, highest value first, missing values last', () => {
+    const rows = sortHoverRows([
+      row('a', 1, 3, '1 g/L'),
+      row('b', 0, 2, '0.5 g/L'),
+      row('c', 1, 9, '1 g/L'),
+      row('d', 0, 5, '0.5 g/L', false),
+      row('e', 0, 4, '0.5 g/L'),
+    ]);
+
+    expect(rows.map((entry) => entry.code)).toEqual(['e', 'b', 'd', 'c', 'a']);
+  });
+
+  it('sorts ungrouped rows by value alone', () => {
+    const rows = sortHoverRows([row('a', 0, 1), row('b', 5, null), row('c', 3, 7)]);
+
+    expect(rows.map((entry) => entry.code)).toEqual(['c', 'a', 'b']);
   });
 });

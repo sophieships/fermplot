@@ -21,6 +21,7 @@ import {
   useRef,
   useState,
 } from 'react';
+import { LineSample } from '@/components/charts/line-sample';
 import { StatusBadge } from '@/components/ui/badge';
 import type { CohortPanel } from '@/features/comparison/lib/compare-cohort';
 import {
@@ -179,14 +180,13 @@ export function CohortSummaryTable({
           header: 'Run',
           cell: ({ row }) => (
             <span className="flex items-center gap-2 whitespace-nowrap">
-              <span
-                aria-hidden="true"
-                className="h-[3px] w-3 shrink-0 rounded-[2px]"
-                style={{
-                  backgroundColor: row.original.run.failed
+              <LineSample
+                color={
+                  row.original.run.failed
                     ? 'var(--muted-foreground)'
-                    : slotColor(row.original.run.slot),
-                }}
+                    : slotColor(row.original.run.slot)
+                }
+                dash={row.original.run.dash}
               />
               <span className="font-medium">{row.original.run.name}</span>
               {row.original.summary && row.original.summary.status !== 'completed' && (

@@ -2,15 +2,28 @@
 
 import { IconAlertTriangle, IconPlus, IconX } from '@tabler/icons-react';
 import { useId } from 'react';
-import { runSlotReusesColor } from '@/features/comparison/lib/run-color-slots';
-import { seriesLineWidth } from '@/components/charts/metric-panel-option';
+import { LineSample } from '@/components/charts/line-sample';
 import { pluralize } from '@/lib/count-label';
 
 export interface CohortRun {
   id: string;
   name: string;
   slot: number;
+  dash: number;
+  condition: string | null;
   failed?: boolean;
+}
+
+/** The runs under their condition in palette order; one unnamed group when none has one. */
+export function cohortConditionGroups(
+  runs: readonly CohortRun[]
+): { condition: string | null; runs: CohortRun[] }[] {
+  const ordered = runs.some((run) => run.condition !== null)
+    ? [...runs].sort((left, right) => left.slot - right.slot || left.dash - right.dash)
+    : runs;
+  const groups = new Map<string | null, CohortRun[]>();
+  for (const run of ordered) groups.set(run.condition, [...(groups.get(run.condition) ?? []), run]);
+  return [...groups].map(([condition, members]) => ({ condition, runs: members }));
 }
 
 interface CohortStripProps {
@@ -43,20 +56,38 @@ export function CohortStrip({
   const full = runs.length >= cap;
   return (
     <div className="flex min-w-0 flex-wrap items-center gap-1.5" data-testid="cohort-strip">
-      {runs.map((run) => (
-        <CohortChip
-          key={run.id}
-          run={run}
-          color={slotColor(run.slot)}
-          highlighted={highlightRunId === run.id}
-          faded={highlightRunId !== null && highlightRunId !== run.id}
-          pinned={pinnedRunId === run.id}
-          onHover={(on) => onHover(on ? run.id : null)}
-          onFocus={(on) => onFocus(on ? run.id : null)}
-          onTogglePin={() => onTogglePin(run.id)}
-          onRemove={() => onRemove(run.id)}
-        />
-      ))}
+      {cohortConditionGroups(runs).map((group) => {
+        const chips = group.runs.map((run) => (
+          <CohortChip
+            key={run.id}
+            run={run}
+            color={slotColor(run.slot)}
+            highlighted={highlightRunId === run.id}
+            faded={highlightRunId !== null && highlightRunId !== run.id}
+            pinned={pinnedRunId === run.id}
+            onHover={(on) => onHover(on ? run.id : null)}
+            onFocus={(on) => onFocus(on ? run.id : null)}
+            onTogglePin={() => onTogglePin(run.id)}
+            onRemove={() => onRemove(run.id)}
+          />
+        ));
+        return group.condition === null ? (
+          chips
+        ) : (
+          <div
+            key={group.condition}
+            role="group"
+            aria-label={group.condition}
+            className="flex min-w-0 flex-wrap items-center gap-1.5 pr-2"
+            data-testid="cohort-condition"
+          >
+            <span aria-hidden="true" className="text-xs whitespace-nowrap text-muted-foreground">
+              {group.condition}
+            </span>
+            {chips}
+          </div>
+        );
+      })}
       <AddRunsButton onClick={onAddRuns} disabled={full} describedBy={full ? countId : undefined} />
       <span id={countId} className="text-xs whitespace-nowrap text-muted-foreground">
         {full ? (
@@ -119,7 +150,6 @@ function CohortChip({
   onTogglePin: () => void;
   onRemove: () => void;
 }) {
-  const heavy = runSlotReusesColor(run.slot);
   return (
     <span
       className={`inline-flex h-[26px] shrink-0 items-center gap-1 rounded-sm border bg-card pr-1 text-xs font-medium whitespace-nowrap transition-opacity ${
@@ -146,7 +176,7 @@ function CohortChip({
         onBlur={() => onFocus(false)}
         className="inline-flex h-full min-w-0 items-center gap-[7px] rounded-l-sm pl-2 focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-none"
       >
-        <RunLineSample color={color} heavy={heavy} />
+        <LineSample color={color} dash={run.dash} />
         <span className="max-w-56 truncate">{run.name}</span>
       </button>
       {run.failed && (
@@ -164,22 +194,5 @@ function CohortChip({
         <IconX aria-hidden="true" className="size-3" />
       </button>
     </span>
-  );
-}
-
-/** The run's line as the charts draw it: runs past the eighth colour are heavier. */
-export function RunLineSample({ color, heavy }: { color: string; heavy: boolean }) {
-  return (
-    <svg width="14" height="6" aria-hidden="true" className="shrink-0">
-      <line
-        x1="0"
-        y1="3"
-        x2="14"
-        y2="3"
-        stroke={color}
-        strokeWidth={seriesLineWidth(heavy)}
-        strokeLinecap="round"
-      />
-    </svg>
   );
 }

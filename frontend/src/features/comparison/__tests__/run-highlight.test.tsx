@@ -6,8 +6,8 @@ import { CohortStrip } from '../components/cohort-strip';
 import { useRunHighlight } from '../hooks/use-run-highlight';
 
 const RUNS = [
-  { id: 'run-a', name: 'U08', slot: 0 },
-  { id: 'run-b', name: 'DOE08-U28', slot: 8 },
+  { id: 'run-a', name: 'U08', slot: 0, dash: 0, condition: null },
+  { id: 'run-b', name: 'DOE08-U28', slot: 0, dash: 1, condition: null },
 ];
 
 function renderStrip(overrides: Partial<Parameters<typeof CohortStrip>[0]> = {}) {
@@ -73,13 +73,13 @@ describe('CohortStrip highlight', () => {
     );
   });
 
-  it('draws a run reusing a colour with a line twice as wide as the others', () => {
+  it('dashes a run that shares a colour with an earlier one', () => {
     renderStrip();
 
-    const widths = screen
+    const dashes = screen
       .getAllByTestId('cohort-chip')
-      .map((chip) => chip.querySelector('line')?.getAttribute('stroke-width'));
-    expect(widths).toEqual(['1.5', '3']);
+      .map((chip) => chip.querySelector('line')?.getAttribute('stroke-dasharray') ?? null);
+    expect(dashes).toEqual([null, '6 3']);
   });
 });
 

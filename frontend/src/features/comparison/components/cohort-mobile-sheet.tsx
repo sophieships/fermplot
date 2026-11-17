@@ -11,8 +11,8 @@ import {
   SheetTitle,
   SheetTrigger,
 } from '@/components/ui/sheet';
-import { runSlotReusesColor } from '@/features/comparison/lib/run-color-slots';
-import { type CohortRun, RunLineSample } from './cohort-strip';
+import { LineSample } from '@/components/charts/line-sample';
+import { type CohortRun, cohortConditionGroups } from './cohort-strip';
 
 interface CohortMobileSheetProps {
   runs: readonly CohortRun[];
@@ -47,7 +47,7 @@ export function CohortMobileSheet({
             data-testid="cohort-sheet-trigger"
           >
             <span className="flex shrink-0 items-center gap-[3px]">
-              {runs.slice(0, 8).map((run) => (
+              {[...new Map(runs.map((run) => [run.slot, run])).values()].slice(0, 8).map((run) => (
                 <span
                   key={run.id}
                   aria-hidden="true"
@@ -72,7 +72,18 @@ export function CohortMobileSheet({
             <SheetDescription className="sr-only">The runs in this comparison.</SheetDescription>
           </SheetHeader>
           <div className="min-h-0 flex-1 overflow-y-auto px-4">
-            {runs.map((run) => (
+            {cohortConditionGroups(runs).flatMap((group) => [
+              ...(group.condition === null
+                ? []
+                : [
+                    <h3
+                      key={`condition-${group.condition}`}
+                      className="pt-3 pb-1 text-xs font-medium text-muted-foreground"
+                    >
+                      {group.condition}
+                    </h3>,
+                  ]),
+              ...group.runs.map((run) => (
               <div
                 key={run.id}
                 className="flex min-h-[50px] items-center gap-2.5 border-b border-border/70 py-1.5"
@@ -86,7 +97,7 @@ export function CohortMobileSheet({
                     pinnedRunId === run.id ? 'bg-accent' : ''
                   }`}
                 >
-                  <RunLineSample color={slotColor(run.slot)} heavy={runSlotReusesColor(run.slot)} />
+                  <LineSample color={slotColor(run.slot)} dash={run.dash} />
                   <span className="truncate">{run.name}</span>
                 </button>
                 <button
@@ -98,7 +109,8 @@ export function CohortMobileSheet({
                   <IconX aria-hidden="true" className="size-3.5" />
                 </button>
               </div>
-            ))}
+              )),
+            ])}
           </div>
           <SheetFooter className="flex-row items-center border-t">
             <span className="mr-auto text-xs text-muted-foreground">
