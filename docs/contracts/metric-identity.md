@@ -546,9 +546,10 @@ names, so a header carrying it resolves to `product`.
 before point overrides:
 
 - `raw_count` is the number of stored points of the column, every chunk counted. A cell
-  normalisation did not keep is not counted, so a column with no channel row (an ignored
-  channel, a column with no metric, a unit that did not resolve) reports `0`, no range and
-  no samples.
+  normalisation did not keep is not counted. A column with no channel row (an ignored
+  channel, a column with no metric, a unit that did not resolve) reports `raw_count: null`,
+  no range and no samples: its file cells exist but none is stored, so `0` would read as an
+  empty column. The review panel shows `—` for it.
 - `time_hours_min` and `time_hours_max` are the column's first and last elapsed hours on
   the current time basis.
 - `value_numeric_min`, `value_numeric_max` and each sample's `value_numeric` are finite
@@ -559,7 +560,8 @@ before point overrides:
   unit, none when the source gave no unit. The text the file wrote is the mapping's
   `unit_symbol_raw`.
 - `sample_values` are the first five points of the column's first chunk, in source-row
-  order. `value_raw` is always `null`: channel rows hold no source text.
+  order. A sample carries no source text: channel rows hold none.
 
 The remap audit's `affected_counts` counts the same points: `raw_rows` every stored point
-of the mapping's column and `curated_rows` those normalised by the mapping itself.
+of the mapping's column and `curated_rows` those normalised by the mapping itself. Both are
+`0` for a column with no channel row, since an audit snapshot counts stored points.

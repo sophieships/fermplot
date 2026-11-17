@@ -273,7 +273,7 @@ def _build_mapping_response(
     )
     context = contexts_by_mapping.get(
         (mapping.data_source_id, mapping.column_name),
-        MetricMappingSourceContext(raw_count=0),
+        MetricMappingSourceContext(raw_count=None),
     )
     return MetricMappingRead(
         id=mapping.id,

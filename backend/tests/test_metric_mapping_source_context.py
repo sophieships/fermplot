@@ -111,7 +111,6 @@ def test_a_column_reports_its_stored_points_across_chunks(review):
         (sample["row_index"], sample["time_hours"], sample["value_numeric"])
         for sample in context["sample_values"]
     ] == [(0, 0.0, 0.1), (1, 1.0, None), (2, 2.0, 0.3), (3, 3.0, 0.4), (4, 4.0, 0.5)]
-    assert {sample["value_raw"] for sample in context["sample_values"]} == {None}
 
 
 def test_a_converted_column_reports_the_values_and_unit_the_source_gave(review):
@@ -131,7 +130,7 @@ def test_a_column_without_channel_rows_reports_no_points(review):
 
     context = _contexts(source_id)["Setpoint"]
 
-    assert context["raw_count"] == 0
+    assert context["raw_count"] is None
     assert context["sample_values"] == []
     assert context["time_hours_min"] is None
 
