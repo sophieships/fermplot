@@ -940,7 +940,10 @@ QA_FIXTURE_STUDY = StudySpec(
 )
 
 
+# Studies are authored in this order and the experiments list shows the newest first, so
+# the fixtures go first to be listed last.
 STUDIES: tuple[StudySpec, ...] = (
+    QA_FIXTURE_STUDY,
     ECOLI_INDUCTION_DOE,
     CHO_FEED_DOE,
     PICHIA_METHANOL,
@@ -949,11 +952,12 @@ STUDIES: tuple[StudySpec, ...] = (
     ECOLI_SCALE_UP,
     CHO_CAMPAIGN,
     PENICILLIN_GOLDEN,
-    QA_FIXTURE_STUDY,
 )
 
-# Day offset at which each study's own day 0 sits on the corpus calendar (history first).
+# Day offset at which each study's own day 0 sits on the corpus calendar. The fixtures come
+# before the history so the runs list, newest start first, ends with them.
 STUDY_START_DAY = {
+    "qa-fixtures": 0,
     "penicillin-golden-batch": 380,
     "cho-manufacturing-campaign": 350,
     "pichia-methanol-setpoint": 420,
@@ -962,7 +966,6 @@ STUDY_START_DAY = {
     "ecoli-scale-up-ladder": 476,
     "ecoli-induction-doe": 518,
     "cho-feed-strategy-doe": 560,
-    "qa-fixtures": 700,
 }
 
 # Recipe fields every executed unit of a study sets besides its factors.

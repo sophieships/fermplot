@@ -7,9 +7,11 @@ from app.db.study_api import StudyApi
 from app.schemas.artifact_templates import TemplateRequest
 from app.schemas.artifacts import ArtifactCreate
 from app.schemas.boards import BoardCreate
+from app.schemas.reports import ReportPublishRequest
 from app.services.artifact_templates import TEMPLATES
 
 ORIGIN = datetime(2026, 11, 1, tzinfo=timezone.utc)
+GRAMS_PER_LITRE = str(uuid.uuid5(uuid.NAMESPACE_URL, "unit:g/L"))
 
 
 def demo_uuid(name: str) -> str:
@@ -27,9 +29,19 @@ def demo_study(
     status="active",
     kind="planned",
     blocks=0,
+    values=None,
+    objective="maximize",
+    target=None,
 ):
-    """Declare one study: its run count, distinct treatments, responses and run markers."""
+    """Declare one study: its run count, distinct treatments, responses and run markers.
+
+    Run ``i`` has treatment ``i % levels`` and primary response value ``values[i]`` in g/L
+    (``None`` for a run without a current value); by default every run reads 1.0.
+    """
     return dict(
+        values=values or (1.0,) * runs,
+        objective=objective,
+        target=target,
         name=name,
         runs=runs,
         levels=levels,
@@ -67,6 +79,7 @@ class FakeDemoApi:
         }
         self.artifacts = []
         self.boards = []
+        self.publications = []
         self.receipts = {}
         self.posts = []
         self.throttle = 0
@@ -83,7 +96,8 @@ class FakeDemoApi:
         self.posts.append(path)
         key = headers["Idempotency-Key"]
         if key not in self.receipts:
-            self.receipts[key] = {"result": {"id": self._write(path, body)}}
+            result = {"id": self._write(path, body, headers.get("If-Match"))}
+            self.receipts[key] = {"result": {**result, "record_revision": 1}}
         return self.receipts[key]
 
     def add_artifact(self, kind, title, *, rendered=True):
@@ -102,7 +116,27 @@ class FakeDemoApi:
         )
         return self.artifacts[-1]
 
-    def _write(self, path, body):
+    def _write(self, path, body, if_match):
+        if path.endswith("/publish"):
+            request = ReportPublishRequest.model_validate(body)
+            board = next(row for row in self.boards if row["id"] == path.split("/")[3])
+            assert if_match == f'"board:{board["id"]}:1"'
+            assert board["mode"] == "document"
+            assert [item.item_key for item in request.items] == [
+                item["item_key"] for item in board["items"]
+            ]
+            self.publications.append(
+                {
+                    "id": demo_uuid(f"publication:{len(self.publications)}"),
+                    "board_id": board["id"],
+                    "title": request.title,
+                    "citations": {
+                        item.item_key: [c.evidence_item_key for c in item.citations]
+                        for item in request.items
+                    },
+                }
+            )
+            return self.publications[-1]["id"]
         if path == "/api/artifacts":
             spec = ArtifactCreate.model_validate(body).spec
             for block in body["spec"].get("blocks", []):
@@ -124,7 +158,7 @@ class FakeDemoApi:
                 items.append(
                     {"item_key": item["item_key"], "kind": by_id[item["artifact_id"]]["kind"]}
                 )
-            return self._add_board(board.title, items)
+            return self._add_board(board.title, items, board.mode)
         template = next(t for t in TEMPLATES if t.key == path.split("/")[3])
         bindings = TemplateRequest.model_validate(body).bindings
         items = []
@@ -133,11 +167,11 @@ class FakeDemoApi:
             if item.kind == "timeseries:v1":
                 row["scope"]["run_count"] = len(bindings.run_ids)
             items.append({"item_key": item.item_key, "kind": item.kind})
-        return self._add_board(bindings.title, items)
+        return self._add_board(bindings.title, items, template.mode)
 
-    def _add_board(self, title, items):
+    def _add_board(self, title, items, mode):
         board_id = demo_uuid(f"board:{len(self.boards)}")
-        self.boards.append({"id": board_id, "title": title, "items": items})
+        self.boards.append({"id": board_id, "title": title, "mode": mode, "items": items})
         return board_id
 
     def _evidence(self):
@@ -158,10 +192,19 @@ class FakeDemoApi:
             return {"items": list(reversed(self.artifacts)), "next_cursor": None}
         if path == "/api/boards":
             return {"items": list(reversed(self.boards)), "next_cursor": None}
+        if path == "/api/report-publications":
+            return {"items": list(reversed(self.publications)), "next_cursor": None}
+        if path == "/api/units":
+            return [{"id": GRAMS_PER_LITRE, "symbol": "g/L"}]
         if parts[2] == "artifacts":
             row = next(row for row in self.artifacts if row["id"] == parts[3])
             head = row["head_materialization_id"]
-            return {"artifact": row, "head_materialization": {"id": head} if head else None}
+            return {
+                "artifact": row,
+                "head_materialization": {"id": head, "version_id": demo_uuid(f"version:{head}")}
+                if head
+                else None,
+            }
         if parts[2] == "boards":
             board = next(row for row in self.boards if row["id"] == parts[3])
             return {"board": board, "items": board["items"]}
@@ -208,34 +251,78 @@ class FakeDemoApi:
                 if study["kind"]
                 else []
             }
-        if parts[4] == "conditions":
-            return {
-                "assignments": [
-                    {
-                        "unit_id": unit["id"],
-                        "factor_id": demo_uuid(f"factor:{name}"),
-                        "kind": study["kind"],
-                        "value_numeric": str(index % study["levels"]),
-                        "value_categorical": None,
-                    }
-                    for index, unit in enumerate(units)
-                ]
-                if study["kind"]
-                else []
+        conditions = [
+            {
+                "unit_id": unit["id"],
+                "factor_id": demo_uuid(f"factor:{name}"),
+                "kind": study["kind"],
+                "value_numeric": str(index % study["levels"]),
+                "value_categorical": None,
             }
-        return {
-            "responses": [
+            for index, unit in enumerate(units)
+            if study["kind"]
+        ]
+        if parts[4] == "conditions":
+            return {"assignments": conditions}
+        responses = [
+            {
+                "id": demo_uuid(f"response:{name}:{label}"),
+                "label": label,
+                "position": position,
+                "is_primary": position == 1,
+                "objective": study["objective"] if position == 1 else "descriptive",
+                "target_value": None if study["target"] is None else str(study["target"]),
+                "retired_at": None,
+                "active_spec": {"metric_id": demo_uuid(f"metric:{code}")},
+            }
+            for position, (label, code) in enumerate(study["responses"], 1)
+        ]
+        if parts[4] == "matrix":
+            return self._matrix(study, units, conditions, responses[0]["id"])
+        return {"responses": responses}
+
+    def _matrix(self, study, units, conditions, primary_id):
+        """Answer the grouped response matrix: one group per treatment, first seen first."""
+        factor_version = demo_uuid(f"factor-version:{study['name']}")
+        rows = []
+        groups = {}
+        for index, unit in enumerate(units):
+            value = study["values"][index]
+            assigned = [
                 {
-                    "id": demo_uuid(f"response:{name}:{label}"),
-                    "label": label,
-                    "position": position,
-                    "is_primary": position == 1,
-                    "objective": "maximize",
-                    "retired_at": None,
-                    "active_spec": {"metric_id": demo_uuid(f"metric:{code}")},
+                    "factor_version_id": factor_version,
+                    "factor_name": "Setpoint",
+                    "kind": study["kind"],
+                    "value_numeric": condition["value_numeric"],
+                    "value_categorical": None,
+                    "unit_id": GRAMS_PER_LITRE,
                 }
-                for position, (label, code) in enumerate(study["responses"], 1)
+                for condition in conditions
+                if condition["unit_id"] == unit["id"]
             ]
+            rows.append(
+                {
+                    "id": unit["current_run_id"],
+                    "unit": {"conditions": assigned},
+                    "cells": [
+                        {
+                            "response_id": primary_id,
+                            "freshness": "uncomputed" if value is None else "current",
+                            "scalar": None if value is None else {"value": value},
+                            "evidence": None
+                            if value is None
+                            else {"output_unit": {"id": GRAMS_PER_LITRE, "symbol": "g/L"}},
+                        }
+                    ],
+                }
+            )
+            if study["kind"]:
+                groups.setdefault(index % study["levels"], []).append(unit["current_run_id"])
+        return {
+            "selection": {"condition_kind": study["kind"]},
+            "factor_columns": [{"factor_version_id": factor_version}] if study["kind"] else [],
+            "rows": rows,
+            "treatment_groups": [{"run_ids": run_ids} for run_ids in groups.values()],
         }
 
 

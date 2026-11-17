@@ -112,6 +112,28 @@ describe('Summary plot projection', () => {
     expect(response.members).toHaveLength(1);
   });
 
+  it('orders numeric colour levels by value, with runs that lack one last', () => {
+    const { response, runs } = fixture();
+    const temperatures = ['37', '5', null, '30', '5', '37'];
+    const points = response.plot.points.map((point, index) => {
+      const value = temperatures[index];
+      return {
+        ...point,
+        secondary:
+          value === null
+            ? null
+            : { ...secondary(''), value_numeric: value, value_categorical: null },
+      };
+    });
+    const model = summaryPlotModel({ ...response, plot: { points } }, runs, options, theme);
+    expect(model.levels.map((level) => level.label)).toEqual([
+      'Shift: 5 dimensionless',
+      'Shift: 30 dimensionless',
+      'Shift: 37 dimensionless',
+      'No recorded value for second factor',
+    ]);
+  });
+
   it('keeps numeric positions, block means, both colour levels, missing strips and authored bounds', () => {
     const { response, runs } = fixture();
     const model = summaryPlotModel(response, runs, options, theme);

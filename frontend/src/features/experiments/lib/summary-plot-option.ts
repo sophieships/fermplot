@@ -49,6 +49,30 @@ export function levelKey(condition: SummaryPlotCondition | null): string {
     : MISSING;
 }
 
+export type LevelOrder = number | string;
+
+export function levelOrder(condition: SummaryPlotCondition): LevelOrder {
+  return condition.value_numeric === null
+    ? (condition.value_categorical ?? '')
+    : Number(condition.value_numeric);
+}
+
+export function compareLevelOrder(left: LevelOrder, right: LevelOrder): number {
+  if (typeof left === 'number' && typeof right === 'number') return left - right;
+  return String(left).localeCompare(String(right), undefined, { numeric: true });
+}
+
+function compareLevels(
+  left: SummaryPlotCondition | null,
+  right: SummaryPlotCondition | null
+): number {
+  if (!left || !right) return Number(!left) - Number(!right);
+  return (
+    versionKey(left).localeCompare(versionKey(right)) ||
+    compareLevelOrder(levelOrder(left), levelOrder(right))
+  );
+}
+
 export function conditionText(
   condition: SummaryPlotCondition | null,
   source: string,
@@ -119,7 +143,7 @@ export function summaryPlotModel(
     conditions.set(options.second_factor_id ? levelKey(condition) : 'runs', condition);
   }
   const levels: SummaryPlotLevel[] = [...conditions.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    .sort(([, left], [, right]) => compareLevels(left, right))
     .map(([key, condition], index) => ({
       key,
       label: options.second_factor_id

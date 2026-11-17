@@ -1,5 +1,9 @@
 import type { FactorUnitLabels } from '@/features/experiments/lib/factor-unit-label';
-import { conditionText, levelKey } from '@/features/experiments/lib/summary-plot-option';
+import {
+  conditionText,
+  levelKey,
+  levelOrder,
+} from '@/features/experiments/lib/summary-plot-option';
 import type { Condition } from '@/lib/validation/experiment-design.schema';
 import type { SummaryPlotCondition } from '@/lib/validation/study-summary.schema';
 import type { RunCondition } from './run-color-slots';
@@ -36,9 +40,7 @@ export function runConditions(
     conditions.set(runId, {
       key: JSON.stringify(levels.map(levelKey)),
       label: levels.map((level) => conditionText(level, '', units)).join(' · '),
-      order: levels.map((level) =>
-        level.value_numeric === null ? (level.value_categorical ?? '') : Number(level.value_numeric)
-      ),
+      order: levels.map(levelOrder),
     });
   }
   return conditions;

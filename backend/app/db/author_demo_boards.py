@@ -2,7 +2,8 @@
 
 Without ``--apply`` the planned content is printed and nothing is written. The lead overlay
 is created before any other artifact, because the demo opens the workspace's oldest
-``timeseries:v1`` artifact.
+``timeseries:v1`` artifact. A board the plan marks for publication is published as a report
+right after it is created, pinning the evidence it was created with.
 """
 
 import argparse
@@ -28,6 +29,8 @@ def apply_plan(
 ) -> dict:
     """Create every planned artifact, board and template board once, lead overlay first.
 
+    Each board the plan marks for publication is published right after it is created.
+
     Raises:
         RuntimeError: If an older chart would stay the demo's lead, or a created artifact
             has no rendered evidence.
@@ -50,7 +53,11 @@ def apply_plan(
             head = api.request("GET", f"/api/artifacts/{artifact_id}")["head_materialization"]
             if head is None:
                 raise RuntimeError(f"Artifact {slug} ({artifact_id}) has no rendered evidence")
-            heads[slug] = {"artifact_id": artifact_id, "materialization_id": head["id"]}
+            heads[slug] = {
+                "artifact_id": artifact_id,
+                "materialization_id": head["id"],
+                "version_id": head["version_id"],
+            }
             journal.save()
     boards = {}
     for board in plan["boards"]:
@@ -63,7 +70,18 @@ def apply_plan(
             _board_body(board, heads),
             interval_s,
         )
-        boards[board["slug"]] = receipt["result"]["id"]
+        board_id = boards[board["slug"]] = receipt["result"]["id"]
+        if board.get("publish"):
+            _command(
+                api,
+                journal,
+                "publication",
+                board["slug"],
+                f"/api/boards/{board_id}/publish",
+                _publication_body(board, heads),
+                interval_s,
+                precondition=f'"board:{board_id}:{receipt["result"]["record_revision"]}"',
+            )
     for template in plan["templates"]:
         receipt = _command(
             api,
@@ -134,6 +152,10 @@ def verify(api: StudyApi, plan: dict, lead_bounds: tuple[int, int] = LEAD_RUN_BO
         ]
         if items not in placed:
             problems.append(f"board {title!r}: found {placed}, planned {items}")
+    reports = {row["title"] for row in _items(api, "/api/report-publications?limit=100")}
+    for board in plan["boards"]:
+        if board.get("publish") and board["title"] not in reports:
+            problems.append(f"board {board['title']!r} has no published report")
     if problems:
         raise RuntimeError("Demo content differs from the plan: " + "; ".join(problems))
     return {
@@ -151,6 +173,8 @@ def _command(
     path: str,
     body: dict,
     interval_s: float,
+    *,
+    precondition: str | None = None,
 ) -> dict:
     step = f"{kind}:{slug}"
     sent = "receipt" in journal.data["steps"].get(step, {})
@@ -159,7 +183,9 @@ def _command(
     delay = 1.0
     while True:
         try:
-            receipt = journal.command(api, step, "POST", path, body, idempotency_key=key)
+            receipt = journal.command(
+                api, step, "POST", path, body, idempotency_key=key, precondition=precondition
+            )
             break
         except RuntimeError as exc:
             if "HTTP 429" not in str(exc) or time.monotonic() >= deadline:
@@ -206,6 +232,31 @@ def _board_body(board: dict, heads: dict) -> dict:
             }
             for item in board["items"]
         ],
+    }
+
+
+def _publication_body(board: dict, heads: dict) -> dict:
+    """Pin exactly what the board shows, with every review subject acknowledged."""
+    placed = _board_body(board, heads)["items"]
+    return {
+        "title": board["title"],
+        "mode": "document",
+        "items": [
+            {
+                "item_key": item["item_key"],
+                "artifact_id": item["artifact_id"],
+                "version_id": heads[planned["artifact"]]["version_id"],
+                "materialization_id": heads[planned["artifact"]]["materialization_id"],
+                "citations": item["citations"],
+            }
+            for item, planned in zip(placed, board["items"], strict=True)
+        ],
+        "acknowledgements": {
+            "narrative": True,
+            "sources_and_quality": True,
+            "warnings": True,
+            "pins": True,
+        },
     }
 
 

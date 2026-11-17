@@ -41,6 +41,7 @@ from scripts.synth_data.studies.sidecar import (
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 UNIT_ROWS = BACKEND_DIR / "alembic" / "baseline" / "structural_rows.sql"
 EXPECTED_UNITS = {
+    "qa-fixtures": 7,
     "ecoli-induction-doe": 28,
     "cho-feed-strategy-doe": 11,
     "pichia-methanol-setpoint": 12,
@@ -49,7 +50,6 @@ EXPECTED_UNITS = {
     "ecoli-scale-up-ladder": 8,
     "cho-manufacturing-campaign": 24,
     "penicillin-golden-batch": 6,
-    "qa-fixtures": 7,
 }
 
 
@@ -154,6 +154,16 @@ def test_alpha_studies_campaign_builds_about_two_hundred_unique_runs():
         assert recipe.run_start_day is not None and recipe.run_start_day % 7 < 5, run.name
     keys = {run.corpus_run_key for run in campaign.runs}
     assert build_sidecar().all_run_keys() <= keys
+
+
+def test_the_sensor_fixtures_start_before_every_other_run():
+    campaign = build_campaign("alpha_studies")
+    fixtures = {QA_FIXTURE_STUDY.run_key(unit) for unit in QA_FIXTURE_STUDY.executed_units()}
+    days = {run.corpus_run_key: run.overrides["run_start_day"] for run in campaign.runs}
+
+    assert max(days[key] for key in fixtures) < min(
+        day for key, day in days.items() if key not in fixtures
+    )
 
 
 def test_study_runs_carry_planned_values_and_site_naming():

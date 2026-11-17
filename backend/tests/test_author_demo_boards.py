@@ -91,15 +91,79 @@ def test_the_plan_covers_every_artifact_kind_and_three_boards():
     assert comparison["key"] == "run-comparison:v1"
     assert len(comparison["bindings"]["run_ids"]) == FEED["runs"]
     (board,) = plan["boards"]
+    assert (board["mode"], board["publish"]) == ("document", True)
     assert [(i["item_key"], i["layout"]["column_span"]) for i in board["items"]] == [
+        ("notes", 12),
         ("overlay", 8),
         ("kpi-mean", 4),
         ("kpi-maximum", 4),
         ("kpi-minimum", 4),
         ("aligned", 12),
         ("responses", 12),
-        ("notes", 12),
     ]
+
+
+def _paragraph(plan):
+    blocks = _spec(plan, "review-notes")["blocks"]
+    return next(block for block in blocks if block["type"] == "paragraph")["content"]
+
+
+def test_the_lead_report_states_the_best_treatment_against_the_next_and_cites_its_evidence():
+    # Setpoint k holds runs k, k+4 and k+8: means 1.1, 1.6, 2.2 and 1.1 g/L.
+    values = (1.0, 1.5, 2.0, 1.2, 1.2, 1.7, 2.4, 1.0, 1.1, 1.6, 2.2, 1.1)
+    lead = demo_study("FP-510 methanol setpoint optimization", 12, levels=4, values=values)
+    plan = plan_workspace(FakeDemoApi([lead, FEED]))
+
+    finding = (
+        "In this simulated study, Setpoint 2 g/L gave the highest mean Titer at harvest: "
+        "2.20 g/L over 3 runs, 0.600 g/L above Setpoint 1 g/L (1.60 g/L over 3 runs)."
+    )
+    assert plan["lead"]["finding"] == finding
+    content = _paragraph(plan)
+    assert content[0]["value"].startswith(finding + " The 12 runs are overlaid")
+    assert [(node["artifact"], node["label"]) for node in content if node["type"] == "citation"] == [
+        ("lead-overlay", "Figure 1"),
+        ("lead-responses", "Table 1"),
+    ]
+
+
+def test_a_minimized_response_counts_only_runs_with_a_current_value():
+    # Setpoint 0: 3.0, 4.0 and one run without a value; setpoint 1: 5.0, 6.0, 7.0.
+    study = demo_study(
+        "Screen", 6, levels=2, objective="minimize", values=(3.0, 5.0, 4.0, 6.0, None, 7.0)
+    )
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, Setpoint 0 g/L gave the lowest mean Titer at harvest: "
+        "3.50 g/L over 2 runs, 2.50 g/L below Setpoint 1 g/L (6.00 g/L over 3 runs)."
+    )
+
+
+def test_a_targeted_response_names_the_treatment_closest_to_its_target():
+    # Means 1.2, 2.4 and 3.5 g/L sit 0.8, 0.4 and 1.5 g/L from the 2 g/L target.
+    study = demo_study(
+        "Screen", 6, levels=3, objective="target", target=2.0,
+        values=(1.0, 2.5, 4.0, 1.4, 2.3, 3.0),
+    )
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, Setpoint 1 g/L came closest to the 2.00 g/L target for "
+        "Titer at harvest: a mean of 2.40 g/L over 2 runs, against 1.20 g/L over 2 runs "
+        "for Setpoint 0 g/L."
+    )
+
+
+def test_an_ungrouped_lead_states_one_mean_over_its_runs():
+    study = demo_study("Golden batch", 6, kind=None, values=(1200.0, 1300.0, 1250.0) * 2)
+
+    assert plan_workspace(FakeDemoApi([study]))["lead"]["finding"] == (
+        "In this simulated study, the mean Titer at harvest was 1,250 g/L over 6 runs."
+    )
+
+
+def test_a_lead_without_any_current_value_refuses_the_plan():
+    with pytest.raises(ValueError, match="no run has a current 'Titer at harvest'"):
+        plan_workspace(FakeDemoApi([demo_study("Screen", 6, levels=2, values=(None,) * 6)]))
 
 
 def test_a_blocked_study_gets_the_review_table_but_never_a_kpi():
@@ -157,6 +221,10 @@ def test_apply_creates_the_lead_overlay_first_and_verifies(journal):
     assert len(api.artifacts) == 8 + 3 + 2
     assert len(api.boards) == 3
     assert set(created["boards"]) == {"lead-review", "study-review", "run-comparison"}
+    (report,) = api.publications
+    assert report["board_id"] == created["boards"]["lead-review"]
+    assert report["title"] == "FP-510 methanol setpoint optimization: process review"
+    assert report["citations"]["notes"] == ["overlay", "responses"]
     assert verify(api, plan) == {
         "artifacts": 8,
         "boards": 3,
@@ -174,7 +242,7 @@ def test_a_rerun_creates_nothing_with_or_without_its_journal(journal, tmp_path):
     assert len(api.posts) == sent
 
     apply_plan(api, plan, Journal(tmp_path / "other.json", {"plan_digest": "d"}), interval_s=0)
-    assert (len(api.artifacts), len(api.boards)) == (13, 3)
+    assert (len(api.artifacts), len(api.boards), len(api.publications)) == (13, 3, 1)
     verify(api, plan)
 
 
@@ -210,8 +278,10 @@ def test_verification_names_missing_artifacts_and_boards(journal):
     apply_plan(api, plan, journal, interval_s=0)
     api.boards[0]["items"].pop()
     api.artifacts[3]["head_materialization_id"] = None
+    api.publications.clear()
 
     with pytest.raises(RuntimeError) as partial:
         verify(api, plan)
-    assert f"board {plan['boards'][0]['title']!r}" in str(partial.value)
+    assert f"board {plan['boards'][0]['title']!r}: found" in str(partial.value)
+    assert f"board {plan['boards'][0]['title']!r} has no published report" in str(partial.value)
     assert "artifact kpi-mean" in str(partial.value)

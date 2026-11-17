@@ -12,9 +12,8 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { humanizeCode } from '@/lib/status';
+import { humanizeCode, processStatusMeta } from '@/lib/status';
 import { useArtifactCommand } from '../hooks/use-artifact-command';
-import { requestStateMeta } from '../lib/artifact-display';
 import { isOpenRequest, type useArtifactRequests } from '../hooks/use-artifacts';
 
 /**
@@ -78,7 +77,7 @@ export function ArtifactJobs({
                   </span>
                 </TableCell>
                 <TableCell>
-                  <StatusMetaBadge meta={requestStateMeta(request.state)} />
+                  <StatusMetaBadge meta={processStatusMeta(request.state)} />
                   {request.cancel_requested_at ? (
                     <span className="text-muted-foreground block text-xs">
                       cancellation requested
