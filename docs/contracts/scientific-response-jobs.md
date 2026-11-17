@@ -608,15 +608,15 @@ This amends attempt execution. When an attempt's lease and its wall deadline hav
 run out, the one that ran out first names the failure: `lease_expired`, which retries, or
 `deadline_exceeded`, which is terminal. A lease and deadline that run out at the same
 instant are `deadline_exceeded`. The heartbeat, the publication fence, the job threads and
-the reaper, for response attempts and artifact materialization attempts alike, read
-both bounds against the database clock and name the lapse through one function
-(`app/services/attempt_state.py`). A preview has no lease, so its only lapse is
+the reaper read both bounds against the database clock and name the lapse through one
+function (`app/services/attempt_state.py`); the `jobs` table keeps the same rule for its
+kinds (`docs/contracts/jobs.md`). A preview has no lease, so its only lapse is
 `preview_deadline_exceeded`.
 
 One predicate in the same module decides whether an attempt holds a slot. A response
 attempt holds one of its workspace's execution slots from its claim until its release. A
-preview or materialization attempt holds its preparation slot through its admission, and
-past the admission's expiry only while it recorded a backend. The admission expires at
+preview attempt or a materialization job holds its preparation slot through its
+admission, and past the admission's expiry only while it recorded a backend. The admission expires at
 the attempt's wall deadline and an unfinished admission is counted for 5 s more, because
 a body still running then ends its worker; after those 5 s only a registered backend can
 still be working. Expiry deletes an unoccupied
@@ -749,9 +749,7 @@ too, because the table requires `finished_at >= admitted_at`.
 ## Attempt claims on the database clock (2026-11-07)
 
 Decided for #1888 under ADR-0010 rule 6. A response job claim reads the database clock
-once, after the workspace control row lock and the job row lock. A materialization
-claim takes the `admitted_at` of the admission it creates, which is read after the
-request row lock, the principal's advisory lock and the workspace control row lock. The
+once, after the workspace control row lock and the job row lock. The
 attempt's `claimed_at` and `heartbeat_at` are that instant, and its `sql_deadline_at`,
 `wall_deadline_at` and `lease_expires_at` are measured from it. Heartbeats already renew
 the lease from `clock_timestamp()`.
@@ -759,7 +757,8 @@ the lease from `clock_timestamp()`.
 ## The admission sweep keeps an admission a preview row names (2026-11-07)
 
 Decided for #1888. The expiry sweep deletes the expired previews that hold no slot, then
-the expired admissions that no preview row and no materialization attempt names. A
+the expired admissions that no preview row names and no job with a registered backend
+holds. A
 preview released between the two statements keeps its row and its admission until the
 next sweep, instead of failing the admission delete on its foreign key.
 
@@ -779,7 +778,7 @@ keeps the count the claim set.
 ## Remaining wall time on the database clock (2026-11-08)
 
 Decided for #1893. This completes "Attempt claims on the database clock" for the timers
-that enforce those deadlines. The response, materialization and preview job threads read
+that enforce those deadlines. The response, preview and job-kind threads read
 the database clock once, right after the claim, and turn the claim's `wall_deadline_at`
 (a preview's `deadline_at`) into a `monotonic()` instant. The job body receives that
 instant (`wall_deadline_monotonic`, or `deadline_monotonic` for a preview) and its guard
@@ -801,16 +800,10 @@ reads the database clock after the job and attempt row locks and stamps the atte
 the publication fence and stamps the attempt's `finished_at` and the pointer's
 `published_at` from it. The application host's clock decides none of these times.
 
-## Materialization and preview stamps on the database clock (2026-11-08)
+## Preview stamps on the database clock (2026-11-08)
 
 Decided for #1907 under ADR-0010. This extends "Job and attempt finish times on the
-database clock" to materialization requests and previews. Finalising a materialization
-attempt reads the database clock after the request and attempt row locks and stamps the
-attempt's `finished_at`, `exit_confirmed_at` and `released_at` and the request's
-`finished_at` from it; publication stamps the request's `finished_at` from the database
-clock after its fences. A materialization cancel reads the database clock after locking
-the request and its unreleased attempt and stamps `cancel_requested_at` (and a queued
-request's `finished_at`) from it. A preview's `claimed_at`, its finish stamps and its
+database clock" to previews. A preview's `claimed_at`, its finish stamps and its
 `cancel_requested_at` come from the database clock, read after the preview row lock.
 
 ## The preview route waits on the database deadline (2026-11-08)
@@ -827,20 +820,19 @@ database's deadline when no worker claims the preview.
 ## A queued row carries no cancel marker (2026-11-08)
 
 Decided for #1924 under ADR-0010. This amends "Declared job moves and closed failure
-codes" and extends it to materialization requests. A `queued` response job or
-materialization request never has `cancel_requested_at` set: a CHECK on each table,
-`chk_response_jobs_queued_uncancelled` and `chk_artifact_requests_queued_uncancelled`
-(revision `queued_cancel_20261108_01`), refuses one. No claim and no `make stuck-states`
+codes". A `queued` response job never has `cancel_requested_at` set: the CHECK
+`chk_response_jobs_queued_uncancelled` (revision `queued_cancel_20261108_01`) refuses
+one, and `jobs` has the same CHECK. No claim and no `make stuck-states`
 finder selects such a row, so it would wait forever. Cancelling a queued row finishes it
 as `cancelled` in the same command, and finalising an unpublished attempt of a row
 whose cancellation was requested ends the row as `cancelled`, never `queued`, even when
-the attempt's failure would retry. The revision adds each CHECK over the stored rows, so
+the attempt's failure would retry. The revision adds the CHECK over the stored rows, so
 a stored row that breaks it stops the upgrade.
 
 ## A worker stop ends the running attempt
 
-SIGTERM or SIGINT to the worker sets its stopping event. Each response and
-materialization job thread's watch then sets its body's stop event, the body's guard
+SIGTERM or SIGINT to the worker sets its stopping event. Each response job thread's
+watch then sets its body's stop event, the body's guard
 refuses with `worker_stopped` at its next checkpoint, and the thread terminates the
 registered backend by identity and finalises the attempt as `worker_stopped`. Release
 still follows backend absence, so an unconfirmed backend leaves the attempt unreleased for
