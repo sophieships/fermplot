@@ -593,7 +593,7 @@ from nor written into a default read's entry.
 
 | Surface | Where | What it enforces |
 | --- | --- | --- |
-| Shared default | `backend/app/core/quality.py` (`DEFAULT_QUALITY_FILTER`) | One `("good", "suspect")` constant for run data, comparison, analysis and derived metrics. |
+| Shared default | `backend/app/core/quality.py` (`DEFAULT_QUALITY_FILTER`) | One `("good", "suspect")` constant for run data and comparison. |
 | Backend endpoints | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`) | Resolve the default through `normalize_quality_filter` and publish the applied set. |
 | Retained selector | `backend/app/services/retained_measurements.py` (`_domain_filters`) | Applies the quality predicate in the base CTE, before counts, bucketing and extrema. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
@@ -819,36 +819,6 @@ with the values that route reports. The bundle's timeseries frame is
 run-relative against that origin, and a member that omitted it would describe a
 frame the same archive cannot reconstruct.
 
-## Derived metric freshness scope (2026-10-13)
-
-A derived metric's `lineage_hash` and the `current_lineage_hash` it is compared with
-are a digest of the analysis inputs, not of the whole run. Analysis and the hash read one
-statement (`analysis_input_statement`, `services/analysis_results.py`), and the hash
-covers every column of every row it returns, so a result cannot change while its hash
-stays the same. The digest holds:
-
-- the requested quality filter;
-- the active catalogue metrics that can fill each analysis role (biomass, peak), as id
-  and code, in the order role selection tries them, which is by metric name;
-- for every measurement of those metrics in the run, whatever its quality, in time order:
-  its id, metric id, acquisition id, metric code, display name, method, basis, unit
-  symbol, quality, time, numeric value and ineligibility reason
-  (`scientific-unit-evidence.md`).
-
-Rows of every quality are covered because a row outside the quality filter still decides
-how many eligible series its metric has. A measurement of a metric no role names never
-enters the hash, and neither does a column analysis does not read, so editing either
-never stales a result. Moving a role to another metric, renaming a metric so that role
-selection tries the metrics in another order, and a change of unit evidence that changes
-a row's ineligibility reason each stale every result of the run, even when the run's rows
-are unchanged. Recompute and `GET /api/runs/{run_id}/derived-metrics` resolve the inputs
-the same way.
-
-`AnalysisRunRead` (the analysis-run list, detail, create and recompute responses) and
-`DerivedMetricRead` no longer carry `input_measurement_ids`. The ids stay in
-`analysis_runs` and `derived_metrics`, where the database checks each one against the
-run and workspace.
-
 ## Manual assay marker groups and series colours (2026-10-14)
 
 A run's manual assay entries for one analyte that agree on metric, version, unit, basis,
@@ -904,33 +874,10 @@ reports their coverage. A method that only aggregates valid observations may
 proceed under its exclusion policy and counts the unavailable observations it
 excluded.
 
-## Derived metric quality filters (2026-10-15)
+## Analysis runs (2026-11-15)
 
-`GET /api/runs/{run_id}/derived-metrics` also returns `computed_quality_filters`: every
-quality filter the run has current derived metrics under, normalized, newest first by the
-newest row computed under each, with ties ordered by the filter text. Rows with no
-recorded filter are not listed. The field does not depend on the requested filter, and an omitted
-`quality` still reads the shared default.
-
-The run Analysis tab's growth suggestion ("Growth rate window") reads `good` points
-until the user includes suspect points.
-
-## Derived metric method version (2026-11-14)
-
-A run's current derived metrics are the rows computed by the current analysis method
-version (`METHOD_VERSION`, `services/analysis_results.py`), one per result type and
-variable under the requested quality filter. Rows an earlier method version computed
-stay stored and are neither returned nor counted in `computed_quality_filters`, so a
-run that has only such rows reads as a run with no derived metrics until it is
-recomputed. A change to what an analysis method computes bumps the method version.
-
-## Run analysis results (2026-11-15)
-
-Run analysis computes two result types: `growth_rate` from the biomass role and `peaks`
-from the peak role. A `growth_rate` derived metric reads in `1/h` whatever the biomass
-unit is; `peaks` is series-only and carries no unit. `GET /api/analysis-runs` and
-`GET /api/analysis-runs/{id}` return a stored analysis run with every result it stored,
-whatever its method version or result types.
+`GET /api/analysis-runs` and `GET /api/analysis-runs/{id}` return a stored analysis run
+with every result it stored, whatever its method version or result types.
 
 ## Growth rate window (2026-11-16)
 
@@ -994,16 +941,6 @@ Any other `quality`, including `bad`, and a malformed `metric_id` are
 
 The response also carries `run_id`, the run's `data_revision`, the `quality` used and
 the `evaluator_version`.
-
-Run analysis (`POST /api/runs/{run_id}/derived-metrics/recompute`) stores a
-`growth_rate` result from the same search and the same `rate:v1` evaluation over the
-biomass role's series. Without a window its `growth_rate`, `r_squared` and
-`doubling_time` are null, `exponential_phase` is `[null, null]` and the result carries
-the warning `no_exponential_window`. Its `window_outputs.diagnostics` names the rule
-(`window_strategy: shortest_fitted_doubling`), `search_nonpositive_excluded` and, when a
-window was evaluated, the `rate:v1` evidence under `rate`: `method`, `fit`,
-`evaluator_version`, `outcome`, `reason`, the fit's `n` and the full observation
-`accounting`.
 
 `make analysis-scoring` scores the rule against generator truth (`docs/analysis-scoring.md`);
 the first holdout measurement is `docs/evidence/2026-11-15-analysis-scoring-holdout.md`.

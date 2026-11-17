@@ -378,7 +378,7 @@ stored before this module existed, byte for byte.
 | Profile | Spelling | Digests stored under it |
 | --- | --- | --- |
 | `ARTIFACT_V1` | `artifact-canonical-json-1` above | artifact definition, presentation, payload, input-vector and dedup hashes; publication manifest hash; artifact request digest; starter template hash; prepared-study treatment ids |
-| `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; derived-metric lineage hash; retained backup file inventory lines |
+| `ASCII_COMPACT` | escaped non-ASCII, `,` `:`, NaN spelled out, no fallback | corpus entry and corpus fingerprints; series ids; scientific dataset fingerprint; response job request hash; retained backup file inventory lines |
 | `ASCII_COMPACT_STR` | as `ASCII_COMPACT`, unknown types as `str` | command receipt `request_hash`; scientific catalogue and unit evidence fingerprints; experiment change digest |
 | `ASCII_COMPACT_FINITE` | as `ASCII_COMPACT`, NaN and infinities refused | retained lines, root and context digests; preview input and context digests; response spec digest; readiness evidence digest; retained storage `document_digest`; response history input digest |
 | `ASCII_COMPACT_FINITE_STR` | finite, unknown types as `str` | catalogue snapshot `catalogue_digest` and pilot `plan_digest` |

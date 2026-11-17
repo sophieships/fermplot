@@ -1,72 +1,27 @@
-"""Endpoints for persisted analysis runs and run-level derived metrics."""
+"""Endpoints for persisted analysis runs."""
 
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
-from sqlalchemy.orm import Session, defer
+from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy.orm import Session
 
 from app.core.authorization import (
-    require_workspace_scientist,
     require_workspace_viewer,
     scope_workspace_query,
     workspace_not_found,
 )
-from app.core.quality import (
-    DEFAULT_QUALITY_FILTER,
-    normalize_quality_filter,
-    parse_quality_filter,
-)
 from app.core.listing import Offset
-from app.core.rate_limit import DATA_LIMIT, QUERY_LIMIT, limiter
+from app.core.rate_limit import DATA_LIMIT, limiter
 from app.db.database import get_db
-from app.models.domain import AnalysisRun, Run
+from app.models.domain import AnalysisRun
 from app.schemas.analysis_results import (
     AnalysisResultRead,
     AnalysisRunListResponse,
     AnalysisRunRead,
-    DerivedMetricListResponse,
-    DerivedMetricRead,
-    DerivedMetricRecomputeRequest,
-    DerivedMetricRecomputeResponse,
 )
 from app.schemas.auth import Principal
-from app.services.analysis_errors import (
-    AnalysisError,
-    AnalysisValidationError,
-)
-from app.services.audit_context import AuditContext
-from app.services.analysis_results import AnalysisService
-from app.services.derived_metrics import (
-    DerivedMetricRead as ServiceMetricRead,
-    DerivedMetricService,
-    value_unit,
-)
 
 router = APIRouter()
-analysis_service = AnalysisService()
-derived_metric_service = DerivedMetricService(analysis_service=analysis_service)
-
-
-def _analysis_http_error(exc: AnalysisError) -> HTTPException:
-    return HTTPException(status_code=422, detail=str(exc))
-
-
-def _parse_quality(quality: str | None) -> tuple[str, ...] | None:
-    try:
-        return parse_quality_filter(quality)
-    except ValueError as exc:
-        raise AnalysisValidationError(str(exc)) from exc
-
-
-def _get_run_or_raise(db: Session, run_id: UUID, actor: Principal) -> Run:
-    run_record = (
-        scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-        .filter(Run.id == run_id)
-        .first()
-    )
-    if run_record is None:
-        raise workspace_not_found()
-    return run_record
 
 
 def _analysis_result_read(result) -> AnalysisResultRead:
@@ -88,49 +43,17 @@ def _analysis_result_read(result) -> AnalysisResultRead:
 def _analysis_run_read(analysis_run: AnalysisRun) -> AnalysisRunRead:
     return AnalysisRunRead(
         id=analysis_run.id,
-        uploaded_file_id=analysis_run.uploaded_file_id,
         run_id=analysis_run.run_id,
         analysis_type=analysis_run.analysis_type,
         method_version=analysis_run.method_version,
         parameters=analysis_run.parameters,
         input_query=analysis_run.input_query,
         quality_filter=analysis_run.quality_filter,
-        selected_variables=analysis_run.selected_variables,
         warnings=analysis_run.warnings,
         status=analysis_run.status,
         created_at=analysis_run.created_at,
         created_by=analysis_run.created_by,
         results=[_analysis_result_read(result) for result in analysis_run.results],
-    )
-
-
-def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
-    metric = read.metric
-    return DerivedMetricRead(
-        id=metric.id,
-        run_id=metric.run_id,
-        analysis_run_id=metric.analysis_run_id,
-        analysis_result_id=metric.analysis_result_id,
-        result_type=metric.result_type,
-        measurement_type_id=metric.measurement_type_id,
-        variable_code=metric.variable_code,
-        variable_display_name=metric.variable_display_name,
-        method_version=metric.method_version,
-        version=metric.version,
-        lineage_hash=metric.lineage_hash,
-        current_lineage_hash=read.current_lineage_hash,
-        stale=read.stale,
-        # No unit beside a null value: `growth_rate` is `1/h` by construction even when the
-        # calculation failed, and clients would read the pair as "dimensionless".
-        unit=read.unit if metric.value_numeric is not None else None,
-        value_numeric=metric.value_numeric,
-        value_json=metric.value_json,
-        quality_filter=metric.quality_filter,
-        computed_quality_filter=(
-            list(read.computed_quality_filter) if read.computed_quality_filter is not None else None
-        ),
-        created_at=metric.created_at,
-        created_by=metric.created_by,
     )
 
 
@@ -142,21 +65,18 @@ def _derived_metric_read(read: ServiceMetricRead) -> DerivedMetricRead:
 @limiter.limit(DATA_LIMIT)
 def list_analysis_runs(
     request: Request,
-    file_id: UUID | None = Query(None),
     run_id: UUID | None = Query(None),
     limit: int = Query(50, ge=1, le=200),
     offset: Offset = 0,
     actor: Principal = Depends(require_workspace_viewer),
     db: Session = Depends(get_db),
 ):
-    """List persisted analysis runs, optionally filtered by file and/or run."""
+    """List persisted analysis runs, optionally filtered by run."""
     query = scope_workspace_query(
-        db.query(AnalysisRun).options(defer(AnalysisRun.input_measurement_ids)),
+        db.query(AnalysisRun),
         AnalysisRun.workspace_id,
         actor,
     )
-    if file_id is not None:
-        query = query.filter(AnalysisRun.uploaded_file_id == file_id)
     if run_id is not None:
         query = query.filter(AnalysisRun.run_id == run_id)
     total = query.count()
@@ -190,7 +110,7 @@ def get_analysis_run(
     """Get one persisted analysis run."""
     analysis_run = (
         scope_workspace_query(
-            db.query(AnalysisRun).options(defer(AnalysisRun.input_measurement_ids)),
+            db.query(AnalysisRun),
             AnalysisRun.workspace_id,
             actor,
         )
@@ -200,94 +120,3 @@ def get_analysis_run(
     if analysis_run is None:
         raise workspace_not_found()
     return _analysis_run_read(analysis_run)
-
-
-@router.get(
-    "/runs/{run_id}/derived-metrics",
-    response_model=DerivedMetricListResponse,
-    dependencies=[Depends(require_workspace_viewer)],
-)
-@limiter.limit(DATA_LIMIT)
-def list_run_derived_metrics(
-    request: Request,
-    run_id: UUID,
-    quality: str | None = Query(None, description="Comma-separated quality values."),
-    actor: Principal = Depends(require_workspace_viewer),
-    db: Session = Depends(get_db),
-):
-    """List latest materialized derived metrics for one run."""
-    try:
-        run_record = (
-            scope_workspace_query(db.query(Run), Run.workspace_id, actor)
-            .filter(Run.id == run_id)
-            .first()
-        )
-        if run_record is None:
-            raise workspace_not_found()
-        quality_filter = _parse_quality(quality)
-        requested_quality_filter = normalize_quality_filter(
-            quality_filter,
-            default=DEFAULT_QUALITY_FILTER,
-        )
-        latest = derived_metric_service.latest_for_run(
-            db,
-            run_id=run_id,
-            quality_filter=requested_quality_filter,
-            workspace_id=run_record.workspace_id,
-        )
-    except AnalysisError as exc:
-        raise _analysis_http_error(exc) from exc
-    return DerivedMetricListResponse(
-        run_id=run_id,
-        requested_quality_filter=list(requested_quality_filter),
-        computed_quality_filters=[list(f) for f in latest.computed_quality_filters],
-        current_lineage_hash=latest.current_lineage_hash,
-        metrics=[_derived_metric_read(read) for read in latest.metrics],
-        total=len(latest.metrics),
-    )
-
-
-@router.post(
-    "/runs/{run_id}/derived-metrics/recompute",
-    response_model=DerivedMetricRecomputeResponse,
-)
-@limiter.limit(QUERY_LIMIT)
-def recompute_run_derived_metrics(
-    request: Request,
-    run_id: UUID,
-    payload: DerivedMetricRecomputeRequest | None = None,
-    actor: Principal = Depends(require_workspace_scientist),
-    db: Session = Depends(get_db),
-):
-    """Recompute analysis outputs and append derived metric versions."""
-    payload = payload or DerivedMetricRecomputeRequest()
-    try:
-        run_record = _get_run_or_raise(db, run_id, actor)
-        quality_filter = _parse_quality(payload.quality)
-        ctx = AuditContext.from_request(request, actor)
-        recompute = derived_metric_service.recompute_run(
-            db,
-            run_record=run_record,
-            quality_filter=quality_filter,
-            parameters=payload.parameters,
-            ctx=ctx,
-        )
-    except AnalysisError as exc:
-        raise _analysis_http_error(exc) from exc
-    reads = [
-        ServiceMetricRead(
-            metric=metric,
-            stale=False,
-            current_lineage_hash=recompute.current_lineage_hash,
-            requested_quality_filter=recompute.requested_quality_filter,
-            computed_quality_filter=normalize_quality_filter(metric.quality_filter),
-            unit=value_unit(metric.result_type),
-        )
-        for metric in recompute.metrics
-    ]
-    return DerivedMetricRecomputeResponse(
-        analysis_run=_analysis_run_read(recompute.analysis_run),
-        requested_quality_filter=list(recompute.requested_quality_filter),
-        current_lineage_hash=recompute.current_lineage_hash,
-        metrics=[_derived_metric_read(read) for read in reads],
-    )

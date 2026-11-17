@@ -4,6 +4,10 @@ from uuid import uuid4
 
 import pytest
 from hypothesis import given
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.models.domain import AnalysisRun
 
 from tests.contract_conformance._harness import (
     assert_nul_refused,
@@ -15,7 +19,6 @@ from tests.contract_conformance._harness import (
     registered,
     settings,
 )
-from tests.test_analysis_lineage_reads import _seed_growth_run
 from tests.test_sample_commands import _sample
 
 pytestmark = pytest.mark.integration
@@ -23,23 +26,24 @@ OPERATIONS = operations(tag="samples") + operations(tag="analysis")
 
 
 @pytest.fixture
-def lane_world(series_study, authed_client, ids):
+def lane_world(series_study, authed_client, ids, request):
     """Seed only the resources needed by the requested operation."""
     def build(operation):
-        client = authed_client(series_study)
-        headers = authorized_headers(series_study.actor)
         if "analysis" in operation.definition.raw["tags"]:
-            run_id, _biomass_id, _peak_id = _seed_growth_run(
-                series_study.engine.url.render_as_string(hide_password=False), dense_points=0,
-            )
-            recompute = client.post(
-                f"/api/runs/{run_id}/derived-metrics/recompute", headers=headers, json={},
-            )
-            assert recompute.status_code == 200, recompute.text
-            identifiers = ids(
-                series_study, run_id=run_id, analysis_run_id=recompute.json()["analysis_run"]["id"],
-            )
+            study = request.getfixturevalue("artifact_study")
+            with Session(study.engine) as db:
+                execution = db.execute(
+                    select(AnalysisRun.id, AnalysisRun.run_id)
+                    .where(AnalysisRun.analysis_type == "scientific_scalar")
+                    .order_by(AnalysisRun.created_at)
+                    .limit(1)
+                ).one()
+            client = authed_client(study)
+            headers = authorized_headers(study.actor)
+            identifiers = ids(study, run_id=execution.run_id, analysis_run_id=execution.id)
         else:
+            client = authed_client(series_study)
+            headers = authorized_headers(series_study.actor)
             sample_id = _sample(client, headers, str(series_study.run_ids[0]))
             identifiers = ids(series_study, sample_id=sample_id)
         return client, headers, identifiers
@@ -61,10 +65,7 @@ def _known_error(case, response):
     if key == "POST /api/samples/{sample_id}/assay-results":
         return (isinstance(case.body, dict)
                 and detail == f"Unknown measurement type code: {case.body.get('measurement_type_code')}")
-    if key in {
-        "GET /api/runs/{run_id}/assay-results", "GET /api/runs/{run_id}/derived-metrics",
-        "POST /api/runs/{run_id}/derived-metrics/recompute",
-    }:
+    if key == "GET /api/runs/{run_id}/assay-results":
         return (detail == "quality filter must include at least one of good, suspect, bad"
                 or detail.startswith("quality must be one of: "))
     return False
@@ -87,7 +88,6 @@ def _duplicate_sample(case, response):
 def _invalid_utf8(case, response):
     return (operation_key(case.operation) in {
                 "POST /api/samples/{sample_id}/assay-results",
-                "POST /api/runs/{run_id}/derived-metrics/recompute",
                 "POST /api/runs/{run_id}/samples",
             } and isinstance(case.body, bytes)
             and response.status_code == 400
@@ -160,8 +160,6 @@ PIN_CASES = [
     ("assay-cursor-error", "GET /api/runs/{run_id}/assay-results", {"after_id": str(uuid4())}, None),
     ("sample-cursor-error", "GET /api/runs/{run_id}/samples", {"after_id": str(uuid4())}, None),
     ("assay-quality-error", "GET /api/runs/{run_id}/assay-results", {"quality": ""}, None),
-    ("metric-quality-error", "GET /api/runs/{run_id}/derived-metrics", {"quality": ""}, None),
-    ("recompute-quality-error", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, {"quality": ""}),
     ("assay-metric-error", "POST /api/samples/{sample_id}/assay-results", {},
      {"measurement_type_code": "missing-conformance-metric", "unit_symbol": "g/L", "value_numeric": 1}),
     ("duplicate-sample", "POST /api/runs/{run_id}/samples", {}, {"sample_code": "S-1", "sample_time_hours": 8}),
@@ -175,13 +173,11 @@ PIN_CASES += [
      {"sample_code": "nul-name", "sample_time_hours": 0, "sample_name": "\x00"}),
     ("sample-metadata-key-nul", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "nul-metadata", "sample_time_hours": 0, "metadata": {"\x00": None}}),
-    ("recompute-invalid-utf8", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, b"\x80"),
     ("sample-time-source-length", "POST /api/runs/{run_id}/samples", {},
      {"sample_code": "time-source-limit", "sample_time_hours": 0, "time_source": "a" * 21}),
     ("sample-offset-overflow", "GET /api/runs/{run_id}/samples", {"offset": 9223372036854775808}, None),
     ("analysis-offset-overflow", "GET /api/analysis-runs", {"offset": 9223372036854775808}, None),
     ("assay-invalid-utf8", "POST /api/samples/{sample_id}/assay-results", {}, b"\x80"),
-    ("recompute-parameter-nul", "POST /api/runs/{run_id}/derived-metrics/recompute", {}, {"parameters": {"\x00": None}}),
 ]
 
 PIN_CASES += [
@@ -198,23 +194,17 @@ PIN_CASES += [
 NUL_LOCATIONS = {
     "sample-name-nul": ("body", "sample_name"),
     "sample-metadata-key-nul": ("body", "metadata", "\x00"),
-    "recompute-parameter-nul": ("body", "parameters", "\x00"),
 }
 PIN_REASONS = {
     "sample-numeric-timestamp": "contract-conformance accepts-invalid: #1717",
     "sample-invalid-json": "contract-conformance undeclared-status: malformed JSON; #1561",
-    "recompute-invalid-utf8": "contract-conformance undeclared-status: #1561",
     'assay-cursor-error': "contract-conformance body-schema: #1621",
     'sample-cursor-error': "contract-conformance body-schema: #1627",
     'assay-quality-error': "contract-conformance body-schema: #1621",
-    'metric-quality-error': "contract-conformance body-schema: #1619",
-    'recompute-quality-error': "contract-conformance body-schema: #1619",
     'assay-metric-error': "contract-conformance body-schema: #1625",
     'duplicate-sample': "contract-conformance undeclared-status: #1626",
     'missing-get_analysis_run_api_analysis_runs__analysis_run_id__get': "contract-conformance undeclared-status: #1620",
     'missing-list_run_assay_results_api_runs__run_id__assay_results_get': "contract-conformance undeclared-status: #1629",
-    'missing-list_run_derived_metrics_api_runs__run_id__derived_metrics_get': "contract-conformance undeclared-status: #1623",
-    'missing-recompute_run_derived_metrics_api_runs__run_id__derived_metrics_recompute_post': "contract-conformance undeclared-status: #1624",
     'missing-list_run_samples_api_runs__run_id__samples_get': "contract-conformance undeclared-status: #1629",
     'missing-create_run_sample_api_runs__run_id__samples_post': "contract-conformance undeclared-status: #1632",
     'missing-get_sample_api_samples__sample_id__get': "contract-conformance undeclared-status: #1630",

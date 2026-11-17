@@ -21,7 +21,6 @@ from app.core.digests import (
     canonical_bytes,
     canonical_digest,
     canonical_object,
-    canonical_sequence_digest,
     sha256_hex,
     short_fingerprint,
     signed_lock_key,
@@ -112,21 +111,6 @@ def test_the_artifact_profile_refuses_nan_and_foreign_keys():
 def test_a_digest_is_the_sha256_of_the_profile_bytes():
     expected = hashlib.sha256(b'{"a":"x","b":[1,{"c":true,"d":null}]}').hexdigest()
     assert canonical_digest(NESTED, ASCII_COMPACT) == expected
-
-
-@pytest.mark.parametrize(
-    ("profile", "encoded"),
-    [(ASCII_COMPACT, b'[{"a":"x","b":[1,{"c":true,"d":null}]},"\\u00b5"]'),
-     (ASCII_SPACED, b'[{"a": "x", "b": [1, {"c": true, "d": null}]}, "\\u00b5"]')],
-)
-def test_a_sequence_digest_hashes_the_encoded_list(profile, encoded):
-    expected = hashlib.sha256(encoded).hexdigest()
-    assert canonical_sequence_digest(iter([NESTED, "µ"]), profile) == expected
-
-
-def test_an_empty_sequence_digest_hashes_an_empty_list():
-    expected = hashlib.sha256(b"[]").hexdigest()
-    assert canonical_sequence_digest(iter([]), ASCII_COMPACT) == expected
 
 
 def test_a_canonical_object_is_the_normalized_document():

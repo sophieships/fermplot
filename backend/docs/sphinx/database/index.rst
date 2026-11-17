@@ -24,7 +24,7 @@ Table groups
   (curated read surface), ``samples``, ``assay_results``, ``curation_actions``.
 - **Metric catalog**: ``units``, ``measurement_types``, ``metric_revisions``,
   ``metric_hierarchies``, ``metric_mappings``.
-- **Analysis**: ``analysis_runs``, ``analysis_results``, ``derived_metrics``.
+- **Analysis**: ``analysis_runs``, ``analysis_results``.
 - **Audit and settings**: ``audit_logs`` (partitioned), ``system_settings``.
 
 Workspace-owned tables carry a NOT NULL ``workspace_id``; same-workspace lineage is

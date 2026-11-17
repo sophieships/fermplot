@@ -66,30 +66,6 @@ DIRECT_OWNER_TABLES = frozenset(
         "jobs",
     }
 )
-REQUIRED_TRIGGER_BINDINGS = frozenset(
-    {
-        (
-            "public",
-            "analysis_runs",
-            "trg_analysis_runs_input_workspace",
-            "fermplot_check_analysis_inputs",
-        ),
-        (
-            "public",
-            "derived_metrics",
-            "trg_derived_metrics_input_workspace",
-            "fermplot_check_derived_metric_inputs",
-        ),
-        (
-            "public",
-            "derived_metrics",
-            "trg_derived_metrics_workspace",
-            "fermplot_check_derived_metric_workspace",
-        ),
-    }
-)
-
-
 class WorkspaceReadinessError(RuntimeError):
     """Raised when the runtime database lacks the final workspace boundary."""
 
@@ -149,39 +125,6 @@ def assert_workspace_schema_ready(connection: Connection) -> None:
     if owner_columns != expected_columns:
         raise WorkspaceReadinessError(
             "Application database has incomplete workspace ownership columns"
-        )
-
-    trigger_bindings = set(
-        connection.execute(
-            text(
-                """
-                SELECT
-                    namespace.nspname,
-                    relation.relname,
-                    trigger.tgname,
-                    function.proname
-                FROM pg_trigger AS trigger
-                JOIN pg_class AS relation
-                  ON relation.oid = trigger.tgrelid
-                JOIN pg_namespace AS namespace
-                  ON namespace.oid = relation.relnamespace
-                JOIN pg_proc AS function
-                  ON function.oid = trigger.tgfoid
-                WHERE NOT trigger.tgisinternal
-                  AND trigger.tgenabled IN ('O', 'A')
-                  AND trigger.tgname = ANY(:trigger_names)
-                """
-            ),
-            {
-                "trigger_names": sorted(
-                    binding[2] for binding in REQUIRED_TRIGGER_BINDINGS
-                )
-            },
-        ).all()
-    )
-    if not REQUIRED_TRIGGER_BINDINGS.issubset(trigger_bindings):
-        raise WorkspaceReadinessError(
-            "Application database has incomplete workspace trigger bindings"
         )
 
     audit_columns = _rows_by_name(

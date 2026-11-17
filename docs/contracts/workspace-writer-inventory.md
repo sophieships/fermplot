@@ -147,9 +147,6 @@ that commit on their own:
   transactions that each commit once. Admit and release re-check live workspace
   authority; none writes a receipt or audit row. Release clears the payload and commits
   the clear with every refusal.
-- **Analysis.** `POST /api/runs/{run_id}/derived-metrics/recompute`
-  (`app/api/endpoints/analysis.py`) derives the workspace from the run and commits inside
-  `services/analysis_results.py` and `services/derived_metrics.py`.
 - **Staged source file expiry.** `sweep_expired_staged_files`
   (`app/services/staged_source_files.py`), first in the ingestion worker's hourly
   reservation sweep (`app/services/reservation_sweep.py`), deletes every staged source
@@ -184,7 +181,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | Operator commands (`db/corpus/loader.py`, `db/backfill_corpus_timestamps.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `scripts/backfill_runs.py`, `scripts/backfill_temporal_boundaries.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or
-ledger rows alone, analysis and derived-metric recomputation, global catalogue, identity
+ledger rows alone, analysis results, global catalogue, identity
 and settings changes, and study, design, membership and artifact commands never
 increment. A new run starts at the database default of zero.
 

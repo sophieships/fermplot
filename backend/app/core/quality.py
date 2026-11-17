@@ -8,8 +8,8 @@ from sqlalchemy import Float, cast, literal, or_
 from sqlalchemy.sql.elements import ColumnElement
 
 MeasurementQuality = Literal["good", "suspect", "bad"]
-# Widening this set changes every default plot, reduction, analysis and derived metric at
-# once (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
+# Widening this set changes every default plot and reduction at once
+# (`docs/contracts/run-data.md`, "Quality display defaults amendment (2026-08-30)").
 SelectableQuality = Literal["good", "suspect"]
 QUALITY_VALUES: tuple[MeasurementQuality, ...] = get_args(MeasurementQuality)
 DEFAULT_QUALITY_FILTER: tuple[SelectableQuality, ...] = get_args(SelectableQuality)

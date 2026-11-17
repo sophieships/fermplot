@@ -23,7 +23,6 @@ from app.models.domain import (
     AssayResult,
     CurationAction,
     DataSource,
-    DerivedMetric,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -38,8 +37,6 @@ from app.models.domain import (
     Workspace,
 )
 from app.services.acquisitions import ensure_source_segment, source_cell_origin
-from app.services.analysis_results import METHOD_VERSION
-from app.services.derived_metrics import DerivedMetricService
 from app.services.measurement_channels import write_generation_channels
 
 pytestmark = pytest.mark.core
@@ -107,7 +104,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 analysis = AnalysisRun(
                     id=uuid4(),
                     workspace_id=workspace_id,
-                    uploaded_file_id=uploaded_file.id,
                     run_id=run.id,
                     analysis_type="summary",
                     method_version="test-v1",
@@ -185,7 +181,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 )
                 db.add_all([raw, measurement, phase, assay, curation])
                 db.flush()
-                analysis.input_measurement_ids = [str(measurement.id)]
 
                 normalized = MeasurementNormalized(
                     id=uuid4(),
@@ -206,27 +201,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                 db.flush()
                 measurement.normalized_measurement_id = normalized.id
                 write_generation_channels(db, job.id, [measurement], [normalized])
-                lineage_hash = DerivedMetricService().current_lineage_hash(
-                    db,
-                    run_id=run.id,
-                )
-                derived = DerivedMetric(
-                    id=uuid4(),
-                    run_id=run.id,
-                    analysis_run_id=analysis.id,
-                    result_type="summary",
-                    variable_code=metric.code,
-                    variable_display_name=metric.name,
-                    method_version=METHOD_VERSION.value,
-                    version=1,
-                    lineage_hash=lineage_hash,
-                    value_numeric=1.5,
-                    quality_filter=["good", "suspect"],
-                    input_measurement_ids=[str(measurement.id)],
-                    stale=False,
-                    created_by="workspace-read-test",
-                )
-                db.add(derived)
                 bundles[label] = {
                     "run": run, "file": uploaded_file, "source": source,
                     "job": job,
@@ -239,7 +213,6 @@ def _seed_workspace_read_rows(database_url: str) -> dict[str, str]:
                     "measurement": measurement,
                     "normalized": normalized,
                     "assay": assay,
-                    "derived": derived,
                     "curation": curation,
                 }
 
@@ -324,7 +297,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/runs/{run}/samples": ("total", 1),
             "/api/runs/{run}/assay-results": ("total", 1),
             "/api/samples/{sample}/assay-results": ("total", 1),
-            "/api/runs/{run}/derived-metrics": ("total", 1),
             "/api/runs/{run}/curation-actions": ("total", 1),
             "/api/runs/{run}/curation-metrics": ("metrics", 1),
         }
@@ -372,14 +344,12 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             "/api/runs/compare",
             json={"series_representation": "acquisition-v1", "run_ids": [ids["sandbox_run"]]},
         )
-        scoped_derived = client.get(f"/api/runs/{ids['sandbox_run']}/derived-metrics").json()
         assert scoped_run_data["variables"] == []
         assert scoped_run_data["eligibility_exclusions"][0]["run_id"] == ids["sandbox_run"]
         assert scoped_run_data["eligibility_exclusions"][0]["count"] == 1
         assert scoped_comparison.status_code == 200
         assert scoped_comparison.json()["series"] == []
         assert scoped_comparison.json()["eligibility_exclusions"][0]["count"] == 1
-        assert scoped_derived["metrics"][0]["stale"] is False
 
         hidden_requests = {
             f"/api/data/normalized?run_id={ids['company_run']}",
@@ -392,7 +362,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/runs/{ids['company_run']}/assay-results",
             f"/api/samples/{ids['company_sample']}/assay-results",
             f"/api/analysis-runs/{ids['company_analysis']}",
-            f"/api/runs/{ids['company_run']}/derived-metrics",
             f"/api/runs/{ids['company_run']}/curation-actions",
             f"/api/runs/{ids['company_run']}/curation-metrics",
             f"/api/runs/{ids['company_run']}/data?series_representation=acquisition-v1",
@@ -488,7 +457,6 @@ def test_workspace_read_routes_do_not_enumerate_other_workspaces(
             f"/api/runs/{ids['quarantine_run']}/assay-results",
             f"/api/samples/{ids['quarantine_sample']}/assay-results",
             f"/api/analysis-runs/{ids['quarantine_analysis']}",
-            f"/api/runs/{ids['quarantine_run']}/derived-metrics",
             f"/api/runs/{ids['quarantine_run']}/curation-actions",
             f"/api/runs/{ids['quarantine_run']}/curation-metrics",
             f"/api/runs/{ids['quarantine_run']}/data?series_representation=acquisition-v1",

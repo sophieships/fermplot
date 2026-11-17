@@ -10,7 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
-from collections.abc import Callable, Iterable
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from decimal import Decimal
@@ -139,18 +139,6 @@ def canonical_object(value: Any, profile: Profile) -> dict:
     if not isinstance(document, dict):
         raise CanonicalizationError("A stored canonical document is an object")
     return document
-
-
-def canonical_sequence_digest(items: Iterable[Any], profile: Profile) -> str:
-    """Return ``canonical_digest(list(items), profile)`` while encoding one item at a time."""
-    stream = Sha256Stream()
-    stream.update(b"[")
-    for index, item in enumerate(items):
-        if index:
-            stream.update(profile.separators[0].encode())
-        stream.update(canonical_bytes(item, profile))
-    stream.update(b"]")
-    return stream.hexdigest()
 
 
 def sha256_hex(data: bytes) -> str:

@@ -42,7 +42,7 @@ LEFT JOIN data_sources ds ON al.target_type = 'data_source' AND ds.id::text = al
 LEFT JOIN uploaded_files u ON al.target_type = 'upload' AND u.id::text = al.target_id
 WHERE (al.workspace_id IS NULL AND al.target_type IN (
         'artifact', 'artifact_request', 'assay_result', 'board', 'curation_action',
-        'data_source', 'derived_metric', 'experiment', 'ingestion_job', 'measurement',
+        'data_source', 'experiment', 'ingestion_job', 'measurement',
         'metric_mapping', 'process_phase', 'report_publication', 'response_job', 'run',
         'run_event', 'sample', 'upload'))
    OR al.workspace_id IS DISTINCT FROM coalesce(r.workspace_id, e.workspace_id, ds.workspace_id, u.workspace_id, al.workspace_id);
@@ -324,7 +324,7 @@ SELECT 'AU5' AS code, count(*) AS violations FROM audit_logs
 WHERE action NOT IN ('create', 'update', 'delete', 'review', 'upload', 'ingest', 'verify')
    OR target_type NOT IN (
         'access_request', 'artifact', 'artifact_request', 'assay_result', 'board',
-        'curation_action', 'data_source', 'delegated_credential', 'derived_metric', 'experiment',
+        'curation_action', 'data_source', 'delegated_credential', 'experiment',
         'ingestion_job', 'measurement', 'metric', 'metric_quality_rules', 'metric_mapping',
         'pilot_catalogue_plan', 'process_phase', 'report_publication', 'response_job',
         'retained_storage', 'run', 'run_event', 'sample', 'scientific_rate_unit',

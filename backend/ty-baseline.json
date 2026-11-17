@@ -85,14 +85,6 @@
         "lineCount": 1
       }
     ],
-    "app/api/endpoints/analysis.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 38,
-        "endColumn": 62,
-        "lineCount": 1
-      }
-    ],
     "app/api/endpoints/api_tokens.py": [
       {
         "rule": "invalid-argument-type",
@@ -1588,32 +1580,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 38,
-        "lineCount": 1
-      }
-    ],
-    "app/services/derived_metrics.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 16,
-        "endColumn": 65,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 51,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 26,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 12,
-        "endColumn": 61,
         "lineCount": 1
       }
     ],

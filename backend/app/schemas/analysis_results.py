@@ -30,14 +30,12 @@ class AnalysisRunRead(BaseModel):
     """Persisted analysis execution with nested results."""
 
     id: UUID
-    uploaded_file_id: Optional[UUID] = None
     run_id: Optional[UUID] = None
     analysis_type: str
     method_version: str
     parameters: Optional[dict[str, Any]] = None
     input_query: Optional[dict[str, Any]] = None
     quality_filter: Optional[list[str]] = None
-    selected_variables: Optional[dict[str, Any]] = None
     warnings: Optional[list[dict[str, Any]]] = None
     status: AnalysisRunStatus
     created_at: datetime
@@ -54,69 +52,3 @@ class AnalysisRunListResponse(OffsetPage):
     limit: int = Field(..., ge=1)
     offset: int = Field(..., ge=0)
     has_more: bool
-
-
-class DerivedMetricRead(BaseModel):
-    """Latest materialized derived metric for one run/result/method key."""
-
-    id: UUID
-    run_id: UUID
-    analysis_run_id: Optional[UUID] = None
-    analysis_result_id: Optional[UUID] = None
-    result_type: str
-    measurement_type_id: Optional[UUID] = None
-    variable_code: Optional[str] = None
-    variable_display_name: Optional[str] = None
-    method_version: str
-    version: int = Field(..., ge=1)
-    lineage_hash: str
-    current_lineage_hash: str
-    stale: bool
-    unit: Optional[str] = Field(
-        default=None,
-        # Never an empty string: the client schema refuses one.
-        min_length=1,
-        description=(
-            "Unit of value_numeric. A growth rate is 1/h whatever the biomass unit is. "
-            "Null whenever value_numeric is null."
-        ),
-    )
-    value_numeric: Optional[float] = None
-    value_json: Optional[dict[str, Any]] = None
-    quality_filter: Optional[list[str]] = None
-    computed_quality_filter: Optional[list[str]] = None
-    created_at: datetime
-    created_by: Optional[str] = None
-
-
-class DerivedMetricListResponse(BaseModel):
-    """Run-scoped latest derived metric response."""
-
-    run_id: UUID
-    requested_quality_filter: list[str]
-    computed_quality_filters: list[list[str]] = Field(
-        ...,
-        description="Every filter the run has derived metrics under, newest first.",
-    )
-    current_lineage_hash: str
-    metrics: list[DerivedMetricRead]
-    total: int = Field(..., ge=0)
-
-
-class DerivedMetricRecomputeRequest(BaseModel):
-    """Request to recompute and materialize run derived metrics."""
-
-    quality: Optional[str] = Field(
-        default=None,
-        description="Comma-separated quality values: good, suspect, bad.",
-    )
-    parameters: Optional[dict[str, Any]] = None
-
-
-class DerivedMetricRecomputeResponse(BaseModel):
-    """Derived metrics created by one recomputation."""
-
-    analysis_run: AnalysisRunRead
-    requested_quality_filter: list[str]
-    current_lineage_hash: str
-    metrics: list[DerivedMetricRead]

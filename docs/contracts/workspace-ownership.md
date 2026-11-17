@@ -30,7 +30,7 @@ custom role administration are outside this series.
 | `CurationAction` | Direct `workspace_id` |
 | `AuditLog` | Nullable direct owner |
 | `CorpusLoad`, `CorpusLoadItem` | Direct owner |
-| Run metrics, analysis results, derived metrics, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
+| Run metrics, analysis results, events, phases, ingestion jobs, mappings, raw/normalized measurements, samples, assays | Inherit through their direct-owner parent |
 | Metrics, metric revisions, units, roles, system settings, identity principals | Global |
 
 Direct owners are NON-NULL. A writer that cannot supply a workspace fails at

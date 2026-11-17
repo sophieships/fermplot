@@ -21,7 +21,6 @@ from app.models.domain import (
     CorpusLoadItem,
     CurationAction,
     DataSource,
-    DerivedMetric,
     Experiment,
     IngestionJob,
     Measurement,
@@ -76,7 +75,6 @@ def inventory_workspace(db: Session, workspace: Workspace) -> ResetInventory:
             CurationAction,
             CurationAction.workspace_id == workspace.id,
         ),
-        "derived_metrics": _count(db, DerivedMetric, DerivedMetric.run_id.in_(run_ids)),
         "analysis_runs": _count(
             db,
             AnalysisRun,
@@ -176,7 +174,6 @@ def reset_workspace(
         db.execute(delete(CorpusLoadItem).where(CorpusLoadItem.workspace_id == workspace.id))
         db.execute(delete(CorpusLoad).where(CorpusLoad.workspace_id == workspace.id))
         db.execute(delete(CurationAction).where(CurationAction.workspace_id == workspace.id))
-        db.execute(delete(DerivedMetric).where(DerivedMetric.run_id.in_(run_ids)))
         db.execute(delete(AnalysisRun).where(AnalysisRun.workspace_id == workspace.id))
         db.execute(delete(AssayResult).where(AssayResult.run_id.in_(run_ids)))
         db.execute(delete(Measurement).where(Measurement.workspace_id == workspace.id))
