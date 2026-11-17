@@ -12,6 +12,7 @@ export const TEST_CHART_THEME: ChartTheme = {
   border: 'lightgray',
   primary: 'darkcyan',
   primaryForeground: 'white',
+  sans: 'sans-serif',
   mono: 'monospace',
 };
 
@@ -35,5 +36,6 @@ export const TEST_DARK_CHART_THEME: ChartTheme = {
   border: 'dimgray',
   primary: 'mediumturquoise',
   primaryForeground: 'black',
+  sans: 'sans-serif',
   mono: 'monospace',
 };

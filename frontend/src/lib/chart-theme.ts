@@ -15,6 +15,7 @@ export interface ChartTheme {
   border: string;
   primary: string;
   primaryForeground: string;
+  sans: string;
   mono: string;
 }
 
@@ -33,6 +34,7 @@ export const UNSTYLED_CHART_THEME: ChartTheme = {
   border: 'silver',
   primary: 'teal',
   primaryForeground: 'white',
+  sans: 'sans-serif',
   mono: 'monospace',
 };
 
@@ -67,6 +69,7 @@ export function readChartTheme(element?: Element | null): ChartTheme {
       '--primary-foreground',
       UNSTYLED_CHART_THEME.primaryForeground
     ),
+    sans: token(styles, '--font-sans', UNSTYLED_CHART_THEME.sans),
     mono: token(styles, '--font-mono', UNSTYLED_CHART_THEME.mono),
   };
 }
@@ -98,6 +101,7 @@ export function chartThemeEquals(left: ChartTheme, right: ChartTheme): boolean {
     left.border === right.border &&
     left.primary === right.primary &&
     left.primaryForeground === right.primaryForeground &&
+    left.sans === right.sans &&
     left.mono === right.mono &&
     left.series.length === right.series.length &&
     left.series.every((color, slot) => color === right.series[slot])
