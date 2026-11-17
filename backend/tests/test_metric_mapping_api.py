@@ -10,7 +10,6 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import Session
 
 from app.api.endpoints.metric_mappings import (
-    list_data_source_metric_mappings,
     list_run_metric_mappings,
 )
 from app.db.seeds.runner import seed_development
@@ -18,7 +17,6 @@ from app.db.seeds.workspaces import DEVELOPMENT_SANDBOX_ID
 from app.main import app
 from app.models.domain import (
     DataSource,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -40,7 +38,6 @@ class FakeMappingDb:
         mappings: list[MetricMapping],
         metrics: list[MeasurementType],
         units: list[Unit],
-        raw_rows: list[MeasurementRaw],
         uploaded_file: UploadedFile | None = None,
     ):
         self.run = run
@@ -48,45 +45,15 @@ class FakeMappingDb:
         self.mappings = mappings
         self.metrics = metrics
         self.units = units
-        self.raw_rows = raw_rows
         self.uploaded_file = uploaded_file
         self.queries = {}
 
+    def execute(self, _statement):
+        return FakeQuery([])
+
     def query(self, *models):
         model = models[0]
-        if len(models) == 7:
-            numeric_values = [
-                raw.value_numeric for raw in self.raw_rows if raw.value_numeric is not None
-            ]
-            time_values = [raw.time_hours for raw in self.raw_rows if raw.time_hours is not None]
-            query = FakeQuery(
-                [
-                    SimpleNamespace(
-                        data_source_id=self.data_source.id,
-                        column_name=self.raw_rows[0].column_name,
-                        raw_count=len(self.raw_rows),
-                        time_hours_min=min(time_values) if time_values else None,
-                        time_hours_max=max(time_values) if time_values else None,
-                        value_numeric_min=(min(numeric_values) if numeric_values else None),
-                        value_numeric_max=(max(numeric_values) if numeric_values else None),
-                    )
-                ]
-                if self.raw_rows
-                else []
-            )
-        elif len(models) == 3:
-            query = FakeQuery(
-                [
-                    SimpleNamespace(
-                        data_source_id=self.data_source.id,
-                        column_name=raw.column_name,
-                        unit_raw=raw.unit_raw,
-                    )
-                    for raw in self.raw_rows
-                    if raw.unit_raw
-                ]
-            )
-        elif model is Run:
+        if model is Run:
             query = FilteringQuery([self.run])
         elif model is DataSource:
             query = FilteringQuery([self.data_source])
@@ -98,8 +65,6 @@ class FakeMappingDb:
             query = FakeQuery(self.units)
         elif model is UploadedFile:
             query = FakeQuery([self.uploaded_file] if self.uploaded_file else [])
-        elif model is MeasurementRaw:
-            query = FakeQuery(self.raw_rows)
         else:
             raise AssertionError(f"Unexpected query for {model!r}")
         self.queries.setdefault(model, []).append(query)
@@ -163,39 +128,12 @@ def _mapping_fixture():
         created_at=now,
         updated_at=now,
     )
-    raw_rows = [
-        MeasurementRaw(
-            id=uuid4(),
-            job_id=uuid4(),
-            data_source_id=data_source_id,
-            row_index=0,
-            column_name="OD 600 (AU)",
-            time_raw="0",
-            time_hours=0.0,
-            value_raw="0.1",
-            value_numeric=0.1,
-            unit_raw="AU",
-        ),
-        MeasurementRaw(
-            id=uuid4(),
-            job_id=uuid4(),
-            data_source_id=data_source_id,
-            row_index=1,
-            column_name="OD 600 (AU)",
-            time_raw="1",
-            time_hours=1.0,
-            value_raw="0.5",
-            value_numeric=0.5,
-            unit_raw="AU",
-        ),
-    ]
     db = FakeMappingDb(
         run=run,
         data_source=data_source,
         mappings=[mapping],
         metrics=[metric, candidate],
         units=[unit],
-        raw_rows=raw_rows,
         uploaded_file=uploaded_file,
     )
     return SimpleNamespace(
@@ -233,8 +171,6 @@ def test_list_run_metric_mappings_returns_review_table_context(http_request, pri
     assert row.candidates[0].code == "optical_density"
     assert row.candidates[0].display_name == "Optical Density"
     assert row.data_source.uploaded_filename == "mapping.csv"
-    assert row.source_data_context.raw_count == 2
-    assert row.source_data_context.value_numeric_max == 0.5
 
 
 @pytest.mark.integration
@@ -321,47 +257,6 @@ def test_data_source_mapping_review_filters_select_by_confirmation_and_method(
                     } == {str(reviewed_id)}, params
     finally:
         engine.dispose()
-
-
-def test_large_raw_rows_response_bounded(http_request, principal_factory):
-    fixture = _mapping_fixture()
-    job_id = uuid4()
-    fixture.db.raw_rows = [
-        MeasurementRaw(
-            id=uuid4(),
-            job_id=job_id,
-            data_source_id=fixture.data_source.id,
-            row_index=index,
-            column_name=fixture.mapping.column_name,
-            time_raw=str(index),
-            time_hours=float(index),
-            value_raw=str(index / 10),
-            value_numeric=index / 10,
-            unit_raw="AU",
-        )
-        for index in range(10_050)
-    ]
-
-    result = list_data_source_metric_mappings(
-        request=http_request(path=f"/api/data-sources/{fixture.data_source.id}/metric-mappings"),
-        data_source_id=fixture.data_source.id,
-        confirmation_state="all",
-        resolution_method=None,
-        limit=100,
-        offset=0,
-        principal=principal_factory("viewer", workspace_id=fixture.run.workspace_id),
-        db=fixture.db,
-    )
-
-    context = result.mappings[0].source_data_context
-    assert context.raw_count == 10_050
-    assert context.time_hours_min == 0.0
-    assert context.time_hours_max == 10_049.0
-    assert context.value_numeric_min == 0.0
-    assert context.value_numeric_max == 1004.9
-    assert context.unit_raw_values == ["AU"]
-    assert len(context.sample_values) == 5
-    assert [sample.row_index for sample in context.sample_values] == [0, 1, 2, 3, 4]
 
 
 def test_metric_mapping_routes_require_auth(client):

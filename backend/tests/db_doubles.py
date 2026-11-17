@@ -18,8 +18,6 @@ from app.models.domain import (
     CurationAction,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementRaw,
     MeasurementType,
     MetricMapping,
     Run,
@@ -97,6 +95,10 @@ class FakeQuery:
 
     def all(self):
         return self._page()
+
+    def one(self):
+        (item,) = self.items
+        return item
 
     def first(self):
         if self._first is not _UNSET:
@@ -232,7 +234,9 @@ class FakeRemapSession(DatabaseClockDouble):
             return self.actions.get(key)
         return None
 
-    def query(self, model):
+    def query(self, model, *columns):
+        if columns:
+            return FakeQuery([(self.raw_count, self.curated_count)])
         if model is CurationAction:
             return FilteringQuery(self.actions.values())
         if model is MetricMapping:
@@ -243,10 +247,6 @@ class FakeRemapSession(DatabaseClockDouble):
             return FakeQuery(list(self.units_by_symbol.values()))
         if model is UnitAlias:
             return FakeQuery([])
-        if model is MeasurementRaw:
-            return FakeQuery([], count_value=self.raw_count)
-        if model is Measurement:
-            return FakeQuery([], count_value=self.curated_count)
         raise AssertionError(f"Unexpected query for {model!r}")
 
     def add(self, value):
