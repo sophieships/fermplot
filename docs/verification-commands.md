@@ -88,7 +88,9 @@ and `\unrestrict` lines before comparing schema fingerprints.
 `.github/workflows/ci.yml` runs on `pull_request` (`opened`, `synchronize`, `reopened`,
 `ready_for_review`), pushes to main and manual dispatch. Change detection reads the
 live PR head and draft state before selecting work. Drafts and obsolete heads skip
-validation; duplicate events for the same head queue without canceling each other.
+validation, and a ready head's run cancels the pull request's runs that are still
+queued or running for an older head; duplicate events for the same head queue without
+canceling each other.
 `CI success` is the required check.
 
 Pull requests run `make ci-pr`: static checks, the backend core set and the
