@@ -27,6 +27,7 @@ def test_the_author_publishes_rendered_artifacts_and_boards_once(
     artifact_study, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(author_demo_boards.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     api = ClientApi(artifact_study.client)
     plan = plan_workspace(api, BOUNDS)
     assert plan["lead"]["metrics"] == ["synthetic_artifact_titer"]
@@ -50,20 +51,25 @@ def test_the_author_publishes_rendered_artifacts_and_boards_once(
         + ["kpi:v1"] * 4
     )
     board = client.get(f"/api/boards/{created['boards']['lead-review']}").json()
-    assert board["board"]["mode"] == "grid"
+    assert board["board"]["mode"] == "document"
     assert [(item["item_key"], item["layout"]["column_span"]) for item in board["items"]] == [
+        ("notes", 12),
         ("overlay", 8),
         ("kpi-mean", 4),
         ("kpi-maximum", 4),
         ("kpi-minimum", 4),
         ("responses", 12),
-        ("notes", 12),
     ]
-    notes = board["items"][-1]
+    notes = board["items"][0]
     assert [(c["evidence_item_key"], c["state"]) for c in notes["citations"]] == [
         ("overlay", "current"),
         ("responses", "current"),
     ]
+    (report,) = client.get("/api/report-publications").json()["items"]
+    assert (report["board_id"], report["title"]) == (
+        created["boards"]["lead-review"],
+        board["board"]["title"],
+    )
     overlay = client.get(f"/api/artifacts/{created['artifacts']['lead-overlay']}").json()
     assert len(overlay["head_materialization"]["payload"]["series"]) == 2
     review = client.get(f"/api/boards/{created['boards']['study-review']}").json()
@@ -74,6 +80,7 @@ def test_a_designed_study_gets_a_grouped_table_and_an_anchored_overlay(
     series_study, tmp_path, monkeypatch
 ):
     monkeypatch.setattr(author_demo_boards.time, "sleep", lambda seconds: None)
+    monkeypatch.setenv("FEATURE_REPORTS_ENABLED", "true")
     client, experiment_id = series_study.client, series_study.experiment_id
     path = f"/api/experiments/{experiment_id}"
     factors = _put(
