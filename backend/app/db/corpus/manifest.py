@@ -16,7 +16,6 @@ EventType = Literal[
     "inoculation", "feed_start", "induction", "temperature_shift", "production_start", "harvest"
 ]
 MANIFEST_SCHEMA_VERSION = 2
-MIN_FEED_PHASE_FRACTION = 0.05
 
 
 class Phase(BaseModel):
