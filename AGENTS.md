@@ -21,7 +21,7 @@ needs fixing.
   the tests the diff selects, up to 30 backend and 25 frontend test files. A diff over
   that cap, or one the selection cannot classify, runs static checks, `core`, the
   contract-conformance pins of the routes it changes and the scientific regression and
-  analysis scoring tests it reaches, and is validated on main. A
+  analysis scoring tests it reaches, and is validated by the merge train's run. A
   backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
   in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
   Main keeps one active run and the newest pending snapshot; every main run runs every
@@ -31,7 +31,7 @@ needs fixing.
   that cover your change with `make test-integration`, `make test-unit` or
   `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.
   An invariant every pull request must keep is a test module marked `pytest.mark.core`.
-  When main fails because of a pull request that passed its gate, add the narrowest
+  When the train's run or main fails because of a pull request that passed its gate, add the narrowest
   missing `core` test, never a `SENSITIVE` prefix.
 - Main's state never blocks a pull request; a failing `CI success` means the pull
   request itself is broken. A pull-request run that failed only because no runner
@@ -44,20 +44,22 @@ needs fixing.
 - Keep a PR draft while iterating with `make test-changed`, then push and mark it ready.
   Hosted `CI success` is the pre-merge gate. Run `make ci-pr` locally when diagnosing
   a gate failure or checking a risky change before pushing.
-  A PR merges as soon as its `CI success` is green, whatever main's state. Once only CI
-  stands before the merge, run `gh pr merge --auto --merge`; GitHub merges the PR when
-  the check passes. Before setting it, read `gh pr checks`: a check other than `Detect
-  changed areas` must be pending, or `CI success` must be `pass`. A draft push's run
-  leaves `CI success` at `skipping`, and a skipped check lets the PR merge untested. If
-  that is all the list shows once `Detect changed areas` has finished, no run started
-  for the ready PR; `gh pr ready --undo` then `gh pr ready` starts one. Leave auto-merge
-  off while the PR's review is unfinished, its parent PR is unmerged or a decision of
-  Sophie's is open, and run `gh pr merge --disable-auto` before pushing a change that
-  needs another review. Resolve overlapping edits against current main and rerun
-  affected tests; keep independent work moving.
-  When only CI is running, use `notify-when-done` with `gh run watch --interval 60
-  --exit-status`, report its log path, and end the turn. A red run is yours to fix; a
-  green one has already merged.
+  Once only CI stands before the merge, add the `queue` label
+  (`gh pr edit <n> --add-label queue`). The merge train takes the queued pull requests
+  whose `CI success` passed, at most five, runs every lane once on their combined tree
+  and merges them when that run is green. A pull request whose `CI success` is pending,
+  failed or `skipping` waits in the queue. If `skipping` is all `gh pr checks` shows
+  once `Detect changed areas` has finished, no run started for the ready PR;
+  `gh pr ready --undo` then `gh pr ready` starts one. The train removes the label and
+  comments with the reason when the pull request conflicts with main or fails the full
+  run alone; fix it, push, and add the label again. Leave the label off while the PR's
+  review is unfinished, its parent PR is unmerged or a decision of Sophie's is open, and
+  remove it before pushing a change that needs another review.
+  `gh pr merge --auto --merge` skips the train: main runs every lane after the merge.
+  Use it only for a pull request that repairs the train or CI.
+  Resolve overlapping edits against current main and rerun affected tests; keep
+  independent work moving. When only CI or the train is running, end the turn; a
+  comment from the train or a red `CI success` is yours to fix.
 - The self-hosted runners on the runner host are the only CI environment. Agents never
   dispatch a workflow manually and never add a temporary workflow. The `CI_HOSTED`
   repository variable moves CI to GitHub-hosted runners; only Sophie sets or deletes it.
