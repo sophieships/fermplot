@@ -8,10 +8,7 @@ import type {
   ReasonCode,
   RetainedScalarResult,
 } from '@/lib/validation/prepared-study.schema';
-import type {
-  ResponseFailureCode,
-  ResponseJobState,
-} from '@/lib/validation/experiment-responses.schema';
+import type { ResponseFailureCode } from '@/lib/validation/experiment-responses.schema';
 import type { ExclusionReason } from '@/lib/validation/study-summary.schema';
 
 export const FRESHNESS_LABELS: Record<Freshness, string> = {
@@ -59,14 +56,6 @@ export const REASON_LABELS: Record<ReasonCode, string> = {
   untimed_observation: 'the selected observation has no time',
   tied_winning_time: 'two observations tie at the winning time',
   tied_winning_candidate: 'two observations tie as the selected candidate',
-};
-
-export const JOB_STATE_LABELS: Record<ResponseJobState, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  succeeded: 'Succeeded',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
 };
 
 const JOB_FAILURE_TEXT: Readonly<Partial<Record<ResponseFailureCode, string>>> = {

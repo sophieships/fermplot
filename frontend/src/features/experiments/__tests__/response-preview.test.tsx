@@ -387,7 +387,7 @@ describe('Response preview in flight', () => {
     await user.click(screen.getByRole('button', { name: 'Cancel preview' }));
     expect(signal?.aborted).toBe(true);
     expect(screen.getByRole('alert')).toHaveTextContent(
-      'The preview was cancelled. Nothing was computed.'
+      'The preview was canceled. Nothing was computed.'
     );
     expect(screen.queryByText(/Preparing preview/)).toBeNull();
     await waitFor(() =>
