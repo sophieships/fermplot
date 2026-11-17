@@ -165,7 +165,6 @@ def test_default_bundle_carries_every_component(principal_factory):
                 actor="scientist",
                 reason="sensor drift",
                 note=None,
-                affected_measurement_ids=[str(uuid4())],
                 target_identity=None,
                 selection_query=None,
                 before_state={"quality": "good"},
