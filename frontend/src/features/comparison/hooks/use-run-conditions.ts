@@ -4,12 +4,46 @@ import { useQuery } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { readStudyUnitSelection } from '@/features/experiments/hooks/use-study-unit-selection';
 import { experimentDesignAPI } from '@/lib/api/endpoints/experiment-design';
+import { ValidationError } from '@/lib/api/errors';
+import type { Condition } from '@/lib/validation/experiment-design.schema';
 import type { RunSummary } from '@/lib/validation/runs.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import type { RunCondition } from '../lib/run-color-slots';
 import { type RunUnitAssignments, runConditions } from '../lib/run-conditions';
 
 const NO_CONDITIONS: ReadonlyMap<string, RunCondition> = new Map();
+const CONDITION_PAGE_SIZE = 200;
+
+async function readStudyConditions(
+  studyId: string,
+  etag: string,
+  signal: AbortSignal
+): Promise<Map<string, Condition[]>> {
+  const byUnit = new Map<string, Condition[]>();
+  for (let offset = 0; ; offset += CONDITION_PAGE_SIZE) {
+    const page = await experimentDesignAPI.conditions(
+      studyId,
+      { limit: CONDITION_PAGE_SIZE, offset },
+      { signal }
+    );
+    if (page.etag !== etag)
+      throw new ValidationError(
+        'The experiment changed while loading its conditions. Refresh the comparison.',
+        null
+      );
+    for (const assignment of page.data.assignments) {
+      const held = byUnit.get(assignment.unit_id);
+      if (held) held.push(assignment);
+      else byUnit.set(assignment.unit_id, [assignment]);
+    }
+    if (
+      page.data.assignments.length === 0 ||
+      offset + page.data.assignments.length >= page.data.total
+    )
+      break;
+  }
+  return byUnit;
+}
 
 async function readRunConditions(
   homes: readonly [string, string][],
@@ -23,19 +57,13 @@ async function readRunConditions(
     experimentDesignAPI.catalogUnits({ signal }),
     ...[...byStudy].map(async ([studyId, runIds]): Promise<RunUnitAssignments[]> => {
       const units = await readStudyUnitSelection(studyId, null, signal);
-      const bound = units.data.filter(
-        (unit) => unit.current_run_id !== null && runIds.has(unit.current_run_id)
-      );
-      return Promise.all(
-        bound.map(async (unit) => {
-          const page = await experimentDesignAPI.conditions(
-            studyId,
-            { unit_id: unit.id, limit: 200 },
-            { signal }
-          );
-          return { runId: unit.current_run_id!, assignments: page.data.assignments };
-        })
-      );
+      const assignments = await readStudyConditions(studyId, units.etag, signal);
+      return units.data
+        .filter((unit) => unit.current_run_id !== null && runIds.has(unit.current_run_id))
+        .map((unit) => ({
+          runId: unit.current_run_id!,
+          assignments: assignments.get(unit.id) ?? [],
+        }));
     }),
   ]);
   const symbols = Object.fromEntries(catalog.map((unit) => [unit.id, unit.symbol]));
