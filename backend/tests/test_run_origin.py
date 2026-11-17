@@ -13,11 +13,12 @@ from sqlalchemy.exc import DataError, IntegrityError
 
 from app.db.database import SessionLocal
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     DataSource,
     IngestionJob,
     Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
+    MeasurementType,
     ProcessPhase,
     Run,
     Sample,
@@ -67,6 +68,22 @@ def _run_next_job() -> IngestionJob:
         return job
 
 
+def _channel_points(db, **owner) -> list[tuple[float, datetime | None]]:
+    """Return the elapsed hours and stored instant of every point, in time order."""
+    return sorted(
+        (
+            (hours, None if channel.ts_utc is None else channel.ts_utc[position])
+            for channel in db.query(MeasurementChannel).filter_by(**owner)
+            for position, hours in enumerate(channel.time_hours)
+        ),
+        key=lambda point: point[0],
+    )
+
+
+def _channel_hours(db, **owner) -> list[float]:
+    return [hours for hours, _ in _channel_points(db, **owner)]
+
+
 def _timestamp_csv(start_hour: int) -> str:
     return (
         "Timestamp,OD 600\n"
@@ -103,13 +120,9 @@ def test_timestamp_sources_share_origin_in_both_upload_orders(
         run = db.get(Run, run_id)
         assert run.origin_ts_utc == T0
         assert run.origin_kind == "derived"
-        rows = (
-            db.query(Measurement)
-            .filter(Measurement.run_id == run_id)
-            .order_by(Measurement.ts_utc)
-            .all()
-        )
-        assert [row.time_hours for row in rows] == [0.0, 1.0, 24.0, 25.0]
+        assert _channel_points(db, run_id=run_id) == [
+            (hours, T0 + timedelta(hours=hours)) for hours in (0.0, 1.0, 24.0, 25.0)
+        ]
         assert run.data_revision == 2
 
     parses = [job.step_details["parse"] for job in jobs]
@@ -141,17 +154,10 @@ def test_relative_source_stays_unanchored_with_coded_provenance(
     with SessionLocal() as db:
         run = db.get(Run, run_id)
         source = db.get(DataSource, UUID(payload["data_source_id"]))
-        rows = (
-            db.query(Measurement)
-            .filter(Measurement.run_id == run_id)
-            .order_by(Measurement.time_hours)
-            .all()
-        )
         assert (run.origin_ts_utc, run.origin_kind) == (None, None)
         assert (run.run_start_ts_utc, run.run_end_ts_utc) == (None, None)
         assert source.origin_provenance == "relative_frame"
-        assert [row.time_hours for row in rows] == [6.5, 9.0]
-        assert all(row.ts_utc is None for row in rows)
+        assert _channel_points(db, run_id=run_id) == [(6.5, None), (9.0, None)]
 
 
 @pytest.mark.integration
@@ -178,12 +184,12 @@ def test_run_data_origin_matches_measurement_elapsed_hours(
     body = response.json()
     origin = datetime.fromisoformat(body["origin_ts_utc"])
     with SessionLocal() as db:
-        rows = db.query(Measurement).filter(Measurement.run_id == run_id).all()
+        points = _channel_points(db, run_id=run_id)
         assert body["origin_kind"] == "derived"
-        assert all(row.time_hours == (row.ts_utc - origin).total_seconds() / 3600 for row in rows)
+        assert all(hours == (instant - origin).total_seconds() / 3600 for hours, instant in points)
         assert body["unified_time"] == []
         assert body["eligibility_exclusions"][0]["ineligibility_reason"] == "reported_unit_missing"
-        assert body["eligibility_exclusions"][0]["count"] == len(rows)
+        assert body["eligibility_exclusions"][0]["count"] == len(points) == 2
 
 
 @pytest.mark.integration
@@ -217,12 +223,7 @@ def test_declared_origin_rebases_once_and_resists_derived_candidates(
     with SessionLocal() as db:
         run = db.get(Run, run_id)
         assert run.data_revision == 2
-        assert [
-            row.time_hours
-            for row in db.query(Measurement)
-            .filter(Measurement.run_id == run_id)
-            .order_by(Measurement.ts_utc)
-        ] == [32.0, 33.0]
+        assert _channel_hours(db, run_id=run_id) == [32.0, 33.0]
 
     _upload(
         client,
@@ -255,7 +256,8 @@ def test_reprocess_reproduces_identical_time_hours(
 
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        before = _layer_times(db, source_id, run_id)
+        before = _channel_points(db, data_source_id=source_id)
+        assert [hours for hours, _ in before] == [0.0, 1.0]
         enqueue_reprocess_job(
             db,
             data_source_id=str(source_id),
@@ -265,26 +267,8 @@ def test_reprocess_reproduces_identical_time_hours(
 
     _run_next_job()
     with SessionLocal() as db:
-        assert _layer_times(db, source_id, run_id) == before
+        assert _channel_points(db, data_source_id=source_id) == before
         assert db.get(Run, run_id).origin_ts_utc == T0.replace(day=2)
-
-
-def _layer_times(db, source_id: UUID, run_id: UUID) -> dict[str, list[float]]:
-    return {
-        "raw": sorted(
-            row.time_hours
-            for row in db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id)
-        ),
-        "normalized": sorted(
-            row.time_hours
-            for row in db.query(MeasurementNormalized).filter(
-                MeasurementNormalized.data_source_id == source_id
-            )
-        ),
-        "curated": sorted(
-            row.time_hours for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-        ),
-    }
 
 
 @pytest.mark.integration
@@ -404,50 +388,8 @@ def _run_time_frame(db, run_id: UUID) -> tuple:
         run.run_start_ts_utc,
         run.run_end_ts_utc,
         run.data_revision,
-        sorted(
-            row.time_hours for row in db.query(Measurement).filter(Measurement.run_id == run_id)
-        ),
+        _channel_points(db, run_id=run_id),
     )
-
-
-@pytest.mark.integration
-def test_a_curated_row_without_lineage_is_left_alone(requires_postgres, client, monkeypatch):
-    """`normalized_measurement_id` is ON DELETE SET NULL, so NULL is a cut lineage, not a frame."""
-    _authorize(monkeypatch)
-    run_id = _create_run("orphaned curated row")
-    _upload(
-        client,
-        run_id=run_id,
-        filename="orphan-origin.csv",
-        content=_timestamp_csv(24),
-    )
-    _run_next_job()
-
-    orphan_ts = datetime(2025, 6, 1, 12, tzinfo=UTC)
-    with SessionLocal() as db:
-        metric_id = db.query(Measurement.measurement_type_id).limit(1).scalar()
-        orphan = Measurement(
-            workspace_id=INGEST_WORKSPACE_ID,
-            run_id=run_id,
-            measurement_type_id=metric_id,
-            time_hours=99.0,
-            ts_utc=orphan_ts,
-            value_numeric=1.0,
-        )
-        db.add(orphan)
-        db.commit()
-        orphan_id = orphan.id
-
-    response = client.patch(
-        f"/api/runs/{run_id}",
-        json={"origin_ts_utc": datetime(2025, 1, 1, 0, tzinfo=UTC).isoformat()},
-        headers={"X-Api-Key": API_KEY, "Idempotency-Key": f"orphan-{run_id}"},
-    )
-    assert response.status_code == 200, response.text
-
-    with SessionLocal() as db:
-        orphan = db.get(Measurement, orphan_id)
-        assert (orphan.ts_utc, orphan.time_hours) == (orphan_ts, 99.0)
 
 
 @pytest.mark.integration
@@ -485,63 +427,76 @@ def test_first_origin_projects_existing_timestamp_only_sample(
         assert db.get(Run, run_id).data_revision == revision + 1
 
 
+PROJECTED_HOURS = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
+
+
+def _glucose_instants(client, run_id: UUID) -> list[datetime | None]:
+    with SessionLocal() as db:
+        metric_id = db.query(MeasurementType.id).filter(MeasurementType.code == "glucose").scalar()
+    response = client.post(
+        "/api/scientific-queries",
+        json={
+            "kind": "series",
+            "series_representation": "acquisition-v1",
+            "run_ids": [str(run_id)],
+            "metric_ids": [str(metric_id)],
+        },
+        headers={"X-Api-Key": API_KEY},
+    )
+    assert response.status_code == 200, response.text
+    [series] = response.json()["series"]
+    assert series["times"] == PROJECTED_HOURS
+    return [
+        None if stamp is None else datetime.fromisoformat(stamp) for stamp in series["timestamps"]
+    ]
+
+
+def _sql_projection(origin: datetime) -> list[datetime]:
+    from sqlalchemy import literal, select
+
+    with SessionLocal() as db:
+        return [
+            db.scalar(select(literal(origin) + literal(hours) * text("INTERVAL '1 hour'")))
+            for hours in PROJECTED_HOURS
+        ]
+
+
 @pytest.mark.integration
 @pytest.mark.parametrize("predeclared", [False, True])
 def test_relative_projection_matches_sql_before_and_after_origin_declaration(
     requires_postgres, client, monkeypatch, predeclared
 ):
-    from sqlalchemy import literal, select, text
-
-    from app.services.run_temporal_boundaries import declare_run_origin
     from tests.unit_resolution_support import prepare_catalog
 
     _authorize(monkeypatch)
     prepare_catalog()
     run_id = _create_run("relative projection precision")
     if predeclared:
-        with SessionLocal() as db:
-            declare_run_origin(db, db.get(Run, run_id), T0)
-            db.commit()
-    hours = [-9961.823156372362, -0.0000000001388888888888889, 3776.1851204543054]
+        _declare_origin(client, run_id, T0)
     payload = _upload(
         client, run_id=run_id, filename="projection.csv",
-        content="Time (h),OD 600,Glucose (mystery),Glucose (RPM)\n"
-        + "".join(f"{hour},0.1,30,7\n" for hour in hours),
+        content="Time (h),Glucose (g/L)\n" + "".join(f"{hour},30\n" for hour in PROJECTED_HOURS),
     )
     job = _run_next_job()
     assert job.step_details["parse"]["relative_rows_projected"] == 0
+    source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        source_id = UUID(payload["data_source_id"])
-        source = db.get(DataSource, source_id)
-        assert source.origin_provenance == "relative_frame"
-        raw = db.query(MeasurementRaw).filter(MeasurementRaw.data_source_id == source_id).all()
-        normalized = db.query(MeasurementNormalized).filter(
-            MeasurementNormalized.data_source_id == source_id
-        ).all()
-        curated = db.query(Measurement).filter(Measurement.run_id == run_id).all()
-        assert len(raw) == len(normalized) == 9
-        assert len(curated) == 3
-        assert {row.unit_resolution for row in normalized} >= {"explicit_unresolved", "incompatible"}
-        for row in [*raw, *normalized, *curated]:
-            expected = db.scalar(
-                select(literal(T0) + literal(row.time_hours) * text("INTERVAL '1 hour'"))
-            )
-            assert row.ts_utc == (expected if predeclared else None)
-        assert all(
-            row.time_source == ("projected" if predeclared else "export")
-            for row in [*normalized, *curated]
+        assert db.get(DataSource, source_id).origin_provenance == "relative_frame"
+        [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
+        assert (channel.time_source, channel.ts_utc, channel.timezone) == (
+            "projected" if predeclared else "export", None, None
         )
-        assert all(row.timezone is None for row in normalized)
+    assert _glucose_instants(client, run_id) == (
+        _sql_projection(T0) if predeclared else [None] * 3
+    )
 
-        next_origin = T0 + timedelta(days=1)
-        declare_run_origin(db, db.get(Run, run_id), next_origin)
-        db.commit()
-        for row in [*raw, *normalized, *curated]:
-            expected = db.scalar(
-                select(literal(next_origin) + literal(row.time_hours) * text("INTERVAL '1 hour'"))
-            )
-            assert row.ts_utc == expected
-        assert all(row.time_source == "projected" for row in [*normalized, *curated])
+    next_origin = T0 + timedelta(days=1)
+    _declare_origin(client, run_id, next_origin)
+    with SessionLocal() as db:
+        [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
+        assert (channel.time_source, channel.ts_utc) == ("projected", None)
+        assert channel.time_hours == PROJECTED_HOURS
+    assert _glucose_instants(client, run_id) == _sql_projection(next_origin)
 
 
 RELATIVE_DUPLICATE_CSV = "Time (h),OD 600\n0,0.1\n0.5,0.2\n0.5,0.3\n"
@@ -556,54 +511,34 @@ def _declare_origin(client, run_id: UUID, origin: datetime) -> None:
     assert response.status_code == 200, response.text
 
 
-def _relative_duplicate_layers(db, source_id: UUID, run_id: UUID) -> dict[str, list[tuple]]:
-    raw = (
-        db.query(MeasurementRaw)
-        .filter(MeasurementRaw.data_source_id == source_id)
-        .order_by(MeasurementRaw.row_index)
-    )
-    normalized = (
-        db.query(MeasurementNormalized)
-        .filter(MeasurementNormalized.data_source_id == source_id)
-        .order_by(MeasurementNormalized.time_hours, MeasurementNormalized.value_numeric)
-    )
-    curated = (
-        db.query(Measurement)
-        .filter(Measurement.run_id == run_id)
-        .order_by(Measurement.time_hours, Measurement.value_numeric)
-    )
-    return {
-        "raw": [(row.time_hours, row.ts_utc) for row in raw],
-        "normalized": [
+def _relative_duplicates(db, source_id: UUID) -> tuple:
+    """Return the channel's time source and instants, then each point in row order."""
+    [channel] = db.query(MeasurementChannel).filter_by(data_source_id=source_id)
+    return (
+        channel.time_source,
+        channel.ts_utc,
+        [
             (
-                row.value_numeric,
-                row.ts_utc,
-                row.time_source,
-                [flag["rule"] for flag in row.validation_flags or []],
+                channel.time_hours[position],
+                channel.value[position],
+                CHANNEL_QUALITY_CODES[channel.quality[position]],
+                [flag["rule"] for flag in (channel.flag_detail or {}).get(str(row), [])],
             )
-            for row in normalized
+            for position, row in enumerate(channel.row_index)
         ],
-        "curated": [
-            (row.value_numeric, row.ts_utc, row.time_source, row.quality) for row in curated
-        ],
-    }
+    )
 
 
-def _projected_duplicates(origin: datetime) -> dict[str, list[tuple]]:
-    first, repeated = origin, origin + timedelta(minutes=30)
-    return {
-        "raw": [(0.0, first), (0.5, repeated), (0.5, repeated)],
-        "normalized": [
-            (0.1, first, "projected", []),
-            (0.2, repeated, "projected", ["duplicate_timestamp"]),
-            (0.3, repeated, "projected", ["duplicate_timestamp"]),
+def _duplicates(time_source: str) -> tuple:
+    return (
+        time_source,
+        None,
+        [
+            (0.0, 0.1, "good", []),
+            (0.5, 0.2, "suspect", ["duplicate_timestamp"]),
+            (0.5, 0.3, "suspect", ["duplicate_timestamp"]),
         ],
-        "curated": [
-            (0.1, first, "projected", "good"),
-            (0.2, repeated, "projected", "suspect"),
-            (0.3, repeated, "projected", "suspect"),
-        ],
-    }
+    )
 
 
 @pytest.mark.integration
@@ -621,13 +556,13 @@ def test_relative_duplicates_ingest_and_reprocess_under_a_declared_origin(
 
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+        assert _relative_duplicates(db, source_id) == _duplicates("projected")
         enqueue_reprocess_job(db, data_source_id=str(source_id), actor="run-origin-test")
         db.commit()
 
     _run_next_job()
     with SessionLocal() as db:
-        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+        assert _relative_duplicates(db, source_id) == _duplicates("projected")
 
 
 @pytest.mark.integration
@@ -642,21 +577,18 @@ def test_declaring_and_redeclaring_an_origin_keeps_relative_duplicates(
     _run_next_job()
     source_id = UUID(payload["data_source_id"])
     with SessionLocal() as db:
-        unanchored = _relative_duplicate_layers(db, source_id, run_id)
-    assert unanchored["curated"] == [
-        (0.1, None, "export", "good"),
-        (0.2, None, "export", "suspect"),
-        (0.3, None, "export", "suspect"),
-    ]
+        assert _relative_duplicates(db, source_id) == _duplicates("export")
 
     _declare_origin(client, run_id, T0)
     with SessionLocal() as db:
-        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(T0)
+        assert _relative_duplicates(db, source_id) == _duplicates("projected")
+        assert db.get(Run, run_id).run_end_ts_utc == T0 + timedelta(minutes=30)
 
     later = datetime(2025, 1, 2, 8, tzinfo=UTC)
     _declare_origin(client, run_id, later)
     with SessionLocal() as db:
-        assert _relative_duplicate_layers(db, source_id, run_id) == _projected_duplicates(later)
+        assert _relative_duplicates(db, source_id) == _duplicates("projected")
+        assert db.get(Run, run_id).run_end_ts_utc == later + timedelta(minutes=30)
 
 
 @pytest.mark.integration

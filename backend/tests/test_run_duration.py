@@ -118,3 +118,55 @@ def test_a_run_detail_cached_before_the_duration_existed_is_sent_again(
 
     assert detail.status_code == 200, detail.text
     assert detail.json()["duration_hours"] == 60.0
+
+
+def _duration(client, headers, run_id: str) -> float | None:
+    detail = client.get(f"/api/runs/{run_id}", headers=headers)
+    assert detail.status_code == 200, detail.text
+    return detail.json()["duration_hours"]
+
+
+def _declare_origin(client, headers, run_id: str, origin: str) -> None:
+    response = client.patch(
+        f"/api/runs/{run_id}", json={"origin_ts_utc": origin}, headers=keyed(headers)
+    )
+    assert response.status_code == 200, response.text
+
+
+def test_a_declared_origin_counts_the_points_of_every_quality(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    run_id = create_run("Declared after an invalid point")
+    ingest(client, api_key, "relative.csv", RELATIVE_CSV, run_id)
+    response = client.post(
+        "/api/curation/measurements/mark-invalid",
+        json={"measurement_ids": [_measurement_ids_by_hour(run_id)[60.0]], "reason": "Drift"},
+        headers=keyed(headers),
+    )
+    assert response.status_code == 200, response.text
+    assert _duration(client, headers, run_id) == 48.0
+
+    _declare_origin(client, headers, run_id, "2025-01-01T00:00:00+00:00")
+
+    assert _duration(client, headers, run_id) == 60.0
+    with SessionLocal() as db:
+        assert db.get(Run, run_id).run_end_ts_utc.isoformat() == "2025-01-03T12:00:00+00:00"
+
+
+def test_a_run_whose_points_all_precede_0_h_has_no_duration(
+    requires_postgres, client, monkeypatch, tmp_path
+):
+    api_key = prepare_ingest_env(monkeypatch, tmp_path)
+    headers = {"X-Api-Key": api_key}
+    relative_run = create_run("Negative hours only")
+    timed_run = create_run("Declared after its data")
+    ingest(client, api_key, "negative.csv", "Time (h),Glucose (g/L)\n-3,1.0\n", relative_run)
+    ingest(client, api_key, "day.csv", _timestamp_csv("2025-01-02T00:00:00Z"), timed_run)
+    assert _duration(client, headers, timed_run) == 24.0
+
+    _declare_origin(client, headers, timed_run, "2025-01-03T00:00:00+00:00")
+
+    assert _duration(client, headers, relative_run) is None
+    assert _duration(client, headers, timed_run) is None

@@ -9,6 +9,7 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
+from app.core.elapsed import elapsed_hours
 from app.db.database import SessionLocal
 from app.models.domain import (
     DataSource,
@@ -188,6 +189,17 @@ def _timestamp_csv(start: datetime, count: int) -> str:
     )
 
 
+def _assert_in_frame(source_id, origin: datetime) -> list[list[float]]:
+    """Check every point's hours against its instant, and return the hours of each channel."""
+    channels = _channels(source_id)
+    for channel in channels:
+        assert channel.time_hours == [elapsed_hours(stamp, origin) for stamp in channel.ts_utc]
+        assert (channel.first_time_hours, channel.last_time_hours, channel.last_value) == (
+            channel.time_hours[0], channel.time_hours[-1], channel.value[-1]
+        )
+    return [channel.time_hours for channel in channels]
+
+
 def test_channel_times_follow_every_change_of_run_origin(client, api_key):
     run_id = create_run("channel origin")
     start = datetime(2025, 1, 2, 8, 0, 13, 500001, tzinfo=UTC)
@@ -195,28 +207,27 @@ def test_channel_times_follow_every_change_of_run_origin(client, api_key):
     relative = ingest(
         client, api_key, "relative.csv", "Time (h),OD 600\n0,0.1\n0.37,0.2\n1.5,0.4\n", run_id
     )
-    ingest(client, api_key, "early.csv", _timestamp_csv(start - timedelta(hours=5.3), 3), run_id)
+    assert _assert_in_frame(late["data_source_id"], start)[0][0] == 0.0
 
-    assert _parity(late["id"])[0] == _parity(late["id"])[1]
-    with SessionLocal() as db:
-        declare_run_origin(db, db.get(Run, UUID(run_id)), start - timedelta(days=1, seconds=7.25))
-        db.commit()
+    earlier = start - timedelta(hours=5.3)
+    ingest(client, api_key, "early.csv", _timestamp_csv(earlier, 3), run_id)
+    _assert_in_frame(late["data_source_id"], earlier)
 
-    for job in (late, relative):
-        stored, rows = _parity(job["id"])
-        assert stored == rows
-    settled = _parity(late["id"])[0]
+    declared = start - timedelta(days=1, seconds=7.25)
     with SessionLocal() as db:
-        declare_run_origin(
-            db, db.get(Run, UUID(run_id)),
-            start - timedelta(days=1, seconds=7.25) + timedelta(microseconds=1),
-        )
+        declare_run_origin(db, db.get(Run, UUID(run_id)), declared)
         db.commit()
-    assert _parity(late["id"])[0] == _parity(late["id"])[1] == settled
-    projected = _channels(relative["data_source_id"])
-    assert {(channel.time_source, channel.ts_utc) for channel in projected} == {
-        ("projected", None)
-    }
+    settled = _assert_in_frame(late["data_source_id"], declared)
+    assert len(settled) == 2
+
+    with SessionLocal() as db:
+        declare_run_origin(db, db.get(Run, UUID(run_id)), declared + timedelta(microseconds=1))
+        db.commit()
+    assert [channel.time_hours for channel in _channels(late["data_source_id"])] == settled
+    assert {
+        (channel.time_source, channel.ts_utc, tuple(channel.time_hours))
+        for channel in _channels(relative["data_source_id"])
+    } == {("projected", None, (0.0, 0.37, 1.5))}
     with SessionLocal() as db:
         assert db.get(DataSource, UUID(relative["data_source_id"])).origin_provenance == (
             "relative_frame"
