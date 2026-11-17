@@ -453,7 +453,7 @@ publish-images:
 		}; \
 		if [ "$$green" = "0" ]; then \
 			green="$$(gh api "repos/$(IMAGE_OWNER)/fermplot/commits/$$sha/statuses" \
-				--jq '[.[] | select(.context == "merge train" and .state == "success")] | length')" || { \
+				--jq '[.[] | select(.context == "merge train" and .state == "success" and .creator.login == "github-actions[bot]")] | length')" || { \
 				echo "publish-images: could not read the commit statuses of $$sha; refusing." >&2; \
 				exit 1; \
 			}; \
