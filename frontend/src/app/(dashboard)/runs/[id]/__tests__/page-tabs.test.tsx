@@ -51,12 +51,12 @@ vi.mock('@/providers/auth-provider', () => ({
 }));
 vi.mock('sonner', () => import('@/__tests__/toast-mock'));
 
-function run(): RunDetail {
+function run(hasData = true): RunDetail {
   return {
     id: runId,
     name: 'Run A',
-    status: RunStatus.COMPLETED,
-    has_curated_generation: true,
+    status: hasData ? RunStatus.COMPLETED : RunStatus.DRAFT,
+    has_curated_generation: hasData,
     catalog_fingerprint: 'a'.repeat(64),
     data_revision: '0',
     origin_ts_utc: null,
@@ -65,6 +65,11 @@ function run(): RunDetail {
     updated_at: '2026-08-17T00:00:00Z',
     run_metadata: {},
   };
+}
+
+function renderOverview() {
+  navigation.search = 'tab=overview';
+  renderPage();
 }
 
 function analysisRun() {
@@ -110,12 +115,45 @@ describe('run detail tab addressing', () => {
     );
   });
 
-  it('falls back to the overview for a tab name it does not know', async () => {
-    navigation.search = 'tab=not-a-tab';
+  it('opens a run with data on its charts', async () => {
+    renderPage();
+
+    expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Data' })).toHaveAttribute('aria-selected', 'true');
+    expect(screen.queryByTestId('latest-analysis-summary')).not.toBeInTheDocument();
+  });
+
+  it('opens a run without data on the overview', async () => {
+    state.get.mockResolvedValue(run(false));
     renderPage();
 
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Overview' })).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('opens the overview when the URL names it on a run with data', async () => {
+    navigation.search = 'tab=overview';
+    renderPage();
+
+    expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
+    expect(screen.queryByTestId('data-tab-skeleton')).not.toBeInTheDocument();
+  });
+
+  it('falls back to the landing tab for a tab name it does not know', async () => {
+    navigation.search = 'tab=not-a-tab';
+    renderPage();
+
+    expect(await screen.findByTestId('data-tab-skeleton')).toBeInTheDocument();
     expect(screen.queryByTestId('run-analysis-tab')).not.toBeInTheDocument();
+  });
+
+  it('names the overview in the URL when it is chosen on a run that opens on Data', async () => {
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+
+    expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=overview`);
   });
 
   it('writes the selected tab into the URL', async () => {
@@ -127,12 +165,12 @@ describe('run detail tab addressing', () => {
     expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}?tab=analysis`);
   });
 
-  it('drops the tab parameter when the default tab is selected', async () => {
+  it('drops the tab parameter when the landing tab is selected', async () => {
     navigation.search = 'tab=analysis';
     renderPage();
     await screen.findByTestId('run-detail-title');
 
-    await userEvent.click(screen.getByRole('tab', { name: 'Overview' }));
+    await userEvent.click(screen.getByRole('tab', { name: 'Data' }));
 
     expect(navigation.replace).toHaveBeenCalledWith(`/runs/${runId}`);
   });
@@ -148,6 +186,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('switches the rendered panel when the URL changes', async () => {
+    state.get.mockResolvedValue(run(false));
     const view = renderPage();
     expect(await screen.findByTestId('latest-analysis-summary')).toBeInTheDocument();
 
@@ -189,7 +228,7 @@ describe('run detail tab addressing', () => {
   });
 
   it('summarizes the latest analysis on the overview and links to the tab', async () => {
-    renderPage();
+    renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('growth_rate'));
@@ -210,14 +249,14 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderPage();
+    renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('Study response: Minimum · completed'));
   });
 
   it('reads one analysis run for the overview line, not a page of them', async () => {
-    renderPage();
+    renderOverview();
 
     await screen.findByTestId('latest-analysis-summary');
     expect(state.listAnalysisRuns).toHaveBeenCalledWith({ run_id: runId, limit: 1, offset: 0 });
@@ -236,7 +275,7 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderPage();
+    renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('1 warning'));
@@ -244,7 +283,7 @@ describe('run detail tab addressing', () => {
 
   it('does not report a failed history read as "no analysis"', async () => {
     state.listAnalysisRuns.mockRejectedValue(new APIError(500, 'Server Error'));
-    renderPage();
+    renderOverview();
 
     const summary = await screen.findByTestId('latest-analysis-summary');
     await waitFor(() => expect(summary).toHaveTextContent('Could not load'));
@@ -259,7 +298,7 @@ describe('run detail tab addressing', () => {
       offset: 0,
       has_more: false,
     });
-    renderPage();
+    renderOverview();
 
     expect(await screen.findByText('No analysis yet')).toBeInTheDocument();
   });
@@ -278,6 +317,7 @@ describe('run detail overview corpus details', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    navigation.search = 'tab=overview';
     state.getEvents.mockResolvedValue({ run_id: runId, events: [], total: 0 });
     state.listAnalysisRuns.mockResolvedValue({
       analysis_runs: [],
@@ -310,15 +350,56 @@ describe('run detail overview corpus details', () => {
     );
   });
 
-  it('leaves the rest of the metadata to the Metadata card, and repeats none of it', async () => {
+  it('names the source file in the Details panel, and repeats nothing', async () => {
     state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
-    expect(screen.getByText('Metadata')).toBeInTheDocument();
-    expect(screen.getByText('Source file')).toBeInTheDocument();
+    expect(detailEntries()).toContain('Source file: batch-17.csv');
     expect(screen.getAllByText('Program')).toHaveLength(1);
     expect(screen.queryByText('scale_l')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
+  });
+
+  it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      run_metadata: {
+        ...CORPUS_METADATA,
+        synthetic: true,
+        generator_revision: 'v4-mechanistic-6',
+        operation_mode: 'fed_batch',
+        seed: 1007,
+        csv_sha256: 'c'.repeat(64),
+        anomaly_profile: 'pathology',
+        expected_demo_tags: ['pathology', 'investigate'],
+      },
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining(['Synthetic: Yes', 'Operation mode: fed_batch'])
+    );
+    const provenance = screen.getByRole('button', { name: 'Provenance' });
+    expect(provenance).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Generator revision')).toBeNull();
+    expect(screen.queryByText('Seed')).toBeNull();
+    expect(screen.queryByText('Anomaly profile')).toBeNull();
+    expect(screen.queryByText('Expected demo tags')).toBeNull();
+    expect(screen.queryByText('c'.repeat(64))).toBeNull();
+
+    await userEvent.click(provenance);
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining([
+        'Generator revision: v4-mechanistic-6',
+        'Seed: 1,007',
+        'Csv sha256: ' + 'c'.repeat(64),
+        'Anomaly profile: pathology',
+        'Expected demo tags: pathology, investigate',
+      ])
+    );
   });
 
   it('dashes a corpus field the run is missing', async () => {
@@ -330,7 +411,7 @@ describe('run detail overview corpus details', () => {
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
-    expect(screen.queryByText('Metadata')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
   });
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {

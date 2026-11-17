@@ -6,6 +6,7 @@ import type { RequestConfig } from '@/lib/api/types';
 import type { Experiment } from '@/lib/validation/experiments.schema';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { navigation } from '@/__tests__/navigation-mock';
 import { openRun, renderPage } from '@/__tests__/run-detail-page';
 
 const runId = 'run-a';
@@ -104,6 +105,7 @@ async function expectExperimentLinks(label: string): Promise<void> {
 beforeEach(() => {
   vi.clearAllMocks();
   openRun(runId);
+  navigation.search = 'tab=overview';
   state.get.mockResolvedValue(run());
   state.getEvents.mockResolvedValue({ events: [], total: 0 });
   state.listAnalysisRuns.mockResolvedValue({

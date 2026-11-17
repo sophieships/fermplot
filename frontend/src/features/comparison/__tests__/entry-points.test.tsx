@@ -239,6 +239,7 @@ describe('Run detail Compare button', () => {
         [longMetadataKey]: 'syntheticfermentationdataexportwithanextralongnameandnonaturalbreakcsv',
       },
     });
+    navigation.search = 'tab=overview';
     renderWithProviders(<RunDetailPage />);
 
     const page = await screen.findByTestId('run-detail-page');
@@ -255,6 +256,7 @@ describe('Run detail Compare button', () => {
       'max-w-full',
       '[overflow-wrap:anywhere]'
     );
+    await userEvent.click(screen.getByRole('button', { name: 'Provenance' }));
     expect(screen.getByText(new RegExp(`^${longMetadataKey}$`, 'i'))).toHaveClass(
       'min-w-0',
       'max-w-full',

@@ -50,7 +50,10 @@ export function RunTabs({ run, activeTab, onTabChange, events, onRunDataChanged 
   return (
     <Tabs
       value={activeTab}
-      onValueChange={(value) => onTabChange(parseRunTab(value))}
+      onValueChange={(value) => {
+        const tab = parseRunTab(value);
+        if (tab) onTabChange(tab);
+      }}
       className="min-w-0"
     >
       <div className="w-full overflow-x-auto" data-testid="run-detail-tabs-scroll">

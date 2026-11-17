@@ -1,3 +1,5 @@
+import type { RunDetail } from '@/lib/validation/runs.schema';
+
 export const RUN_TABS = [
   'overview',
   'data',
@@ -10,8 +12,10 @@ export const RUN_TABS = [
 
 export type RunTab = (typeof RUN_TABS)[number];
 
-export const DEFAULT_RUN_TAB: RunTab = 'overview';
+export function parseRunTab(value: string | null): RunTab | null {
+  return RUN_TABS.find((tab) => tab === value) ?? null;
+}
 
-export function parseRunTab(value: string | null): RunTab {
-  return RUN_TABS.find((tab) => tab === value) ?? DEFAULT_RUN_TAB;
+export function landingRunTab(run: Pick<RunDetail, 'has_curated_generation'>): RunTab {
+  return run.has_curated_generation ? 'data' : 'overview';
 }

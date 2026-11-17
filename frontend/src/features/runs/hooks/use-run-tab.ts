@@ -1,8 +1,8 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
-import { useCallback } from 'react';
-import { DEFAULT_RUN_TAB, parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
+import { useCallback, useState } from 'react';
+import { parseRunTab, type RunTab } from '@/features/runs/lib/run-detail-tabs';
 import { useQueryWriter } from '@/hooks/use-query-writer';
 
 export interface UseRunTabResult {
@@ -10,15 +10,22 @@ export interface UseRunTabResult {
   selectTab: (tab: RunTab) => void;
 }
 
+// The landing tab is fixed by the first run read: an upload finishing while the page is
+// open must not move the reader from Overview to Data.
 // `replace`, not `push`: switching tabs is not a step Back should walk through.
-export function useRunTab(runId: string): UseRunTabResult {
+export function useRunTab(runId: string, landingTab: RunTab | null): UseRunTabResult {
   const searchParams = useSearchParams();
   const write = useQueryWriter(`/runs/${runId}`);
-  const activeTab = parseRunTab(searchParams.get('tab'));
+  const [landing, setLanding] = useState<{ runId: string; tab: RunTab } | null>(null);
+  if (landingTab !== null && landing?.runId !== runId) {
+    setLanding({ runId, tab: landingTab });
+  }
+  const defaultTab = (landing?.runId === runId ? landing.tab : landingTab) ?? 'overview';
+  const activeTab = parseRunTab(searchParams.get('tab')) ?? defaultTab;
 
   const selectTab = useCallback(
-    (value: RunTab) => write({ tab: value === DEFAULT_RUN_TAB ? null : value }),
-    [write]
+    (value: RunTab) => write({ tab: value === defaultTab ? null : value }),
+    [write, defaultTab]
   );
 
   return { activeTab, selectTab };
