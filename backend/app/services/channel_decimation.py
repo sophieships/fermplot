@@ -7,7 +7,9 @@ from dataclasses import dataclass
 import numpy as np
 from numpy.typing import ArrayLike, NDArray
 
-from app.services.retained_measurements import CADENCE_GAP, GAP_FACTOR, SOURCE_UNAVAILABLE_GAP
+GAP_FACTOR = 4
+CADENCE_GAP = "cadence"
+SOURCE_UNAVAILABLE_GAP = "source_unavailable"
 
 
 @dataclass(frozen=True)

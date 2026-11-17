@@ -575,13 +575,13 @@ row that competes for a bucket's extrema already passes the filter and a
 
 ### Filtering before reduction is enforced
 
-The quality predicate is part of `_domain_filters` in
-`backend/app/services/retained_measurements.py`, which builds the
-`filtered_measurements` CTE that both the series aggregates and the retained-row
-windows read. `original_point_count`, the pinned endpoints, the bucket
-boundaries, the selected extrema, `median_interval_hours` and `gap_after` are
-therefore computed over quality-filtered rows only, and a `bad` outlier can
-neither win a bucket nor be counted.
+`read_channel_series` (`backend/app/services/channel_series.py`) applies the
+quality selection to each series' points before `decimate_series`
+(`backend/app/services/channel_decimation.py`) sees them. `original_point_count`,
+the pinned endpoints, the bucket boundaries, the selected extrema,
+`median_interval_hours` and `gap_after` are therefore computed over
+quality-filtered points only, and a `bad` outlier can neither win a bucket nor
+be counted.
 
 ### Cache identity
 
@@ -595,7 +595,7 @@ from nor written into a default read's entry.
 | --- | --- | --- |
 | Shared default | `backend/app/core/quality.py` (`DEFAULT_QUALITY_FILTER`) | One `("good", "suspect")` constant for run data and comparison. |
 | Backend endpoints | `backend/app/api/endpoints/runs.py` (`get_run_data`, `compare_runs`) | Resolve the default through `normalize_quality_filter` and publish the applied set. |
-| Retained selector | `backend/app/services/retained_measurements.py` (`_domain_filters`) | Applies the quality predicate in the base CTE, before counts, bucketing and extrema. |
+| Series reader | `backend/app/services/channel_series.py` (`read_channel_series`) | Applies the quality selection to the points before counts, bucketing and extrema. |
 | Backend schema | `backend/app/schemas/runs.py` (`RunDataVariable`, `RunDataResponse`) | `qualities` pairs with `times`, `quality_filter` is non-empty, and no returned point carries a quality outside it. |
 | Frontend validation | `frontend/src/lib/validation/runs.schema.ts` | Requires both fields and re-checks the `qualities` length on arrival. |
 | Frontend mirror | `frontend/src/lib/quality.ts` (`DEFAULT_QUALITY_FILTER`, `DIAGNOSTIC_QUALITY_FILTER`) | The one client-side copy of the default set. The analysis controls and the run-data diagnostic query value both read it, so widening the server constant leaves exactly one file to follow. |

@@ -53,7 +53,7 @@ from app.schemas.scientific_queries import (
 from app.schemas.series import SERIES_REPRESENTATION
 from app.services.experiments import visible_experiment
 from app.services.prepared_study import read_study_matrix
-from app.services.retained_measurements import (
+from app.services.channel_discovery import (
     DiscoveredSeriesCounts,
     count_discovered_series,
 )
