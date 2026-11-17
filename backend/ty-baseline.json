@@ -669,26 +669,6 @@
         "lineCount": 1
       }
     ],
-    "app/db/backfill_corpus_timestamps.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 19,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 19,
-        "endColumn": 57,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 40,
-        "endColumn": 58,
-        "lineCount": 1
-      }
-    ],
     "app/db/bulk.py": [
       {
         "rule": "missing-union-attribute",
@@ -2153,6 +2133,14 @@
         "lineCount": 1
       }
     ],
+    "app/services/run_companions.py": [
+      {
+        "rule": "no-matching-overload",
+        "startColumn": 8,
+        "endColumn": 89,
+        "lineCount": 1
+      }
+    ],
     "app/services/run_export.py": [
       {
         "rule": "invalid-argument-type",
@@ -2548,12 +2536,6 @@
         "rule": "invalid-argument-type",
         "startColumn": 8,
         "endColumn": 35,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 8,
-        "endColumn": 89,
         "lineCount": 1
       }
     ],

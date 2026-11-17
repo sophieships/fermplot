@@ -8,7 +8,7 @@
   "backend.vulture_findings": 383,
   "frontend.knip_findings": 141,
   "repo.over_cap_files": 131,
-  "backend.type_errors": 425.0
+  "backend.type_errors": 422.0
  },
  "detail": {},
  "split_groups": {},
