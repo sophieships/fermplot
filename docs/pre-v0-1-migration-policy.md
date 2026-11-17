@@ -17,8 +17,8 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
 - `backend/tests/test_schema_baseline.py` pins the SHA-256 of both baseline files, requires
   a single linear history rooted at that revision, upgrades the frozen baseline to head
   with the structural rows intact, and runs `alembic check` at head.
-- Downgrading the baseline is refused: it would drop every table. Reversal of anything
-  is a backup restore.
+- Downgrading the baseline is refused: it would drop every table. Reversal is the copy
+  `deploy.sh` takes before a migration, or a backup restore.
 
 ## Rules
 
@@ -48,8 +48,8 @@ revision may drop or rebuild data, and alpha is reloaded from the corpus afterwa
    `test_schema_baseline.py` additionally asserts the rows survive and `alembic check`
    is clean at head. A revision that only works on a fresh `create_all` cannot pass.
 6. **Deploys migrate in place.** The backend entrypoint's `alembic upgrade head` applies
-   appended revisions to the deployed database's existing data during `docker compose up`. Take a backup
-   first (`docs/ops/deploy-production.md`, section (i)).
+   appended revisions to the deployed database's existing data during `docker compose up`. `deploy.sh`
+   copies the database first (`docs/ops/alpha-release.md`).
 
 `make dev-db-rebuild` resets a disposable local development database and nothing else.
 Reloading alpha is Sophie's action.

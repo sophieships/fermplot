@@ -5,8 +5,12 @@
 # (docs/ops/empty-database-bootstrap.md). When the image's Alembic head differs from the
 # database's stamp, every writer is stopped first and the migration runs once from a
 # one-off container (docs/ops/scientific-workbench-rollout.md, "Drained maintenance window").
-# A rerun after a failure at any step resumes from the database's stamp.
+# Before that migration the database is copied, so scripts/ops/undo-migration.sh can put it
+# back. A rerun after a failure at any step resumes from the database's stamp.
 # `deploy.sh --image-generation` pulls and prints the release's generation, changing nothing.
+# `deploy.sh --classify [image-tag]` pulls the backend image and prints the kind of that tag
+# (default: the env file's), changing nothing: code-only, migration, rebuild, or behind when
+# the image does not know the revision the database is at.
 # FERMPLOT_SKIP_PULL=1 skips the pull, for a deploy whose images are already on the box.
 
 set -euo pipefail
@@ -18,6 +22,26 @@ DEPLOY_DIR="${FERMPLOT_DEPLOY_DIR:-/srv/fermplot/deploy}"
 export FERMPLOT_ENV_FILE="${FERMPLOT_ENV_FILE:-.env.prod}"
 WRITERS=(backend worker)
 
+mode="${1:-}"
+case "$mode" in
+    "" | --image-generation) ;;
+    --classify)
+        if [ -n "${2:-}" ]; then
+            if ! [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                echo "deploy.sh: '$2' is not an image tag" >&2
+                exit 1
+            fi
+            export IMAGE_TAG="$2"
+        fi
+        ;;
+    *)
+        echo "usage: deploy.sh [--image-generation | --classify [image-tag]]" >&2
+        exit 1
+        ;;
+esac
+
+# shellcheck source=scripts/ops/deploy-lock.sh
+. "$(dirname "$(readlink -f "$0")")/deploy-lock.sh"
 cd "$DEPLOY_DIR"
 
 compose() {
@@ -59,10 +83,15 @@ image_generation() {
     echo "$output"
 }
 
+data_root() {
+    local root
+    root="$(env_value FERMPLOT_DATA_ROOT)"
+    echo "${root:-/srv/fermplot}"
+}
+
 host_generation() {
     local marker
-    marker="$(env_value FERMPLOT_DATA_ROOT)"
-    marker="${marker:-/srv/fermplot}/data-generation"
+    marker="$(data_root)/data-generation"
     if [ ! -e "$marker" ]; then
         echo 1
         return
@@ -70,15 +99,125 @@ host_generation() {
     tr -d '[:space:]' < "$marker"
 }
 
-if [ "${FERMPLOT_SKIP_PULL:-}" != 1 ]; then
+sql() {
+    compose exec -T db psql -U "$(env_value POSTGRES_USER)" -d postgres -v ON_ERROR_STOP=1 -XAtq -c "$1"
+}
+
+copies() {
+    sql "SELECT datname FROM pg_database WHERE starts_with(datname, '${database}_premigration_') ORDER BY datname"
+}
+
+copy_note() {
+    sql "SELECT shobj_description(oid, 'pg_database') FROM pg_database WHERE datname = '$1'"
+}
+
+# A copy whose migration stopped partway is the only clean one from before it. A
+# pending copy of a migration that reached its revision is not one: the run stopped
+# after the migration, and the copy is from before a migration that is done.
+unfinished() {
+    [[ "$1" == *" state=pending" && "$1" != *" from=$current "* && "$1" != *" to=$current "* ]]
+}
+
+running_tag() {
+    local prefix image
+    prefix="$(env_value CONTAINER_PREFIX)"
+    image="$(docker inspect --format '{{.Config.Image}}' "${prefix:-fermplot}-backend" 2> /dev/null || true)"
+    echo "${image##*:}"
+}
+
+refuse_a_copy_that_will_not_fit() {
+    local size free_kb
+    size="$(sql "SELECT pg_database_size('$database')")"
+    free_kb="$(df -Pk "$(data_root)" | awk 'NR == 2 { print $4 }')"
+    if [ $((free_kb * 1024 * 2)) -lt $((size * 3)) ]; then
+        echo "Refusing to migrate: $((free_kb / 1024)) MB free in $(data_root) is under 1.5 times the database's $((size / 1024 / 1024)) MB, so the copy taken before the migration may not fit; nothing was stopped." >&2
+        exit 1
+    fi
+}
+
+take_copy() {
+    local ended old started=$SECONDS
+    copy="${database}_premigration_$(date -u +%Y%m%d_%H%M%S)"
+    note="image_tag=$previous_tag from=$current to=$head state=pending"
+    # The copy needs the database to itself. With the writers stopped, a session still
+    # here is a backup, a probe or an operator command: each can run again, and waiting
+    # for one keeps the site down. pg_terminate_backend is in the select list because the
+    # planner may run a WHERE condition before the ones that pick the sessions.
+    ended="$(sql "SELECT CASE WHEN pg_terminate_backend(pid) THEN concat_ws(' ', usename, application_name, state) END FROM pg_stat_activity WHERE datname = '$database' AND pid <> pg_backend_pid()")"
+    if [ -n "$ended" ]; then
+        echo "Ended the sessions left on $database:"
+        echo "$ended"
+    fi
+    sql "CREATE DATABASE $copy TEMPLATE $database STRATEGY FILE_COPY"
+    sql "COMMENT ON DATABASE $copy IS '$note'"
+    echo "Copied $database to $copy in $((SECONDS - started)) s"
+    for old in $(copies); do
+        if [ "$old" = "$copy" ]; then
+            continue
+        fi
+        if unfinished "$(copy_note "$old")"; then
+            echo "Keeping the older copy $old: the migration it was taken for did not finish."
+        else
+            sql "DROP DATABASE $old"
+            echo "Dropped the older copy $old"
+        fi
+    done
+}
+
+# One run deploys one tag, also when the env file changes while it runs.
+if [ -z "${IMAGE_TAG:-}" ]; then
+    IMAGE_TAG="$(env_value IMAGE_TAG)"
+    if [ -n "$IMAGE_TAG" ]; then
+        export IMAGE_TAG
+    else
+        unset IMAGE_TAG
+    fi
+fi
+if [ -z "$mode" ]; then
+    take_deploy_lock "$DEPLOY_DIR" deploy.sh || exit 1
+    trap release_deploy_lock EXIT
+fi
+
+if [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
+    :
+elif [ "$mode" = "--classify" ]; then
+    # A pull of every service could bring a newer postgres or nginx image, and the next
+    # compose command would then recreate that container.
+    compose pull backend
+else
     compose pull
 fi
 release_generation="$(image_generation)"
-if [ "${1:-}" = "--image-generation" ]; then
+if [ "$mode" = "--image-generation" ]; then
     echo "$release_generation"
     exit 0
 fi
 data_generation="$(host_generation)"
+if [ "$mode" = "--classify" ]; then
+    if [ "$release_generation" != "$data_generation" ]; then
+        echo rebuild
+        exit 0
+    fi
+    head="$(revision heads)"
+    errors="$(mktemp)"
+    if current="$(revision current 2> "$errors")"; then
+        rm -f "$errors"
+    elif grep -q -e "revision this checkout does not know" -e "Can't locate revision" "$errors"; then
+        rm -f "$errors"
+        echo behind
+        exit 0
+    else
+        cat "$errors" >&2
+        rm -f "$errors"
+        exit 1
+    fi
+    if [ "$head" = "$current" ]; then
+        echo code-only
+    else
+        echo migration
+    fi
+    exit 0
+fi
 echo "Image data generation: $release_generation; data root: $data_generation"
 if [ "$release_generation" != "$data_generation" ]; then
     echo "Refusing to deploy: the image reads data generation $release_generation and the data root holds generation $data_generation. Rebuild through a slot (docs/ops/empty-database-bootstrap.md); nothing was stopped." >&2
@@ -90,6 +229,35 @@ current="$(revision current)"
 echo "Image head: $head; alembic current: ${current:-none}"
 
 if [ "$head" != "$current" ]; then
+    copy=""
+    if [ -n "$current" ]; then
+        database="$(env_value POSTGRES_DB)"
+        if ! [[ "$database" =~ ^[a-z_][a-z0-9_]*$ && "$head$current" =~ ^[A-Za-z0-9_]+$ ]]; then
+            echo "Refusing to migrate: database '$database' or revision '$head' or '$current' is not a plain name; nothing was stopped." >&2
+            exit 1
+        fi
+        copy="$(copies | tail -n 1)"
+        note=""
+        if [ -n "$copy" ]; then
+            note="$(copy_note "$copy")"
+        fi
+        # A copy taken now would hold a half-migrated database. The release that finishes
+        # the migration can be another one than the release that started it.
+        if unfinished "$note"; then
+            echo "Keeping $copy, the copy from before a migration that stopped partway."
+            # A run that stops after this migration must find the revision it went to.
+            note="${note% to=*} to=$head state=pending"
+            sql "COMMENT ON DATABASE $copy IS '$note'"
+        else
+            copy=""
+            previous_tag="$(running_tag)"
+            if ! [[ "$previous_tag" =~ ^[A-Za-z0-9._-]+$ ]]; then
+                echo "Refusing to migrate: no backend container names the tag an undo would go back to. Start the previous release first; nothing was stopped." >&2
+                exit 1
+            fi
+            refuse_a_copy_that_will_not_fit
+        fi
+    fi
     echo "Draining writers: ${WRITERS[*]}"
     compose stop "${WRITERS[@]}"
     # A service this release dropped from the compose files is a writer the list cannot name.
@@ -99,12 +267,30 @@ if [ "$head" != "$current" ]; then
         echo "Refusing to migrate while running: $running" >&2
         exit 1
     fi
+    if [ -n "$current" ] && [ -z "$copy" ]; then
+        take_copy
+    fi
     alembic upgrade head
     current="$(revision current)"
     echo "alembic current: $current"
     if [ "$current" != "$head" ]; then
         echo "alembic current $current is not the image head $head; writers stay stopped." >&2
         exit 1
+    fi
+    if [ -n "$copy" ]; then
+        sql "COMMENT ON DATABASE $copy IS '${note% state=*} state=migrated'"
+    fi
+elif [ -n "$current" ]; then
+    database="$(env_value POSTGRES_DB)"
+    if [[ "$database" =~ ^[a-z_][a-z0-9_]*$ ]]; then
+        copy="$(copies | tail -n 1)"
+        if [ -n "$copy" ]; then
+            note="$(copy_note "$copy")"
+            if [[ "$note" == *" to=$current state=pending" ]]; then
+                sql "COMMENT ON DATABASE $copy IS '${note% state=*} state=migrated'"
+                echo "Marked $copy migrated: an earlier run stopped after its migration reached $current."
+            fi
+        fi
     fi
 fi
 

@@ -268,6 +268,9 @@ rsync -av --relative \
   ./scripts/ops/stuck-states-to-cloudwatch.sh \
   ./scripts/ops/stuck_states_metrics.py \
   ./scripts/ops/deploy.sh \
+  ./scripts/ops/deploy-lock.sh \
+  ./scripts/ops/detached.sh \
+  ./scripts/ops/undo-migration.sh \
   ./scripts/ops/alpha-slot.sh \
   fermplot-alpha:/srv/fermplot/deploy/
 ```
@@ -276,8 +279,8 @@ rsync -av --relative \
 the compose file bind-mounts the nginx files by relative path, so a flattened copy
 starts an nginx container with no config.
 
-Re-run this after every merge that changes a compose file, the nginx template or
-`scripts/ops/`.
+After the first deploy, `scripts/ops/alpha-deploy.sh` (g) syncs the same files on every
+deploy, from the commit of the tag it deploys.
 
 The compose nginx reads its template only when it starts, and `up -d` does not recreate a
 container whose bind-mounted file changed: after a sync that changed `docker/nginx/*`, run
@@ -645,29 +648,26 @@ a certificate error.
 
 ## (g) Routine deploy
 
-After a merge to `main`, publish, then pin the box to the `sha-<short>` tag the publish
-printed:
+A release is one of four kinds. `deploy.sh --classify <tag>` on the box prints the kind
+and stops nothing.
+
+| Kind | What it is | How it deploys | Who decides |
+| --- | --- | --- | --- |
+| `code-only` | The image's Alembic head is the revision the database is at. | `alpha-deploy.sh <tag>` | An agent can deploy it without asking. |
+| `migration` | The image's head is a different revision. | `alpha-deploy.sh --allow-migration <tag>` | Sophie gives her go for each one. |
+| `behind` | The image does not know the revision the database is at: a later release migrated the database. | It does not deploy. Undo the migration first ([alpha-release.md](alpha-release.md)). | |
+| `rebuild` | The image reads a data generation other than the one in `/srv/fermplot/data-generation`. An image or a data root without one counts as 1. | A slot rebuild ([empty-database-bootstrap.md](empty-database-bootstrap.md)) | Sophie gives her go for each one. |
+
+After a merge to `main`, publish the images, then deploy the `sha-<short>` tag that the
+publish printed. Both commands run on the Mac:
 
 ```bash
-# Mac
 cd ~/repos/fermplot && git checkout main && git pull && make publish-images
-
-# box
-ssh fermplot-alpha 'cd /srv/fermplot/deploy \
-  && sed -i "s/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/" .env.prod \
-  && ./scripts/ops/deploy.sh'
+scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
-Then the health checks in (d)(5). Re-run the rsync in (d)(2) if the merge touched
-`docker-compose.*.yml`, `docker/nginx/*` or `scripts/ops/*`. If it touched
-`docker/nginx/app-vhost.example.conf`, also reinstall the host vhost with the commands in
-(f) "Host vhost": the rsync updates only the deploy directory, and the host nginx keeps
-serving the old server block from `/etc/nginx` until it is reinstalled and reloaded.
-
-`deploy.sh` refuses a release whose data generation differs from the one recorded in
-`/srv/fermplot/data-generation` (an image or a data root without one counts as 1), and
-stops nothing. Such a release goes through a slot rebuild
-([empty-database-bootstrap.md](empty-database-bootstrap.md)).
+What `alpha-deploy.sh` does, what it does after a failure, the migration release and
+the undo are in [alpha-release.md](alpha-release.md).
 
 ### Planner cost
 
@@ -700,67 +700,31 @@ and `ALTER SYSTEM` refuses to run inside one.
 
 ### Schema changes
 
-For the scientific-data release from the frozen baseline, use the explicit
-[2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
-before the ordinary restart flow below. Workbench changes also use the current
-[drained maintenance and storage procedure](scientific-workbench-rollout.md).
-
-A whole-table `UPDATE` can approach twice the affected table+index size while old
-row versions remain, plus WAL and any new-column growth. Reserve and measure that
-peak on a restored populated copy; `max_wal_size` is a checkpoint target, not a hard
-ceiling. For a reviewed gp3 expansion, confirm the volume and device with `lsblk -f`
-and `findmnt /srv/fermplot`, run `aws ec2 modify-volume --volume-id VOLUME_ID --size SIZE_GIB`,
-and wait for the modification to reach `optimizing` or `completed`. For an ext4
-filesystem on the whole device, run `sudo resize2fs /dev/nvme1n1`; if `lsblk` shows
-partition 1, run `sudo growpart /dev/nvme1n1 1` then
-`sudo resize2fs /dev/nvme1n1p1` instead. Substitute the verified device and partition,
-then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
-
-Migration history is append-only from the frozen baseline `pre_user_20260827_01`
-(`docs/pre-v0-1-migration-policy.md`). A merge that carries a new Alembic revision
-deploys with the same `scripts/ops/deploy.sh`: when the image's head differs from
-`alembic current` it stops every writer, removes the containers of any service the
-release dropped from the compose files, migrates once and checks the stamp before
-restarting. Before that deploy:
-
-1. Take a backup (i). It is the only reversal of a migration.
-2. Read the revision for anything that locks `measurements` for long: a plain
-   `CREATE INDEX` on a populated `measurements` blocks writes for minutes. Build such indexes
-   with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
-3. After the deploy, confirm the stamp and the health checks in (d)(5):
-
-```bash
-ssh fermplot-alpha 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
-```
-
-The frozen baseline is the schema `beta.fermplot.com` ran on 2026-08-27. Never edit
-`alembic_version` by hand: a database stamped with a revision the deployed image does
-not know is refused at startup.
+A release that carries a new Alembic revision is a `migration` release. Its steps, the
+copy of the database that `deploy.sh` takes before it migrates and the undo are in
+[alpha-release.md](alpha-release.md).
 
 ---
 
 ## (h) Rollback
 
 After a slot swap, `./scripts/ops/alpha-slot.sh rollback` puts the previous data and tag
-back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). After an
-in-place deploy, pin the previous tag:
+back ([empty-database-bootstrap.md](empty-database-bootstrap.md), step 10). After a
+code-only deploy, deploy the previous tag from the Mac:
 
 ```bash
-ssh fermplot-alpha
-cd /srv/fermplot/deploy
-docker compose --env-file .env.prod -f docker-compose.base.yml -f docker-compose.prod.yml images  # what is running now
-sed -i 's/^IMAGE_TAG=.*/IMAGE_TAG=sha-<short>/' .env.prod
-./scripts/ops/deploy.sh
+tail -n 5 ~/.config/fermplot/alpha-deploys.log   # the tags that ran before
+scripts/ops/alpha-deploy.sh sha-<short>
 ```
 
 `sha-<short>` is the short commit the image was published from; every publish pushes
 one. `docker buildx imagetools inspect ghcr.io/sophieships/fermplot-backend:sha-<short>`
 confirms a tag exists before you pin it.
 
-**Rolling code back does not roll the schema back.** The baseline refuses downgrades, so
-a rollback across a revision bump also means restoring the database from (i). Check
-`docker logs fermplot-backend | grep -i alembic` on the deploy being backed out before
-assuming a code-only rollback is enough.
+**Rolling code back does not roll the schema back.** The baseline refuses downgrades.
+An image from before a migration does not know the revision the database is at.
+`alpha-deploy.sh` classifies that tag as `behind` and refuses it. Undo the migration
+first ([alpha-release.md](alpha-release.md)), or restore the database from (i).
 
 ---
 

@@ -1,0 +1,223 @@
+# Releases on alpha
+
+This document is the detail of [deploy-production.md](deploy-production.md) (g). Section
+letters such as (f) and (i) are sections of that document. The release kinds are in the
+table in (g).
+
+## Routine deploy
+
+```bash
+scripts/ops/alpha-deploy.sh sha-<short>
+```
+
+`alpha-deploy.sh` runs on the Mac and does these steps in order:
+
+1. It reads the tag that the backend container on the box runs and the tag in
+   `.env.prod`. The two are the same after a deploy that finished, and that tag is the
+   previous tag. It stops here when a deploy, an undo or a slot swap runs on the box.
+   It also stops here when the two tags differ and the tag to deploy is a third one.
+   See "Two tags on the box" below.
+2. It copies `deploy.sh`, `deploy-lock.sh` and `detached.sh` of this checkout to
+   `.alpha-deploy/` in the deploy directory. The box classifies, deploys and goes back
+   with these files, not with the files of the tag. Thus an old tag cannot bring an old
+   `deploy.sh`.
+3. It asks the box for the kind of the release. It stops here, with the stack, the tag
+   and the deploy files on the box unchanged, when the kind is `rebuild` or `behind`, or
+   when the kind is `migration` and `--allow-migration` is not given.
+4. It copies the deploy files of the tag's commit to the box. The files come from git,
+   not from the working tree, and `.env.prod` is not one of them.
+5. It sets `IMAGE_TAG` in `.env.prod` and runs `deploy.sh`. The run is detached from the
+   ssh session. The log of the run is `~/alpha-deploy-<time>-forward.log` on the box.
+6. It restarts the compose nginx when an nginx file differs between the two commits.
+7. It waits until `/` answers 200 and `/api/auth/me` answers 401, then runs the smoke
+   check `python -m app.db.alpha_smoke` from the Mac against `https://alpha.fermplot.com`.
+8. It adds one line to `~/.config/fermplot/alpha-deploys.log`: the time, the tag before,
+   the tag after, the kind, the smoke result and whether it went back.
+
+### After a failure
+
+When one of the steps 4 to 7 fails, `alpha-deploy.sh` asks the box for the kind of the
+previous tag against the database as it is at that moment.
+
+- If the kind is `code-only`, it copies the previous commit's deploy files back, sets the
+  previous tag, deploys it and runs the smoke check again. It exits with an error in all
+  cases. The last message says if the previous tag is live and passes.
+- If the release is a `migration` release and the previous tag is `behind`, the database
+  is already migrated, and the previous code cannot run on it. Nothing goes back.
+  `alpha-deploy.sh` prints the commands that continue the migration and the commands
+  that undo it.
+- In all other cases nothing goes back, and `alpha-deploy.sh` prints the command that
+  goes back when the box answers again. It does not print the undo commands. Do not run
+  `undo-migration.sh` after a failed `code-only` release.
+
+A way back to the previous tag puts the previous code back, not the data. When the
+backend of the new image started, it wrote its metric catalog to the database (the
+entrypoint runs `python -m app.db.seeds.runner metrics`, an upsert). Those rows stay
+after the previous tag is live again.
+
+The smoke check runs once. A release that fails it one time goes back, also when a
+second run would pass.
+
+### A dropped ssh session
+
+If the ssh session drops, `deploy.sh` continues on the box, and `alpha-deploy.sh` waits
+30 minutes for its exit status. If `deploy.sh` is still running after that time,
+`alpha-deploy.sh` does not go back: the old writers must not start while a migration
+runs. It logs `smoke=still-running`, prints the command that follows the log on the box
+and exits with an error. When `deploy.sh` ends, run the same `alpha-deploy.sh` command
+again. It finds the tag deployed and runs the smoke check. It reads the previous tag and
+the kind from the `smoke=still-running` line, the last line of the log. Thus a failure
+of the smoke check takes the same way back as in "After a failure".
+
+### Two tags on the box
+
+A deploy that stopped before it started its containers leaves two tags on the box: the
+backend container runs the tag from before, and `.env.prod` names the tag of the deploy.
+`alpha-deploy.sh` then deploys only one of these two tags:
+
+- The tag in `.env.prod` finishes that deploy. The previous tag is the tag of the
+  container.
+- The tag of the container goes back to the tag that runs.
+
+For a third tag `alpha-deploy.sh` prints the two tags and changes nothing. Deploy one of
+the two first.
+
+### Locks and the host vhost
+
+Only one `alpha-deploy.sh` runs at a time on the Mac. A run holds the directory
+`~/.config/fermplot/alpha-deploy.lock`. If a run died and left the directory, remove it.
+
+Only one of `deploy.sh`, `undo-migration.sh`, `alpha-slot.sh swap` and
+`alpha-slot.sh rollback` runs at a time on the box. A run holds the directory
+`.deploy.lock` in the deploy directory. The file `pid` in it has the process number of
+the run and the start time of that process. `swap` and `rollback` take the lock before
+they stop the live stack and hold it for the `deploy.sh` that they run. `alpha-slot.sh
+up` takes the lock through `deploy.sh`.
+
+A run that finds the lock held changes nothing. Its message names the process that holds
+the lock and the command that removes the lock. A run takes the lock over when no process
+has that number and that start time. Thus a lock that a dead run left does not stop the
+next run, also when a later process got the same number.
+
+One run of `deploy.sh` deploys one tag: it reads `IMAGE_TAG` one time, when it starts.
+
+If the merge changed `docker/nginx/app-vhost.example.conf`, `alpha-deploy.sh` says so.
+Reinstall the host vhost with the commands in (f) "Host vhost": the deploy updates only
+the deploy directory, and the host nginx serves the old server block from `/etc/nginx`
+until it is reinstalled and reloaded.
+
+## Migration release
+
+For the scientific-data release from the frozen baseline, use the explicit
+[2026-09-05 rehearsal and maintenance procedure](scientific-data-rollout-20260905.md)
+before the ordinary flow below. Workbench changes also use the current
+[drained maintenance and storage procedure](scientific-workbench-rollout.md).
+
+A whole-table `UPDATE` can approach twice the affected table+index size while old
+row versions remain, plus WAL and any new-column growth. Reserve and measure that
+peak on a restored populated copy; `max_wal_size` is a checkpoint target, not a hard
+ceiling. For a reviewed gp3 expansion, confirm the volume and device with `lsblk -f`
+and `findmnt /srv/fermplot`, run `aws ec2 modify-volume --volume-id VOLUME_ID --size SIZE_GIB`,
+and wait for the modification to reach `optimizing` or `completed`. For an ext4
+filesystem on the whole device, run `sudo resize2fs /dev/nvme1n1`; if `lsblk` shows
+partition 1, run `sudo growpart /dev/nvme1n1 1` then
+`sudo resize2fs /dev/nvme1n1p1` instead. Substitute the verified device and partition,
+then check `df -h /srv/fermplot`. Volume growth cannot be reversed in place.
+
+Migration history is append-only from the frozen baseline `pre_user_20260827_01`
+(`docs/pre-v0-1-migration-policy.md`). A release that carries a new Alembic revision is
+a `migration` release. Before that deploy:
+
+1. Get Sophie's go.
+2. Read the revision for anything that locks `measurements` for long: a plain
+   `CREATE INDEX` on a populated `measurements` blocks writes for minutes. Build such indexes
+   with `postgresql_concurrently=True` inside `op.get_context().autocommit_block()`.
+3. Take a backup (i) when the data must survive the loss of the box. The copy below is on
+   the same volume as the database.
+
+Then deploy from the Mac:
+
+```bash
+scripts/ops/alpha-deploy.sh --allow-migration sha-<short>
+```
+
+`deploy.sh` does these steps for a migration:
+
+1. It refuses, with nothing stopped, when the free space in `/srv/fermplot` is less than
+   1.5 times the size of the database. The copy is as large as the database.
+2. It stops the writers (`backend` and `worker`) and removes the containers of services
+   that the release dropped from the compose files.
+3. It ends the sessions that are still connected to the database and prints them. With
+   the writers stopped, such a session is a backup, a probe or an operator command. Each
+   of these can run again, and the copy cannot start while one is connected.
+4. It copies the database inside PostgreSQL to `fermplot_premigration_<UTC time>`. The
+   copy carries a note: the tag that ran before, the revision before, the revision after
+   and `state=pending`. A copy of about 1 GB takes a few seconds.
+5. It drops older copies. The box keeps only the newest copy.
+6. It migrates one time, checks the revision, sets the note to `state=migrated`, and
+   starts the stack.
+
+A migration can stop partway, with the database at a revision between the two. The copy
+then stays `state=pending`, and it is the only copy from before the migration. To
+continue, run the same `alpha-deploy.sh` command again, or deploy a newer release that
+repairs the migration. In the two cases `deploy.sh` keeps the `pending` copy and does
+not take a new one, because a new copy would hold a half-migrated database. It sets the
+revision after in the note to the head of the release that continues.
+
+`deploy.sh` keeps a `pending` copy only while the database is between the two revisions
+in the note. A run can also stop after the migration reached its revision and before
+the note changed. The database is then at the revision after in the note, and the
+migration is done. The next `deploy.sh` run sets that note to `state=migrated`. A later
+migration release does not keep that copy: it takes a new one.
+
+After the deploy, confirm the stamp:
+
+```bash
+ssh fermplot-alpha 'docker exec fermplot-db psql -U fermplot -d fermplot -Atc "select version_num from alembic_version"'
+```
+
+The frozen baseline is the schema `beta.fermplot.com` ran on 2026-08-27. Never edit
+`alembic_version` by hand: a database stamped with a revision the deployed image does
+not know is refused at startup.
+
+## Undo a migration
+
+The undo puts the copy back in place of the migrated database and starts the tag that
+ran before the migration. It is for the time soon after a migration release. These are
+its limits:
+
+- Each write to the database after the copy is not in the copy. The undo keeps the
+  migrated database as `fermplot_failed_<UTC time>`, so those rows can be read later.
+- The copy holds the database only. Files that the release wrote in
+  `/srv/fermplot/storage` stay.
+- The box keeps one copy. The next migration release replaces it.
+
+```bash
+# box: print what the undo will do, and change nothing
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/undo-migration.sh'
+# box: do it
+ssh fermplot-alpha 'cd /srv/fermplot/deploy && ./scripts/ops/undo-migration.sh --yes'
+# Mac: put the deploy files of the previous tag back and run the smoke check
+scripts/ops/alpha-deploy.sh sha-<previous>
+```
+
+`undo-migration.sh` refuses, with nothing changed, in these cases:
+
+- There is no copy.
+- The database is at the revision that the copy holds.
+- The copy is `state=migrated` and the database is not at the revision in the copy's
+  note. The copy is then from an earlier migration than the newest one, and it does not
+  hold what later releases wrote.
+- The copy is `state=pending` and the database is at the revision after in the note. The
+  `deploy.sh` run stopped after the migration. Run `./scripts/ops/deploy.sh` on the box
+  first: it sets the note to `state=migrated`. Then run the undo.
+
+With `--yes` it stops the writers,
+renames the two databases in one transaction, sets `IMAGE_TAG` to the tag in the copy's
+note and starts the stack without a migration. It keeps only the newest
+`fermplot_failed_<UTC time>` database and prints the command that drops it. When there
+is no copy, the way back is a restore from a backup (i).
+
+If the undo stops after it renamed the databases, do not run it again: the copy is
+already in place. The last message says so. Start the stack with
+`./scripts/ops/deploy.sh`.
