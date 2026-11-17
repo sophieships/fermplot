@@ -7,7 +7,7 @@ from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from app.core.digests import sha256_hex
-from app.models.domain import ServicePrincipal
+from app.models.domain import Job, ServicePrincipal
 from app.schemas.auth import Principal, WorkspaceAccess
 
 INITIATING_AUTHORITY_FIELDS = (
@@ -63,4 +63,13 @@ def restore_initiating_authority(db: Session, *, workspace_id: UUID, fields: Map
         credential_expires_at=fields["credential_expires_at"],
         api_key_hash=api_key_hash,
         active_workspace=WorkspaceAccess(id=workspace_id, slug="", name="", role="technician"),
+    )
+
+
+def initiating_actor(db: Session, job: Job) -> Principal:
+    """Reconstruct the identity that asked for ``job``; callers verify its live authority next."""
+    return restore_initiating_authority(
+        db,
+        workspace_id=job.workspace_id,
+        fields={name: getattr(job, name) for name in INITIATING_AUTHORITY_FIELDS},
     )

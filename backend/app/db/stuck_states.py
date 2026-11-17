@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
-from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
+from app.core.attempt_policies import FAMILY_POLICIES, FamilyPolicy, watchdog_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
@@ -30,17 +30,21 @@ from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE, EXPIRY
 
 _INGESTION = FAMILY_POLICIES["ingestion"]
 _LEASED_BOUND = "least(lease_expires_at, wall_deadline_at)"
+
+
+def _claim_window(policy: FamilyPolicy) -> timedelta:
+    return timedelta(seconds=(policy.wall_deadline_seconds or 0) + (policy.lease_seconds or 0))
+
+
 CLAIM_DEADLINES = {
-    family: timedelta(
-        seconds=FAMILY_POLICIES[family].wall_deadline_seconds
-        + FAMILY_POLICIES[family].lease_seconds
-    )
-    for family in ("response", "artifact")
+    "response": _claim_window(FAMILY_POLICIES["response"]),
+    "job": max(
+        _claim_window(policy) for policy in FAMILY_POLICIES.values() if policy.lease_seconds
+    ),
 }
 FAMILIES = (
     ("response", "response_job_attempts", "job_id", "TRUE"),
     ("preview", "scientific_preview_attempts", "admission_id", "claimed_at IS NOT NULL"),
-    ("artifact", "artifact_materialization_attempts", "request_id", "TRUE"),
 )
 
 type Finder = Callable[[psycopg.Cursor], list[dict[str, object]]]
@@ -223,7 +227,7 @@ def _uploaded_files(cursor: psycopg.Cursor) -> list[dict[str, object]]:
 
 def _queued(
     cursor: psycopg.Cursor, family: str, requests: str, attempts: str, owner: str, *,
-    absent: str = "FALSE", claimable: str = "TRUE",
+    claimable: str = "TRUE",
 ) -> list[dict[str, object]]:
     cursor.execute(
         f"""
@@ -237,18 +241,13 @@ def _queued(
         SELECT 'owner_absent' AS stuck, r.id AS {"job_id" if owner == "job_id" else "request_id"},
                r.workspace_id, r.attempt_count, r.queued_since
         FROM queued AS r
-        WHERE ({absent})
-           OR (r.queued_since < now() - %(grace)s AND {claimable}
-               AND NOT EXISTS (
-                   SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > now() - %(grace)s
-               ))
+        WHERE r.queued_since < now() - %(grace)s AND {claimable}
+          AND NOT EXISTS (
+              SELECT 1 FROM {attempts} AS c WHERE c.claimed_at > now() - %(grace)s
+          )
         ORDER BY r.queued_since, r.id
         """,
-        {
-            "grace": CLAIM_DEADLINES[family],
-            "ceiling": FAMILY_POLICIES[family].max_attempts,
-            "slots": ACTIVE_LIMIT_PER_WORKSPACE,
-        },
+        {"grace": CLAIM_DEADLINES[family], "slots": ACTIVE_LIMIT_PER_WORKSPACE},
     )
     return _records(cursor)
 
@@ -264,13 +263,34 @@ def _response_jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
     )
 
 
-def _artifact_requests(cursor: psycopg.Cursor) -> list[dict[str, object]]:
-    return _queued(
-        cursor, "artifact", "artifact_materialization_requests",
-        "artifact_materialization_attempts", "request_id",
-        absent="r.cancel_requested_at IS NULL AND r.attempt_count >= %(ceiling)s",
-        claimable="r.cancel_requested_at IS NULL",
+def _jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
+    """Report queued jobs no worker claims, lapsed claims, and ended jobs with a backend."""
+    cursor.execute(
+        """
+        SELECT CASE WHEN j.state = 'queued' THEN 'owner_absent' ELSE 'past_deadline' END AS stuck,
+               j.id AS job_id, j.kind, j.workspace_id, j.state, j.attempt_count,
+               CASE j.state WHEN 'queued' THEN j.run_after
+                            WHEN 'running' THEN least(j.lease_expires_at, j.wall_deadline_at)
+                            ELSE j.finished_at END AS deadline,
+               j.backend_pid IS NOT NULL AS backend_registered
+        FROM jobs AS j
+        WHERE (j.state = 'queued' AND (
+                   j.attempt_count >= j.max_attempts
+                   OR (j.run_after < now() - %(claim)s AND NOT EXISTS (
+                           SELECT 1 FROM jobs AS c
+                           WHERE c.kind = j.kind AND (
+                                 c.claimed_at > now() - %(claim)s
+                                 OR (c.attempt_count > 0 AND c.finished_at > now() - %(claim)s))
+                       ))))
+           OR (j.state = 'running'
+               AND least(j.lease_expires_at, j.wall_deadline_at) < now() - %(pass)s)
+           OR (j.state NOT IN ('queued', 'running') AND j.backend_pid IS NOT NULL
+               AND j.finished_at < now() - %(pass)s)
+        ORDER BY j.enqueue_order
+        """,
+        {"claim": CLAIM_DEADLINES["job"], "pass": watchdog_pass()},
     )
+    return _records(cursor)
 
 
 def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
@@ -286,7 +306,7 @@ def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
                 AND {_compiled(occupies_slot(ScientificPreviewAttempt))}
           )
           AND NOT EXISTS (
-              SELECT 1 FROM artifact_materialization_attempts AS m WHERE m.admission_id = p.id
+              SELECT 1 FROM jobs AS j WHERE j.id = p.job_id AND j.backend_pid IS NOT NULL
           )
         ORDER BY p.expires_at, p.id
         """,
@@ -302,7 +322,7 @@ MACHINES: tuple[tuple[str, Finder], ...] = (
     ("ingestion_job", _ingestion_jobs),
     ("uploaded_file", _uploaded_files),
     ("response_job", _response_jobs),
-    ("artifact_request", _artifact_requests),
+    ("job", _jobs),
     ("preparation_admission", _preparation_admissions),
 )
 

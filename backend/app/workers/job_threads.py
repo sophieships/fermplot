@@ -1,9 +1,9 @@
-"""Run response jobs, response previews and artifact materializations on worker threads.
+"""Run response jobs, response previews and every registered job kind on worker threads.
 
-Each family has one loop thread that claims one job at a time with the existing claim
-function and calls the job body in this process under ``run_watched``. The exit is
-confirmed when the body returns; the backend is confirmed by the existing backend stop.
-A reaper thread recovers attempts that no loop of this process is running.
+Each family has one loop thread that claims one job at a time and calls the job body in
+this process under ``run_watched``. The exit is confirmed when the body returns; the
+backend is confirmed by the backend stop. A reaper thread recovers attempts and jobs that
+no loop of this process is running.
 """
 
 from __future__ import annotations
@@ -11,12 +11,8 @@ from __future__ import annotations
 import logging
 import os
 import threading
-from collections.abc import Callable
-from datetime import datetime
 from functools import partial
-from time import monotonic
 from typing import Any
-from uuid import UUID
 
 from sqlalchemy import Engine
 from sqlalchemy.exc import DBAPIError
@@ -26,16 +22,19 @@ from app.core.attempt_policies import (
     FAMILY_POLICIES,
     watchdog_interval,
 )
-from app.core.clock import database_now
 from app.core.env import env_float, env_int
 from app.db.database import DATABASE_URL
 from app.schemas.response_preview import PreviewChildSuccess, PreviewClaim
 from app.services.attempt_state import DEADLINE_EXCEEDED, LEASE_EXPIRED
 from app.services.retained_storage import MAX_RETAINED_BYTES
 from app.services.upload_storage import resolve_upload_storage_dir
-from app.workers import artifact_child, preview_child, response_child
+# Importing the module registers its job kind.
+from app.workers import artifact_control as artifact_control
+from app.workers import preview_child, response_child
 from app.workers.attempt_updates import bound_control_session
-from app.workers.job_consumers import ARTIFACT_CONSUMER, RESPONSE_CONSUMER, Consumer
+from app.workers.job_consumers import RESPONSE_CONSUMER, Consumer
+from app.workers.job_kinds import JobKind, registered_kinds
+from app.workers.job_loop import WORKER_STOPPED, JobLoop, JobReaper, KindLoop
 from app.workers.job_watch import ExitProcess, run_watched
 from app.workers.preview_control import (
     claim_next_preview,
@@ -43,14 +42,13 @@ from app.workers.preview_control import (
     preview_refused,
     stop_preview_backend,
 )
-from app.workers.process_identity import HostIdentity, local_identity
+from app.workers.process_identity import local_identity
 from app.workers.response_control import PUBLISHED, control_engine
 from app.workers.response_watchdog import ResponseWatchdog
 from app.workers.response_watchdog import run_until_stopped as reap_until_stopped
 
 logger = logging.getLogger(__name__)
 REFUSAL_POLL_SECONDS = 0.2
-WORKER_STOPPED = "worker_stopped"
 
 def _settled(report: dict | None, refusal: str | None) -> tuple[dict | None, str | None]:
     """Keep a publication over a later refusal; send a reported deadline through the lapse read."""
@@ -61,47 +59,7 @@ def _settled(report: dict | None, refusal: str | None) -> tuple[dict | None, str
     return report, refusal
 
 
-class _JobLoop:
-    """The loop, deadline and running attempt the three in-process families share."""
-
-    current: UUID | None = None
-    run_once: Callable[[], bool]
-
-    def __init__(
-        self,
-        engine: Engine,
-        *,
-        host: HostIdentity,
-        start_ticks: int,
-        body: Callable[..., Any],
-        exit_process: ExitProcess = os._exit,
-    ) -> None:
-        self._engine = engine
-        self._host = host
-        self._start_ticks = start_ticks
-        self._body = body
-        self._exit = exit_process
-        self._stopping = threading.Event()
-
-    def run_until_stopped(self, stopping: threading.Event, *, poll_seconds: float) -> None:
-        """Run jobs until ``stopping`` is set; a database fault waits one poll and retries."""
-        self._stopping = stopping
-        while not stopping.is_set():
-            try:
-                claimed = self.run_once()
-            except DBAPIError:
-                logger.exception("A job pass failed in the database; retrying after the poll")
-                claimed = False
-            if not claimed:
-                stopping.wait(poll_seconds)
-
-    def _deadline_monotonic(self, deadline_at: datetime) -> float:
-        with Session(self._engine) as db:
-            moment = database_now(db)
-        return monotonic() + max((deadline_at - moment).total_seconds(), 0)
-
-
-class AttemptLoop(_JobLoop):
+class AttemptLoop(JobLoop):
     """Run response or artifact attempts one at a time as calls in this process.
 
     ``body`` is the family's job body without its per-attempt arguments: it receives the
@@ -227,7 +185,7 @@ class AttemptLoop(_JobLoop):
             logger.info("Attempt %s ended with %s; state now %s", claimed.attempt_id, code, state)
 
 
-class PreviewLoop(_JobLoop):
+class PreviewLoop(JobLoop):
     """Run response previews one at a time as calls in this process.
 
     ``body`` receives the claim and keyword arguments ``stop`` and ``deadline_monotonic``.
@@ -324,26 +282,34 @@ class PreviewLoop(_JobLoop):
             logger.warning("Preview %s stays held pending containment proof", claim.preview_id)
 
 
+def _poll_seconds(kind: JobKind) -> float:
+    if kind.poll_setting is None:
+        return kind.poll_seconds
+    return env_float(kind.poll_setting, default=kind.poll_seconds, minimum=0, blank="default")
+
+
 def start_job_threads(
     stopping: threading.Event, *, exit_process: ExitProcess = os._exit
 ) -> tuple[list[threading.Thread], list[Engine]]:
-    """Start the response, artifact and preview loops and the reaper until ``stopping``.
+    """Start the response and preview loops, a loop per job kind and the reaper.
 
     Returns the started threads and the engines to dispose once they have joined.
     """
     host, start_ticks = local_identity()
     storage_root = resolve_upload_storage_dir()
-    response, artifact = FAMILY_POLICIES["response"], FAMILY_POLICIES["artifact"]
+    response = FAMILY_POLICIES["response"]
+    kinds = {f"{kind.name.replace('_', '-')}-jobs": kind for kind in registered_kinds()}
     lease_seconds, heartbeat_seconds = response_child.lease_and_heartbeat_seconds()
     max_retained = env_int(
         "RESPONSE_MAX_RETAINED_BYTES", default=MAX_RETAINED_BYTES, minimum=0, blank="default"
     )
     engines = {
         name: control_engine(DATABASE_URL, f"fermplot-{name}")
-        for name in ("response-jobs", "artifact-jobs", "preview-jobs", "job-reaper")
+        for name in ("response-jobs", *kinds, "preview-jobs", "job-reaper")
     }
     identity = {"host": host, "start_ticks": start_ticks, "exit_process": exit_process}
-    loops: dict[str, tuple[_JobLoop, float]] = {
+    kind_loops = {name: KindLoop(engines[name], kind, **identity) for name, kind in kinds.items()}
+    loops: dict[str, tuple[JobLoop, float]] = {
         "response-jobs": (
             AttemptLoop(
                 engines["response-jobs"],
@@ -370,21 +336,7 @@ def start_job_threads(
                 "RESPONSE_SUPERVISOR_POLL_SECONDS", default=5.0, minimum=0, blank="default"
             ),
         ),
-        "artifact-jobs": (
-            AttemptLoop(
-                engines["artifact-jobs"],
-                consumer=ARTIFACT_CONSUMER,
-                body=partial(artifact_child.run_attempt, database_url=DATABASE_URL),
-                lease_seconds=artifact.lease_seconds,
-                heartbeat_seconds=artifact.heartbeat_seconds,
-                sql_deadline_seconds=artifact.sql_deadline_seconds,
-                wall_deadline_seconds=artifact.wall_deadline_seconds,
-                **identity,
-            ),
-            env_float(
-                "ARTIFACT_SUPERVISOR_POLL_SECONDS", default=2.0, minimum=0, blank="default"
-            ),
-        ),
+        **{name: (loop, _poll_seconds(kinds[name])) for name, loop in kind_loops.items()},
         "preview-jobs": (
             PreviewLoop(
                 engines["preview-jobs"],
@@ -398,9 +350,15 @@ def start_job_threads(
             env_float("RESPONSE_PREVIEW_POLL_SECONDS", default=0.2, minimum=0, blank="default"),
         ),
     }
-    reaper = ResponseWatchdog(
+    reaper = JobReaper(
+        ResponseWatchdog(
+            engines["job-reaper"],
+            running=lambda attempt_id: any(
+                loop.current == attempt_id for loop, _ in loops.values()
+            ),
+        ),
         engines["job-reaper"],
-        running=lambda attempt_id: any(loop.current == attempt_id for loop, _ in loops.values()),
+        list(kind_loops.values()),
     )
     threads = [
         threading.Thread(

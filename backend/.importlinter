@@ -126,7 +126,6 @@ source_modules = app.workers
 forbidden_modules = fastapi
 allow_indirect_imports = True
 ignore_imports =
-    app.workers.artifact_child -> fastapi
     app.workers.artifact_control -> fastapi
     app.workers.preview_child -> fastapi
     app.workers.response_child -> fastapi

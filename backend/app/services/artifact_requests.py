@@ -1,7 +1,8 @@
 """Durable control for materialization that cannot be prepared inside a command.
 
 The request stores the exact intended definition, the version it may publish to and the
-head the caller observed. Preparation happens in a claimed attempt outside every write
+head the caller observed, and is the subject row of a job of kind
+``MATERIALIZATION_KIND``. Preparation happens in a claim of that job outside every write
 transaction; publication reauthorizes, re-fences the input vector and installs the head
 only when the request, the version and the observed head are all still the current ones.
 A completion that arrives after a newer head exists installs nothing.
@@ -15,16 +16,17 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import active_workspace, workspace_not_found
-from app.core.clock import database_now
+from app.core.job_status import JOB_TERMINAL
 from app.core.listing import keyset_page
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     Artifact,
-    ArtifactMaterializationAttempt,
     ArtifactMaterializationRequest,
     ArtifactVersion,
     AuditAction,
+    Job,
     TargetType,
 )
 from app.schemas.artifacts import (
@@ -38,24 +40,30 @@ from app.core.digests import ARTIFACT_V1, canonical_digest, definition_digest
 from app.services.audit import log_event
 from app.services.command_receipts import CommandContext, CommandResult
 from app.services.initiating_authority import initiating_authority_fields
+from app.services.jobs import JobAlreadyLive, NewJob, enqueue, request_cancel, visible_job
 
-LIVE_STATES = ("queued", "running")
+MATERIALIZATION_KIND = "artifact_materialization"
 
 
-def _request_read(row: ArtifactMaterializationRequest) -> ArtifactRequestRead:
+def public_revision(job: Job) -> int:
+    """Return the revision clients see, which counts the request's creation as one."""
+    return job.control_revision + 1
+
+
+def _request_read(row: ArtifactMaterializationRequest, job: Job) -> ArtifactRequestRead:
     return ArtifactRequestRead(
         id=row.id,
         artifact_id=row.artifact_id,
         target_version_id=row.target_version_id,
         kind=row.kind,
-        state=row.state,
-        failure_code=row.failure_code,
-        attempt_count=row.attempt_count,
+        state=job.state,
+        failure_code=job.error_code,
+        attempt_count=job.attempt_count,
         materialization_id=row.materialization_id,
-        control_revision=row.control_revision,
-        cancel_requested_at=row.cancel_requested_at,
+        control_revision=public_revision(job),
+        cancel_requested_at=job.cancel_requested_at,
         created_at=row.created_at,
-        finished_at=row.finished_at,
+        finished_at=job.finished_at,
     )
 
 
@@ -118,22 +126,19 @@ def enqueue_request(
             artifact.version_count += 1
             artifact.record_revision += 1
         db.flush()
-    # The live-request index is partial, so two enqueues for one version would both see
-    # no live request and the loser's insert would raise. Serializing on the version row
-    # makes the second caller read the first caller's committed request and refuse.
-    db.execute(select(ArtifactVersion.id).where(ArtifactVersion.id == version.id).with_for_update())
-    live = db.scalar(
-        select(ArtifactMaterializationRequest.id).where(
-            ArtifactMaterializationRequest.target_version_id == version.id,
-            ArtifactMaterializationRequest.state.in_(LIVE_STATES),
-        )
+    job = NewJob(
+        kind=MATERIALIZATION_KIND,
+        max_attempts=FAMILY_POLICIES["artifact"].max_attempts,
+        dedupe_key=str(version.id),
     )
-    if live is not None:
+    try:
+        enqueue(db, context, job)
+    except JobAlreadyLive as live:
         raise HTTPException(
             409, detail={"code": "artifact_materialization_in_flight"}, headers=NO_STORE
-        )
+        ) from live
     request = ArtifactMaterializationRequest(
-        id=uuid4(),
+        id=job.id,
         workspace_id=context.workspace_id,
         artifact_id=artifact.id,
         target_version_id=version.id,
@@ -148,11 +153,6 @@ def enqueue_request(
             ARTIFACT_V1,
         ),
         intent={"schema_version": 1, "spec": spec.model_dump(mode="json")},
-        receipt_id=context.receipt_id,
-        state="queued",
-        attempt_count=0,
-        control_revision=1,
-        **authority,
     )
     db.add(request)
     db.flush()
@@ -175,7 +175,7 @@ def enqueue_request(
         status_code=202,
         result_kind="artifact_request",
         result_id=request.id,
-        record_revision=request.control_revision,
+        record_revision=1,
         context_revision=None,
     )
 
@@ -204,7 +204,7 @@ def read_request(db: Session, actor: Principal, request_id: UUID) -> ArtifactReq
     workspace_id = active_workspace(actor).id
     row = visible_request(db, workspace_id, request_id)
     artifact_service.visible_artifact(db, workspace_id, row.artifact_id)
-    return _request_read(row)
+    return _request_read(row, visible_job(db, workspace_id, row.id))
 
 
 def read_requests(
@@ -227,7 +227,9 @@ def read_requests(
     if artifact_id is not None:
         statement = statement.where(ArtifactMaterializationRequest.artifact_id == artifact_id)
     if state is not None:
-        statement = statement.where(ArtifactMaterializationRequest.state == state)
+        statement = statement.join(Job, Job.id == ArtifactMaterializationRequest.id).where(
+            Job.state == state
+        )
     page, next_cursor = keyset_page(
         db,
         statement,
@@ -237,53 +239,34 @@ def read_requests(
         moment=ArtifactMaterializationRequest.created_at,
         identity=ArtifactMaterializationRequest.id,
     )
-    return ArtifactRequestPage(items=[_request_read(row) for row in page], next_cursor=next_cursor)
+    jobs = {
+        job.id: job
+        for job in db.scalars(select(Job).where(Job.id.in_([row.id for row in page])))
+    }
+    return ArtifactRequestPage(
+        items=[_request_read(row, jobs[row.id]) for row in page], next_cursor=next_cursor
+    )
 
 
 def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> CommandResult:
-    """Record cancellation; a queued request ends here, a running attempt publishes nothing."""
-    row = db.scalar(
-        select(ArtifactMaterializationRequest)
-        .where(
-            ArtifactMaterializationRequest.id == request_id,
-            ArtifactMaterializationRequest.workspace_id == context.workspace_id,
-        )
-        .with_for_update()
-    )
-    if row is None:
-        raise workspace_not_found()
-    if row.finished_at is not None:
+    """Record cancellation; a queued request ends here, a running claim publishes nothing."""
+    visible_request(db, context.workspace_id, request_id)
+    if JOB_TERMINAL.holds(visible_job(db, context.workspace_id, request_id, lock=True).state):
         raise HTTPException(
             409, detail={"code": "artifact_request_terminal"}, headers=NO_STORE
         )
-    # The unreleased attempt carries the cancellation too, so the watchdog selects it at
-    # once instead of waiting for its lease to run out.
-    attempt = db.execute(
-        select(ArtifactMaterializationAttempt)
-        .where(
-            ArtifactMaterializationAttempt.request_id == row.id,
-            ArtifactMaterializationAttempt.released_at.is_(None),
-        )
-        .with_for_update()
-    ).scalar_one_or_none()
-    now = database_now(db)
-    requested_at = row.cancel_requested_at
-    if requested_at is None:
-        requested_at = row.cancel_requested_at = now
-    if row.state == "queued":
-        row.state = "cancelled"
-        row.finished_at = now
-    row.control_revision += 1
-    if attempt is not None and attempt.cancel_requested_at is None:
-        attempt.cancel_requested_at = now
-    db.flush()
+    job = request_cancel(db, context.workspace_id, request_id)
+    requested_at = job.cancel_requested_at
     log_event(
         db,
         ctx=context.audit,
         action=AuditAction.UPDATE,
         target_type=TargetType.ARTIFACT_REQUEST,
-        target_id=str(row.id),
-        after={"state": row.state, "cancel_requested_at": requested_at.isoformat()},
+        target_id=str(job.id),
+        after={
+            "state": job.state,
+            "cancel_requested_at": requested_at.isoformat() if requested_at else None,
+        },
         workspace_id=context.workspace_id,
         idempotency_key=context.request.idempotency_key,
         strict=True,
@@ -291,7 +274,7 @@ def cancel_request(db: Session, context: CommandContext, request_id: UUID) -> Co
     return CommandResult(
         status_code=200,
         result_kind="artifact_request",
-        result_id=row.id,
-        record_revision=row.control_revision,
+        result_id=job.id,
+        record_revision=public_revision(job),
         context_revision=None,
     )

@@ -1,25 +1,20 @@
 """Materialization and preview attempts stamp their finish and cancel on the database clock."""
 
-from functools import partial
 from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ArtifactMaterializationRequest,
-    ScientificPreviewAttempt,
-)
+from app.models.domain import Job, ScientificPreviewAttempt
 from app.services import response_preview as preview_service
-from app.workers.artifact_control import claim_next_request, finalize_attempt
 from tests.artifact_fixtures import (
-    HOST,
     _async_refresh,
     _created_artifact,
     _timeseries_spec,
     materialize,
+    release_materialization,
 )
+from tests.artifact_fixtures import claim_materialization as _claim
 from tests.artifact_fixtures import series_study as series_study
 from tests.preview_fixtures import _admit, _claim_with_child, _consume, _only_preview
 from tests.preview_fixtures import previewable as previewable
@@ -28,19 +23,11 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
-_finalize = partial(finalize_attempt, actor_name="artifact-test-supervisor")
-
-
 def _queued_request(study) -> UUID:
     artifact_id = _created_artifact(study, _timeseries_spec(study))
     accepted = _async_refresh(study, artifact_id)
     assert accepted.status_code == 202, accepted.text
     return UUID(accepted.json()["result"]["id"])
-
-
-def _claim(engine):
-    with Session(engine) as db:
-        return claim_next_request(db, host=HOST, supervisor_pid=4243, supervisor_start_ticks=7)
 
 
 def _cancel(study, request_id):
@@ -51,11 +38,9 @@ def _cancel(study, request_id):
     assert cancelled.status_code == 200, cancelled.text
 
 
-def _artifact_rows(engine, claim):
+def _job(engine, job_id):
     with Session(engine) as db:
-        return db.get_one(ArtifactMaterializationRequest, claim.request_id), db.get_one(
-            ArtifactMaterializationAttempt, claim.attempt_id
-        )
+        return db.get_one(Job, job_id)
 
 
 def test_a_published_materialization_finishes_on_the_database_clock(series_study, monkeypatch):
@@ -65,11 +50,10 @@ def test_a_published_materialization_finishes_on_the_database_clock(series_study
     before = database_clock(engine)
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        assert materialize(claim, engine)["outcome"] == "published"
+        assert materialize(claim, engine) is None
     after = database_clock(engine)
 
-    request, _ = _artifact_rows(engine, claim)
-    assert before <= request.finished_at <= after
+    assert before <= _job(engine, claim.job_id).finished_at <= after
 
 
 def test_a_failed_materialization_finishes_on_the_database_clock(series_study, monkeypatch):
@@ -77,18 +61,12 @@ def test_a_failed_materialization_finishes_on_the_database_clock(series_study, m
     _queued_request(series_study)
     claim = _claim(engine)
     before = database_clock(engine)
-    with monkeypatch.context() as patch, Session(engine) as db:
+    with monkeypatch.context() as patch:
         skewed_application_clock(patch)
-        assert _finalize(
-            db, request_id=claim.request_id, attempt_id=claim.attempt_id, token=claim.token,
-            code="internal_error", exit_confirmed=True, backend_confirmed=True,
-        ) == "failed"
-        db.commit()
+        assert release_materialization(engine, claim, "internal_error") == "failed"
     after = database_clock(engine)
 
-    request, attempt = _artifact_rows(engine, claim)
-    assert before <= attempt.finished_at <= request.finished_at <= after
-    assert attempt.released_at == attempt.exit_confirmed_at == attempt.finished_at
+    assert before <= _job(engine, claim.job_id).finished_at <= after
 
 
 def test_cancelled_materializations_stamp_the_database_clock(series_study, monkeypatch):
@@ -100,14 +78,12 @@ def test_cancelled_materializations_stamp_the_database_clock(series_study, monke
     with monkeypatch.context() as patch:
         skewed_application_clock(patch)
         _cancel(series_study, queued)
-        _cancel(series_study, claim.request_id)
+        _cancel(series_study, claim.job_id)
     after = database_clock(engine)
 
-    with Session(engine) as db:
-        unclaimed = db.get_one(ArtifactMaterializationRequest, queued)
+    unclaimed = _job(engine, queued)
     assert before <= unclaimed.cancel_requested_at == unclaimed.finished_at <= after
-    request, attempt = _artifact_rows(engine, claim)
-    assert before <= request.cancel_requested_at == attempt.cancel_requested_at <= after
+    assert before <= _job(engine, claim.job_id).cancel_requested_at <= after
 
 
 def test_a_consumed_preview_is_claimed_and_finished_on_the_database_clock(

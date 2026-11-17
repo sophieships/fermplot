@@ -3,14 +3,15 @@
 import pytest
 from sqlalchemy.orm import Session
 
-from app.models.domain import ArtifactMaterializationRequest, ResponseJob
+from app.models.domain import Job, ResponseJob
+from tests.artifact_fixtures import release_materialization
 from tests.artifact_fixtures import series_study as series_study
 from tests.migration_fixtures import _refused
 from tests.response_fixtures import _queued_jobs, claimed_job, finalize_proven
 from tests.response_fixtures import responses as responses
 from tests.test_attempt_stamps_clock import _cancel as cancel_request
 from tests.test_attempt_stamps_clock import _claim as claim_request
-from tests.test_attempt_stamps_clock import _finalize, _queued_request
+from tests.test_attempt_stamps_clock import _queued_request
 from tests.test_response_finish_clock import _cancel as cancel_job
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
@@ -52,11 +53,9 @@ def test_a_queued_request_refuses_a_bare_cancel_marker_and_cancelling_finishes_i
     engine = series_study.engine
     request_id = _queued_request(series_study)
 
-    assert _refused(
-        engine, STRAND.format("artifact_materialization_requests"), {"id": request_id}
-    ) == ("23514", "chk_artifact_requests_queued_uncancelled")
+    assert _refused(engine, STRAND.format("jobs"), {"id": request_id})[0] == "23514"
     cancel_request(series_study, request_id)
-    assert _state(engine, ArtifactMaterializationRequest, request_id) == ("cancelled", True)
+    assert _state(engine, Job, request_id) == ("cancelled", True)
 
 
 def test_a_cancel_requested_request_whose_attempt_is_lost_is_cancelled_not_requeued(
@@ -65,12 +64,7 @@ def test_a_cancel_requested_request_whose_attempt_is_lost_is_cancelled_not_reque
     engine = series_study.engine
     _queued_request(series_study)
     claim = claim_request(engine)
-    cancel_request(series_study, claim.request_id)
+    cancel_request(series_study, claim.job_id)
 
-    with Session(engine) as db:
-        assert _finalize(
-            db, request_id=claim.request_id, attempt_id=claim.attempt_id, token=claim.token,
-            code="supervisor_lost", exit_confirmed=True, backend_confirmed=True,
-        ) == "cancelled"
-        db.commit()
-    assert _state(engine, ArtifactMaterializationRequest, claim.request_id) == ("cancelled", True)
+    assert release_materialization(engine, claim, "lease_expired") == "cancelled"
+    assert _state(engine, Job, claim.job_id) == ("cancelled", True)

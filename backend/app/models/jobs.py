@@ -146,6 +146,11 @@ class Job(Base):
             postgresql_where=text("state = 'queued'"),
         ),
         Index("idx_jobs_receipt", "receipt_id", postgresql_where=text("receipt_id IS NOT NULL")),
+        Index(
+            "idx_jobs_occupied",
+            "workspace_id",
+            postgresql_where=text("state = 'running' OR backend_pid IS NOT NULL"),
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(

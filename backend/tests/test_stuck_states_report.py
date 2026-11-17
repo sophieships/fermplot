@@ -101,7 +101,7 @@ def test_report_lists_an_overdue_reservation_and_leaves_attempts_inside_their_bo
         "ingestion_job": 0,
         "uploaded_file": 0,
         "response_job": 0,
-        "artifact_request": 0,
+        "job": 0,
         "preparation_admission": 0,
     }
     assert _snapshot(engine) == before

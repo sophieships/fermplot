@@ -4,15 +4,14 @@ import json
 from uuid import uuid4
 
 import pytest
-from sqlalchemy.orm import Session
 
 from app.services import prepared_study
-from app.workers.artifact_control import claim_next_request
 from app.workers.process_identity import HostIdentity
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,
     _table_spec,
+    claim_materialization,
     materialize,
     artifact_study as artifact_study,
     series_study as series_study,
@@ -199,11 +198,9 @@ def test_a_table_artifact_whose_response_retired_is_refused_inline_and_by_its_wo
     assert (inline.status_code, inline.json()["detail"]) == (404, {"code": "not_found"})
     assert inline.headers["Cache-Control"] == PRIVATE
 
-    with Session(artifact_study.engine) as db:
-        claim = claim_next_request(db, host=HOST, supervisor_pid=4243, supervisor_start_ticks=7)
+    claim = claim_materialization(artifact_study.engine)
     assert claim is not None
-    outcome = materialize(claim, artifact_study.engine)
-    assert outcome == {"outcome": "failed", "code": "not_found", "transient": False}
+    assert materialize(claim, artifact_study.engine) == "not_found"
 
 
 def test_a_reference_or_run_outside_the_study_cohort_is_hidden(responses):

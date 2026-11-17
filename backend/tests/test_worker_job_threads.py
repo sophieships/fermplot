@@ -1,11 +1,10 @@
-"""Response, preview and artifact jobs run as calls on the worker's threads, and its reaper."""
+"""Response and preview jobs run as calls on the worker's threads, and its reaper."""
 
 from dataclasses import replace
 from datetime import timedelta
 from functools import partial
 from threading import Event
 from time import monotonic
-from uuid import UUID
 
 import pytest
 from sqlalchemy import select
@@ -13,25 +12,12 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.kernel.refusals import Refusal
-from app.models.domain import (
-    ArtifactMaterializationAttempt,
-    ArtifactMaterializationRequest,
-    ResponseJobAttempt,
-    ScientificPreviewAttempt,
-)
+from app.models.domain import ResponseJobAttempt, ScientificPreviewAttempt
 from app.schemas.response_preview import PreviewChildFailure
 from app.services import response_preview
-from app.workers import artifact_child, preview_child
-from app.workers.job_consumers import ARTIFACT_CONSUMER
-from app.workers.job_threads import AttemptLoop, PreviewLoop
+from app.workers import preview_child
+from app.workers.job_threads import PreviewLoop
 from app.workers.response_watchdog import ResponseWatchdog
-from tests.artifact_fixtures import (
-    _async_refresh,
-    _created_artifact,
-    _database_url,
-    _timeseries_spec,
-)
-from tests.artifact_fixtures import series_study as series_study
 from tests.preview_fixtures import _admit, _post
 from tests.preview_fixtures import previewable as previewable
 from tests.response_fixtures import (
@@ -207,21 +193,3 @@ def test_previews_running_past_their_deadline_still_hold_their_preparation_slots
         for thread in running:
             thread.join(30)
     assert not any(thread.is_alive() for thread in running)
-
-
-def test_an_async_materialization_is_published_by_the_artifact_thread(series_study):
-    artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
-    accepted = _async_refresh(series_study, artifact_id)
-    assert accepted.status_code == 202, accepted.text
-    loop = AttemptLoop(
-        series_study.engine, host=HOST, start_ticks=0, consumer=ARTIFACT_CONSUMER,
-        body=partial(artifact_child.run_attempt, database_url=_database_url(series_study.engine)),
-    )
-
-    assert loop.run_once()
-
-    with Session(series_study.engine) as db:
-        request = db.get(ArtifactMaterializationRequest, UUID(accepted.json()["result"]["id"]))
-        attempt = db.scalars(select(ArtifactMaterializationAttempt)).one()
-    assert request.state == "succeeded" and request.materialization_id is not None
-    assert attempt.terminal_reason == "published" and attempt.released_at is not None

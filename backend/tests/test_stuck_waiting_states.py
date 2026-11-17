@@ -9,8 +9,17 @@ from sqlalchemy.orm import Session
 from app.db import stuck_states
 from app.services.scientific_admission import admit_preparation
 from app.models.domain import ResponseJobAttempt
+from app.workers import job_queue
 from app.workers.process_identity import HostIdentity
 from app.workers.response_control import finalize_attempt
+from tests.artifact_fixtures import (
+    _async_refresh,
+    _created_artifact,
+    _timeseries_spec,
+    claim_materialization,
+    release_materialization,
+)
+from tests.artifact_fixtures import series_study as series_study
 from tests.preview_fixtures import _backdate_admissions
 from tests.response_fixtures import _queued_jobs, claim_under, responses as responses
 from tests.response_fixtures import backdate_attempt as backdate_attempt
@@ -76,4 +85,30 @@ def test_a_preparation_admission_the_sweep_left_past_its_expiry_is_listed(
 
     assert [(row["admission_id"], row["stuck"]) for row in admissions] == [
         (str(stale), "past_deadline")
+    ]
+
+
+def test_a_job_past_its_lease_and_an_ended_job_with_a_backend_are_listed(
+    series_study, guarded_database, backdate_row
+):
+    engine = series_study.engine
+    for _ in range(3):
+        artifact_id = _created_artifact(series_study, _timeseries_spec(series_study))
+        assert _async_refresh(series_study, artifact_id).status_code == 202
+    lapsed, ended = claim_materialization(engine), claim_materialization(engine)
+    backdate_row("jobs", lapsed.job_id, HOUR_AGO, "claimed_at", "lease_expires_at")
+    with engine.connect() as held:
+        assert job_queue.transact(
+            engine, lambda db: job_queue.register_backend(db, ended, held, "stuck-backend")
+        )
+        assert release_materialization(
+            engine, ended, "internal_error", backend_confirmed=False
+        ) == "failed"
+        backdate_row("jobs", ended.job_id, HOUR_AGO, "finished_at")
+
+        jobs = _stuck(guarded_database.database_url, "job")
+
+    assert [(row["job_id"], row["state"], row["stuck"], row["backend_registered"]) for row in jobs] == [
+        (str(lapsed.job_id), "running", "past_deadline", False),
+        (str(ended.job_id), "failed", "past_deadline", True),
     ]
