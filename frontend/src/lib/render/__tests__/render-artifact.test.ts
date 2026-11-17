@@ -184,7 +184,7 @@ describe('timeseries rendering', () => {
     expect(facts.Points).toBe('6 retained of 6, 0 excluded');
   });
 
-  it('names the source runs as they were labelled at capture', () => {
+  it('names the source runs as they were labeled at capture', () => {
     const { rendering } = seriesRendering();
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
     expect(facts['Source runs']).toBe('Artifact run 0, Artifact run 1');
