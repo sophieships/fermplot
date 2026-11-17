@@ -350,15 +350,58 @@ describe('run detail overview corpus details', () => {
     );
   });
 
-  it('leaves the rest of the metadata to the Metadata card, and repeats none of it', async () => {
+  it('names the source file in the Details panel, and repeats nothing', async () => {
     state.get.mockResolvedValue({ ...run(), run_metadata: CORPUS_METADATA });
     renderPage();
     await screen.findByTestId('run-detail-title');
 
-    expect(screen.getByText('Metadata')).toBeInTheDocument();
-    expect(screen.getByText('Source file')).toBeInTheDocument();
+    expect(detailEntries()).toContain('Source file: batch-17.csv');
     expect(screen.getAllByText('Program')).toHaveLength(1);
     expect(screen.queryByText('scale_l')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
+  });
+
+  it('shows a simulated run as synthetic and keeps generator internals behind Provenance', async () => {
+    state.get.mockResolvedValue({
+      ...run(),
+      run_metadata: {
+        ...CORPUS_METADATA,
+        synthetic: true,
+        generator_revision: 'v4-mechanistic-6',
+        operation_mode: 'fed_batch',
+        seed: 1007,
+        csv_sha256: 'c'.repeat(64),
+        anomaly_profile: 'pathology',
+        expected_demo_tags: ['pathology', 'investigate'],
+      },
+    });
+    renderPage();
+    await screen.findByTestId('run-detail-title');
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining([
+        'Synthetic: Yes',
+        'Generator revision: v4-mechanistic-6',
+        'Operation mode: fed_batch',
+      ])
+    );
+    const provenance = screen.getByRole('button', { name: 'Provenance' });
+    expect(provenance).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Seed')).toBeNull();
+    expect(screen.queryByText('Anomaly profile')).toBeNull();
+    expect(screen.queryByText('Expected demo tags')).toBeNull();
+    expect(screen.queryByText('c'.repeat(64))).toBeNull();
+
+    await userEvent.click(provenance);
+
+    expect(detailEntries()).toEqual(
+      expect.arrayContaining([
+        'Seed: 1,007',
+        'Csv sha256: ' + 'c'.repeat(64),
+        'Anomaly profile: pathology',
+        'Expected demo tags: pathology, investigate',
+      ])
+    );
   });
 
   it('dashes a corpus field the run is missing', async () => {
@@ -370,7 +413,7 @@ describe('run detail overview corpus details', () => {
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(expect.arrayContaining(['Program: Upstream', 'Site: --']));
-    expect(screen.queryByText('Metadata')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Provenance' })).toBeNull();
   });
 
   it('shows nothing at all for a run that carries no corpus fields', async () => {

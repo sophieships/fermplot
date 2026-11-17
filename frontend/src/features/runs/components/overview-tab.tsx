@@ -1,10 +1,13 @@
 'use client';
 
+import { IconChevronRight } from '@tabler/icons-react';
 import Link from 'next/link';
 import type * as React from 'react';
+import { useState } from 'react';
 import { StatusBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { Skeleton } from '@/components/ui/skeleton';
 import { ExperimentLink } from '@/features/runs/components/experiment-link';
 import {
@@ -13,12 +16,14 @@ import {
   useRunAnalysisRuns,
 } from '@/features/runs/hooks/use-run-analysis';
 import { analysisRunLabel } from '@/features/runs/lib/analysis-kinds';
-import { CORPUS_DETAILS, corpusValue } from '@/features/runs/lib/run-corpus';
+import { CORPUS_DETAILS, corpusValue, OPTIONAL_DETAILS } from '@/features/runs/lib/run-corpus';
+import { NO_VALUE } from '@/lib/format-measurement';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import type { RunDetail } from '@/lib/validation/runs.schema';
 import { countLabel } from '@/lib/count-label';
 import { formatFieldValue } from '@/lib/format-field';
 import { humanizeCode } from '@/lib/status';
+import { cn } from '@/lib/utils';
 
 function LatestAnalysisSummary({ runId }: { runId: string }) {
   // limit 1: every listed run carries its whole nested `results` tree.
@@ -63,13 +68,17 @@ function LatestAnalysisSummary({ runId }: { runId: string }) {
 }
 
 export function OverviewTab({ run }: { run: RunDetail }) {
+  const [provenanceOpen, setProvenanceOpen] = useState(false);
   const metadata = run.run_metadata;
   const corpusDetails = CORPUS_DETAILS.map(
     ([key, label]) => [label, corpusValue(metadata, key)] as const
   );
   const hasCorpusDetails = corpusDetails.some(([, value]) => value !== null);
-  const otherMetadata = Object.entries(metadata ?? {}).filter(
-    ([key]) => !CORPUS_DETAILS.some(([corpusKey]) => corpusKey === key)
+  const optionalDetails = OPTIONAL_DETAILS.map(
+    ([key, label]) => [label, formatFieldValue(metadata?.[key])] as const
+  ).filter(([, value]) => value !== NO_VALUE);
+  const provenance = Object.entries(metadata ?? {}).filter(
+    ([key]) => ![...CORPUS_DETAILS, ...OPTIONAL_DETAILS].some(([shownKey]) => shownKey === key)
   );
   const detailItemClassName = 'min-w-0 max-w-full';
   const detailLabelClassName = 'min-w-0 max-w-full break-words text-muted-foreground';
@@ -146,29 +155,47 @@ export function OverviewTab({ run }: { run: RunDetail }) {
                   <dd className={detailValueClassName}>{value ?? '--'}</dd>
                 </div>
               ))}
+            {optionalDetails.map(([label, value]) => (
+              <div key={label} className={detailItemClassName}>
+                <dt className={detailLabelClassName}>{label}</dt>
+                <dd className={detailValueClassName}>{value}</dd>
+              </div>
+            ))}
             <LatestAnalysisSummary runId={run.id} />
           </dl>
         </CardContent>
       </Card>
 
-      {otherMetadata.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Metadata</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
-              {otherMetadata.map(([key, value]) => (
-                <div key={key} className={detailItemClassName}>
-                  <dt className={`${detailLabelClassName} [overflow-wrap:anywhere]`}>
-                    {humanizeCode(key)}
-                  </dt>
-                  <dd className={detailValueClassName}>{formatFieldValue(value)}</dd>
-                </div>
-              ))}
-            </dl>
-          </CardContent>
-        </Card>
+      {provenance.length > 0 && (
+        <Collapsible asChild open={provenanceOpen} onOpenChange={setProvenanceOpen}>
+          <Card>
+            <CardHeader>
+              <CardTitle>
+                <CollapsibleTrigger className="-ml-1 inline-flex min-h-8 items-center gap-1 rounded-sm px-1 outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+                  <IconChevronRight
+                    aria-hidden="true"
+                    className={cn('size-4 transition-transform', provenanceOpen && 'rotate-90')}
+                  />
+                  Provenance
+                </CollapsibleTrigger>
+              </CardTitle>
+            </CardHeader>
+            <CollapsibleContent asChild>
+              <CardContent>
+                <dl className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-3 text-sm">
+                  {provenance.map(([key, value]) => (
+                    <div key={key} className={detailItemClassName}>
+                      <dt className={`${detailLabelClassName} [overflow-wrap:anywhere]`}>
+                        {humanizeCode(key)}
+                      </dt>
+                      <dd className={detailValueClassName}>{formatFieldValue(value)}</dd>
+                    </div>
+                  ))}
+                </dl>
+              </CardContent>
+            </CollapsibleContent>
+          </Card>
+        </Collapsible>
       )}
     </div>
   );
