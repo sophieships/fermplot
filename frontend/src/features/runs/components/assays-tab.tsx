@@ -43,6 +43,7 @@ import { cn } from '@/lib/utils';
 import type { DataRevision, Quality } from '@/lib/validation/common.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { runKeys } from '../lib/query-keys';
+import { permitsWorkspaceWrite } from '../lib/workspace-role';
 import { useNarrowContainer } from '../hooks/use-narrow-container';
 import { NARROW_CONTAINER_WIDTH } from '../lib/narrow-container';
 import { AssayEntryForm } from './assay-entry-form';
@@ -137,7 +138,8 @@ function compareRows(a: AssayRow, b: AssayRow, key: SortKey): number {
 }
 
 export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
-  const { scopeKey } = useCurrentUser();
+  const { scopeKey, principal } = useCurrentUser();
+  const canEnter = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const queryClient = useQueryClient();
   const [sortKey, setSortKey] = useState<SortKey>('time');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
@@ -264,10 +266,10 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
     );
   }
 
-  const ready = !loading && !error;
+  const entryReady = !loading && !error && canEnter;
   // With no results the form is the tab's only content; once results exist it opens on demand.
   // Hidden, not unmounted, so a half-typed entry survives closing the form.
-  const entryCollapsible = ready && rows.length > 0;
+  const entryCollapsible = entryReady && rows.length > 0;
 
   return (
     <div ref={containerRef} className="space-y-4">
@@ -286,7 +288,7 @@ export function AssaysTab({ runId, onAssaysChanged }: AssaysTabProps) {
           </Button>
         </div>
       )}
-      {ready && (
+      {entryReady && (
         <div id={entryFormId} hidden={entryCollapsible && !entryOpen}>
           <AssayEntryForm runId={runId} existingSamples={samples} onCreated={handleCreated} />
         </div>

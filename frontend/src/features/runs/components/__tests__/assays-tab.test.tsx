@@ -6,7 +6,14 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { createTestQueryClient } from '@/__tests__/query-client';
 import { AssaysTab } from '../assays-tab';
 
-vi.mock('@/providers/auth-provider', () => import('@/__tests__/auth-provider-mock'));
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({
+    scopeKey: 'person:workspace',
+    principal: { active_workspace: { id: 'w', role: session.role } },
+  }),
+}));
 
 const GRAMS_PER_LITRE_ID = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 
@@ -140,6 +147,7 @@ async function chooseAnalyte(name: string): Promise<void> {
 describe('AssaysTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    session.role = 'technician';
     vi.mocked(metricsAPI.list).mockResolvedValue({ metrics: [], total: 0 } as never);
     vi.mocked(samplesAPI.listAllRun).mockResolvedValue({
       items: samples,
@@ -590,6 +598,25 @@ describe('AssaysTab', () => {
 
     expect(await screen.findByLabelText('Sample code')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Add assay result' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    ['with results', 2],
+    ['without results', 0],
+  ])('offers a viewer no assay entry on a run %s', async (_label, count) => {
+    session.role = 'viewer';
+    vi.mocked(assayResultsAPI.listAllRun).mockResolvedValue({
+      items: results.slice(0, count),
+      total: count,
+      truncated: false,
+    } as never);
+
+    renderTab(<AssaysTab runId={RUN_ID} onAssaysChanged={vi.fn()} />);
+
+    const shown = count ? 'S-002' : 'No assay results recorded for this run.';
+    expect((await screen.findAllByText(shown)).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Add assay result' })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText('Sample code')).not.toBeInTheDocument();
   });
 
   it('reports the sort state of every sortable header', async () => {

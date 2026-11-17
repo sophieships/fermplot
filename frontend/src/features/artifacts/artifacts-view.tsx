@@ -17,7 +17,9 @@ import {
   TableRow,
 } from '@/components/ui/table';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { formatDate, timestampTitle } from '@/lib/format-timestamp';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type {
   ArtifactKindName,
   ArtifactRead,
@@ -93,6 +95,8 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
 }
 
 export default function ArtifactsView() {
+  const { principal } = useCurrentUser();
+  const canCreate = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const [state, setState] = useState<ArtifactState | ''>('active');
   const [kind, setKind] = useState<ArtifactKindName | ''>('');
   const [freshness, setFreshness] = useState<DataState | ''>('');
@@ -119,7 +123,7 @@ export default function ArtifactsView() {
         <PageHeader
           className="shrink-0"
           title="Artifacts"
-          actions={<ArtifactAuthoring />}
+          actions={canCreate ? <ArtifactAuthoring /> : undefined}
         />
 
         {query.error ? (

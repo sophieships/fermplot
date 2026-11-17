@@ -82,6 +82,7 @@ type ItemProps = {
   index: number;
   mode: BoardMode;
   disabled: boolean;
+  editable: boolean;
   result: MaterializationResult;
   callbacks: BoardItemCallbacks;
   registerControl: (direction: MoveDirection, node: HTMLButtonElement | null) => void;
@@ -112,7 +113,7 @@ function ItemBadges({ item }: { item: DraftItem }) {
   );
 }
 
-function ItemCitations({ item, items, disabled, result, callbacks }: ItemProps) {
+function ItemCitations({ item, items, disabled, editable, result, callbacks }: ItemProps) {
   if (item.kind !== NARRATIVE_KIND) return null;
   const citationStates: Record<string, CitationState> = Object.fromEntries(
     (item.shown?.citations ?? []).map((citation) => [citation.evidence_item_key, citation.state])
@@ -124,6 +125,7 @@ function ItemCitations({ item, items, disabled, result, callbacks }: ItemProps) 
       materialization={result.data as ArtifactMaterializationRead | undefined}
       states={citationStates}
       disabled={disabled}
+      editable={editable}
       onRebind={callbacks.onRebind}
     />
   );
@@ -132,11 +134,15 @@ function ItemCitations({ item, items, disabled, result, callbacks }: ItemProps) 
 function CaptionField({
   item,
   disabled,
+  editable,
   callbacks,
   className,
-}: Pick<ItemProps, 'item' | 'disabled' | 'callbacks'> & {
+}: Pick<ItemProps, 'item' | 'disabled' | 'editable' | 'callbacks'> & {
   className?: string;
 }) {
+  if (!editable) {
+    return item.caption ? <p className={cn('text-sm', className)}>{item.caption}</p> : null;
+  }
   return (
     <label className={cn('block text-sm', className)}>
       <span className="text-muted-foreground mb-1 block text-xs">Caption</span>
@@ -151,7 +157,16 @@ function CaptionField({
   );
 }
 
-function ItemControls({ item, items, index, disabled, callbacks, registerControl }: ItemProps) {
+function ItemControls({
+  item,
+  items,
+  index,
+  disabled,
+  editable,
+  callbacks,
+  registerControl,
+}: ItemProps) {
+  if (!editable) return null;
   return (
     <>
       <label className="block text-sm">
@@ -207,7 +222,7 @@ function ItemControls({ item, items, index, disabled, callbacks, registerControl
 }
 
 function DocumentItem(props: ItemProps) {
-  const { item, index, result } = props;
+  const { item, index, editable, result } = props;
   const narrative = item.kind === NARRATIVE_KIND;
   return (
     <article aria-label={`Board item ${index + 1}: ${item.title}`} className="space-y-3">
@@ -223,7 +238,9 @@ function DocumentItem(props: ItemProps) {
       <BoardItemEvidence result={result} title={item.title} render={ITEM_RENDER.document} reading />
       {narrative ? null : <CaptionField {...props} />}
       <details className="text-sm">
-        <summary className="text-muted-foreground cursor-pointer text-xs">Item options</summary>
+        <summary className="text-muted-foreground cursor-pointer text-xs">
+          {editable ? 'Item options' : 'Item details'}
+        </summary>
         <div className="mt-3 space-y-3 border-l-2 pl-4">
           <ItemBadges item={item} />
           <ItemCitations {...props} />

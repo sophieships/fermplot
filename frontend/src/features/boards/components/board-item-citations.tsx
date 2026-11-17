@@ -34,6 +34,7 @@ export function BoardItemCitations({
   materialization,
   states,
   disabled,
+  editable,
   onRebind,
 }: {
   item: DraftItem;
@@ -41,14 +42,13 @@ export function BoardItemCitations({
   materialization: ArtifactMaterializationRead | undefined;
   states: Record<string, CitationState>;
   disabled: boolean;
+  editable: boolean;
   onRebind: (citations: BoardCitationWrite[]) => void;
 }) {
   const [refusal, setRefusal] = useState<string | null>(null);
   const { citations: frozen, readable } = frozenCitations(materialization);
   const stale = readable && pinsDisagree(item.citations, frozen);
-  const older = item.citations.filter(
-    (citation) => states[citation.evidence_item_key] === 'older'
-  );
+  const older = item.citations.filter((citation) => states[citation.evidence_item_key] === 'older');
 
   const rebind = () => {
     const result = rebindCitations(frozen, items, item.itemKey);
@@ -97,7 +97,7 @@ export function BoardItemCitations({
         </Alert>
       ) : null}
 
-      {stale ? (
+      {stale && editable ? (
         <Alert variant="warning">
           <AlertDescription className="flex flex-wrap items-center gap-3">
             <span className="flex-1">

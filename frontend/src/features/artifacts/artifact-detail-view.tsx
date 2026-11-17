@@ -10,7 +10,9 @@ import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
+import { useCurrentUser } from '@/providers/auth-provider';
 import { formatTimestamp, timestampTitle } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import { useChartTheme } from '@/lib/chart-theme';
@@ -65,9 +67,7 @@ function SavedEvidence({
   if (!rendered.supported) {
     return (
       <Alert variant="error">
-        <AlertDescription>
-          {rendered.reason} It is retained exactly as saved.
-        </AlertDescription>
+        <AlertDescription>{rendered.reason} It is retained exactly as saved.</AlertDescription>
       </Alert>
     );
   }
@@ -103,6 +103,8 @@ function SavedEvidence({
 }
 
 export default function ArtifactDetailView({ artifactId }: { artifactId: string }) {
+  const { principal } = useCurrentUser();
+  const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useArtifact(artifactId);
   const command = useArtifactCommand(artifactId);
   const requests = useArtifactRequests(artifactId, true);
@@ -169,33 +171,36 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           title={artifact.title}
           description={`${KIND_LABELS[artifact.kind]} · ${countLabel(artifact.version_count, 'version')}`}
           actions={
-            <div className="flex flex-wrap gap-2">
-              <ArtifactVersionDialog
-                artifactId={artifactId}
-                kind={artifact.kind}
-                liveEtag={query.data?.etag ?? null}
-                disabled={archived}
-                spec={detail.head_version?.spec ?? null}
-              />
-              <Button
-                variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
-                disabled={archived || etag === null || revision.diverged || command.busy}
-                onClick={() =>
-                  etag && void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
-                }
-              >
-                Update data
-              </Button>
-              <Button
-                variant="outline"
-                disabled={archived || etag === null || revision.diverged || command.busy}
-                onClick={() =>
-                  etag && void run(() => command.archive(artifactId, etag), 'Artifact archived')
-                }
-              >
-                Archive
-              </Button>
-            </div>
+            canEdit ? (
+              <div className="flex flex-wrap gap-2">
+                <ArtifactVersionDialog
+                  artifactId={artifactId}
+                  kind={artifact.kind}
+                  liveEtag={query.data?.etag ?? null}
+                  disabled={archived}
+                  spec={detail.head_version?.spec ?? null}
+                />
+                <Button
+                  variant={artifact.freshness?.data_state === 'stale' ? 'default' : 'outline'}
+                  disabled={archived || etag === null || revision.diverged || command.busy}
+                  onClick={() =>
+                    etag &&
+                    void run(() => command.refresh(artifactId, 'inline', etag), 'Data updated')
+                  }
+                >
+                  Update data
+                </Button>
+                <Button
+                  variant="outline"
+                  disabled={archived || etag === null || revision.diverged || command.busy}
+                  onClick={() =>
+                    etag && void run(() => command.archive(artifactId, etag), 'Artifact archived')
+                  }
+                >
+                  Archive
+                </Button>
+              </div>
+            ) : undefined
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
@@ -214,9 +219,9 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
           <Alert variant="warning">
             <AlertDescription className="flex flex-wrap items-center gap-3">
               <span className="flex-1">
-                This artifact changed while it was open: revision {artifact.record_revision} is
-                now on screen, and no command will be sent against the revision you read.
-                Review what is shown, then continue.
+                This artifact changed while it was open: revision {artifact.record_revision} is now
+                on screen, and no command will be sent against the revision you read. Review what is
+                shown, then continue.
               </span>
               <Button variant="outline" size="sm" onClick={revision.review}>
                 Review and continue
@@ -270,6 +275,7 @@ export default function ArtifactDetailView({ artifactId }: { artifactId: string 
               <ArtifactJobs
                 artifactId={artifactId}
                 query={requests}
+                canCancel={canEdit}
                 onOpenMaterialization={() => {
                   setTab('results');
                   void refetch();

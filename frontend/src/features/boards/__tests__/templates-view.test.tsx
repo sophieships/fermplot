@@ -35,10 +35,12 @@ vi.mock('@/lib/api/endpoints/experiments', () => ({ experimentsAPI: { list: vi.f
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/experiment-responses')>);
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    principal: { active_workspace: { id: 'w', role: session.role } },
     isSwitching: false,
   }),
 }));
@@ -58,6 +60,7 @@ const RESPONSE = '5d7c1e2a-9f4b-4a63-8c1d-2e6f7a8b9c01';
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = 'technician';
   list.mockResolvedValue({ schema_version: 1, templates: [runComparisonTemplate()] });
   vi.mocked(runsAPI.list).mockResolvedValue({
     runs: [
@@ -158,6 +161,20 @@ describe('binding, preview and instantiation', () => {
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.queryByRole('button', { name: 'Preview' })).not.toBeInTheDocument();
+  });
+
+  it('lets a viewer preview a template but not create the board', async () => {
+    session.role = 'viewer';
+    await bind();
+
+    expect(screen.getByRole('button', { name: 'Preview' })).toBeEnabled();
+    expect(screen.queryByRole('button', { name: 'Create the board' })).not.toBeInTheDocument();
+  });
+
+  it('lets a technician create the board from a template', async () => {
+    await bind();
+
+    expect(screen.getByRole('button', { name: 'Create the board' })).toBeEnabled();
   });
 
   it('refuses an incomplete binding without sending a request', async () => {
