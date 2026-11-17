@@ -214,8 +214,8 @@ refuses an assay source with one code, `assay_reprocess_unsupported`:
 - `IngestionPipeline.reprocess` raises the same refusal, so no future caller can
   lose the data by forgetting to check first.
 - The operator sweep (`app.db.reprocess_uploads`) selects on having no
-  normalized measurements, which is an assay source's healthy state; it now
-  excludes assay sources rather than treating every one of them as damaged.
+  channel rows, which is an assay source's healthy state; it excludes assay
+  sources rather than treating every one of them as damaged.
 
 Re-uploading the file is the supported way to replace an assay source's results.
 Reprocessing an assay source through the assay parser, with assay-scoped staging

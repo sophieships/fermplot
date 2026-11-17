@@ -160,7 +160,7 @@ def test_second_source_reuses_physical_sample_or_reports_metadata_conflict(
 
 @pytest.mark.integration
 def test_operator_sweep_skips_assay_sources(requires_postgres):
-    """The sweep selects on empty ``measurements_normalized``, where assay results never live."""
+    """The sweep selects on having no channel rows, which assay results never have."""
     from app.db.database import SessionLocal
     from app.db.reprocess_uploads import find_empty_data_sources
     from app.db.seeds.workspaces import LEGACY_QUARANTINE_ID
