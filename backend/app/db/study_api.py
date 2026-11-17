@@ -106,8 +106,13 @@ class Journal:
         body: dict,
         experiment_id: str | None = None,
         idempotency_key: str | None = None,
+        precondition: str | None = None,
     ) -> dict:
-        """Send or replay one unchanged authored command, preserving its original If-Match."""
+        """Send or replay one unchanged authored command, preserving its original If-Match.
+
+        ``experiment_id`` takes the If-Match from that study's current revision;
+        ``precondition`` gives it directly.
+        """
         saved: dict | None = self.data["steps"].get(step)
         if saved is None:
             headers = {
@@ -117,6 +122,8 @@ class Journal:
             if experiment_id is not None:
                 detail = api.request("GET", f"/api/experiments/{experiment_id}")
                 headers["If-Match"] = f'"experiment:{experiment_id}:{detail["record_revision"]}"'
+            if precondition is not None:
+                headers["If-Match"] = precondition
             saved = {"method": method, "path": path, "body": body, "headers": headers}
             self.data["steps"][step] = saved
             self.save()
