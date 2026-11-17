@@ -12,7 +12,6 @@ export const OPTIONAL_DETAILS = [
   ['tags', 'Tags'],
   ['source_file', 'Source file'],
   ['synthetic', 'Synthetic'],
-  ['generator_revision', 'Generator revision'],
 ] as const;
 
 // `run_metadata` is untyped JSON: anything not a non-blank string or a finite number is

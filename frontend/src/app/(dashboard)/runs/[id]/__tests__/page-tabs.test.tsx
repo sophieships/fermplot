@@ -379,14 +379,11 @@ describe('run detail overview corpus details', () => {
     await screen.findByTestId('run-detail-title');
 
     expect(detailEntries()).toEqual(
-      expect.arrayContaining([
-        'Synthetic: Yes',
-        'Generator revision: v4-mechanistic-6',
-        'Operation mode: fed_batch',
-      ])
+      expect.arrayContaining(['Synthetic: Yes', 'Operation mode: fed_batch'])
     );
     const provenance = screen.getByRole('button', { name: 'Provenance' });
     expect(provenance).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByText('Generator revision')).toBeNull();
     expect(screen.queryByText('Seed')).toBeNull();
     expect(screen.queryByText('Anomaly profile')).toBeNull();
     expect(screen.queryByText('Expected demo tags')).toBeNull();
@@ -396,6 +393,7 @@ describe('run detail overview corpus details', () => {
 
     expect(detailEntries()).toEqual(
       expect.arrayContaining([
+        'Generator revision: v4-mechanistic-6',
         'Seed: 1,007',
         'Csv sha256: ' + 'c'.repeat(64),
         'Anomaly profile: pathology',
