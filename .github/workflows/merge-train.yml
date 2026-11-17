@@ -12,6 +12,8 @@ on:
   workflow_run:
     workflows: [ CI ]
     types: [ completed ]
+  # CI's `advance-train` job, at the end of a train's run.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -23,7 +25,7 @@ concurrency:
 jobs:
   train:
     name: Merge train
-    if: github.event_name == 'workflow_run' || github.event.label.name == 'queue'
+    if: github.event_name != 'pull_request_target' || github.event.label.name == 'queue'
     runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
     timeout-minutes: 10
     permissions:
@@ -34,6 +36,8 @@ jobs:
       pull-requests: write
       statuses: write
     steps:
-      - uses: sophieships/repo-gates/train@e6f276eabdeb75eb160bc90b91dfed74ffcb165f
+      - uses: sophieships/repo-gates/train@87fea0c7bc3525277391af6f70e90b9240d9f9c2
         with:
           workflow: ci.yml
+          # The run that dispatched this call completes seconds after its last job.
+          wait: ${{ github.event_name == 'workflow_dispatch' && '120' || '0' }}

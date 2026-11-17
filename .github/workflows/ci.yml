@@ -128,7 +128,7 @@ jobs:
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        uses: sophieships/repo-gates@e6f276eabdeb75eb160bc90b91dfed74ffcb165f
+        uses: sophieships/repo-gates@87fea0c7bc3525277391af6f70e90b9240d9f9c2
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.
@@ -549,3 +549,21 @@ jobs:
               });
               core.notice(`Main is green; closed #${issue.number}.`);
             }
+
+  # GitHub starts no workflow_run for a run the merge train dispatched, so a train's run
+  # starts the train itself. It comes after `CI success` and is not one of its needs.
+  advance-train:
+    name: Advance the merge train
+    needs: [ci-success]
+    if: always() && github.event_name == 'workflow_dispatch' && startsWith(github.ref_name, 'train/')
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Start the merge train workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: gh workflow run merge-train.yml --ref "$DEFAULT_BRANCH"
