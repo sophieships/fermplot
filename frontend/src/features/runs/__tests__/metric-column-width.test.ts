@@ -57,6 +57,7 @@ describe('metricColumnWidth measuring', () => {
 
   beforeEach(() => {
     vi.resetModules();
+    getContext.mockClear();
     vi.stubGlobal('HTMLCanvasElement', class {});
     Object.defineProperty(HTMLCanvasElement.prototype, 'getContext', {
       value: getContext,
