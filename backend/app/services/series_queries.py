@@ -16,7 +16,7 @@ from app.core.authorization import scope_workspace_query
 from app.core.elapsed import elapsed_hours
 from app.models.domain import (
     DataSource,
-    Measurement,
+    MeasurementChannel,
     MetricMapping,
     ProcessPhase,
     Run,
@@ -356,8 +356,8 @@ def no_curated_measurement_diagnostics(
 ) -> list[SeriesDiagnostic]:
     """Report every selected run that holds no curated measurements at all.
 
-    Counts curated rows, not the filtered result, so "never ingested" and "filters
-    dropped every point" stay distinguishable.
+    Counts the points of the run's channel rows, not the filtered result, so "never
+    ingested" and "filters dropped every point" stay distinguishable.
     """
     candidates = [run_id for run_id in run_ids if run_id not in runs_with_points]
     if not candidates:
@@ -366,12 +366,12 @@ def no_curated_measurement_diagnostics(
     curated_counts = {
         str(run_id): count
         for run_id, count in scope_workspace_query(
-            db.query(Measurement.run_id, func.count(Measurement.id)),
-            Measurement.workspace_id,
+            db.query(MeasurementChannel.run_id, func.sum(MeasurementChannel.point_count)),
+            MeasurementChannel.workspace_id,
             actor,
         )
-        .filter(Measurement.run_id.in_(candidates))
-        .group_by(Measurement.run_id)
+        .filter(MeasurementChannel.run_id.in_(candidates))
+        .group_by(MeasurementChannel.run_id)
         .all()
     }
     empty_run_ids = [run_id for run_id in candidates if curated_counts.get(run_id, 0) == 0]
