@@ -36,12 +36,12 @@ import {
   cellDisplay,
   freshnessDetail,
   FRESHNESS_LABELS,
-  JOB_STATE_LABELS,
   SAMPLE_ROLE_LABELS,
   blockLabel,
   jobFailureText,
 } from '@/lib/results-display';
 import { countLabel } from '@/lib/count-label';
+import { processStatusMeta } from '@/lib/status';
 
 const PAGE_SIZES = [50, 100, MATRIX_MAX_PAGE_SIZE] as const;
 
@@ -78,7 +78,7 @@ function MatrixCell({
                 : `Latest job ${cell.latest_job.state}`
             }
           >
-            {JOB_STATE_LABELS[cell.latest_job.state]}
+            {processStatusMeta(cell.latest_job.state).label}
           </Badge>
         )}
         {onHistory && (

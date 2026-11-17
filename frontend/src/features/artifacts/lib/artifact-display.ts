@@ -1,9 +1,8 @@
-import { CAUTION, NEUTRAL, type StatusMeta } from '@/lib/status';
+import { CAUTION, type StatusMeta } from '@/lib/status';
 import { countLabel } from '@/lib/count-label';
 import type {
   ArtifactFreshness,
   ArtifactKindName,
-  ArtifactRequestState,
   ArtifactScope,
   DataState,
   DataStateReason,
@@ -37,24 +36,10 @@ export const DATA_STATE_REASON_LABELS: Record<DataStateReason, string> = {
   citation_removed: 'the artifact a citation names was archived',
 };
 
-export const REQUEST_STATE_LABELS: Record<ArtifactRequestState, string> = {
-  queued: 'Queued',
-  running: 'Running',
-  succeeded: 'Succeeded',
-  failed: 'Failed',
-  cancelled: 'Cancelled',
-};
-
 const BLOCKED: StatusMeta = {
   label: '',
   textClass: 'text-error',
   bgClass: 'bg-error-bg',
-  border: 'solid',
-};
-const GOOD: StatusMeta = {
-  label: '',
-  textClass: 'text-success',
-  bgClass: 'bg-success-bg',
   border: 'solid',
 };
 
@@ -105,16 +90,4 @@ export function scopeLabel(scope: ArtifactScope | null): string {
   ]
     .filter((part): part is string => part !== null)
     .join(' · ');
-}
-
-export function requestStateMeta(state: ArtifactRequestState): StatusMeta {
-  const tone =
-    state === 'succeeded'
-      ? GOOD
-      : state === 'failed'
-        ? BLOCKED
-        : state === 'cancelled'
-          ? NEUTRAL
-          : CAUTION;
-  return { ...tone, label: REQUEST_STATE_LABELS[state] };
 }

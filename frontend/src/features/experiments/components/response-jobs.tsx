@@ -14,7 +14,8 @@ import {
   useResponseJob,
   useResponseJobs,
 } from '../hooks/use-response-jobs';
-import { JOB_STATE_LABELS, jobFailureText } from '@/lib/results-display';
+import { jobFailureText } from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
 
 const STATE_FILTERS: readonly ResponseJobState[] = [
   'queued',
@@ -55,7 +56,7 @@ function JobRow({
         </span>
       </th>
       <td className="px-3 py-2">
-        {JOB_STATE_LABELS[job.state]}
+        {processStatusMeta(job.state).label}
         {job.failure_code && (
           <span className="text-muted-foreground block text-xs break-words">
             {jobFailureText(job.failure_code)}
@@ -118,7 +119,7 @@ function JobDetail({ jobId, enabled }: { jobId: string; enabled: boolean }) {
     >
       <div>
         <dt className="text-muted-foreground text-xs">State</dt>
-        <dd>{JOB_STATE_LABELS[job.state]}</dd>
+        <dd>{processStatusMeta(job.state).label}</dd>
       </div>
       <div>
         <dt className="text-muted-foreground text-xs">Attempts</dt>
@@ -191,7 +192,7 @@ export function ResponseJobsPanel({
             <option value="">Every state</option>
             {STATE_FILTERS.map((value) => (
               <option key={value} value={value}>
-                {JOB_STATE_LABELS[value]}
+                {processStatusMeta(value).label}
               </option>
             ))}
           </select>

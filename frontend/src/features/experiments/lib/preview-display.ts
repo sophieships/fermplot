@@ -12,7 +12,7 @@ import {
 export type PreviewRefusal = { text: string; reload: boolean };
 export type PreviewRefusalDetail = z.infer<typeof PreviewRefusalSchema>['detail'];
 
-export const PREVIEW_CANCELLED = 'The preview was cancelled. Nothing was computed.';
+export const PREVIEW_CANCELLED = 'The preview was canceled. Nothing was computed.';
 
 const REFUSAL_TEXT: Record<string, string> = {
   ...SHARED_REFUSALS,

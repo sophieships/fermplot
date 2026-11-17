@@ -1,4 +1,8 @@
 import { SERIES_LINE_DASHES } from '@/components/charts/metric-panel-option';
+import {
+  compareLevelOrder,
+  type LevelOrder,
+} from '@/features/experiments/lib/summary-plot-option';
 import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
 
 // A run's slot holds still across the overlay, the panels, the legend and the table:
@@ -49,7 +53,7 @@ export interface RunCondition {
   key: string;
   label: string;
   /** Per factor in name order: the numeric value, or the level text. */
-  order: readonly (number | string)[];
+  order: readonly LevelOrder[];
 }
 
 /** How a run is drawn: a palette slot, a dash, and the condition the slot stands for. */
@@ -68,8 +72,7 @@ function compareOrder(left: RunCondition, right: RunCondition): number {
     if (a === b) continue;
     if (a === undefined) return -1;
     if (b === undefined) return 1;
-    if (typeof a === 'number' && typeof b === 'number') return a - b;
-    return String(a).localeCompare(String(b), undefined, { numeric: true });
+    return compareLevelOrder(a, b);
   }
   return left.label.localeCompare(right.label);
 }

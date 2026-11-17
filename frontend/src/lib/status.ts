@@ -96,14 +96,23 @@ export const QUALITY_META = {
   },
 } satisfies Record<Quality, QualityMeta>;
 
+const FAILED: StatusMeta = {
+  label: 'Failed',
+  textClass: 'text-error',
+  bgClass: 'bg-error-bg',
+  border: 'solid',
+};
+
 const PROCESS_STATUS_META: Record<string, StatusMeta> = {
   applied: RUN_STATUS_META[RunStatus.COMPLETED],
   completed: RUN_STATUS_META[RunStatus.COMPLETED],
-  succeeded: RUN_STATUS_META[RunStatus.COMPLETED],
-  failed: { label: 'Failed', textClass: 'text-error', bgClass: 'bg-error-bg', border: 'solid' },
+  succeeded: { ...RUN_STATUS_META[RunStatus.COMPLETED], label: 'Succeeded' },
+  failed: FAILED,
+  dead_letter: FAILED,
   reversed: { ...UNKNOWN_STATUS_META, label: 'Reversed' },
+  superseded: { ...UNKNOWN_STATUS_META, label: 'Superseded' },
   orphaned: { ...CAUTION, label: 'Orphaned' },
-  cancelled: { ...UNKNOWN_STATUS_META, label: 'Cancelled' },
+  cancelled: { ...UNKNOWN_STATUS_META, label: 'Canceled' },
   pending: { ...CAUTION, label: 'Pending' },
   queued: { ...CAUTION, label: 'Queued' },
   running: RUN_STATUS_META[RunStatus.RUNNING],

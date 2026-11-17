@@ -20,7 +20,7 @@ import {
 } from '@/lib/validation/experiment-responses.schema';
 import { useActivePollInterval } from '@/hooks/use-active-poll-interval';
 import { logError } from '@/lib/error-utils';
-import { JOB_STATE_LABELS } from '@/lib/results-display';
+import { processStatusMeta } from '@/lib/status';
 import { useCurrentUser } from '@/providers/auth-provider';
 
 export function isJobActive(job: { state: ResponseJobState }): boolean {
@@ -97,9 +97,9 @@ const jobFailures: Record<string, string> = {
 
 function cancelMessage(job: ResponseJob | null): string {
   if (job === null) return 'Cancellation requested. Reload the jobs to see its state.';
-  if (job.state === 'cancelled') return 'Job cancelled.';
+  if (job.state === 'cancelled') return 'Job canceled.';
   if (isJobActive(job)) return 'Cancellation requested. The job stops at its next checkpoint.';
-  return `Nothing was cancelled: the job already ${JOB_STATE_LABELS[job.state].toLowerCase()}.`;
+  return `Nothing was canceled: the job already ${processStatusMeta(job.state).label.toLowerCase()}.`;
 }
 
 export type JobCommand =
@@ -235,7 +235,7 @@ export function useResponseJobCommand({
           (detail?.code && jobFailures[detail.code]) ??
             (command.kind !== 'cancel'
               ? 'Nothing was queued. Review the selection and try again.'
-              : 'Nothing was cancelled. Reload the job and try again.')
+              : 'Nothing was canceled. Reload the job and try again.')
         );
         setDiagnostics(
           (detail?.errors ?? []).map(

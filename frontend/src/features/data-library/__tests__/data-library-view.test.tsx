@@ -128,6 +128,24 @@ describe('DataLibraryView', () => {
     expect(screen.getByText('3 samples · 8 results')).toBeInTheDocument();
   });
 
+  it('labels each job with its state', async () => {
+    listIngestions.mockResolvedValue(
+      listing([
+        job({ id: 'waiting', run_name: 'Run waiting', status: 'pending' }),
+        job({ id: 'working', run_name: 'Run working', status: 'running' }),
+        job({ id: 'broken', run_name: 'Run broken', status: 'failed' }),
+        job({ id: 'dropped', run_name: 'Run dropped', status: 'dead_letter' }),
+        job({ id: 'replaced', run_name: 'Run replaced', status: 'superseded' }),
+      ])
+    );
+    renderView();
+    expect(await screen.findByRole('row', { name: /Run waiting/ })).toHaveTextContent('Pending');
+    expect(screen.getByRole('row', { name: /Run working/ })).toHaveTextContent('Running');
+    expect(screen.getByRole('row', { name: /Run broken/ })).toHaveTextContent('Failed');
+    expect(screen.getByRole('row', { name: /Run dropped/ })).toHaveTextContent('Failed');
+    expect(screen.getByRole('row', { name: /Run replaced/ })).toHaveTextContent('Superseded');
+  });
+
   it('offers the upload path when nothing has been ingested', async () => {
     listIngestions.mockResolvedValue(listing([]));
     renderView();

@@ -1,16 +1,6 @@
-import { Badge, StatusBadge } from '@/components/ui/badge';
+import { StatusMetaBadge } from '@/components/ui/badge';
+import { processStatusMeta } from '@/lib/status';
 
 export function IngestionStatus({ status }: { status: string }): React.ReactElement {
-  if (status === 'dead_letter') return <StatusBadge status="failed" />;
-  if (status === 'superseded') {
-    return (
-      <Badge
-        variant="status"
-        className="border-current/25 bg-status-neutral-bg text-status-neutral"
-      >
-        Superseded
-      </Badge>
-    );
-  }
-  return <StatusBadge status={status} />;
+  return <StatusMetaBadge meta={processStatusMeta(status)} />;
 }

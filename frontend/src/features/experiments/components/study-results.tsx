@@ -163,7 +163,7 @@ function ResultsPanel({ experiment, active }: { experiment: Experiment; active: 
           <AlertDescription>
             <p>
               {refresh.failed
-                ? 'A refresh failed or was cancelled. The last successful results remain visible.'
+                ? 'A refresh failed or was canceled. The last successful results remain visible.'
                 : refresh.command.error}
             </p>
             <Button

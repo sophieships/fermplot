@@ -109,8 +109,8 @@ describe('Response job control', () => {
   });
 
   it.each([
-    ['queued', 'cancelled', 'Job cancelled.'],
-    ['running', 'succeeded', 'Nothing was cancelled: the job already succeeded.'],
+    ['queued', 'cancelled', 'Job canceled.'],
+    ['running', 'succeeded', 'Nothing was canceled: the job already succeeded.'],
   ] as const)(
     'reports a %s job that is %s after the cancel commits',
     async (before, after, message) => {
@@ -211,7 +211,7 @@ describe('Response job polling', () => {
       await vi.advanceTimersByTimeAsync(SLOW_POLL_MS + 100);
     });
     await waitFor(() =>
-      expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('Cancelled')
+      expect(screen.getByRole('row', { name: /Run A/ })).toHaveTextContent('Canceled')
     );
     const terminal = jobs.mock.calls.length;
     await act(async () => {
