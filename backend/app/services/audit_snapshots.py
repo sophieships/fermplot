@@ -8,6 +8,7 @@ from typing import TypeAlias, TypedDict, cast
 from uuid import UUID
 
 import numpy as np
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 from sqlalchemy.sql.elements import Null
 
@@ -16,8 +17,7 @@ from app.models.domain import (
     DataSource,
     IngestionJob,
     Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Unit,
@@ -306,23 +306,18 @@ def restore_mapping_state(mapping: MetricMapping, snapshot: MappingSnapshot) -> 
 
 
 def mapping_counts(db: Session, mapping: MetricMapping) -> MappingCounts:
-    """Count raw and curated rows affected by a metric mapping."""
-    raw_count = (
-        db.query(MeasurementRaw)
+    """Count the stored points of a mapping's column, and those its mapping normalized."""
+    points = func.sum(MeasurementChannel.point_count)
+    raw_count, curated_count = (
+        db.query(
+            func.coalesce(points, 0),
+            func.coalesce(points.filter(MeasurementChannel.metric_mapping_id == mapping.id), 0),
+        )
         .filter(
-            MeasurementRaw.data_source_id == mapping.data_source_id,
-            MeasurementRaw.column_name == mapping.column_name,
+            MeasurementChannel.data_source_id == mapping.data_source_id,
+            MeasurementChannel.column_name == mapping.column_name,
         )
-        .count()
-    )
-    curated_count = (
-        db.query(Measurement)
-        .join(
-            MeasurementNormalized,
-            Measurement.normalized_measurement_id == MeasurementNormalized.id,
-        )
-        .filter(MeasurementNormalized.metric_mapping_id == mapping.id)
-        .count()
+        .one()
     )
     return {
         "raw_rows": raw_count,

@@ -56,13 +56,12 @@ const MetricMappingDataSourceSummarySchema = z.object({
 const MetricMappingSampleValueSchema = z.object({
   row_index: CountSchema,
   time_hours: z.number().nullable().optional(),
-  value_raw: z.string().nullable().optional(),
   value_numeric: z.number().nullable().optional(),
   unit_raw: z.string().nullable().optional(),
 });
 
 const MetricMappingSourceContextSchema = z.object({
-  raw_count: CountSchema,
+  raw_count: CountSchema.nullable(),
   unit_raw_values: z.array(z.string()),
   time_hours_min: z.number().nullable().optional(),
   time_hours_max: z.number().nullable().optional(),

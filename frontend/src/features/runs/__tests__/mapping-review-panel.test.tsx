@@ -173,9 +173,12 @@ describe('MappingReviewPanel', () => {
     expect(keys[2]).not.toBe(keys[1]);
   });
 
-  it('assigns a metric to an unresolved column, which used to be a dead end', async () => {
+  it('assigns a metric to an unresolved, unstored column', async () => {
     const user = userEvent.setup();
-    const unresolved = { ...mapping, current_metric: null, unit: null };
+    const unresolved = {
+      ...mapping, current_metric: null, unit: null,
+      source_data_context: { ...mapping.source_data_context, raw_count: null },
+    };
     vi.mocked(metricMappingsAPI.listForRun).mockResolvedValue({
       mappings: [unresolved],
       total: 1,
@@ -192,6 +195,7 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await waitFor(() => expect(screen.getByText('Needs mapping')).toBeInTheDocument());
+    expect(screen.getByRole('cell', { name: '—' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Metric for OD 600 (AU)' }));
     await user.click(await screen.findByRole('option', { name: /^Glucose/ }));
 

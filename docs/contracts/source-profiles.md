@@ -148,9 +148,9 @@ whose layout part is identical to the one the source was read under (`409
 channel_rules_layout_mismatch`: a different layout is a new upload), and newer than the
 pinned revision (`409 channel_rules_revision_not_newer`, naming the pinned revision as
 `channel_rules_revision_id`). A revision whose rules ignore every channel the source holds
-that has no confirmed or `manual` mapping with a metric is `409
-channel_rules_ignore_every_channel`: the reprocess would curate nothing and keep the old
-readings. A source read under no profile is `409 channel_rules_source_unprofiled`, and a
+(its parser-column acquisition segments) that has no confirmed or `manual` mapping with a
+metric is `409 channel_rules_ignore_every_channel`: the reprocess would curate nothing and
+keep the old readings. A source read under no profile is `409 channel_rules_source_unprofiled`, and a
 source with active ingestion work is `409 ingestion_already_active`. A source or a revision
 in another workspace is a generic `404`. The command locks the source row before it reads
 the pin, so of two overlapping applies the later one compares against the earlier one's

@@ -68,15 +68,17 @@ class MetricMappingSampleValue(BaseModel):
 
     row_index: int
     time_hours: Optional[float] = None
-    value_raw: Optional[str] = None
     value_numeric: Optional[float] = None
     unit_raw: Optional[str] = None
 
 
 class MetricMappingSourceContext(BaseModel):
-    """Raw source context for one original column."""
+    """Source context for one original column.
 
-    raw_count: int = Field(..., ge=0)
+    ``raw_count`` is None when the column has no stored point, not that the column is empty.
+    """
+
+    raw_count: Optional[int] = Field(..., ge=0)
     unit_raw_values: list[str] = Field(default_factory=list)
     time_hours_min: Optional[float] = None
     time_hours_max: Optional[float] = None

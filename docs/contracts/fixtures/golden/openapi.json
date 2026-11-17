@@ -11933,17 +11933,6 @@
               }
             ],
             "title": "Value Numeric"
-          },
-          "value_raw": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Value Raw"
           }
         },
         "required": [
@@ -11953,12 +11942,19 @@
         "type": "object"
       },
       "MetricMappingSourceContext": {
-        "description": "Raw source context for one original column.",
+        "description": "Source context for one original column.\n\n``raw_count`` is None when the column has no stored point, not that the column is empty.",
         "properties": {
           "raw_count": {
-            "minimum": 0.0,
-            "title": "Raw Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Raw Count"
           },
           "sample_values": {
             "items": {

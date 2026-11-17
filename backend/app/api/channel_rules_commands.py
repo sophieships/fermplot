@@ -10,9 +10,9 @@ from sqlalchemy.orm import Session
 from app.api.ingestion_queue import refuse_active_generation
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import (
+    AcquisitionSourceSegment,
     AuditAction,
     DataSource,
-    MeasurementRaw,
     MetricMapping,
     SourceProfileRevision,
     TargetType,
@@ -49,9 +49,10 @@ def _ignores_every_channel(
         )
     }
     channels = db.scalars(
-        select(MeasurementRaw.column_name)
-        .where(MeasurementRaw.data_source_id == source.id)
-        .distinct()
+        select(AcquisitionSourceSegment.channel_key).where(
+            AcquisitionSourceSegment.data_source_id == source.id,
+            AcquisitionSourceSegment.channel_kind == "parser_column",
+        )
     )
     return not any(
         kept[channel] if channel in kept else not isinstance(rules.get(channel), IgnoreRule)

@@ -537,3 +537,31 @@ stales every plan registration and every pinned catalogue fingerprint.
 `product` is the product mass in the vessel, concentration times volume, and falls when
 broth is sampled. Its former name "Cumulative product mass" is one of its alternative
 names, so a header carrying it resolves to `product`.
+
+## Mapping review source context (2026-11-16)
+
+`source_data_context` on a mapping review row (`GET /api/runs/{run_id}/metric-mappings`,
+`GET /api/data-sources/{data_source_id}/metric-mappings`) summarises the channel rows
+(`measurement_channels`) of the mapping's source and column, as ingestion stored them and
+before point overrides:
+
+- `raw_count` is the number of stored points of the column, every chunk counted. A cell
+  normalisation did not keep is not counted. A column with no channel row (an ignored
+  channel, a column with no metric, a unit that did not resolve) reports `raw_count: null`,
+  no range and no samples: its file cells exist but none is stored, so `0` would read as an
+  empty column. The review panel shows `—` for it.
+- `time_hours_min` and `time_hours_max` are the column's first and last elapsed hours on
+  the current time basis.
+- `value_numeric_min`, `value_numeric_max` and each sample's `value_numeric` are finite
+  values as the source reported them: the stored source values where the source unit
+  differs from the canonical unit, else the stored values. A point with no finite value
+  reports `null`.
+- `unit_raw_values` and each sample's `unit_raw` give the symbol of the resolved source
+  unit, none when the source gave no unit. The text the file wrote is the mapping's
+  `unit_symbol_raw`.
+- `sample_values` are the first five points of the column's first chunk, in source-row
+  order. A sample carries no source text: channel rows hold none.
+
+The remap audit's `affected_counts` counts the same points: `raw_rows` every stored point
+of the mapping's column and `curated_rows` those normalised by the mapping itself. Both are
+`0` for a column with no channel row, since an audit snapshot counts stored points.

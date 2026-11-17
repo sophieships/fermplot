@@ -296,7 +296,7 @@ export function MappingReviewPanel({ runId }: MappingReviewPanelProps) {
                   </TableCell>
                   <TableCell>{humanizeCode(mapping.resolution_method)}</TableCell>
                   <TableCell>{Math.round(mapping.confidence)}%</TableCell>
-                  <TableCell>{mapping.source_data_context.raw_count}</TableCell>
+                  <TableCell>{mapping.source_data_context.raw_count ?? '—'}</TableCell>
                   <TableCell className="text-right">
                     {mapping.current_metric === null ? (
                       <Badge variant="outline">Needs mapping</Badge>

@@ -196,6 +196,27 @@ describe('curation and metric mapping API clients', () => {
     );
   });
 
+  it('reads a column with no stored points as an unknown row count', async () => {
+    mockFetch.mockResolvedValueOnce(
+      jsonResponse({
+        mappings: [
+          {
+            ...mappingResponse,
+            source_data_context: { raw_count: null, unit_raw_values: [], sample_values: [] },
+          },
+        ],
+        total: 1,
+        limit: 200,
+        offset: 0,
+        has_more: false,
+      })
+    );
+
+    const result = await metricMappingsAPI.listForRun(runId, { confirmation_state: 'all' });
+
+    expect(result.mappings[0].source_data_context.raw_count).toBeNull();
+  });
+
   it.each([
     'resolved',
     'absent',

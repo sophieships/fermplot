@@ -290,6 +290,22 @@ def test_rules_that_ignore_every_channel_a_source_holds_are_refused_and_keep_its
         assert _counted(db, source_id, "curated") == Counter({"One": 2})
 
 
+def test_rules_that_read_a_channel_the_pinned_rules_ignored_are_applied(profiling, client):
+    headers = profiling.session()
+    staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
+    swapped = {GLUCOSE: IGNORE, SETPOINT: metric_rule("temperature", "C")}
+    _, second = _approved_revision(
+        client, headers, staged_id, LAYOUT, profile_id=profile_id, channels=swapped
+    )
+
+    applied = apply(client, headers, source_id, second)
+
+    assert applied.status_code == 202, applied.text
+    _ingest()
+    assert source_state(applied.json()["id"])["job"] == ("completed", None, None)
+    assert pins(source_id) == (first, second, 2)
+
+
 def test_the_database_never_moves_a_rules_pin_to_a_retired_profiles_revision(profiling, client):
     headers = profiling.session()
     staged_id, profile_id, first, source_id = ingested_under_rules(client, headers)
