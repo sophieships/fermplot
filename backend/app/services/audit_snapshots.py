@@ -15,7 +15,6 @@ from app.models.domain import (
     ChannelIgnoreReason,
     DataSource,
     IngestionJob,
-    Measurement,
     MeasurementChannel,
     MeasurementType,
     MetricMapping,
