@@ -94,6 +94,7 @@ from app.schemas.run_summaries import MAX_SUMMARY_RUNS, RunSummaryResponse
 from app.services.audit_snapshots import (
     AnalysisWarningCode,
 )
+from app.services.run_companions import read_run_companions
 from app.services.series_queries import (
     SeriesScope,
     SeriesSelection,
@@ -101,7 +102,6 @@ from app.services.series_queries import (
     prepare_series,
     process_phase_read,
     read_cohort_events,
-    read_run_companions,
     resolve_series_scope,
     run_detail_read,
     run_event_summary,
