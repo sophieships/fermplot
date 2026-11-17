@@ -5,6 +5,7 @@ import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Separator } from '@/components/ui/separator';
 import { Skeleton } from '@/components/ui/skeleton';
+import { formatDate } from '@/lib/format-timestamp';
 import type { MeasurementCategory, Metric } from '@/lib/validation/metrics.schema';
 import { QUANTITY_KIND_LABELS } from '../lib/quantity-kinds';
 import { useMetricDetail } from '../hooks/use-metric-detail';
@@ -202,8 +203,8 @@ export function MetricDetailPanel({
       <Separator />
 
       <section className="text-xs text-muted-foreground space-y-1">
-        <p>Created: {new Date(metric.created_at).toLocaleDateString()}</p>
-        <p>Updated: {new Date(metric.updated_at).toLocaleDateString()}</p>
+        <p>Created: {formatDate(metric.created_at)}</p>
+        <p>Updated: {formatDate(metric.updated_at)}</p>
       </section>
     </div>
   );

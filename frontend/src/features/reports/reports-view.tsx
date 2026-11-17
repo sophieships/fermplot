@@ -13,6 +13,7 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
+import { formatTimestampIn } from '@/lib/format-timestamp';
 import { useReportPages } from './hooks/use-reports';
 import { SourceStatus } from './components/source-status';
 
@@ -80,7 +81,7 @@ export default function ReportsView() {
                     <TableCell>{item.publisher.actor_name}</TableCell>
                     <TableCell>
                       <time dateTime={item.published_at}>
-                        {new Date(item.published_at).toLocaleString('en-US', { timeZone: 'UTC' })}
+                        {formatTimestampIn(item.published_at, 'UTC')}
                       </time>
                     </TableCell>
                     <TableCell>

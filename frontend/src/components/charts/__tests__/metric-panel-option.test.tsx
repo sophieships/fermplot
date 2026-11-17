@@ -798,10 +798,9 @@ describe('panelXAxisLabel', () => {
   it('swaps the label for wall-clock time rather than adding a second axis', () => {
     expect(
       panelXAxisLabel(26, 'clock', Date.UTC(2026, 0, 1, 7), {
-        locale: 'en-US',
         timeZone: 'America/Los_Angeles',
       })
-    ).toBe('Jan 2, 01:00 AM');
+    ).toBe('2 Jan, 01:00');
   });
 
   it('falls back to hours for a run with no absolute start', () => {
@@ -813,10 +812,9 @@ describe('zonedClockLabel', () => {
   it('ends the wall-clock time with the zone it is read in', () => {
     expect(
       zonedClockLabel(26, Date.UTC(2026, 0, 1, 7), {
-        locale: 'en-US',
         timeZone: 'America/Los_Angeles',
       })
-    ).toBe('Jan 2, 01:00 AM PST');
+    ).toBe('2 Jan, 01:00 GMT-8');
   });
 });
 

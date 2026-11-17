@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
 import { isAPIError } from '@/lib/api/errors';
 import { countLabel } from '@/lib/count-label';
-import { formatTimestamp } from '@/lib/format-timestamp';
+import { formatTimestamp, formatTimestampIn } from '@/lib/format-timestamp';
 import { humanizeCode } from '@/lib/status';
 import type { PublicationManifest } from '@/lib/validation/reports.schema';
 import { FrozenItem } from './components/frozen-item';
@@ -68,7 +68,7 @@ export default function ReportDetailView({ publicationId }: { publicationId: str
           <p>
             Published by {manifest.publisher.actor_name} ·{' '}
             <time dateTime={manifest.published_at}>
-              {new Date(manifest.published_at).toLocaleString('en-US', { timeZone: 'UTC' })} UTC
+              {formatTimestampIn(manifest.published_at, 'UTC')}
             </time>
           </p>
           <p>

@@ -36,7 +36,7 @@ export function artifactChartOption(
     xMode: chart.xMode,
     xAxisName: chart.xAxisLabel,
     clockOriginMs: chart.clockOriginMs,
-    clock: { locale: options.locale, timeZone: options.timeZone },
+    clock: { timeZone: options.timeZone },
     theme: options.theme,
   };
   return buildMetricPanelOption(input);

@@ -2,6 +2,7 @@ import type { FlaggedPoint } from '@/components/charts/flagged-markers';
 import type { MetricPanelEventBand } from '@/components/charts/metric-panel-option';
 import { gapAwareSeries } from '@/lib/chart-rules';
 import { formatMeasurementValue, NO_VALUE } from '@/lib/format-measurement';
+import { formatTimestampIn } from '@/lib/format-timestamp';
 import { frameAxisName } from '@/lib/series-identity';
 import { humanizeCode } from '@/lib/status';
 import { formatMetricLabel, formatUnitSymbol } from '@/lib/units';
@@ -208,17 +209,6 @@ export function seriesCharts(payload: SeriesPayload): RenderChart[] {
   });
 }
 
-const TIMESTAMP_FORMAT_FIELDS = {
-  year: 'numeric',
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  second: '2-digit',
-  hour12: false,
-  timeZoneName: 'short',
-} as const;
-
 /** Where one reading came from, without the stored identities: a row of a table is not
  *  the place to read a UUID out of. */
 function originLabel(origin: SeriesEvidence['observation_origins'][number]): string {
@@ -245,10 +235,6 @@ function retainedPoints(
   chart: RenderChart,
   options: RenderOptions
 ): RetainedPoint[] {
-  const timestampFormat = new Intl.DateTimeFormat(options.locale, {
-    ...TIMESTAMP_FORMAT_FIELDS,
-    timeZone: options.timeZone,
-  });
   return payload.series
     .filter((series) => chartKey(series) === chart.key)
     .flatMap((series) =>
@@ -258,7 +244,9 @@ function retainedPoints(
           key: `${series.series_id}:${index}`,
           runLabel: series.run_label,
           hours: time,
-          timestamp: timestamp === null ? NO_VALUE : timestampFormat.format(new Date(timestamp)),
+          timestamp: timestamp === null
+            ? NO_VALUE
+            : formatTimestampIn(timestamp, options.timeZone, { seconds: true }),
           value: series.values[index],
           quality: series.qualities[index],
           gapAfter: series.gap_after[index],

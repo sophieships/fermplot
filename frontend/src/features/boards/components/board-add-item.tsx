@@ -23,15 +23,11 @@ import {
 } from '@/features/artifacts/lib/artifact-display';
 import { useArtifactPages } from '@/features/artifacts/hooks/use-artifacts';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
+import { formatDate } from '@/lib/format-timestamp';
 import { ArtifactPayloadSchema, type ArtifactRead } from '@/lib/validation/artifacts.schema';
 import type { BoardCitationWrite } from '@/lib/validation/boards.schema';
 import { refusalMessage } from '../lib/board-display';
 import { type DraftItem, NARRATIVE_KIND, rebindCitations } from '../lib/board-document';
-
-function createdOn(iso: string): string {
-  const moment = new Date(iso);
-  return Number.isNaN(moment.getTime()) ? iso : moment.toLocaleDateString();
-}
 
 export interface PlacedArtifact {
   artifactId: string;
@@ -188,7 +184,7 @@ export function BoardAddItem({
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span className="text-muted-foreground text-xs">
                     {KIND_LABELS[artifact.kind]} ·{' '}
-                    <time dateTime={artifact.created_at}>{createdOn(artifact.created_at)}</time> ·{' '}
+                    <time dateTime={artifact.created_at}>{formatDate(artifact.created_at, artifact.created_at)}</time> ·{' '}
                     {artifact.creator.actor_name}
                   </span>
                   {artifact.freshness
