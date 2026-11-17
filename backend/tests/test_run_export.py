@@ -60,8 +60,10 @@ def _catalog_fingerprint(monkeypatch, request):
     """Keep bundle tests focused on exported component contents."""
     for module in ("app.services.run_export", "app.services.series_queries"):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
-        if request.node.get_closest_marker("integration") is None:
-            monkeypatch.setattr(f"{module}.unit_evidence_fingerprints", lambda db: {})
+    if request.node.get_closest_marker("integration") is None:
+        monkeypatch.setattr(
+            "app.services.run_export.unit_evidence_fingerprints", lambda db: {}
+        )
     if request.node.get_closest_marker("integration") is None:
         use_channel_doubles(monkeypatch)
 
