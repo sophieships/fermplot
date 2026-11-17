@@ -1,0 +1,39 @@
+name: Merge train
+
+# A pull request with the `queue` label lands through the train: `repo-gates train` merges
+# the queued pull requests whose `CI success` passed into a `train/<main sha>` branch,
+# dispatches CI on it (every lane), and merges them into main when that run is green.
+# Each call takes seconds; no runner waits for the run.
+on:
+  # pull_request_target runs this file from main with a write token. The job checks out
+  # nothing, so no pull-request code runs with that token.
+  pull_request_target:
+    types: [ labeled ]
+  workflow_run:
+    workflows: [ CI ]
+    types: [ completed ]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: merge-train
+  cancel-in-progress: false
+
+jobs:
+  train:
+    name: Merge train
+    if: github.event_name == 'workflow_run' || github.event.label.name == 'queue'
+    runs-on: ${{ vars.CI_HOSTED == 'true' && 'ubuntu-latest' || fromJSON('["self-hosted"]') }}
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      checks: read
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    steps:
+      - uses: sophieships/repo-gates/train@e6f276eabdeb75eb160bc90b91dfed74ffcb165f
+        with:
+          workflow: ci.yml

@@ -25,7 +25,8 @@ needs fixing.
   backend dependency file adds the backend dependency audit. Only a `SENSITIVE` prefix
   in `scripts/ci_changed.py` (migrations and the gate definition) runs the full lanes.
   Main keeps one active run and the newest pending snapshot; every main run runs every
-  lane. `make publish-images` requires a green CI run on main for the exact commit.
+  lane. `make publish-images` requires a green CI run on main for the exact commit, or
+  the merge train's status on it.
   When `make test-changed` says core only or static checks only, run the test files
   that cover your change with `make test-integration`, `make test-unit` or
   `make test-frontend` and `TEST_PATHS` or `FRONTEND_TEST_PATHS`.

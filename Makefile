@@ -452,7 +452,14 @@ publish-images:
 			exit 1; \
 		}; \
 		if [ "$$green" = "0" ]; then \
-			echo "publish-images: no green CI run on main for $$sha. Main coalesces runs, so not every commit gets one; publish a main commit whose CI run is green." >&2; \
+			green="$$(gh api "repos/$(IMAGE_OWNER)/fermplot/commits/$$sha/statuses" \
+				--jq '[.[] | select(.context == "merge train" and .state == "success")] | length')" || { \
+				echo "publish-images: could not read the commit statuses of $$sha; refusing." >&2; \
+				exit 1; \
+			}; \
+		fi; \
+		if [ "$$green" = "0" ]; then \
+			echo "publish-images: $$sha has no green CI run on main and no merge train status. Main coalesces runs, and a train's status is on the last commit it landed; publish a main commit that has one." >&2; \
 			exit 1; \
 		fi; \
 	fi
