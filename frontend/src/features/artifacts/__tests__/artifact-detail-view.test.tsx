@@ -122,12 +122,14 @@ describe('artifact evidence', () => {
     expect(screen.queryByRole('tab', { name: 'Results' })).not.toBeInTheDocument();
   });
 
-  it('says when the data was captured and which renderer drew it', async () => {
+  it('says when the data was captured and from which runs', async () => {
     render();
     const captured = await screen.findByText(/^Captured/);
     expect(captured.querySelector('time')).toHaveAttribute('dateTime', '2026-09-02T00:00:00Z');
     expect(
-      screen.getByText('captured for interactive-v1 as artifact-payload-1, drawn by interactive-v1')
+      within(screen.getByRole('region', { name: 'Provenance' })).getByText(
+        'Artifact run 0, Artifact run 1'
+      )
     ).toBeInTheDocument();
   });
 

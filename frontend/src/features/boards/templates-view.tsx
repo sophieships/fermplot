@@ -170,24 +170,23 @@ function SlotField({
 function PreviewItem({
   item,
   template,
-  capture,
+  build,
 }: {
   item: TemplatePreviewRead['items'][number];
   template: TemplateRead;
-  capture: { profile: string; build: string };
+  build: string;
 }) {
   const theme = useChartTheme();
   const rendered = useMemo(() => {
     if (item.payload === null) return null;
-    return renderStoredPayload(item.payload, item.title, { ...PREVIEW_RENDER, theme }, capture);
-  }, [capture, item.payload, item.title, theme]);
+    return renderStoredPayload(item.payload, item.title, { ...PREVIEW_RENDER, theme }, build);
+  }, [build, item.payload, item.title, theme]);
 
   return (
     <section aria-label={`Prepared item: ${item.title}`} className="space-y-2 rounded-md border p-4">
       <header className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <h3 className="font-medium">{item.title}</h3>
         <span className="text-muted-foreground text-xs">{KIND_LABELS[item.kind]}</span>
-        <span className="text-muted-foreground text-xs">{item.payload_bytes} bytes</span>
       </header>
       {rendered?.supported ? (
         <ArtifactEvidence rendering={rendered.rendering} render={PREVIEW_RENDER} />
@@ -312,18 +311,13 @@ function TemplateBinder({ template }: { template: TemplateRead }) {
 
       {preview ? (
         <section aria-label="Template preview" className="space-y-4 border-t pt-4">
-          <p className="text-muted-foreground text-xs">
-            Prepared {preview.total_payload_bytes} bytes, {preview.total_retained_points} retained
-            points and {preview.total_discovered_series} discovered series across the whole
-            template, under renderer {preview.renderer_profile} / {preview.renderer_build}. Nothing
-            is saved yet.
-          </p>
+          <p className="text-muted-foreground text-xs">Nothing is saved yet.</p>
           {preview.items.map((item) => (
             <PreviewItem
               key={item.item_key}
               item={item}
               template={template}
-              capture={{ profile: preview.renderer_profile, build: preview.renderer_build }}
+              build={preview.renderer_build}
             />
           ))}
         </section>

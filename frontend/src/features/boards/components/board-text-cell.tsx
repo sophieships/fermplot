@@ -1,9 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { OptionSelect } from '@/components/option-select';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { NarrativeBlocks } from '@/features/artifacts/components/artifact-evidence';
 import { useArtifactCommand } from '@/features/artifacts/hooks/use-artifact-command';
 import { savedArtifact } from '@/features/artifacts/hooks/use-artifact-save';
@@ -209,21 +210,20 @@ export function BoardTextCell({
         onChange={(event) => setSource(event.target.value)}
       />
       <div className="flex flex-wrap items-center gap-2">
-        <select
+        <OptionSelect
           aria-label="Insert citation"
-          className={cn(designSelectClass, 'w-auto')}
+          className="w-56"
           value=""
+          returnFocus={false}
+          placeholder="Insert citation…"
           disabled={saving || evidence.length === 0}
           title={evidence.length === 0 ? 'This board holds no evidence to cite yet' : undefined}
-          onChange={(event) => insertCitation(event.target.value)}
-        >
-          <option value="">Insert citation…</option>
-          {evidence.map(({ item, position }) => (
-            <option key={item.itemKey} value={item.itemKey}>
-              {position} · {item.title}
-            </option>
-          ))}
-        </select>
+          onChange={insertCitation}
+          options={evidence.map(({ item, position }) => ({
+            value: item.itemKey,
+            label: `${position} · ${item.title}`,
+          }))}
+        />
         <Button onClick={() => void save()} disabled={saving || held}>
           {saving ? 'Saving…' : 'Add to board'}
         </Button>

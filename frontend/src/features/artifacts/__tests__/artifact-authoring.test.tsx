@@ -11,6 +11,7 @@ import { responseInputAPI } from '@/lib/api/endpoints/response-input-discovery';
 import { runsAPI } from '@/lib/api/endpoints/runs';
 import { APIError } from '@/lib/api/errors';
 import { navigation } from '@/__tests__/navigation-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { ArtifactAuthoring, ArtifactEditor } from '../components/artifact-authoring';
 import { emptyDraft } from '../lib/artifact-drafts';
 import {
@@ -242,23 +243,24 @@ describe('artifact authoring', () => {
   });
 
   it('offers background preparation only for a kind the catalogue supports', async () => {
+    const user = userEvent.setup();
     editor();
     const select = await screen.findByLabelText('Preparation');
-    await waitFor(() =>
-      expect(
-        within(select).getByRole('option', { name: 'Prepare in the background' })
-      ).toBeInTheDocument()
-    );
+    await chooseOption(select, 'Prepare in the background', user);
+    expect(select).toHaveTextContent('Prepare in the background');
   });
 
   it('says a narrative is prepared inline instead of offering a request it would refuse', async () => {
+    const user = userEvent.setup();
     editor('markdown:v1');
     const select = await screen.findByLabelText('Preparation');
     expect(
       await screen.findByText(/Narrative artifacts cannot be prepared in the background/)
     ).toBeInTheDocument();
+    await user.click(select);
+    expect(await screen.findByRole('option', { name: 'Prepare now' })).toBeInTheDocument();
     expect(
-      within(select).queryByRole('option', { name: 'Prepare in the background' })
+      screen.queryByRole('option', { name: 'Prepare in the background' })
     ).not.toBeInTheDocument();
   });
 
@@ -324,12 +326,10 @@ describe('artifact authoring', () => {
     const user = userEvent.setup();
     editor('kpi:v1');
     await user.type(screen.getByLabelText('Title'), 'Eligible runs');
-    await screen.findByRole('option', { name: 'Titer study' });
-    await user.selectOptions(screen.getByLabelText('Experiment'), 'Titer study');
-    await within(screen.getByLabelText('Response')).findByRole('option', { name: 'Final titer' });
-    await user.selectOptions(screen.getByLabelText('Response'), 'Final titer');
-    await user.selectOptions(screen.getByLabelText('Statistic'), 'eligible_count');
-    await user.selectOptions(screen.getByLabelText('Sample role'), 'treatment');
+    await chooseOption(screen.getByLabelText('Experiment'), 'Titer study', user);
+    await chooseOption(screen.getByLabelText('Response'), 'Final titer', user);
+    await chooseOption(screen.getByLabelText('Statistic'), 'Eligible runs', user);
+    await chooseOption(screen.getByLabelText('Sample role'), 'Treatment', user);
     await user.click(screen.getByRole('button', { name: 'Preview' }));
 
     expect(
@@ -427,13 +427,13 @@ describe('artifact authoring', () => {
     editor('markdown:v1');
     await user.type(screen.getByLabelText('Title'), 'Findings');
     await user.type(screen.getByLabelText('Paragraph'), 'Titer rose ');
-    const cited = screen.getByRole('combobox', { name: 'Cited artifacts' });
+    await user.click(screen.getByRole('combobox', { name: 'Cited artifacts' }));
     await screen.findByRole('option', { name: 'Growth curve' });
-    expect(within(cited).getAllByRole('option').map((option) => option.textContent)).toEqual([
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
       'No citation',
       'Growth curve',
     ]);
-    await user.selectOptions(cited, 'Growth curve');
+    await user.click(screen.getByRole('option', { name: 'Growth curve' }));
     await user.type(screen.getByLabelText('Citation label'), 'Fig 1');
     await user.click(screen.getByRole('button', { name: 'Add citation' }));
 

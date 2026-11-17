@@ -3,8 +3,8 @@
 import { keepPreviousData, useQueries, useQuery } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { MetricPicker } from '@/components/metric-picker';
+import { OptionSelect } from '@/components/option-select';
 import { Input } from '@/components/ui/input';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { useWorkspaceExperiments } from '@/features/runs/hooks/use-workspace-experiments';
 import { useSelectedMetrics } from '@/hooks/use-metric-search';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
@@ -194,18 +194,15 @@ export function ExperimentSelect({
 }) {
   const { experiments } = useWorkspaceExperiments(true);
   return (
-    <select
-      className={designSelectClass}
+    <OptionSelect
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      <option value="">Select experiment</option>
-      {experiments.map((experiment) => (
-        <option key={experiment.id} value={experiment.id}>
-          {experiment.name}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      placeholder="Select experiment"
+      options={experiments.map((experiment) => ({
+        value: experiment.id,
+        label: experiment.name,
+      }))}
+    />
   );
 }
 
@@ -257,18 +254,14 @@ export function ResponseSelect({
   onChange: (value: string) => void;
 }) {
   return (
-    <select
-      className={designSelectClass}
+    <OptionSelect
       value={value}
-      onChange={(event) => onChange(event.target.value)}
-    >
-      <option value="">{emptyLabel}</option>
-      {responses.map((response) => (
-        <option key={response.id} value={response.id}>
-          {response.name}
-        </option>
-      ))}
-    </select>
+      onChange={onChange}
+      options={[
+        { value: '', label: emptyLabel },
+        ...responses.map((response) => ({ value: response.id, label: response.name })),
+      ]}
+    />
   );
 }
 

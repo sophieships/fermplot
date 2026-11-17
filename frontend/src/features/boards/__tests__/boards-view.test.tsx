@@ -13,6 +13,7 @@ import {
   runComparisonTemplate,
 } from './board-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { chooseOption } from '@/__tests__/select-option';
 import { navigation } from '@/__tests__/navigation-mock';
 
 vi.mock('@/lib/api/endpoints/boards', () => ({
@@ -67,7 +68,7 @@ describe('boards list', () => {
     list.mockResolvedValue(boardPage([]));
     renderWithProviders(<BoardsView />);
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'Any state');
+    await chooseOption(screen.getByRole('combobox', { name: 'State' }), 'Any state', userEvent);
 
     expect(
       await screen.findByText('No board has been created in this workspace yet.')
@@ -108,7 +109,7 @@ describe('boards list', () => {
     renderWithProviders(<BoardsView />);
     await screen.findByRole('link', { name: 'Strain review' });
 
-    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'State' }), 'Archived');
+    await chooseOption(screen.getByRole('combobox', { name: 'State' }), 'Archived', userEvent);
 
     expect(await screen.findByText('No archived boards.')).toBeInTheDocument();
     expect(

@@ -175,35 +175,36 @@ describe('timeseries rendering', () => {
     ]);
   });
 
-  it('states the frame, unit, quality filter, reduction and counts', () => {
+  it('states the frame, unit, quality filter and counts', () => {
     const { rendering } = seriesRendering();
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
     expect(facts.Frame).toBe('Elapsed hours from each run’s own start');
     expect(facts.Units).toBe('g/L-artifact');
     expect(facts['Quality filter']).toBe('good, suspect');
-    expect(facts.Reduction).toBe('minmax v1, budget 1000 points per series');
     expect(facts.Points).toBe('6 retained of 6, 0 excluded');
-    expect(facts['Series discovered']).toBe('2');
   });
 
-  it('names every pinned source with the digest it was captured at', () => {
-    const { payload, rendering } = seriesRendering();
+  it('names the source runs as they were labeled at capture', () => {
+    const { rendering } = seriesRendering();
     const facts = Object.fromEntries(rendering.facts.map((fact) => [fact.label, fact.value]));
-    expect(payload.sources).toHaveLength(2);
-    expect(facts.Sources).toBe(
-      payload.sources.map((source) => `${source.data_source_id}@${source.sha256}`).join(', ')
-    );
+    expect(facts['Source runs']).toBe('Artifact run 0, Artifact run 1');
   });
 
-  it('says so when a saved series pinned no source at all', () => {
+  it('counts a source run that left no series on the chart', () => {
+    const document = artifactFixture('timeseries-v1') as {
+      input_revisions: { run_id: string; data_revision: string }[];
+    };
     const payload = SeriesPayloadSchema.parse({
-      ...(artifactFixture('timeseries-v1') as object),
-      sources: [],
+      ...document,
+      input_revisions: [
+        ...document.input_revisions,
+        { run_id: '0b6f3a52-2f53-4c43-9b55-0f0d1c3a7e11', data_revision: '0' },
+      ],
     });
     const facts = Object.fromEntries(
       renderArtifact(payload, 'Titer', options).facts.map((fact) => [fact.label, fact.value])
     );
-    expect(facts.Sources).toBe('none pinned; every retained point was entered by hand');
+    expect(facts['Source runs']).toBe('Artifact run 0, Artifact run 1, 1 more without a series');
   });
 
   it('flags a gap and a non-good quality with a label, not only a colour', () => {
@@ -344,8 +345,8 @@ describe('response table rendering', () => {
     expect(facts.Cohort).toBe(
       '2 experiment runs, 0 references, 0 planned units without an execution'
     );
-    expect(facts['Approved plan']).toBe('89eb8d44-931a-45ef-865f-f16acd9e5ec8');
-    expect(facts['Response specifications']).toBe('0e7c0c0b-d266-4b06-829d-9607ec6c5481 v1');
+    expect(facts['Approved plan']).toBe('registered');
+    expect(facts['Response specifications']).toBe('Mean v1');
     expect(rendering.notices).toHaveLength(0);
   });
 
@@ -435,14 +436,12 @@ describe('narrative rendering', () => {
 });
 
 describe('unsupported payloads', () => {
-  const capture = { profile: RENDERER_PROFILE, build: PAYLOAD_SCHEMA_BUILD };
-
   it('refuses a payload no schema in this build accepts', () => {
     const result = renderStoredPayload(
       artifactFixture('timeseries-unequal-lengths'),
       'Titer',
       options,
-      capture
+      PAYLOAD_SCHEMA_BUILD
     );
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
@@ -450,10 +449,12 @@ describe('unsupported payloads', () => {
   });
 
   it('refuses a payload build this client has no schema for', () => {
-    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, {
-      profile: RENDERER_PROFILE,
-      build: 'artifact-payload-2',
-    });
+    const result = renderStoredPayload(
+      artifactFixture('timeseries-v1'),
+      'Titer',
+      options,
+      'artifact-payload-2'
+    );
     expect(result.supported).toBe(false);
     if (result.supported) throw new Error('unreachable');
     expect(result.reason).toBe(
@@ -461,24 +462,13 @@ describe('unsupported payloads', () => {
     );
   });
 
-  it('draws evidence captured for another profile and reports the capture', () => {
-    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, {
-      profile: 'publication-v1',
-      build: PAYLOAD_SCHEMA_BUILD,
-    });
-    expect(result.supported).toBe(true);
-    if (!result.supported) throw new Error('unreachable');
-    expect(result.rendering.charts).toHaveLength(1);
-    const facts = Object.fromEntries(
-      result.rendering.facts.map((fact) => [fact.label, fact.value])
-    );
-    expect(facts.Renderer).toBe(
-      `captured for publication-v1 as ${PAYLOAD_SCHEMA_BUILD}, drawn by ${RENDERER_PROFILE}`
-    );
-  });
-
   it('renders a payload this build does support', () => {
-    const result = renderStoredPayload(artifactFixture('timeseries-v1'), 'Titer', options, capture);
+    const result = renderStoredPayload(
+      artifactFixture('timeseries-v1'),
+      'Titer',
+      options,
+      PAYLOAD_SCHEMA_BUILD
+    );
     expect(result.supported).toBe(true);
     if (!result.supported) throw new Error('unreachable');
     expect(result.rendering.charts).toHaveLength(1);

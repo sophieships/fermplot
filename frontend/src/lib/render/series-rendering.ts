@@ -349,20 +349,26 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
   const units = [
     ...new Set(payload.series.map((series) => formatUnitSymbol(series.unit) ?? 'none')),
   ];
+  const runLabels = new Map(payload.series.map((series) => [series.run_id, series.run_label]));
+  const named = payload.input_revisions.flatMap((revision) => {
+    const label = runLabels.get(revision.run_id);
+    return label ? [label] : [];
+  });
+  const unnamed = payload.input_revisions.length - named.length;
   return [
-    { label: 'Series representation', value: payload.series_representation },
+    {
+      label: 'Source runs',
+      value:
+        [...named, ...(unnamed > 0 ? [`${unnamed} more without a series`] : [])].join(', ') ||
+        NO_VALUE,
+    },
     { label: 'Frame', value: frames.join(', ') || NO_VALUE },
     { label: 'Units', value: units.join(', ') || NO_VALUE },
     { label: 'Quality filter', value: payload.quality_filter.join(', ') },
     {
-      label: 'Reduction',
-      value: `${payload.reduction_algorithm} v${payload.reduction_version}, budget ${payload.point_budget} points per series`,
-    },
-    {
       label: 'Points',
       value: `${payload.retained_point_count} retained of ${payload.original_point_count}, ${payload.excluded_point_count} excluded`,
     },
-    { label: 'Series discovered', value: String(payload.discovered_series) },
     {
       label: 'Process phases',
       value:
@@ -377,22 +383,6 @@ export function seriesFacts(payload: SeriesPayload): RenderFact[] {
                 )
               ),
             ].join(', ') || 'none recorded',
-    },
-    {
-      label: 'Sources',
-      value:
-        payload.sources.map((source) => `${source.data_source_id}@${source.sha256}`).join(', ') ||
-        'none pinned; every retained point was entered by hand',
-    },
-    {
-      label: 'Catalogue',
-      value: `epoch ${payload.catalogue_epoch}, fingerprint ${payload.catalog_fingerprint}`,
-    },
-    {
-      label: 'Consumed run revisions',
-      value: payload.input_revisions
-        .map((revision) => `${revision.run_id}@${revision.data_revision}`)
-        .join(', '),
     },
   ];
 }

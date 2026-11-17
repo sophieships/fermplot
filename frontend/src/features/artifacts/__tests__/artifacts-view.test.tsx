@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '@/features/runs/__tests__/test-utils';
 import { artifactsAPI } from '@/lib/api/endpoints/artifacts';
 import { APIError } from '@/lib/api/errors';
+import { chooseOption } from '@/__tests__/select-option';
 import ArtifactsView from '../artifacts-view';
 import { artifactRead, freshness, ids, page } from './artifact-test-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
@@ -152,13 +153,13 @@ describe('artifacts list', () => {
     await screen.findByText('Synthetic titer');
     expect(list.mock.calls[0][0]).toMatchObject({ state: 'active' });
 
-    await user.selectOptions(screen.getByLabelText('State'), 'archived');
+    await chooseOption(screen.getByLabelText('State'), 'Archived', user);
     await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ state: 'archived' }));
 
-    await user.selectOptions(screen.getByLabelText('Kind'), 'kpi:v1');
+    await chooseOption(screen.getByLabelText('Kind'), 'KPI', user);
     await waitFor(() => expect(list.mock.calls.at(-1)?.[0]).toMatchObject({ kind: 'kpi:v1' }));
 
-    await user.selectOptions(screen.getByLabelText('Data'), 'stale');
+    await chooseOption(screen.getByLabelText('Data'), 'Data changed', user);
     await waitFor(() =>
       expect(list.mock.calls.at(-1)?.[0]).toMatchObject({
         state: 'archived',
@@ -184,7 +185,7 @@ describe('artifacts list', () => {
     renderWithProviders(<ArtifactsView />);
     await screen.findByText('Synthetic titer');
 
-    await user.selectOptions(screen.getByLabelText('Display'), 'older_version');
+    await chooseOption(screen.getByLabelText('Display'), 'Shows an older version', user);
     await waitFor(() => expect(screen.queryByText('Synthetic titer')).not.toBeInTheDocument());
     expect(screen.getByText('Older definition artifact')).toBeInTheDocument();
     expect(list.mock.calls.at(-1)?.[0]).not.toHaveProperty('definition');
@@ -195,7 +196,7 @@ describe('artifacts list', () => {
     list.mockResolvedValue(page([], 'scan-2'));
     const user = userEvent.setup();
     renderWithProviders(<ArtifactsView />);
-    await user.selectOptions(screen.getByLabelText('Data'), 'unavailable');
+    await chooseOption(screen.getByLabelText('Data'), 'Data unavailable', user);
     expect(
       await screen.findByText('No artifact matched in the pages read so far. Load more to keep looking.')
     ).toBeInTheDocument();

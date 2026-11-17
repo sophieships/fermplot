@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
+import { OptionSelect } from '@/components/option-select';
 import { Badge, StatusMetaBadge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
-import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { freshnessBadges, KIND_LABELS } from '@/features/artifacts/lib/artifact-display';
 import {
   DEFAULT_RENDER_TIME_ZONE,
@@ -171,18 +172,15 @@ function ItemControls({
     <>
       <label className="block text-sm">
         <span className="text-muted-foreground mb-1 block text-xs">Binding</span>
-        <select
-          className={designSelectClass}
+        <OptionSelect
           disabled={disabled}
           value={item.binding}
-          onChange={(event) => callbacks.onBinding(event.target.value as BoardItemBinding)}
-        >
-          {(['current', 'pinned'] as const).map((binding) => (
-            <option key={binding} value={binding}>
-              {BINDING_LABELS[binding]}
-            </option>
-          ))}
-        </select>
+          onChange={callbacks.onBinding}
+          options={(['current', 'pinned'] as const).map((binding) => ({
+            value: binding,
+            label: BINDING_LABELS[binding],
+          }))}
+        />
       </label>
       <div className="flex flex-wrap gap-2 sm:col-span-2">
         <Button

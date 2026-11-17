@@ -121,7 +121,6 @@ export interface RenderKpi {
 export interface RenderNarrative {
   blocks: NarrativeBlock[];
   citations: ResolvedCitation[];
-  bytes: number;
 }
 
 export interface ArtifactRendering {

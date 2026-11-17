@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import { OptionSelect, type SelectOption } from '@/components/option-select';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { designSelectClass, designTextareaClass } from '@/features/experiments/lib/design-utils';
+import { designTextareaClass } from '@/features/experiments/lib/design-utils';
 import { QUALITY_META } from '@/lib/status';
 import { QualitySchema, type Quality } from '@/lib/validation/common.schema';
 import { KpiStatisticSchema } from '@/lib/validation/artifacts.schema';
@@ -31,6 +32,31 @@ import {
   useCitableArtifacts,
   useExperimentResponses,
 } from './artifact-pickers';
+
+const ALIGNMENT_OPTIONS: SelectOption<TimeseriesDraft['alignment']>[] = [
+  { value: 'relative', label: 'Elapsed hours' },
+  { value: 'absolute', label: 'Clock time' },
+];
+
+const DIRECTION_OPTIONS: SelectOption<TableDraftFields['direction']>[] = [
+  { value: 'asc', label: 'Ascending' },
+  { value: 'desc', label: 'Descending' },
+];
+
+const STATISTIC_OPTIONS: SelectOption<KpiDraft['statistic']>[] = KpiStatisticSchema.options.map(
+  (statistic) => ({ value: statistic, label: KPI_STATISTIC_LABELS[statistic] })
+);
+
+const SAMPLE_ROLE_OPTIONS: SelectOption<KpiDraft['sampleRole']>[] = [
+  { value: '', label: 'Every role' },
+  { value: 'treatment', label: 'Treatment' },
+  { value: 'control', label: 'Control' },
+];
+
+const LEVEL_OPTIONS: SelectOption<string>[] = ['1', '2', '3', '4'].map((level) => ({
+  value: level,
+  label: level,
+}));
 
 function Field({
   label,
@@ -71,14 +97,11 @@ export function TimeseriesFields({
         onChange={(acquisitionIds) => set({ acquisitionIds })}
       />
       <Field label="Alignment">
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={draft.alignment}
-          onChange={(event) => set({ alignment: event.target.value as 'relative' | 'absolute' })}
-        >
-          <option value="relative">Elapsed hours</option>
-          <option value="absolute">Clock time</option>
-        </select>
+          onChange={(alignment) => set({ alignment })}
+          options={ALIGNMENT_OPTIONS}
+        />
       </Field>
       <Field label="Event anchor">
         <Input
@@ -214,14 +237,11 @@ function TableFields({
         />
       </Field>
       <Field label="Direction">
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={draft.direction}
-          onChange={(event) => onChange({ direction: event.target.value as 'asc' | 'desc' })}
-        >
-          <option value="asc">Ascending</option>
-          <option value="desc">Descending</option>
-        </select>
+          onChange={(direction) => onChange({ direction })}
+          options={DIRECTION_OPTIONS}
+        />
       </Field>
     </>
   );
@@ -265,17 +285,11 @@ export function KpiFields({
         />
       </Field>
       <Field label="Statistic">
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={draft.statistic}
-          onChange={(event) => set({ statistic: event.target.value as KpiDraft['statistic'] })}
-        >
-          {KpiStatisticSchema.options.map((statistic) => (
-            <option key={statistic} value={statistic}>
-              {KPI_STATISTIC_LABELS[statistic]}
-            </option>
-          ))}
-        </select>
+          onChange={(statistic) => set({ statistic })}
+          options={STATISTIC_OPTIONS}
+        />
       </Field>
       <Field label="Block label">
         <Input
@@ -284,15 +298,11 @@ export function KpiFields({
         />
       </Field>
       <Field label="Sample role">
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={draft.sampleRole}
-          onChange={(event) => set({ sampleRole: event.target.value as KpiDraft['sampleRole'] })}
-        >
-          <option value="">Every role</option>
-          <option value="treatment">Treatment</option>
-          <option value="control">Control</option>
-        </select>
+          onChange={(sampleRole) => set({ sampleRole })}
+          options={SAMPLE_ROLE_OPTIONS}
+        />
       </Field>
     </div>
   );
@@ -322,18 +332,14 @@ function CiteEvidence({
   return (
     <>
       <Field label="Cited artifacts">
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={materializationId}
-          onChange={(event) => setMaterializationId(event.target.value)}
-        >
-          <option value="">No citation</option>
-          {evidence.map((entry) => (
-            <option key={entry.materializationId} value={entry.materializationId}>
-              {entry.title}
-            </option>
-          ))}
-        </select>
+          onChange={setMaterializationId}
+          options={[
+            { value: '', label: 'No citation' },
+            ...evidence.map((entry) => ({ value: entry.materializationId, label: entry.title })),
+          ]}
+        />
       </Field>
       <Field
         label="Citation label"
@@ -388,17 +394,11 @@ function BlockFields({
     return (
       <div className="grid gap-3 sm:grid-cols-[8rem_1fr]">
         <Field label="Level">
-          <select
-            className={designSelectClass}
-            value={block.level}
-            onChange={(event) => onChange({ ...block, level: Number(event.target.value) })}
-          >
-            {[1, 2, 3, 4].map((level) => (
-              <option key={level} value={level}>
-                {level}
-              </option>
-            ))}
-          </select>
+          <OptionSelect
+            value={String(block.level)}
+            onChange={(level) => onChange({ ...block, level: Number(level) })}
+            options={LEVEL_OPTIONS}
+          />
         </Field>
         <Field label="Heading" hint={INLINE_HINT}>
           <Input

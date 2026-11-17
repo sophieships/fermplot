@@ -15,13 +15,6 @@ export type RenderResult =
   | { supported: true; rendering: ArtifactRendering }
   | { supported: false; reason: string };
 
-/** How a stored payload was captured: the profile it was drawn for and the schema build
- *  it was written under. */
-export interface PayloadCapture {
-  profile: string;
-  build: string;
-}
-
 function narrativeNotices(citations: readonly { label: string | null }[]): RenderNotice[] {
   if (citations.length > 0) return [];
   return [
@@ -86,34 +79,27 @@ export function renderArtifact(
     title,
     charts: [],
     tables: [],
-    facts: [
-      { label: 'Narrative size', value: `${payload.narrative_bytes} bytes` },
-      { label: 'Citations', value: String(payload.citations.length) },
-    ],
+    facts: [{ label: 'Citations', value: String(payload.citations.length) }],
     notices: narrativeNotices(payload.citations),
     kpi: null,
-    narrative: {
-      blocks: payload.blocks,
-      citations: payload.citations,
-      bytes: payload.narrative_bytes,
-    },
+    narrative: { blocks: payload.blocks, citations: payload.citations },
   };
 }
 
 /**
  * Validate a stored payload before rendering it. A payload the closed schemas refuse, or
  * one written under a payload build this client has no schema for, is the
- * `render_state=unsupported` case: it is reported, never reinterpreted. The profile it was
- * captured for is a fact about the evidence, not a reason to refuse it — the same bytes are
- * drawn on screen and for publication.
+ * `render_state=unsupported` case: it is reported, never reinterpreted. The renderer profile
+ * it was captured for is no reason to refuse it — the same bytes are drawn on screen and for
+ * publication.
  */
 export function renderStoredPayload(
   stored: unknown,
   title: string,
   options: RenderOptions,
-  capture: PayloadCapture
+  build: string
 ): RenderResult {
-  if (!SUPPORTED_PAYLOAD_BUILDS.includes(capture.build)) {
+  if (!SUPPORTED_PAYLOAD_BUILDS.includes(build)) {
     return {
       supported: false,
       reason: 'This evidence was saved by another version of fermPlot and cannot be displayed here.',
@@ -126,18 +112,5 @@ export function renderStoredPayload(
       reason: 'This version of fermPlot cannot display this evidence.',
     };
   }
-  const rendering = renderArtifact(parsed.data, title, options);
-  return {
-    supported: true,
-    rendering: {
-      ...rendering,
-      facts: [
-        ...rendering.facts,
-        {
-          label: 'Renderer',
-          value: `captured for ${capture.profile} as ${capture.build}, drawn by ${options.profile}`,
-        },
-      ],
-    },
-  };
+  return { supported: true, rendering: renderArtifact(parsed.data, title, options) };
 }

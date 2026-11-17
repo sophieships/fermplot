@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useMemo, useState } from 'react';
+import { OptionSelect } from '@/components/option-select';
 import { PageContainer } from '@/components/page-container';
 import { PageHeader } from '@/components/page-header';
 import { Alert, AlertDescription } from '@/components/ui/alert';
@@ -26,7 +27,6 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
 import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { getApiErrorMessage } from '@/lib/error-utils';
 import { useCurrentUser } from '@/providers/auth-provider';
@@ -66,17 +66,14 @@ function NewBoard() {
         </label>
         <label className="block text-sm">
           <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
-          <select
-            className={designSelectClass}
+          <OptionSelect
             value={mode}
-            onChange={(event) => setMode(event.target.value as BoardMode)}
-          >
-            {(['document', 'grid'] as const).map((option) => (
-              <option key={option} value={option}>
-                {MODE_LABELS[option]}
-              </option>
-            ))}
-          </select>
+            onChange={setMode}
+            options={(['document', 'grid'] as const).map((option) => ({
+              value: option,
+              label: MODE_LABELS[option],
+            }))}
+          />
         </label>
         {command.error ? (
           <Alert variant="error">
@@ -173,17 +170,17 @@ export default function BoardsView() {
           </Alert>
         ) : null}
 
-        <label className="text-sm">
+        <label className="w-40 text-sm">
           <span className="text-muted-foreground mb-1 block text-xs">State</span>
-          <select
-            className={designSelectClass}
+          <OptionSelect
             value={state}
-            onChange={(event) => setState(event.target.value as BoardState | '')}
-          >
-            <option value="active">Active</option>
-            <option value="archived">Archived</option>
-            <option value="">Any state</option>
-          </select>
+            onChange={setState}
+            options={[
+              { value: 'active', label: 'Active' },
+              { value: 'archived', label: 'Archived' },
+              { value: '', label: 'Any state' },
+            ]}
+          />
         </label>
 
         {query.isPending ? (

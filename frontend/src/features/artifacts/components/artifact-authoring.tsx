@@ -14,7 +14,7 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
-import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { OptionSelect } from '@/components/option-select';
 import type { ArtifactKindName, PreparationMode } from '@/lib/validation/artifacts.schema';
 import { ArtifactEvidence } from './artifact-evidence';
 import {
@@ -55,14 +55,16 @@ export function PreparationSelect({
     <div>
       <label className="block text-sm">
         <span className="mb-1 block font-medium">Preparation</span>
-        <select
-          className={designSelectClass}
+        <OptionSelect
           value={asynchronous ? value : 'inline'}
-          onChange={(event) => onChange(event.target.value as PreparationMode)}
-        >
-          <option value="inline">Prepare now</option>
-          {asynchronous ? <option value="async">Prepare in the background</option> : null}
-        </select>
+          onChange={onChange}
+          options={[
+            { value: 'inline', label: 'Prepare now' },
+            ...(asynchronous
+              ? [{ value: 'async' as const, label: 'Prepare in the background' }]
+              : []),
+          ]}
+        />
       </label>
       {entry && !asynchronous ? (
         <p className="text-muted-foreground mt-1 text-xs">
@@ -135,21 +137,18 @@ export function ArtifactEditor({
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Kind</span>
-          <select
-            className={designSelectClass}
+          <OptionSelect
             value={draft.kind}
-            onChange={(event) => {
-              setDraft(emptyDraft(event.target.value as ArtifactKindName));
+            onChange={(kind) => {
+              setDraft(emptyDraft(kind));
               clear();
               setErrors([]);
             }}
-          >
-            {(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => (
-              <option key={kind} value={kind}>
-                {KIND_LABELS[kind]}
-              </option>
-            ))}
-          </select>
+            options={(Object.keys(KIND_LABELS) as ArtifactKindName[]).map((kind) => ({
+              value: kind,
+              label: KIND_LABELS[kind],
+            }))}
+          />
         </label>
         <label className="block text-sm">
           <span className="mb-1 block font-medium">Title</span>
