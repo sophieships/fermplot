@@ -21,8 +21,14 @@ vi.mock('@/lib/api/endpoints/metrics', () => ({
   metricsAPI: { list: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/metrics')>);
 
+const session = vi.hoisted(() => ({ role: undefined as string | undefined }));
+
 vi.mock('@/providers/auth-provider', () => ({
-  useCurrentUser: () => ({ scopeKey: 'principal:workspace', isWorkspaceReady: true }),
+  useCurrentUser: () => ({
+    scopeKey: 'principal:workspace',
+    isWorkspaceReady: true,
+    principal: session.role ? { active_workspace: { id: 'w', role: session.role } } : null,
+  }),
 }));
 
 // happy-dom cannot paint a canvas, so the options handed to ECharts, and the patches merged
@@ -166,6 +172,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = undefined;
   vi.mocked(runsAPI.get).mockImplementation(
     async (runId) =>
       ({ id: runId, data_revision: '0', catalog_fingerprint: 'a'.repeat(64) }) as never
@@ -198,6 +205,20 @@ beforeEach(() => {
 });
 
 describe('CompareView', () => {
+  it('offers a viewer no way to save the comparison as an artifact', async () => {
+    session.role = 'viewer';
+    renderView(<CompareView />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    expect(screen.queryByRole('button', { name: 'Save as artifact' })).not.toBeInTheDocument();
+  });
+
+  it('offers a technician to save the comparison as an artifact', async () => {
+    session.role = 'technician';
+    renderView(<CompareView />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Copy link' })).toBeEnabled());
+    expect(screen.getByRole('button', { name: 'Save as artifact' })).toBeEnabled();
+  });
+
   it('shows a metrics failure and retries the catalog request', async () => {
     vi.mocked(runsAPI.compare).mockRejectedValue(new Error('metrics unavailable'));
     renderView(<CompareView />);

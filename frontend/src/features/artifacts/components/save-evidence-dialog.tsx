@@ -12,7 +12,9 @@ import {
   DialogTrigger,
 } from '@/components/ui/dialog';
 import { AddToBoard } from '@/features/boards/components/add-to-board';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { cn } from '@/lib/utils';
+import { useCurrentUser } from '@/providers/auth-provider';
 import type { SavedArtifact } from '../hooks/use-artifact-save';
 import { isOpenRequest, useArtifactRequests } from '../hooks/use-artifacts';
 import type { EvidenceHandoff } from '../lib/save-evidence';
@@ -66,6 +68,9 @@ export function SaveEvidenceDialog({
   const [handoff, setHandoff] = useState<EvidenceHandoff | null>(null);
   const [saved, setSaved] = useState<SavedArtifact | null>(null);
   const wide = handoff?.summary != null && saved === null;
+  const { principal } = useCurrentUser();
+
+  if (!permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician')) return null;
 
   return (
     <Dialog
