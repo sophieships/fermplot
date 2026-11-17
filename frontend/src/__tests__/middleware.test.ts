@@ -65,6 +65,7 @@ describe('middleware', () => {
       '/api/runs',
       '/_next/static/chunk.js',
       '/favicon.ico',
+      '/icon.svg',
       '/apple-touch-icon.png',
       '/brand/fermplot-mark.svg',
       '/some-asset.webmanifest',
