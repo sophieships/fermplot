@@ -1853,28 +1853,6 @@
         "lineCount": 1
       }
     ],
-    "app/services/quality_rules/rules/spike_rule.py": [
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 26,
-        "endColumn": 43,
-        "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 34,
-        "endColumn": 69,
-        "lineCount": 1
-      }
-    ],
-    "app/services/quality_rules/rules/warmup_rule.py": [
-      {
-        "rule": "unsupported-operator",
-        "startColumn": 39,
-        "endColumn": 94,
-        "lineCount": 1
-      }
-    ],
     "app/services/report_publication.py": [
       {
         "rule": "invalid-argument-type",

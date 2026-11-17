@@ -54,6 +54,12 @@ This keeps curated data as the public source of truth while still using normaliz
   - `{rule, severity, message, params}`
 - `severity` is one of `info`, `warn`, or `error`.
 - Rules may append multiple flags to a measurement.
+- A rule and the duplicate-time check read the points of one group (one acquisition,
+  metric, unit and native time frame) as arrays in time order: time in hours and value
+  in the canonical unit, NaN where the source gave no usable number. They name a flagged
+  point by its position in those arrays, not by source row index, because two columns
+  of one metric put two points of a group on one source row. They never read a stored
+  row; the ingestion pipeline builds the arrays and applies the result.
 
 ### Flag propagation
 

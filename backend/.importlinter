@@ -83,7 +83,6 @@ ignore_imports =
     app.core.delegated_credentials -> app.models.domain
     app.core.delegated_policy -> app.models.domain
     app.core.demo_access -> app.models.domain
-    app.core.duplicate_timestamps -> app.models.domain
     app.core.mail -> app.models.domain
 
 [importlinter:contract:layout-profile-pure]

@@ -2,12 +2,12 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from app.core.quality import build_validation_flag
-from app.models.domain import MeasurementNormalized, MeasurementType
-from app.services.quality_rules.base import RuleEvaluation, reject_unknown_params
+from app.models.domain import MeasurementType
+from app.services.quality_rules.base import RuleEvaluation, RulePoints, reject_unknown_params
 
 
 class RangeRule:
@@ -21,7 +21,7 @@ class RangeRule:
 
     def evaluate(
         self,
-        rows: Sequence[MeasurementNormalized],
+        points: RulePoints,
         metric_type: MeasurementType,
         params: Mapping[str, Any],
         severity: str,
@@ -29,38 +29,38 @@ class RangeRule:
         """Return below_range and above_range flags."""
         self.validate_config(params)
         results: list[RuleEvaluation] = []
-        for row in rows:
-            if row.value_numeric is None:
-                continue
-            if metric_type.valid_range_min is not None and row.value_numeric < float(
+        values = points.value.tolist()
+        for point in points.with_value():
+            value = values[point]
+            if metric_type.valid_range_min is not None and value < float(
                 metric_type.valid_range_min
             ):
                 results.append(
                     {
-                        "row": row,
+                        "point": point,
                         "flag": build_validation_flag(
                             rule="below_range",
                             severity=severity,
                             message="Value fell below the configured minimum",
                             params={
-                                "value": row.value_numeric,
+                                "value": value,
                                 "min": float(metric_type.valid_range_min),
                             },
                         ),
                     }
                 )
-            if metric_type.valid_range_max is not None and row.value_numeric > float(
+            if metric_type.valid_range_max is not None and value > float(
                 metric_type.valid_range_max
             ):
                 results.append(
                     {
-                        "row": row,
+                        "point": point,
                         "flag": build_validation_flag(
                             rule="above_range",
                             severity=severity,
                             message="Value exceeds the configured maximum",
                             params={
-                                "value": row.value_numeric,
+                                "value": value,
                                 "max": float(metric_type.valid_range_max),
                             },
                         ),

@@ -2,13 +2,14 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from typing import Any
 
 from app.core.quality import build_validation_flag
-from app.models.domain import MeasurementNormalized, MeasurementType
+from app.models.domain import MeasurementType
 from app.services.quality_rules.base import (
     RuleEvaluation,
+    RulePoints,
     reject_unknown_params,
     require_finite,
 )
@@ -49,7 +50,7 @@ class WarmupRule:
 
     def evaluate(
         self,
-        rows: Sequence[MeasurementNormalized],
+        points: RulePoints,
         metric_type: MeasurementType,
         params: Mapping[str, Any],
         severity: str,
@@ -58,39 +59,34 @@ class WarmupRule:
         self.validate_config(params)
         duration_hours = float(params.get("duration_hours", 0.25))
         flag_params: dict[str, Any] = {"duration_hours": duration_hours}
+        positions = points.with_value()
+        times = points.time_hours.tolist()
+        values = points.value.tolist()
         min_deviation: float | None = None
         settled: float | None = None
         if params.get("min_deviation") is not None:
             min_deviation = float(params["min_deviation"])
             settled = next(
-                (
-                    float(row.value_numeric)
-                    for row in rows
-                    if row.value_numeric is not None
-                    and row.time_hours is not None
-                    and row.time_hours > duration_hours
-                ),
+                (values[point] for point in positions if times[point] > duration_hours),
                 None,
             )
             if settled is None:
                 return []
             flag_params |= {"min_deviation": min_deviation, "settled_value": settled}
         results: list[RuleEvaluation] = []
-        for row in rows:
-            if row.value_numeric is None or row.time_hours is None:
+        for point in positions:
+            if not 0 <= times[point] <= duration_hours:
                 continue
-            if not 0 <= row.time_hours <= duration_hours:
-                continue
-            if settled is not None and abs(float(row.value_numeric) - settled) < min_deviation:
+            if settled is not None and abs(values[point] - settled) < min_deviation:
                 continue
             results.append(
                 {
-                    "row": row,
+                    "point": point,
                     "flag": build_validation_flag(
                         rule=self.code,
                         severity=severity,
                         message="Value is inside the configured warmup window",
-                        params={"time_hours": row.time_hours, **flag_params},
+                        params={"time_hours": times[point], **flag_params},
                     ),
                 }
             )
