@@ -16,7 +16,7 @@ from app.models.domain import (
     Workspace,
     WorkspaceMembership,
 )
-from app.services.scientific_catalog import stale_normalized_count
+from app.services.scientific_catalog import stale_observation_count
 
 
 @click.group()
@@ -43,13 +43,13 @@ def metrics(dry_run: bool) -> None:
 
 @cli.command("stale-count")
 def stale_count() -> None:
-    """Report stale normalized rows outside archived workspaces; scans every normalized row."""
+    """Report stored points with stale unit evidence outside archived workspaces."""
     from app.db.database import SessionLocal
 
     with SessionLocal() as db:
-        count = stale_normalized_count(db)
+        count = stale_observation_count(db)
     click.echo(
-        f"{count} stale normalized rows outside archived workspaces: see "
+        f"{count} stale observations outside archived workspaces: see "
         'docs/ops/scientific-readiness.md "Superseded evidence restamp".'
     )
 

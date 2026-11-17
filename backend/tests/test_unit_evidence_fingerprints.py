@@ -3,11 +3,11 @@
 from fractions import Fraction
 
 import pytest
-from sqlalchemy import event, select
+from sqlalchemy import select
 
 from app.db.database import SessionLocal
 from app.models.domain import MeasurementType, Unit
-from app.services.scientific_catalog import stale_normalized_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
+from app.services.scientific_catalog import stale_observation_count, unit_evidence_fingerprints, workspace_has_stale_catalogue
 from tests.unit_resolution_support import INGEST_WORKSPACE_ID, create_run, ingest, prepare_ingest_env
 
 pytestmark = [pytest.mark.integration, pytest.mark.core]
@@ -34,7 +34,7 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
     run_id, headers = authored_run
     remains_eligible = change in {"unrelated", "presentation"}
     with SessionLocal() as db:
-        assert stale_normalized_count(db) == 0
+        assert stale_observation_count(db) == 0
         glucose = db.scalar(select(MeasurementType).where(MeasurementType.code == "glucose"))
         source = db.scalar(select(Unit).where(Unit.symbol == "mg/L"))
         if change == "unrelated":
@@ -57,7 +57,7 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
             source.base_unit_id = db.scalar(select(Unit.id).where(Unit.symbol == "RPM"))
         db.commit()
         assert workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID) is (not remains_eligible)
-        assert stale_normalized_count(db) == (0 if remains_eligible else 2)
+        assert stale_observation_count(db) == (0 if remains_eligible else 2)
     response = client.get(f"/api/runs/{run_id}/data?series_representation=acquisition-v1", headers=headers)
     assert response.status_code == 200, response.text
     data = response.json()
@@ -67,35 +67,6 @@ def test_catalogue_edits_only_exclude_affected_metric(authored_run, client, chan
     assert [(row["variable_name"], row["ineligibility_reason"], row["count"])
             for row in data["eligibility_exclusions"]] == (
                 [] if remains_eligible else [("glucose", "unit_evidence_unreviewed", 2)])
-
-
-def test_the_stale_catalogue_walk_probes_the_source_fingerprint_index(authored_run):
-    statements = []
-
-    def capture(conn, cursor, statement, parameters, context, executemany):
-        statements.append((statement, parameters))
-
-    with SessionLocal() as db:
-        bind = db.get_bind()
-        event.listen(bind, "before_cursor_execute", capture)
-        try:
-            workspace_has_stale_catalogue(db, INGEST_WORKSPACE_ID)
-        finally:
-            event.remove(bind, "before_cursor_execute", capture)
-        statement, parameters = statements[-1]
-        connection = db.connection()
-        connection.exec_driver_sql("SET LOCAL enable_seqscan = off")
-        connection.exec_driver_sql("SET LOCAL enable_bitmapscan = off")
-        [plan] = connection.exec_driver_sql(
-            f"EXPLAIN (FORMAT JSON) {statement}", parameters
-        ).scalar_one()
-
-    nodes, indexes = [plan["Plan"]], set()
-    while nodes:
-        node = nodes.pop()
-        indexes.add(node.get("Index Name"))
-        nodes.extend(node.get("Plans", []))
-    assert "idx_norm_source_catalogue_fingerprint" in indexes, plan
 
 
 def test_no_default_unit_ignores_unit_edits_but_rejects_cycles(requires_postgres):
@@ -132,4 +103,4 @@ def test_stale_total_is_a_separate_command_from_the_startup_seed(authored_run):
     assert seeded.exit_code == 0, seeded.output
     assert "stale" not in seeded.output
     assert counted.exit_code == 0, counted.output
-    assert counted.output.startswith("2 stale normalized rows outside archived workspaces")
+    assert counted.output.startswith("2 stale observations outside archived workspaces")

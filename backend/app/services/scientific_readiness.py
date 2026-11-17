@@ -5,26 +5,27 @@ from __future__ import annotations
 import math
 import re
 from collections import Counter
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from time import monotonic
 from uuid import UUID
 
-from sqlalchemy import func, select, tuple_
+import numpy as np
+from numpy.typing import NDArray
+from sqlalchemy import select, tuple_, update
 from sqlalchemy.orm import Session
 
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.core.digests import ASCII_COMPACT_FINITE, Sha256Stream, canonical_digest, sha256_hex
 from app.models.domain import (
+    CHANNEL_QUALITY_CODES,
     Acquisition,
     AuditAction,
     AssayResult,
     DataSource,
     IngestionJob,
-    Measurement,
-    MeasurementNormalized,
-    MeasurementRaw,
+    MeasurementChannel,
     MeasurementType,
     MetricMapping,
     Run,
@@ -40,28 +41,47 @@ from app.services.scientific_rate_units import load_rate_units
 from app.services.catalogue_readiness import validate_pilot_catalogue
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
-from app.services.measurement_channels import follow_restamped_evidence, record_point_reviews
+from app.services.channel_cells import point_reviews, reported_values
+from app.services.channel_fetch import StoredChannel, fetch_stored_channels
+from app.services.channel_series import point_reasons
+from app.services.measurement_channels import with_point_reviews
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.scientific_catalog import (
     fence_catalog_epoch,
     read_catalog_epoch,
     scientific_catalog_fingerprint,
-    stale_normalized_condition,
     unit_evidence_fingerprints,
 )
 from app.services.scientific_eligibility import (
-    EVIDENCE_KEY,
     MAPPING_UNCONFIRMED,
     REVIEW_KEY,
     assay_ineligibility_reason,
-    measurement_ineligibility_reason,
 )
-from app.services.unit_conversion import conversion_rule_identity, normalize_value
+from app.services.unit_conversion import normalize_value
 from app.services.unit_resolution import UnitResolver
 from app.services.upload_storage import resolve_upload_path
 
 BATCH_SIZE = 1000
+ACQUISITION_PAGE = 50
 SOURCE_BYTE_LIMIT = 256 * 1024 * 1024
+_CHANNEL_EVIDENCE = (
+    "id",
+    "run_id",
+    "data_source_id",
+    "ingestion_job_id",
+    "acquisition_id",
+    "column_name",
+    "time_source",
+    "measurement_type_id",
+    "measurement_type_version",
+    "variable_display_name",
+    "unit_symbol",
+    "unit_id",
+    "source_unit_id",
+    "unit_resolution",
+    "unit_evidence",
+    "metric_mapping_id",
+)
 
 
 def _readiness_evidence_value(value):
@@ -93,39 +113,81 @@ def _identity(value: UUID | None) -> str | None:
     return str(value) if value is not None else None
 
 
-def _unit_never_reported(record: ReadinessRecord, normalized: MeasurementNormalized) -> bool:
-    """Whether a curated row has no reported, effective or assumed unit."""
-    raw, observation = record.raw, record.observation
-    return (
-        normalized.unit_resolution == "absent"
-        and normalized.original_unit_id is None
-        and normalized.unit_id is None
-        and observation.unit_id is None
-        and (normalized.norm_metadata or {}).get("unit_assumption") is None
-        and raw is not None
-        and not raw.unit_raw
-    )
-
-
 def _same_number(left: float | None, right: float | None) -> bool:
     if left is None or right is None:
         return left is right
     return left == right or (math.isnan(left) and math.isnan(right))
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, eq=False)
+class ChannelLineage:
+    """One stored channel with the lineage and the reviews its points share.
+
+    Attributes:
+        stored: The channel row and its points.
+        mapping: Column mapping the generation was normalized by.
+        source: Source whose retained file holds the channel.
+        uploaded: Retained file of the source.
+        reasons: Unit-ineligibility reason of every point, None where admitted.
+        reviews: The channel's unit reviews.
+        review_of: Position in ``reviews`` of every point's review, -1 for none.
+    """
+
+    stored: StoredChannel
+    mapping: MetricMapping | None
+    source: DataSource
+    uploaded: UploadedFile | None
+    reasons: NDArray
+    reviews: tuple[dict, ...]
+    review_of: NDArray[np.intp]
+
+
+@dataclass(frozen=True, eq=False)
 class ReadinessRecord:
     """One scoped observation with its retained lineage and current unit admission."""
 
-    observation: Measurement | AssayResult
-    run_revision: int | None
-    normalized: MeasurementNormalized | None
-    raw: MeasurementRaw | None
+    run_id: UUID
+    run_revision: int
     mapping: MetricMapping | None
     source: DataSource | None
     uploaded: UploadedFile | None
     acquisition: Acquisition | None
     unit_reason: str | None
+
+
+@dataclass(frozen=True, eq=False)
+class PointRecord(ReadinessRecord):
+    """A measurement: the point at ``position`` of a stored channel."""
+
+    lineage: ChannelLineage
+    position: int
+
+    @property
+    def metric_id(self) -> UUID:
+        """Return the metric the channel is stored under."""
+        return self.lineage.stored.channel.measurement_type_id
+
+    @property
+    def unit_id(self) -> UUID | None:
+        """Return the channel's stored unit."""
+        return self.lineage.stored.channel.unit_id
+
+
+@dataclass(frozen=True, eq=False)
+class AssayRecord(ReadinessRecord):
+    """An assay result."""
+
+    assay: AssayResult
+
+    @property
+    def metric_id(self) -> UUID:
+        """Return the metric the result is stored under."""
+        return self.assay.measurement_type_id
+
+    @property
+    def unit_id(self) -> UUID | None:
+        """Return the unit the source reported."""
+        return self.assay.unit_id
 
 
 class ReadinessInventory:
@@ -169,6 +231,7 @@ class ReadinessInventory:
             units, [(alias.alias, self.units[alias.unit_id]) for alias in aliases]
         )
         self._source_cache: dict[UUID, str] = {}
+        self._historical: tuple[UUID, NDArray[np.bool_]] | None = None
 
     def check_budget(self) -> None:
         """Check Python work between pages and file chunks, alongside SQL timeouts."""
@@ -218,38 +281,140 @@ class ReadinessInventory:
         self._source_cache[source.id] = state
         return state
 
-    def measurement_query(self):
-        """Include owner-scoped orphan curated rows through outer lineage joins."""
-        return (
-            select(
-                Measurement,
-                Run.data_revision,
-                MeasurementNormalized,
-                MeasurementRaw,
-                MetricMapping,
-                DataSource,
-                UploadedFile,
-                Acquisition,
-                measurement_ineligibility_reason(
-                    Measurement,
-                    MeasurementNormalized,
-                    unit_fingerprints=self.unit_fingerprints,
-                ).label("unit_reason"),
-            )
-            .outerjoin(Run, Run.id == Measurement.run_id)
-            .outerjoin(
-                MeasurementNormalized,
-                MeasurementNormalized.id == Measurement.normalized_measurement_id,
-            )
-            .outerjoin(
-                MeasurementRaw, MeasurementRaw.id == MeasurementNormalized.raw_measurement_id
-            )
-            .outerjoin(MetricMapping, MetricMapping.id == MeasurementNormalized.metric_mapping_id)
-            .outerjoin(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
-            .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
-            .outerjoin(Acquisition, Acquisition.id == Measurement.acquisition_id)
-            .where(Measurement.workspace_id == self.workspace_id)
+    def stored_channels(
+        self, run_id: UUID, acquisition_ids: Sequence[UUID]
+    ) -> list[StoredChannel]:
+        """Fetch a run's channel rows of the acquisitions as the database holds them now."""
+        self.check_budget()
+        # The fetch does not refresh a row this session already holds, and an apply must
+        # reread its evidence under the locks it has just taken.
+        for held in list(self.db.identity_map.values()):
+            if isinstance(held, (MeasurementChannel, Acquisition)):
+                self.db.expire(held)
+        return fetch_stored_channels(
+            self.db, self.workspace_id, run_ids=[run_id], acquisition_ids=acquisition_ids
         )
+
+    def channel_lineage(self, channels: list[StoredChannel]) -> list[ChannelLineage]:
+        """Join stored channels to their mapping, source, retained file and point reasons."""
+        mappings = {
+            mapping.id: mapping
+            for mapping in self.db.scalars(
+                select(MetricMapping)
+                .where(
+                    MetricMapping.id.in_(
+                        {
+                            stored.channel.metric_mapping_id
+                            for stored in channels
+                            if stored.channel.metric_mapping_id is not None
+                        }
+                    )
+                )
+                .execution_options(populate_existing=True)
+            )
+        }
+        sources = {
+            source.id: (source, uploaded)
+            for source, uploaded in self.db.execute(
+                select(DataSource, UploadedFile)
+                .outerjoin(UploadedFile, UploadedFile.id == DataSource.uploaded_file_id)
+                .where(DataSource.id.in_({stored.channel.data_source_id for stored in channels}))
+                .execution_options(populate_existing=True)
+            )
+        }
+        lineage = []
+        for stored in channels:
+            reviews, review_of = point_reviews(stored)
+            lineage.append(
+                ChannelLineage(
+                    stored,
+                    mappings.get(stored.channel.metric_mapping_id),
+                    *sources[stored.channel.data_source_id],
+                    point_reasons(stored, self.unit_fingerprints),
+                    reviews,
+                    review_of,
+                )
+            )
+        return lineage
+
+    def _points(
+        self, lineage: ChannelLineage, revision: int, positions
+    ) -> Iterator[PointRecord]:
+        channel = lineage.stored.channel
+        for position in positions:
+            yield PointRecord(
+                channel.run_id,
+                revision,
+                lineage.mapping,
+                lineage.source,
+                lineage.uploaded,
+                lineage.stored.acquisition,
+                lineage.reasons[position],
+                lineage,
+                int(position),
+            )
+
+    def measurement_records(
+        self, selected: list[ObservationReadiness] | None, run_id: UUID | None
+    ) -> Iterator[PointRecord]:
+        """Yield stored points a run at a time, or the selected source cells of one run."""
+        stored_in = (
+            MeasurementChannel.workspace_id == self.workspace_id,
+            MeasurementChannel.run_id == Run.id,
+        )
+        runs = select(Run.id, Run.data_revision).where(Run.workspace_id == self.workspace_id)
+        if selected is None:
+            runs = runs.where(select(MeasurementChannel.id).where(*stored_in).exists())
+            cells = None
+        else:
+            cells: dict[tuple[UUID, str], list[int]] = {}
+            for row in selected:
+                if (
+                    row.source_id is not None
+                    and row.column_name is not None
+                    and row.row_index is not None
+                ):
+                    cells.setdefault((row.source_id, row.column_name), []).append(row.row_index)
+            if not cells:
+                return
+            runs = runs.where(Run.id == run_id)
+        for found_run, revision in self.db.execute(runs.order_by(Run.id)).all():
+            acquisitions = select(MeasurementChannel.acquisition_id).where(
+                MeasurementChannel.workspace_id == self.workspace_id,
+                MeasurementChannel.run_id == found_run,
+            )
+            if cells is not None:
+                acquisitions = acquisitions.where(
+                    tuple_(MeasurementChannel.data_source_id, MeasurementChannel.column_name).in_(
+                        sorted(cells)
+                    )
+                )
+            acquisition_ids = self.db.scalars(
+                acquisitions.distinct().order_by(MeasurementChannel.acquisition_id)
+            ).all()
+            for start in range(0, len(acquisition_ids), ACQUISITION_PAGE):
+                channels = self.stored_channels(
+                    found_run, acquisition_ids[start:start + ACQUISITION_PAGE]
+                )
+                if cells is not None:
+                    channels = [
+                        stored
+                        for stored in channels
+                        if (stored.channel.data_source_id, stored.channel.column_name) in cells
+                    ]
+                for lineage in self.channel_lineage(channels):
+                    stored = lineage.stored
+                    positions = (
+                        range(stored.row_index.size)
+                        if cells is None
+                        else np.flatnonzero(
+                            np.isin(
+                                stored.row_index,
+                                cells[(stored.channel.data_source_id, stored.channel.column_name)],
+                            )
+                        )
+                    )
+                    yield from self._points(lineage, revision, positions)
 
     def assay_query(self):
         """Include every assay in the selected workspace, including projection aliases."""
@@ -272,80 +437,90 @@ class ReadinessInventory:
         )
 
     def records(
-        self, *, selected: list[ObservationReadiness] | None = None
-    ) -> Iterator[ReadinessRecord]:
-        """Keyset-page both stores; selected apply batches never scan another run's rows."""
-        for model, query in (
-            (Measurement, self.measurement_query()),
-            (AssayResult, self.assay_query()),
-        ):
-            if selected is not None:
-                ids = [
-                    row.observation_id
-                    for row in selected
-                    if (row.kind == "measurement") == (model is Measurement)
-                ]
-                if not ids:
-                    continue
-                query = query.where(model.id.in_(ids))
-            after = None
-            while True:
-                self.check_budget()
-                page_query = query.order_by(model.id).limit(BATCH_SIZE)
-                if after is not None:
-                    page_query = page_query.where(model.id > after)
-                page = self.db.execute(page_query.execution_options(populate_existing=True)).all()
-                if not page:
-                    break
-                for values in page:
-                    if model is Measurement:
-                        yield ReadinessRecord(*values)
-                    else:
-                        observation, revision, source, uploaded, acquisition, reason = values
-                        yield ReadinessRecord(
-                            observation,
-                            revision,
-                            None,
-                            None,
-                            None,
-                            source,
-                            uploaded,
-                            acquisition,
-                            reason,
-                        )
-                after = page[-1][0].id
-                if len(page) < BATCH_SIZE:
-                    break
+        self,
+        *,
+        selected: list[ObservationReadiness] | None = None,
+        run_id: UUID | None = None,
+    ) -> Iterator[PointRecord | AssayRecord]:
+        """Page both stores; selected apply batches never read another run's points."""
+        yield from self.measurement_records(selected, run_id)
+        query = self.assay_query()
+        if selected is not None:
+            ids = [row.observation_id for row in selected if row.kind != "measurement"]
+            if not ids:
+                return
+            query = query.where(AssayResult.id.in_(ids))
+        after = None
+        while True:
+            self.check_budget()
+            page_query = query.order_by(AssayResult.id).limit(BATCH_SIZE)
+            if after is not None:
+                page_query = page_query.where(AssayResult.id > after)
+            page = self.db.execute(page_query.execution_options(populate_existing=True)).all()
+            if not page:
+                break
+            for assay, revision, source, uploaded, acquisition, reason in page:
+                yield AssayRecord(
+                    assay.run_id, revision, None, source, uploaded, acquisition, reason, assay
+                )
+            after = page[-1][0].id
+            if len(page) < BATCH_SIZE:
+                break
 
-    def classify(self, record: ReadinessRecord) -> ObservationReadiness:
+    def _evidence(self, record: PointRecord | AssayRecord) -> list:
+        if isinstance(record, AssayRecord):
+            return [_stored(record.assay)]
+        lineage, position = record.lineage, record.position
+        stored = lineage.stored
+        review = int(lineage.review_of[position])
+        return [
+            {name: getattr(stored.channel, name) for name in _CHANNEL_EVIDENCE},
+            {
+                "row_index": int(stored.row_index[position]),
+                "time_hours": float(stored.time_hours[position]),
+                "instant": int(stored.instants[position]),
+                "value": float(stored.value[position]),
+                "stored_value": float(stored.stored_value[position]),
+                "source_value": None
+                if stored.source_value is None
+                else float(stored.source_value[position]),
+                "quality": CHANNEL_QUALITY_CODES[int(stored.quality[position])],
+                "unavailable": bool(stored.unavailable[position]),
+                "review": None if review < 0 else lineage.reviews[review],
+            },
+            _stored(record.mapping),
+        ]
+
+    def classify(self, record: PointRecord | AssayRecord) -> ObservationReadiness:
         """Separate proven meaning, replayable repair and explicit unresolved evidence."""
         self.check_budget()
-        observation = record.observation
-        is_measurement = isinstance(observation, Measurement)
         source_state = self.source_state(record.source, record.uploaded)
-        approval = self.approvals.get(observation.measurement_type_id)
-        source_unit_id = (
-            record.normalized.original_unit_id
-            if record.normalized is not None
-            else observation.unit_id
-        )
+        approval = self.approvals.get(record.metric_id)
         canonical_unit_id = approval.canonical_unit_id if approval is not None else None
-        projection = not is_measurement and (
-            observation.measurement_id is not None
-            or (
+        projection = False
+        if isinstance(record, PointRecord):
+            channel = record.lineage.stored.channel
+            kind = "measurement"
+            source_unit_id = channel.source_unit_id
+            observation_id = None
+            ingestion_job_id, column_name = channel.ingestion_job_id, channel.column_name
+            row_index = int(record.lineage.stored.row_index[record.position])
+        else:
+            assay = record.assay
+            source_unit_id = assay.unit_id
+            projection = assay.measurement_id is not None or (
                 record.acquisition is not None
                 and record.acquisition.source_kind == "timeseries"
-                and (observation.observation_origin or {}).get("kind") == "source_cell"
+                and (assay.observation_origin or {}).get("kind") == "source_cell"
             )
-        )
-        kind = "measurement" if is_measurement else "assay_projection" if projection else "assay"
+            kind = "assay_projection" if projection else "assay"
+            observation_id = assay.id
+            ingestion_job_id = column_name = row_index = None
         status, action, reason = "withheld", "contain", "unit_evidence_unreviewed"
         if projection:
             status, action, reason = "withheld", "preserve", "projection_alias"
         elif approval is None:
             status, action, reason = "withheld", "preserve", "outside_approved_pilot"
-        elif observation.run_id is None or record.run_revision is None:
-            status, action, reason = "unresolved", "preserve", "run_lineage_missing"
         elif record.acquisition is None:
             status, action, reason = "withheld", "contain", "acquisition_identity_missing"
         elif record.unit_reason is None and (
@@ -354,12 +529,12 @@ class ReadinessInventory:
         ):
             status, action, reason = "safe", "preserve", "pinned_unit_evidence"
         elif (
-            is_measurement
+            isinstance(record, PointRecord)
             and record.unit_reason != MAPPING_UNCONFIRMED
-            and self._historical_measurement(record, approval)
+            and self.historical_points(record.lineage, approval)[record.position]
         ):
-            status, action, reason = "safe", "admit", "retained_raw_unit_evidence"
-        elif not is_measurement and self._historical_assay(record, approval):
+            status, action, reason = "safe", "admit", "retained_source_unit_evidence"
+        elif isinstance(record, AssayRecord) and self._historical_assay(record.assay, approval):
             status, action, reason = "safe", "admit", "retained_assay_unit_evidence"
         elif self._can_reprocess(record, approval) and source_state == "verified":
             status, action, reason = "repairable", "reprocess", "verified_source_reprocess_required"
@@ -369,10 +544,12 @@ class ReadinessInventory:
             reason = record.unit_reason or "source_unit_not_approved"
         return ObservationReadiness(
             kind=kind,
-            observation_id=observation.id,
-            normalized_id=record.normalized.id if record.normalized is not None else None,
+            observation_id=observation_id,
+            ingestion_job_id=ingestion_job_id,
             source_id=record.source.id if record.source is not None else None,
-            metric_id=observation.measurement_type_id,
+            column_name=column_name,
+            row_index=row_index,
+            metric_id=record.metric_id,
             source_unit_id=source_unit_id,
             canonical_unit_id=canonical_unit_id,
             status=status,
@@ -381,18 +558,8 @@ class ReadinessInventory:
             source_state=source_state,
             evidence_digest=readiness_digest(
                 [
-                    *[
-                        _stored(row)
-                        for row in (
-                            observation,
-                            record.normalized,
-                            record.raw,
-                            record.mapping,
-                            record.source,
-                            record.uploaded,
-                            record.acquisition,
-                        )
-                    ],
+                    *self._evidence(record),
+                    *[_stored(row) for row in (record.source, record.uploaded, record.acquisition)],
                     source_state,
                     self.catalogue_fingerprint,
                     self.plan_digest,
@@ -400,46 +567,49 @@ class ReadinessInventory:
             ),
         )
 
-    def _historical_measurement(
-        self, record: ReadinessRecord, approval: PilotMetricApproval
-    ) -> bool:
-        normalized, raw = record.normalized, record.raw
-        observation = record.observation
-        if normalized is None or raw is None:
-            return False
-        if (
-            observation.measurement_type_id != normalized.measurement_type_id
-            or observation.measurement_type_version != normalized.measurement_type_version
-            or observation.unit_id != normalized.unit_id
-            or normalized.unit_id != approval.canonical_unit_id
-            or normalized.measurement_type_version
-            != self.metrics[approval.metric_id].current_version
-            or not _same_number(normalized.original_value, raw.value_numeric)
-            or (normalized.norm_metadata or {}).get("unit_assumption") is not None
-        ):
-            return False
-        reported = self.resolver.resolve(raw.unit_raw).unit
-        if (
-            reported is None
-            or reported.id not in approval.source_unit_ids
-            or normalized.original_unit_id != reported.id
-            or normalized.unit_resolution != "resolved"
-        ):
-            return False
-        target = self.units[approval.canonical_unit_id]
-        if reported.id != target.id and (normalized.norm_metadata or {}).get(
-            "conversion_rule"
-        ) != conversion_rule_identity(reported, target):
-            return False
-        expected = (
-            normalize_value(raw.value_numeric, reported, target)
-            if raw.value_numeric is not None and math.isfinite(raw.value_numeric)
-            else raw.value_numeric
-        )
-        return _same_number(normalized.value_numeric, expected)
+    def historical_points(
+        self, lineage: ChannelLineage, approval: PilotMetricApproval
+    ) -> NDArray[np.bool_]:
+        """Mark the points whose stored value the reported value and unit still explain.
 
-    def _historical_assay(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
-        result = record.observation
+        The unit symbol the source wrote is the one the channel's column mapping keeps.
+        """
+        stored, mapping = lineage.stored, lineage.mapping
+        channel = stored.channel
+        if self._historical is not None and self._historical[0] == channel.id:
+            return self._historical[1]
+        held = np.zeros(stored.row_index.size, dtype=np.bool_)
+        source = self.units.get(channel.source_unit_id)
+        values = reported_values(stored)
+        if (
+            channel.unit_id == approval.canonical_unit_id
+            and channel.measurement_type_version
+            == self.metrics[approval.metric_id].current_version
+            and channel.unit_resolution == "resolved"
+            and source is not None
+            and source.id in approval.source_unit_ids
+            and mapping is not None
+            and self.resolver.resolve(mapping.unit_symbol_raw).unit is source
+            and values is not None
+        ):
+            target = self.units[approval.canonical_unit_id]
+            if source.id == target.id:
+                held[:] = True
+            else:
+                expected = np.array(
+                    [
+                        normalize_value(value, source, target) if math.isfinite(value) else value
+                        for value in values.tolist()
+                    ],
+                    dtype=np.float64,
+                )
+                held = (stored.stored_value == expected) | (
+                    np.isnan(stored.stored_value) & np.isnan(expected)
+                )
+        self._historical = (channel.id, held)
+        return held
+
+    def _historical_assay(self, result: AssayResult, approval: PilotMetricApproval) -> bool:
         if (
             result.unit_id not in approval.source_unit_ids
             or result.measurement_type_version != self.metrics[approval.metric_id].current_version
@@ -456,12 +626,14 @@ class ReadinessInventory:
             result.canonical_value_numeric, normalize_value(result.value_numeric, source, target)
         )
 
-    def _can_reprocess(self, record: ReadinessRecord, approval: PilotMetricApproval) -> bool:
+    def _can_reprocess(
+        self, record: PointRecord | AssayRecord, approval: PilotMetricApproval
+    ) -> bool:
         source, mapping = record.source, record.mapping
         if source is None:
             return False
         if source.source_kind == "assay":
-            return record.observation.unit_id in approval.source_unit_ids
+            return record.unit_id in approval.source_unit_ids
         return (
             mapping is not None
             and mapping.is_confirmed
@@ -470,47 +642,12 @@ class ReadinessInventory:
             and mapping.unit_id in approval.source_unit_ids
         )
 
-    def superseded_evidence_reason(self, record: ReadinessRecord) -> str | None:
-        """Return why superseded normalized evidence cannot be restamped, or None if it holds.
-
-        The recorded mapping decision must still describe the row and the current
-        catalogue, and the retained raw value must re-resolve and re-convert to the
-        stored value under the approved current units. A row whose source never reported
-        a unit is withheld under every canonical target, so a changed target does not
-        change its admission.
-        """
-        normalized = record.normalized
-        assert normalized is not None, "only a row with normalized evidence is restamped"
-        approval = self.approvals.get(normalized.measurement_type_id)
-        if approval is None:
-            return "outside_approved_pilot"
-        metric = self.metrics[normalized.measurement_type_id]
-        evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
-        unreported = _unit_never_reported(record, normalized)
-        expected = {
-            "schema_version": 1,
-            "metric_id": str(normalized.measurement_type_id),
-            "metric_version": normalized.measurement_type_version,
-            "source_unit_id": _identity(normalized.original_unit_id),
-            "effective_unit_id": _identity(normalized.unit_id),
-            "unit_resolution": normalized.unit_resolution,
-        }
-        if not unreported:
-            expected["canonical_unit_id"] = _identity(metric.default_unit_id)
-        if any(evidence.get(key) != value for key, value in expected.items()):
-            return "unit_evidence_changed"
-        if unreported:
-            return None
-        if not self._historical_measurement(record, approval):
-            return "unit_evidence_changed"
-        return None
-
     def batches(self) -> Iterator[ReadinessBatch]:
         """Yield bounded run batches while reconciling every owner-scoped observation."""
-        pending: dict[UUID | None, tuple[int | None, list[ObservationReadiness]]] = {}
+        pending: dict[UUID, tuple[int, list[ObservationReadiness]]] = {}
         pending_count = 0
         for record in self.records():
-            run_id = record.observation.run_id
+            run_id = record.run_id
             if run_id not in pending:
                 pending[run_id] = (record.run_revision, [])
             pending[run_id][1].append(self.classify(record))
@@ -525,10 +662,10 @@ class ReadinessInventory:
 
     def _batch(self, run_id, revision, observations):
         return ReadinessBatch(
-            schema_version=1,
+            schema_version=2,
             workspace_id=self.workspace_id,
             run_id=run_id,
-            expected_data_revision=str(revision) if revision is not None else None,
+            expected_data_revision=str(revision),
             catalogue_fingerprint=self.catalogue_fingerprint,
             plan_digest=self.plan_digest,
             observations=observations,
@@ -560,15 +697,14 @@ def apply_readiness_batch(
 
     The caller owns the bounded transaction and commits the review, revision, jobs and
     audit together. Source locks precede Run for compatibility with reprocessing;
-    active source jobs are refused. No curated value, quality or mapping is changed.
+    active source jobs are refused. A measurement's review is written to the channel row
+    that stores its point. No value, quality or mapping is changed.
     """
     digest = readiness_digest(batch.model_dump(mode="json"))
     if digest != expected_digest:
         raise ValueError("Reviewed manifest digest does not match")
     if not ctx.actor_name.strip() or not reason.strip():
         raise ValueError("Operator identity and review reason are required")
-    if batch.run_id is None:
-        raise ValueError("An orphan observation has no run revision for a scoped apply")
     workspace = db.scalar(
         select(Workspace).where(Workspace.id == batch.workspace_id).with_for_update(read=True)
     )
@@ -619,23 +755,22 @@ def apply_readiness_batch(
         raise ValueError("Reviewed catalog changed")
     evaluated = [
         (record, inventory.classify(record))
-        for record in inventory.records(selected=batch.observations)
+        for record in inventory.records(selected=batch.observations, run_id=batch.run_id)
     ]
-    current = {(row.kind, row.observation_id): row for _, row in evaluated}
+    current = {row.identity: row for _, row in evaluated}
     if (
         len(current) != len(batch.observations)
-        or any(current.get((row.kind, row.observation_id)) != row for row in batch.observations)
-        or any(record.observation.run_id != batch.run_id for record, _ in evaluated)
+        or any(current.get(row.identity) != row for row in batch.observations)
+        or any(record.run_id != batch.run_id for record, _ in evaluated)
     ):
         raise ValueError("Observation evidence changed; inventory and review a new batch")
     changed = 0
-    reviewed_points: list[Measurement] = []
+    reviewed: dict[UUID, tuple[StoredChannel, dict[int, dict]]] = {}
     repair_sources: set[UUID] = set()
     for record, row in evaluated:
         inventory.check_budget()
         if row.action == "preserve":
             continue
-        observation = record.observation
         decision = (
             "safe"
             if row.action == "admit"
@@ -652,24 +787,18 @@ def apply_readiness_batch(
             "reason": reason.strip(),
             "actor": ctx.actor_name.strip(),
         }
-        if isinstance(observation, Measurement):
+        if isinstance(record, PointRecord):
+            stored = record.lineage.stored
             review.update(
                 {
-                    "normalized_id": str(row.normalized_id)
-                    if row.normalized_id is not None
-                    else None,
-                    "unit_id": str(observation.unit_id)
-                    if observation.unit_id is not None
-                    else None,
-                    "metric_version": observation.measurement_type_version,
+                    "unit_id": _identity(stored.channel.unit_id),
+                    "metric_version": stored.channel.measurement_type_version,
                 }
             )
-            observation.measurement_metadata = {
-                **(observation.measurement_metadata or {}),
-                REVIEW_KEY: review,
-            }
-            reviewed_points.append(observation)
+            row_index = int(stored.row_index[record.position])
+            reviewed.setdefault(stored.channel.id, (stored, {}))[1][row_index] = review
         else:
+            observation = record.assay
             review.update(
                 {
                     "assay_result_id": str(observation.id),
@@ -714,7 +843,25 @@ def apply_readiness_batch(
             "data_revision": str(run.data_revision),
         }
     db.flush()
-    record_point_reviews(db, reviewed_points)
+    held = {
+        row.id: row.unit_review
+        for row in db.execute(
+            select(MeasurementChannel.id, MeasurementChannel.unit_review)
+            .where(MeasurementChannel.id.in_(sorted(reviewed)))
+            .order_by(MeasurementChannel.id)
+            .with_for_update()
+        )
+    }
+    for channel_id, (stored, reviews) in sorted(reviewed.items()):
+        db.execute(
+            update(MeasurementChannel)
+            .where(MeasurementChannel.id == channel_id)
+            .values(
+                unit_review=with_point_reviews(
+                    held[channel_id], reviews, sorted(stored.row_index.tolist())
+                )
+            )
+        )
     (revision,) = bump_run_data_revisions(
         db, workspace_id=batch.workspace_id, run_ids=[batch.run_id]
     )
@@ -739,168 +886,3 @@ def apply_readiness_batch(
         raise RuntimeError("Scientific unit review audit was not staged")
     inventory.check_budget()
     return report
-
-
-def restamp_superseded_evidence(
-    db: Session,
-    workspace_id: UUID,
-    plan: PilotCataloguePlan,
-    *,
-    after: tuple[UUID, UUID] | None,
-    ctx: AuditContext | None,
-    reason: str | None,
-    deadline: float,
-) -> dict:
-    """Re-evaluate one page of stale normalized evidence and stamp rows whose evidence holds.
-
-    Rows recorded under a superseded fingerprint (an older global catalogue digest or an
-    earlier per-metric digest) get their metric's current fingerprint when the recorded
-    unit decision still matches the row, the current catalogue and the retained raw
-    value. Other rows keep their fingerprint and stay stale. A page holds one run's rows,
-    keyed by ``(run_id, measurement_id)``, so it needs one revision and one audit. Rows
-    without a run or a curated measurement are left to ``stale_rows_outside_runs``.
-    Without ``ctx`` the page is
-    read-only. With it, the caller commits the restamp, the run revisions and their audit
-    together. Values, quality, reviews and mappings are not changed.
-    """
-    if ctx is not None and (not ctx.actor_name.strip() or not (reason or "").strip()):
-        raise ValueError("Operator identity and restamp reason are required")
-    stale = stale_normalized_condition(unit_evidence_fingerprints(db))
-    page = (
-        select(Measurement.id, Measurement.run_id, MeasurementNormalized.data_source_id)
-        .join(
-            MeasurementNormalized,
-            MeasurementNormalized.id == Measurement.normalized_measurement_id,
-        )
-        .where(Measurement.workspace_id == workspace_id, Measurement.run_id.is_not(None), stale)
-        .order_by(Measurement.run_id, Measurement.id)
-        .limit(BATCH_SIZE)
-    )
-    if after is not None:
-        page = page.where(tuple_(Measurement.run_id, Measurement.id) > tuple_(*after))
-    candidates = db.execute(page).all()
-    if not candidates:
-        return {
-            "applied": ctx is not None, "examined": 0, "restamped": 0, "reasons": {},
-            "last_key": None,
-        }
-    candidates = [row for row in candidates if row.run_id == candidates[0].run_id]
-    if ctx is not None:
-        if db.scalar(
-            select(Workspace.id).where(Workspace.id == workspace_id).with_for_update(read=True)
-        ) is None:
-            raise ValueError("Workspace not found")
-        source_ids = sorted({row.data_source_id for row in candidates})
-        db.scalars(
-            select(DataSource.id).where(DataSource.id.in_(source_ids))
-            .order_by(DataSource.id).with_for_update()
-        ).all()
-        if db.scalar(
-            select(IngestionJob.id).where(
-                IngestionJob.data_source_id.in_(source_ids),
-                INGESTION_ACTIVE.sql(IngestionJob.status),
-            ).limit(1)
-        ) is not None:
-            raise ValueError("Drain active source ingestion before restamping evidence")
-        db.scalars(
-            select(Run.id).where(Run.id == candidates[0].run_id).with_for_update()
-        ).all()
-    epoch = read_catalog_epoch(db)
-    inventory = ReadinessInventory(db, workspace_id, plan, deadline=deadline)
-    current = set(inventory.unit_fingerprints.values())
-    rows = db.execute(
-        inventory.measurement_query()
-        .where(Measurement.id.in_([row.id for row in candidates]))
-        .order_by(Measurement.id)
-        .execution_options(populate_existing=True)
-    ).all()
-    reasons: Counter = Counter()
-    restamped: Counter = Counter()
-    channels: set[tuple[UUID, UUID]] = set()
-    for values in rows:
-        inventory.check_budget()
-        record = ReadinessRecord(*values)
-        normalized = record.normalized
-        assert normalized is not None, "the page joins each candidate to its normalized row"
-        evidence = (normalized.norm_metadata or {}).get(EVIDENCE_KEY) or {}
-        if evidence.get("catalogue_fingerprint") in current:
-            continue
-        failure = inventory.superseded_evidence_reason(record)
-        if failure is not None:
-            reasons[failure] += 1
-            continue
-        restamped[record.observation.run_id] += 1
-        if normalized.acquisition_source_segment_id is not None:
-            channels.add((normalized.job_id, normalized.acquisition_source_segment_id))
-        if ctx is not None:
-            normalized.norm_metadata = {
-                **(normalized.norm_metadata or {}),
-                EVIDENCE_KEY: {
-                    **evidence,
-                    "catalogue_fingerprint": inventory.unit_fingerprints[
-                        str(normalized.measurement_type_id)
-                    ],
-                },
-            }
-    report = {
-        "applied": ctx is not None,
-        "examined": len(rows),
-        "restamped": sum(restamped.values()),
-        "reasons": dict(sorted(reasons.items())),
-        "last_key": [str(candidates[-1].run_id), str(candidates[-1].id)],
-    }
-    if ctx is None or not restamped:
-        return report
-    db.flush()
-    follow_restamped_evidence(db, channels)
-    changed_runs = [run_id for run_id in restamped if run_id is not None]
-    before = dict(db.execute(
-        select(Run.id, Run.data_revision).where(Run.id.in_(changed_runs))
-    ).all())
-    revisions = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=changed_runs)
-    fence_catalog_epoch(db, epoch)
-    for revision in revisions:
-        if not log_event(
-            db,
-            ctx=ctx,
-            action=AuditAction.UPDATE,
-            target_type=TargetType.RUN,
-            target_id=str(revision.run_id),
-            workspace_id=workspace_id,
-            before={"data_revision": str(before[revision.run_id])},
-            after={
-                "operation": "scientific_unit_evidence_restamp",
-                "reason": (reason or "").strip(),
-                "restamped_observations": restamped[revision.run_id],
-                "data_revision": str(revision.data_revision),
-            },
-        ):
-            raise RuntimeError("Scientific unit evidence restamp audit was not staged")
-    inventory.check_budget()
-    return report
-
-
-def stale_rows_outside_runs(db: Session, workspace_id: UUID) -> dict[str, int]:
-    """Count a workspace's stale normalized rows that the run-scoped restamp cannot reach."""
-    stale = stale_normalized_condition(unit_evidence_fingerprints(db))
-    curated = select(Measurement.id).where(
-        Measurement.normalized_measurement_id == MeasurementNormalized.id
-    ).exists()
-    uncurated = db.scalar(
-        select(func.count()).select_from(MeasurementNormalized)
-        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
-        .where(DataSource.workspace_id == workspace_id, stale, ~curated)
-    )
-    orphaned = db.scalar(
-        select(func.count()).select_from(Measurement)
-        .join(
-            MeasurementNormalized,
-            MeasurementNormalized.id == Measurement.normalized_measurement_id,
-        )
-        .where(Measurement.workspace_id == workspace_id, Measurement.run_id.is_(None), stale)
-    )
-    return {
-        key: value
-        for key, value in (("run_lineage_missing", orphaned), ("uncurated", uncurated))
-        if value
-    }

@@ -2489,18 +2489,6 @@
         "startColumn": 31,
         "endColumn": 44,
         "lineCount": 1
-      },
-      {
-        "rule": "invalid-argument-type",
-        "startColumn": 78,
-        "endColumn": 84,
-        "lineCount": 1
-      },
-      {
-        "rule": "no-matching-overload",
-        "startColumn": 13,
-        "endColumn": 12,
-        "lineCount": 3
       }
     ],
     "app/services/series_queries.py": [
