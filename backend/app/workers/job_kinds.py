@@ -1,0 +1,98 @@
+"""The registry of job kinds: what each runs, how long it may, and which slots it takes."""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from sqlalchemy.orm import Session
+
+from app.core.attempt_policies import FamilyPolicy
+from app.models.domain import Job
+
+
+@dataclass(frozen=True)
+class JobKind:
+    """One kind of background work.
+
+    Attributes:
+        name: The ``jobs.kind`` value.
+        body: Runs one claim. It receives the ``JobClaim`` and keyword arguments ``stop``
+            and ``wall_deadline_monotonic``, publishes through ``job_queue.finish`` in
+            its own transaction, and raises ``JobRefused`` with a failure code otherwise.
+        policy: Lease, heartbeat, deadlines, attempt limit and backoff.
+        retryable: Failure codes after which the job returns to the queue.
+        slot_pool: Kinds that name the same pool share its slots.
+        slots_per_workspace: Jobs of the pool one workspace may run at once, or None
+            when only ``admit`` limits the kind.
+        admit: Called in the claim's transaction with the locked queued job; False
+            leaves that job queued and the claim tries the workspace's next one.
+        release: Called in the transaction that frees the job's slot.
+    """
+
+    name: str
+    body: Callable[..., Any]
+    policy: FamilyPolicy
+    retryable: frozenset[str] = frozenset()
+    slot_pool: str | None = None
+    slots_per_workspace: int | None = None
+    admit: Callable[[Session, Job], bool] | None = None
+    release: Callable[[Session, Job], None] | None = None
+
+    @property
+    def pool(self) -> str:
+        """Return the slot pool, which is the kind's own when it names none."""
+        return self.slot_pool or self.name
+
+    @property
+    def lease_seconds(self) -> int:
+        """Return how long a claim stays valid without a heartbeat.
+
+        Raises:
+            ValueError: The kind's policy holds no lease.
+        """
+        if self.policy.lease_seconds is None:
+            raise ValueError(f"job kind {self.name} needs a lease")
+        return self.policy.lease_seconds
+
+
+_KINDS: dict[str, JobKind] = {}
+
+
+def register_kind(kind: JobKind) -> JobKind:
+    """Add ``kind`` to the registry.
+
+    Raises:
+        ValueError: The name is taken, the policy has no lease, or the kind's pool
+            already has another slot limit.
+    """
+    if kind.name in _KINDS:
+        raise ValueError(f"job kind {kind.name} is already registered")
+    if kind.lease_seconds < 1:
+        raise ValueError(f"job kind {kind.name} needs a lease of at least one second")
+    if any(
+        other.slots_per_workspace != kind.slots_per_workspace for other in pool_kinds(kind.pool)
+    ):
+        raise ValueError(f"slot pool {kind.pool} already has another limit")
+    _KINDS[kind.name] = kind
+    return kind
+
+
+def registered_kinds() -> tuple[JobKind, ...]:
+    """Return every registered kind, in registration order."""
+    return tuple(_KINDS.values())
+
+
+def kind_named(name: str) -> JobKind:
+    """Return the registered kind of that name.
+
+    Raises:
+        KeyError: No kind of that name is registered.
+    """
+    return _KINDS[name]
+
+
+def pool_kinds(pool: str) -> tuple[JobKind, ...]:
+    """Return the registered kinds that share ``pool``."""
+    return tuple(kind for kind in _KINDS.values() if kind.pool == pool)

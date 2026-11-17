@@ -2,17 +2,19 @@
 
 import importlib
 import pkgutil
+from datetime import UTC, datetime, timedelta
 from itertools import permutations
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import text, update
+from sqlalchemy import DateTime, bindparam, func, text, update
 from sqlalchemy.exc import IntegrityError
 
 import app
 import app.models
 from app.core.experiment_status import EXPERIMENT_STATUS
 from app.core.ingestion_status import INGESTION_JOB, UPLOADED_FILE
+from app.core.job_status import JOB, JOB_TERMINAL
 from app.core.response_job_status import RESPONSE_JOB, RESPONSE_JOB_TERMINAL
 from app.core.run_status import RUN_STATUS
 from app.core.state_machine import MoveRefused, StateMachine, guarded_columns
@@ -23,6 +25,7 @@ from tests.response_fixtures import responses as responses
 
 pytestmark = [pytest.mark.core, pytest.mark.integration]
 
+_NOW = datetime(2026, 1, 1, tzinfo=UTC)
 GUARDED = guarded_columns()
 CASES = [
     pytest.param(guarded, source, target, id=f"{guarded.machine.name}:{source}->{target}")
@@ -111,7 +114,33 @@ def _experiment(connection, workspace_id, status: str):
     ).scalar_one()
 
 
+def _queue_job(connection, workspace_id, state: str):
+    running = state == "running"
+    return connection.execute(
+        text(
+            "INSERT INTO jobs (workspace_id, kind, state, max_attempts, attempt_count, "
+            "lease_token, lease_owner, claimed_at, lease_expires_at, finished_at, "
+            "error_code, cancel_requested_at, principal_id, principal_type, actor_name, "
+            "credential_kind) VALUES (:workspace_id, 'probe', :state, 3, :attempts, "
+            ":token, :owner, :claimed, :claimed + interval '1 minute', :finished, "
+            ":error, :finished, :principal, 'user', 'Machine', 'development') RETURNING id"
+        ).bindparams(bindparam("claimed", type_=DateTime(timezone=True))),
+        {
+            "workspace_id": workspace_id,
+            "state": state,
+            "attempts": 0 if state == "queued" else 1,
+            "token": uuid4() if running else None,
+            "owner": "machine" if running else None,
+            "claimed": _NOW if running else None,
+            "finished": _NOW if JOB_TERMINAL.holds(state) else None,
+            "error": "probe_failed" if state == "failed" else None,
+            "principal": uuid4(),
+        },
+    ).scalar_one()
+
+
 INSERTS = {
+    JOB.name: _queue_job,
     RUN_STATUS.name: _run,
     INGESTION_JOB.name: _job,
     UPLOADED_FILE.name: _upload,
@@ -119,13 +148,27 @@ INSERTS = {
 }
 
 
-CHOSEN = {"archived_from_status": "completed"}
+CHOSEN = {
+    "archived_from_status": "completed",
+    "lease_token": uuid4(),
+    "lease_owner": "machine",
+    "claimed_at": func.now(),
+    "lease_expires_at": func.now() + timedelta(minutes=1),
+    "run_after": func.now(),
+    "error_code": "probe_failed",
+}
 
 
 def _response_refusal(row_id, source: str, target: str) -> str:
     if RESPONSE_JOB_TERMINAL.holds(source):
         return f"response job {row_id} is terminal"
     return f"invalid response job transition {source} -> {target}"
+
+
+def _job_refusal(row_id, source: str, target: str) -> str:
+    if JOB_TERMINAL.holds(source):
+        return f"job {row_id} is terminal"
+    return f"job {row_id} cannot move from {source} to {target}"
 
 
 def _refusal(noun: str):
@@ -138,6 +181,7 @@ REFUSALS = {
     UPLOADED_FILE.name: _refusal("uploaded file"),
     EXPERIMENT_STATUS.name: _refusal("experiment"),
     RESPONSE_JOB.name: _response_refusal,
+    JOB.name: _job_refusal,
 }
 
 

@@ -177,6 +177,7 @@ from app.models.source_profiles import (
     SourceProfileRevision as SourceProfileRevision,
 )
 from app.models.source_file_splits import SourceFileSplitSeries as SourceFileSplitSeries
+from app.models.jobs import Job as Job
 from app.models.artifacts import (
     ArtifactKind as ArtifactKind,
     ArtifactManifestKind as ArtifactManifestKind,
