@@ -16,9 +16,9 @@ generation-pinned historical review; absent, unresolved, incompatible, assumed a
 contradictory units stay ineligible. Numeric availability and quality are separate
 filters and cannot decide which acquisition qualifies.
 
-A historical review occupies the owned curated row's
-`metadata.scientific_unit_review`. It records schema version 1, decision
-`safe|withheld|unresolved`, normalized/metric/unit IDs, catalogue fingerprint and
+A historical review of a measurement occupies `unit_review` on the channel row that
+stores its point ("Readiness reads stored channels (2026-11-16)"). It records the decision
+`safe|withheld|unresolved`, metric, metric version and unit IDs, catalogue fingerprint and
 the immutable repair-manifest digest. Safe reviews require the same current
 catalogue and generation; withheld decisions cannot become safe through a quality
 filter. Explicit dimensionless approval additionally sets `dimensionless: true` and
@@ -62,8 +62,8 @@ value, and admitting unit meaning does not make an absent numeric value availabl
 
 ## Bounded operator inventory amendment (2026-09-05)
 
-Historical inventory partitions every owner-scoped curated observation and assay,
-including orphan curated rows. Projection aliases are reconciled separately. A
+Historical inventory partitions every stored measurement point and assay of the
+workspace. Projection aliases are reconciled separately. A
 manifest pins its workspace, run revision, complete pilot plan, catalogue and exact
 observation evidence. Current confirmed mappings can authorize reprocessing from
 verified retained bytes; they do not prove an older generation's unit meaning.
@@ -71,7 +71,7 @@ verified retained bytes; they do not prove an older generation's unit meaning.
 One scoped apply revalidates at most 1,000 observations under source-before-run locks,
 refuses active ingestion, then publishes review metadata, one run revision and required
 audit atomically behind the catalogue epoch fence. It never edits curated values,
-quality or operator-confirmed mappings. Orphans cannot be applied without a run pin.
+quality or operator-confirmed mappings.
 Queued repair is not a successful repair: prior unsafe values remain ineligible until
 a new generation supplies valid evidence. Budgets and operator usage are documented
 in `docs/ops/scientific-readiness.md`.
@@ -79,9 +79,9 @@ in `docs/ops/scientific-readiness.md`.
 
 ### Historical metric-version agreement (2026-09-05)
 
-Curated and normalized metric versions must agree before any measurement can be
-admitted. Historical reviews pin the curated metric version as well as the normalized
-identity; a review copied across a version change is invalid. Repair reprocesses the
+A channel row's metric version must be the metric's current version before any of its
+points can be admitted. Historical reviews pin the channel row's metric version; a review
+copied across a version change is invalid. Repair reprocesses the
 source rather than rewriting an older record's version label.
 
 ## Rate admission and unchanged legacy fingerprints (2026-09-19)
@@ -265,3 +265,45 @@ metric's canonical unit, such as acetate in `mmol/L` against `g/L`, still refuse
 `assay_unit_incompatible`. The new `cells/mL` and `mg/L` change the fingerprint of every
 metric whose canonical unit is in the `g/L` or `10^6 cells/mL` tree, so those metrics'
 existing evidence is stale until its source is reprocessed or the row restamped.
+
+## Readiness reads stored channels (2026-11-16)
+
+The readiness inventory, its reviewed apply, the evidence restamp and the stale-evidence
+counts read `measurement_channels` and write only there. They read and write none of
+`measurements`, `measurements_normalized` and `measurements_raw`. Where an earlier
+section says "row" of a measurement, readiness means a channel row or one of its points.
+
+- A measurement observation is one stored point. A manifest names it by its source cell
+  (`source_id`, `column_name`, `row_index`) and by the generation that stored it
+  (`ingestion_job_id`). An assay is named by its result id. The manifest schema version is 2.
+  A version 1 manifest is refused; take a new inventory.
+- Every channel row belongs to a run, so every batch pins a run and its revision.
+- A point's evidence digest covers the channel row's identity, metric, units, resolution
+  and unit evidence; the point's time, stored value, reported value, value after point
+  overrides, quality and review; the column mapping; the source and its retained file; the
+  acquisition; and the catalogue and plan. A point override or a mapping edit after the
+  inventory refuses the apply.
+- Retained evidence admits a point (`retained_source_unit_evidence`) when all of these
+  hold. The channel's metric version is the current one. Its unit is the approved
+  canonical unit. Its resolution is `resolved`. Its source unit is approved, and the unit
+  symbol on its column mapping (`unit_symbol_raw`) still resolves to that unit through the
+  current aliases. The point's reported value converts to its stored value under the
+  current units. The reported value is the channel's `source_value` where the source unit
+  differs from the canonical unit, and the stored value otherwise. A channel row that
+  differs in unit and holds no `source_value` (written before #2165) proves nothing and
+  needs a reprocess. The proof compares nothing else: a channel row holds no
+  conversion-rule text.
+- The apply writes a measurement's review to the channel row's `unit_review` and nowhere
+  else.
+- A restamp judges a channel row as a whole, because the row holds its evidence once. It
+  stamps the metric's current fingerprint when the recorded evidence matches the channel
+  and every point passes the retained-evidence rule above; a channel with no reported,
+  effective or header unit keeps its rule from "The workspace-admin unitless review is
+  removed (2026-10-28)". One point that fails keeps the whole channel row stale. The report
+  counts points. A page holds at most 100 channel rows and about 100,000 points of one run.
+- A workspace is stale when it stores a channel row whose evidence names a fingerprint
+  that no metric has now. The deployment total (`stale-count`) sums the points of such
+  rows outside archived workspaces.
+
+`measurement_ineligibility_reason` and `record_normalization_unit_evidence` stay until
+ingestion stops writing the row tables. No product read uses the first one.

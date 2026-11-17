@@ -178,7 +178,7 @@ primitives never increment on their own; they return the affected run IDs to the
 | Run commands (`app/services/run_commands.py`) | An event is created, a phase is created, a phase update changes it, or a declared origin moves the run's time columns. Rename, description, status, restore and archive do not. |
 | Sample commands (`app/services/sample_commands.py`) | A sample or assay result is created. |
 | Clock alignment commands (`app/services/clock_alignment.py`) | A data source's clock alignment is declared or withdrawn. Declaring an aligned source and withdrawing from an unaligned one do not. |
-| Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `scripts/backfill_runs.py`, `scripts/backfill_temporal_boundaries.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
+| Operator commands (`db/corpus/loader.py`, `db/reprocess_uploads.py`, `db/adopt_canonical_units.py`, `services/scientific_readiness.py`, `services/unit_evidence_restamp.py`, `scripts/backfill_runs.py`, `scripts/backfill_temporal_boundaries.py`) | Once per changed run, in the transaction that commits that run's change. A dry run, an unchanged run and an already completed corpus entry do not increment. |
 
 Queue and job state, mapping edits without reprocessing, deviation notes, audit or
 ledger rows alone, analysis results, global catalogue, identity
@@ -241,7 +241,8 @@ in place through `app/services/correction_service.py`. ADR-0004, ADR-0005 and
   adoption repairs assays in every workspace at once, deriving each one's workspace
   through its run and writing that run's audit row under it.
 - `services/scientific_readiness.py`, run by `db/scientific_readiness.py --apply`, is the
-  only writer of `scientific_unit_review` metadata.
+  only writer of unit reviews: `unit_review` on a channel row and
+  `scientific_unit_review` metadata on an assay result.
 - `RunMetric` (`run_metrics`) has no writer. Any future writer derives the run from
   workspace context.
 - `db/operator_database.py` only reads; `db/test_database.py` manages disposable test
