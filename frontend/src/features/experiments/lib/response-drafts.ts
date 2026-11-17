@@ -329,7 +329,7 @@ export function rateAuthoringError(
     .find((metric) => metric.id === draft.metricId)
     ?.rate_choices?.some((choice) => rateChoiceMatches(draft, choice))
     ? null
-    : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalogue or choose an available rate.';
+    : 'This rate fit, input basis and output unit need a current reviewed approval. Reload the catalog or choose an available rate.';
 }
 
 function sortedJson(value: unknown): string {

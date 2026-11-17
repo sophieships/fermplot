@@ -174,7 +174,8 @@ class ChannelSeries:
 
     Attributes:
         identity: Scientific identity of the series.
-        variable_display_name: Display name of the series' earliest point that holds a number.
+        variable_display_name: The metric's catalog name, else the source column label of the
+            series' earliest point that holds a number.
         points: Eligible points whose quality is selected, plus the eligible points the
             source reported unavailable, which mark a break whatever their quality.
         selected_count: Points whose quality is selected, eligible or not.
@@ -418,7 +419,7 @@ def read_channel_series(
             series.display_names.append(
                 (
                     float(time_hours[numbered].min()),
-                    channel.variable_display_name or stored.metric_name or stored.metric_code,
+                    stored.metric_name or channel.variable_display_name or stored.metric_code,
                 )
             )
         series.parts.append(

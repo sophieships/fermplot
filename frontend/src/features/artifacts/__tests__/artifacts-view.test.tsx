@@ -132,7 +132,7 @@ describe('artifacts list', () => {
     renderWithProviders(<ArtifactsView />);
     const row = within(await screen.findByRole('row', { name: /Synthetic titer/ }));
     expect(row.getByText('3 runs · 1 metric')).toBeInTheDocument();
-    expect(row.getByText(/^15 Sept? 2026$/)).toBeInTheDocument();
+    expect(row.getByText('15 Sep 2026')).toBeInTheDocument();
     expect(row.getByText('Sophie')).toBeInTheDocument();
   });
 

@@ -39,7 +39,7 @@ class PlanRegistrationError(Exception):
     """The supplied plan failed validation against the current catalogue."""
 
     def __init__(self, report: dict) -> None:
-        super().__init__("pilot catalogue plan is not ready")
+        super().__init__("pilot catalog plan is not ready")
         self.report = report
 
 

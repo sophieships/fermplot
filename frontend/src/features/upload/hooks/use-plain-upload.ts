@@ -15,12 +15,12 @@ const PROFILE_REFUSALS: Readonly<Record<string, string>> = {
   preview_digest_mismatch: 'The file reads differently now. Check the readings and approve again.',
   source_profile_preview_refused: 'The file is refused under this layout.',
   source_profile_rules_stale:
-    'A metric or unit these channel rules name has changed in the catalogue. Review the rules again.',
+    'A metric or unit these channel rules name has changed in the catalog. Review the rules again.',
   source_profile_revision_not_approved: 'This profile revision is not approved.',
   source_profile_retired: 'This profile is retired.',
   source_profile_example_mismatch: 'This file is not the example the revision was proposed on.',
   session_credential_required: 'Only a person signed in on their own session approves a profile.',
-  channel_rule_invalid: 'A chosen metric or unit is no longer in the catalogue.',
+  channel_rule_invalid: 'A chosen metric or unit is no longer in the catalog.',
   precondition_failed: 'The profile changed while you reviewed it. Approve again.',
 };
 

@@ -407,7 +407,7 @@ def decide(plan: RetainedStoragePlan, state: AccountingState, *, device: int) ->
     if state.budget is None and state.workspace_evidence:
         raise ValueError(
             "the workspace holds retained evidence without a budget row; refusing to "
-            "initialise an allowance over it"
+            "initialize an allowance over it"
         )
     if state.capacity is not None and state.capacity.reserved_bytes != state.volume_remaining_bytes:
         raise ValueError("capacity reserved_bytes differs from the reservations' remaining sum")

@@ -358,7 +358,7 @@ export function SummaryFactorControls({
         </select>
       </div>
       <div className="space-y-1">
-        <Label htmlFor="summary-second-factor">Colour by second factor</Label>
+        <Label htmlFor="summary-second-factor">Color by second factor</Label>
         <select
           id="summary-second-factor"
           className={`${designSelectClass} w-auto`}

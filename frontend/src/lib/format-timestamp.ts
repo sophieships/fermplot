@@ -1,35 +1,42 @@
 export const NO_TIMESTAMP = '--';
 
+const DAY_MONTH = { day: 'numeric', month: 'short' } as const;
+const DATE = { ...DAY_MONTH, year: 'numeric' } as const;
+const TIME = { hour: '2-digit', minute: '2-digit', hour12: false } as const;
+const ZONE = { timeZoneName: 'short' } as const;
+
+const STYLES = {
+  date: DATE,
+  timestamp: { ...DATE, ...TIME, ...ZONE },
+  zonelessTimestamp: { ...DATE, ...TIME },
+  secondsTimestamp: { ...DATE, ...TIME, second: '2-digit', ...ZONE },
+  clock: { ...DAY_MONTH, ...TIME },
+  zonedClock: { ...DAY_MONTH, ...TIME, ...ZONE },
+} satisfies Record<string, Intl.DateTimeFormatOptions>;
+
+type TimestampStyle = keyof typeof STYLES;
+
+// Constructing an Intl.DateTimeFormat costs more than formatting with one, and chart axes
+// format a label per tick on every redraw.
+const formats = new Map<string, Intl.DateTimeFormat>();
+
 // `en-GB`, not the browser's locale: the design writes `19 Feb 2025, 20:00` and an `en-US`
-// machine would print `Feb 19, 2025`. The zone is still the reader's.
-const DATE_FORMAT = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-});
+// machine would print `Feb 19, 2025`. The zone is still the reader's unless one is named.
+// `en-GB` abbreviates September as `Sept`; the design gives every month three letters.
+function formatIn(date: Date, style: TimestampStyle, timeZone?: string): string {
+  const key = `${style}|${timeZone ?? ''}`;
+  let format = formats.get(key);
+  if (!format) {
+    format = new Intl.DateTimeFormat('en-GB', { ...STYLES[style], timeZone });
+    formats.set(key, format);
+  }
+  return format
+    .formatToParts(date)
+    .map((part) => (part.type === 'month' ? part.value.slice(0, 3) : part.value))
+    .join('');
+}
 
-const TIMESTAMP_OPTIONS: Intl.DateTimeFormatOptions = {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-  timeZoneName: 'short',
-};
-
-const TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', TIMESTAMP_OPTIONS);
-
-const ZONELESS_TIMESTAMP_FORMAT = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-const ZONE_NAME_FORMAT = new Intl.DateTimeFormat('en-GB', { timeZoneName: 'short' });
+const ZONE_NAME_FORMAT = new Intl.DateTimeFormat('en-GB', ZONE);
 
 function toDate(value: string | Date | null | undefined): Date | null {
   if (value === null || value === undefined || value === '') return null;
@@ -42,7 +49,7 @@ export function formatDate(
   fallback: string = NO_TIMESTAMP
 ): string {
   const date = toDate(value);
-  return date ? DATE_FORMAT.format(date) : fallback;
+  return date ? formatIn(date, 'date') : fallback;
 }
 
 export function formatTimestamp(
@@ -50,18 +57,25 @@ export function formatTimestamp(
   fallback: string = NO_TIMESTAMP
 ): string {
   const date = toDate(value);
-  return date ? TIMESTAMP_FORMAT.format(date) : fallback;
+  return date ? formatIn(date, 'timestamp') : fallback;
 }
 
 /** In a named zone: an instant read from a file, shown on the wall clock the file was read in. */
 export function formatTimestampIn(
   value: string | Date | null | undefined,
-  timeZone: string
+  timeZone: string,
+  { seconds = false }: { seconds?: boolean } = {}
 ): string {
   const date = toDate(value);
-  return date
-    ? new Intl.DateTimeFormat('en-GB', { ...TIMESTAMP_OPTIONS, timeZone }).format(date)
-    : NO_TIMESTAMP;
+  return date ? formatIn(date, seconds ? 'secondsTimestamp' : 'timestamp', timeZone) : NO_TIMESTAMP;
+}
+
+/** Day, month and time without the year, for chart axes and the readouts beside them. */
+export function formatClock(
+  date: Date,
+  { timeZone, zoned = false }: { timeZone?: string; zoned?: boolean } = {}
+): string {
+  return formatIn(date, zoned ? 'zonedClock' : 'clock', timeZone);
 }
 
 export function timestampTitle(value: string | Date | null | undefined): string | undefined {
@@ -81,7 +95,7 @@ export function formatZonelessTimestamp(
   fallback: string = NO_TIMESTAMP
 ): string {
   const date = toDate(value);
-  return date ? ZONELESS_TIMESTAMP_FORMAT.format(date) : fallback;
+  return date ? formatIn(date, 'zonelessTimestamp') : fallback;
 }
 
 export function localZoneName(at: Date = new Date()): string {

@@ -355,7 +355,7 @@ describe('artifact commands', () => {
     render();
     await user.click(await screen.findByRole('button', { name: 'Update data' }));
     expect(
-      await screen.findByText('A metric this selection names is not in the current catalogue.')
+      await screen.findByText('A metric this selection names is not in the current catalog.')
     ).toBeInTheDocument();
   });
 

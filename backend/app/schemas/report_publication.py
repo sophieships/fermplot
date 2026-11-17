@@ -260,12 +260,12 @@ class PublicationManifest(Closed):
                     payload.catalogue_epoch != evidence.catalogue_epoch
                     or payload.catalog_fingerprint != evidence.catalog_fingerprint
                 ):
-                    raise ValueError(f"Item {item.item_key} read a different catalogue")
+                    raise ValueError(f"Item {item.item_key} read a different catalog")
                 consumed = [(pin.run_id, pin.data_revision) for pin in payload.input_revisions]
             elif isinstance(payload, ResponseTablePayload):
                 matrix = payload.matrix
                 if matrix.catalogue_epoch != evidence.catalogue_epoch:
-                    raise ValueError(f"Item {item.item_key} read a different catalogue")
+                    raise ValueError(f"Item {item.item_key} read a different catalog")
                 if not any(
                     pin.experiment_id == matrix.experiment_id
                     and pin.context_revision == matrix.context_revision

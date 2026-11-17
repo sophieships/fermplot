@@ -504,7 +504,7 @@ describe('Response preview refusals', () => {
     ['preview_context_changed', 'The run or experiment changed while the preview ran.'],
     [
       'preview_catalogue_changed',
-      'The metric catalogue changed after the plan was approved. Review the catalogue, then preview again.',
+      'The metric catalog changed after the plan was approved. Review the catalog, then preview again.',
     ],
     ['preview_capability_disabled', 'Response previews are unavailable.'],
     ['metric_not_approved', 'This metric is not covered by the approved plan'],

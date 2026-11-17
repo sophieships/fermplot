@@ -20,6 +20,7 @@ import {
 } from '@/lib/chart-rules';
 import { type ChartTheme, withAlpha } from '@/lib/chart-theme';
 import { formatElapsedHours, formatMeasurementValue } from '@/lib/format-measurement';
+import { formatClock } from '@/lib/format-timestamp';
 import { niceExtent, numericExtent } from '@/lib/numeric-extent';
 import { nearestTemporalObservation } from '@/lib/temporal-nearest';
 import { formatUnitSymbol } from '@/lib/units';
@@ -139,7 +140,7 @@ export interface MetricPanelInput {
   xAxisName?: string;
   /** Epoch ms of elapsed hour 0; null falls back to hour labels in either mode. */
   clockOriginMs: number | null;
-  /** Clock axis labels are formatted in this locale and zone; omitted, the viewer's own. */
+  /** Clock axis labels are formatted in this zone; omitted, the viewer's own. */
   clock?: ClockZone;
   /** Ignored when `series` is given. */
   slot?: number;
@@ -230,44 +231,23 @@ export function panelSlotColor(slot: number, theme: ChartTheme): string {
   return theme.series[slot % theme.series.length];
 }
 
-/** Locale and IANA zone a clock axis is labelled in. */
+/** IANA zone a clock axis is labelled in. */
 export interface ClockZone {
-  locale: string;
   timeZone: string;
 }
 
-const CLOCK_FORMAT_FIELDS = {
-  month: 'short',
-  day: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-} as const;
-
-// Constructing an Intl.DateTimeFormat costs more than formatting with one, and the axis
-// formatter runs per label on every redraw.
-const clockFormats = new Map<string, Intl.DateTimeFormat>();
-
-function clockFormat(clock: ClockZone | undefined, zoned: boolean): Intl.DateTimeFormat {
-  const key = `${clock ? `${clock.locale}|${clock.timeZone}` : ''}|${zoned}`;
-  const known = clockFormats.get(key);
-  if (known) return known;
-  const fields = zoned ? { ...CLOCK_FORMAT_FIELDS, timeZoneName: 'short' as const } : CLOCK_FORMAT_FIELDS;
-  const format = clock
-    ? new Intl.DateTimeFormat(clock.locale, { ...fields, timeZone: clock.timeZone })
-    : new Intl.DateTimeFormat(undefined, fields);
-  clockFormats.set(key, format);
-  return format;
-}
-
-/** An omitted `clock` labels in the viewer's own locale and zone, which is what a panel on
- *  screen means; saved evidence passes its own so it reads the same on every desk. */
+/** An omitted `clock` labels in the viewer's own zone, which is what a panel on screen
+ *  means; saved evidence passes its own so it reads the same on every desk. */
 export function clockLabel(hours: number, clockOriginMs: number, clock?: ClockZone): string {
-  return clockFormat(clock, false).format(new Date(clockOriginMs + hours * 3_600_000));
+  return formatClock(new Date(clockOriginMs + hours * 3_600_000), { timeZone: clock?.timeZone });
 }
 
 /** `clockLabel` followed by the zone it is read in, for a timestamp shown away from the axis. */
 export function zonedClockLabel(hours: number, clockOriginMs: number, clock?: ClockZone): string {
-  return clockFormat(clock, true).format(new Date(clockOriginMs + hours * 3_600_000));
+  return formatClock(new Date(clockOriginMs + hours * 3_600_000), {
+    timeZone: clock?.timeZone,
+    zoned: true,
+  });
 }
 
 export function panelXAxisLabel(

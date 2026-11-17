@@ -89,7 +89,7 @@ def freeze_completion_responses(
     plan_id = plan.registration.id if plan is not None else None
     plan_digest = plan.registration.plan_digest if plan is not None else None
     if matrix.catalogue_epoch != str(epoch):
-        raise CatalogueEpochChanged("Scientific catalogue changed; retry the command.")
+        raise CatalogueEpochChanged("Scientific catalog changed; retry the command.")
     if matrix.active_plan_id != plan_id or matrix.active_plan_digest != plan_digest:
         raise HTTPException(409, detail={"code": "completion_plan_changed"})
     reasons = completion_incomplete_reasons(matrix)

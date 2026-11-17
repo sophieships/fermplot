@@ -577,7 +577,9 @@ that no longer parse as a profile are `source_interpretation_unsupported`. A
 channel's `column_name` is its header text, or in a long table its tag, and its
 `channel_descriptor` (`header`, `tag`, `unit`) is stored on its acquisition segment.
 Metric resolution reads the `column_name` as a plain CSV header resolves, and
-`variable_display_name` is the `column_name`. A channel's unit is its records'
+`variable_display_name` is the `column_name`. A series read names a mapped channel by
+its metric's catalog name and an unmapped one by that `column_name`; each point's
+observation origin keeps the `column_name`. A channel's unit is its records'
 `unit_raw`, read from the place the profile declares.
 
 **Refusals.** The executor's refusals are listed in `layout-profiles.md`. Before

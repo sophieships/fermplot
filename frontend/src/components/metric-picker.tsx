@@ -52,7 +52,7 @@ export function MetricSearchList({
             ? 'Loading metrics…'
             : debouncedSearch.trim()
               ? 'No metric matches.'
-              : 'No metrics in the catalogue.'
+              : 'No metrics in the catalog.'
       }
       items={toItems(metrics)}
       onSelect={(metricId) => {

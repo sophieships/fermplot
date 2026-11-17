@@ -48,7 +48,7 @@ describe('StaleCatalogueBanner', () => {
     vi.mocked(catalogueStatusAPI.get).mockResolvedValue({ stale: true });
     renderBanner();
     expect(
-      await screen.findByRole('status', { name: 'Observations withheld: metric catalogue changed' })
+      await screen.findByRole('status', { name: 'Observations withheld: metric catalog changed' })
     ).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Review and repair/ })).toHaveAttribute(
       'href',

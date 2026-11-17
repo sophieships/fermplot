@@ -49,6 +49,10 @@ describe('run timestamp formatters', () => {
     expect(formatDate(INSTANT)).toBe('19 Feb 2025');
   });
 
+  it('abbreviates September to three letters like every other month', () => {
+    expect(formatDate('2026-09-29T12:00:00Z')).toBe('29 Sep 2026');
+  });
+
   it('prints day, month, year, minutes and a zone for detail surfaces', () => {
     expect(formatTimestamp(INSTANT)).toMatch(/^19 Feb 2025, \d{2}:\d{2} .+$/);
     expect(formatTimestamp(INSTANT)).not.toMatch(/:\d{2}:\d{2}/);

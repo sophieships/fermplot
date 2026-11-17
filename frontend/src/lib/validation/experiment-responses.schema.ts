@@ -177,7 +177,7 @@ export const ScientificSpecV1Schema = z
     { message: 'Value at event pairs only with an event window.', path: ['selection', 'window'] }
   )
   .refine((spec) => spec.calculation.method !== 'rate:v1' || !spec.output.dimensionless, {
-    message: 'Rates require an actual catalogue output unit.',
+    message: 'Rates require an actual catalog output unit.',
     path: ['output'],
   });
 

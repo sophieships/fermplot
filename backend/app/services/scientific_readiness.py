@@ -157,7 +157,7 @@ class ReadinessInventory:
                                       rate_units=load_rate_units(db))
         if not report["ready"]:
             raise ValueError(
-                "The pilot catalogue approval does not match a valid current catalogue"
+                "The pilot catalog approval does not match a valid current catalog"
             )
         self.plan_digest = report["plan_digest"]
         self.catalogue_fingerprint = scientific_catalog_fingerprint(db)
@@ -616,7 +616,7 @@ def apply_readiness_batch(
         inventory.plan_digest != batch.plan_digest
         or inventory.catalogue_fingerprint != batch.catalogue_fingerprint
     ):
-        raise ValueError("Reviewed catalogue changed")
+        raise ValueError("Reviewed catalog changed")
     evaluated = [
         (record, inventory.classify(record))
         for record in inventory.records(selected=batch.observations)

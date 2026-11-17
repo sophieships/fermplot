@@ -174,5 +174,5 @@ def create_assay_result(
         strict=True,
     )
     if read_catalog_epoch(db) != catalogue_epoch:
-        raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
+        raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
     return _created(db, run, "assay_result", result.id)

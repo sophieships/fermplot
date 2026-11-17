@@ -111,7 +111,10 @@ def _assert_run_data(filename: str, actual: dict[str, object]) -> None:
         for row in [*actual["variables"], *actual["eligibility_exclusions"]]
     }
     source_columns = {
-        row["variable_name"]: row["variable_display_name"] for row in expected["variables"]
+        "glucose": "Glucose (g/L)",
+        "od_600": "OD 600",
+        "temperature": "Temperature (°F)",
+        "product": "Product (kg)",
     }
     for warning in actual["warnings"]:
         for detail in warning["detail"]:

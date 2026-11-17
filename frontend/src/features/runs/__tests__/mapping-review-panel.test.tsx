@@ -215,7 +215,7 @@ describe('MappingReviewPanel', () => {
     render(<MappingReviewPanel runId={runId} />);
 
     await user.click(await screen.findByRole('button', { name: 'Metric for OD 600 (AU)' }));
-    expect(await screen.findByText('No metrics in the catalogue.')).toBeInTheDocument();
+    expect(await screen.findByText('No metrics in the catalog.')).toBeInTheDocument();
   });
 
   it('pages a run with 101 mappings and confirms the one on page 2', async () => {
@@ -438,7 +438,7 @@ describe('MappingReviewPanel', () => {
       await user.click(screen.getByRole('button', { name: 'Confirm and reprocess' }));
 
       expect(await screen.findByRole('alert')).toHaveTextContent(
-        'This unit is not in the unit catalogue. Choose another unit.'
+        'This unit is not in the unit catalog. Choose another unit.'
       );
       expect(ingestionsAPI.reprocess).not.toHaveBeenCalled();
     });

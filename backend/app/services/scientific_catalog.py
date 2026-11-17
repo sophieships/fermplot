@@ -82,7 +82,7 @@ def fence_catalog_epoch(db: Session, expected: int) -> None:
             .with_for_update(read=True)
         ).scalar_one()
     if current != expected:
-        raise CatalogueEpochChanged("Scientific catalogue changed; retry the command.")
+        raise CatalogueEpochChanged("Scientific catalog changed; retry the command.")
 
 
 def scientific_catalog_fingerprint(db: Session) -> str:

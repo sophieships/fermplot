@@ -22,7 +22,7 @@
             "units": [
               "g/L"
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -30,7 +30,7 @@
               "68600000-0000-4000-8000-000000000002"
             ],
             "units": [],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -40,7 +40,7 @@
             "units": [
               "C"
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],
@@ -135,7 +135,7 @@
               123456.789012,
               0.1
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -182,7 +182,7 @@
               -2.5,
               123456.789012
             ],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -229,7 +229,7 @@
               -40.0,
               0.0
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],
@@ -693,7 +693,7 @@
               123456.789012,
               0.1
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -730,7 +730,7 @@
               -2.5,
               123456.789012
             ],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -767,7 +767,7 @@
               -40.0,
               0.0
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],
@@ -829,7 +829,7 @@
             "units": [
               "g/L"
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -837,7 +837,7 @@
               "68600000-0000-4000-8000-000000000001"
             ],
             "units": [],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -847,7 +847,7 @@
             "units": [
               "kg"
             ],
-            "variable_display_name": "Product (kg)",
+            "variable_display_name": "Product mass in vessel",
             "variable_name": "product"
           },
           {
@@ -857,7 +857,7 @@
             "units": [
               "C"
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],
@@ -937,7 +937,7 @@
               0.001,
               -2.5
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -979,7 +979,7 @@
               -2.5,
               123456.789012
             ],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -1021,7 +1021,7 @@
               123456.789012,
               -2.5
             ],
-            "variable_display_name": "Product (kg)",
+            "variable_display_name": "Product mass in vessel",
             "variable_name": "product"
           },
           {
@@ -1063,7 +1063,7 @@
               -40.0,
               37.0
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],
@@ -1442,7 +1442,7 @@
               0.001,
               -2.5
             ],
-            "variable_display_name": "Glucose (g/L)",
+            "variable_display_name": "Glucose concentration",
             "variable_name": "glucose"
           },
           {
@@ -1475,7 +1475,7 @@
               -2.5,
               123456.789012
             ],
-            "variable_display_name": "OD 600",
+            "variable_display_name": "Optical density (600nm)",
             "variable_name": "od_600"
           },
           {
@@ -1508,7 +1508,7 @@
               123456.789012,
               -2.5
             ],
-            "variable_display_name": "Product (kg)",
+            "variable_display_name": "Product mass in vessel",
             "variable_name": "product"
           },
           {
@@ -1541,7 +1541,7 @@
               -40.0,
               37.0
             ],
-            "variable_display_name": "Temperature (°F)",
+            "variable_display_name": "Temperature",
             "variable_name": "temperature"
           }
         ],

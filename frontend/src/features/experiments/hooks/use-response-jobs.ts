@@ -87,7 +87,7 @@ const jobDiagnostics: Record<string, string> = {
 const jobFailures: Record<string, string> = {
   ...SHARED_REFUSALS,
   pilot_plan_inactive: 'No approved plan is active, so nothing can be computed.',
-  pilot_plan_stale: 'The approved plan predates the current unit catalogue.',
+  pilot_plan_stale: 'The approved plan predates the current unit catalog.',
   pilot_plan_changed: 'The approved plan changed while the request was admitted. Try again.',
   experiment_not_editable: 'Only planned or active experiments accept a recompute.',
   selection_too_large: 'Select fewer runs or responses.',

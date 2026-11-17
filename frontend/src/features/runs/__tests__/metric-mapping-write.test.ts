@@ -8,8 +8,8 @@ function refusal(status: number, code: string, message: string) {
 
 describe('metric mapping refusals', () => {
   it.each([
-    ['metric_not_found', 'This metric is not in the active catalogue. Choose another metric.'],
-    ['unit_not_found', 'This unit is not in the unit catalogue. Choose another unit.'],
+    ['metric_not_found', 'This metric is not in the active catalog. Choose another metric.'],
+    ['unit_not_found', 'This unit is not in the unit catalog. Choose another unit.'],
     ['mapping_unresolved', 'Assign a metric to this column before confirming it.'],
   ])('names %s by its code, not the server wording', (code, text) => {
     expect(mappingWriteError(refusal(422, code, 'server wording'))).toBe(text);

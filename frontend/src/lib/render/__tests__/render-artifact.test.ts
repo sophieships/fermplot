@@ -133,7 +133,7 @@ describe('timeseries rendering', () => {
     const { rendering } = seriesRendering();
     const row = rendering.tables[0].rows[1];
     expect(row.cells[1].text).toBe('1.00');
-    expect(row.cells[2].text).toBe('Jan 1, 2026, 01:00:00 UTC');
+    expect(row.cells[2].text).toBe('1 Jan 2026, 01:00:00 UTC');
     expect(row.cells[2].detail).toBeNull();
   });
 
@@ -535,8 +535,8 @@ describe('locale and time zone', () => {
 
   it('renders every timestamp and clock label in the declared zone', () => {
     const { table, axis } = renderUnderHostZone('Asia/Tokyo');
-    expect(table[0][2]).toBe('Jan 1, 2026, 00:00:00 UTC');
-    expect(table[1][2]).toBe('Jan 1, 2026, 01:00:00 UTC');
-    expect(axis).toEqual(['Jan 1, 12:00 AM', 'Jan 1, 01:00 AM', 'Jan 1, 02:00 AM']);
+    expect(table[0][2]).toBe('1 Jan 2026, 00:00:00 UTC');
+    expect(table[1][2]).toBe('1 Jan 2026, 01:00:00 UTC');
+    expect(axis).toEqual(['1 Jan, 00:00', '1 Jan, 01:00', '1 Jan, 02:00']);
   });
 });

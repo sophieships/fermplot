@@ -118,7 +118,7 @@ def _sources(run_id: str) -> list[DataSource]:
         return db.query(DataSource).filter(DataSource.run_id == UUID(run_id)).all()
 
 
-def test_the_default_channels_import_and_temperature_plots_under_its_source_name(
+def test_the_default_channels_import_and_temperature_plots_under_its_metric_name(
     ingest_env, client, ambr_station_zip
 ):
     run_id = create_run("ambr-default")
@@ -135,7 +135,7 @@ def test_the_default_channels_import_and_temperature_plots_under_its_source_name
 
     plotted = _run_data(client, ingest_env, run_id)
     assert set(plotted) == {"temperature", "ph"}
-    assert plotted["temperature"]["variable_display_name"] == TEMPERATURE_KEY
+    assert plotted["temperature"]["variable_display_name"] == "Temperature"
     assert plotted["temperature"]["original_point_count"] == 298
 
     first = _raw_rows(detail["data_source_id"], _token(TEMPERATURE, TEMPERATURE_KEY))[0]

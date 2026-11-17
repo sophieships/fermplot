@@ -93,7 +93,7 @@ describe.each(['light', 'dark'])('artifact detail in the %s theme', (initialThem
     renderWithProviders(<ArtifactDetailView artifactId={ids.artifact} />, { initialTheme });
     await screen.findByTestId('chart');
 
-    expect(screen.getByTitle('Data changed: the unit catalogue changed')).toHaveTextContent(
+    expect(screen.getByTitle('Data changed: the unit catalog changed')).toHaveTextContent(
       'Data changed'
     );
 

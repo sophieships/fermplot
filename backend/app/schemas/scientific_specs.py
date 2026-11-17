@@ -298,7 +298,7 @@ class ScientificSpecV1(Closed):
     @model_validator(mode="after")
     def _event_window_pairs_with_event_value(self) -> ScientificSpecV1:
         if self.calculation.method == "rate:v1" and self.output.dimensionless:
-            raise ValueError("rate:v1 requires a catalogue result unit, including inverse hours")
+            raise ValueError("rate:v1 requires a catalog result unit, including inverse hours")
         is_event_method = self.calculation.method == "event_value:v1"
         is_event_window = self.selection.window.kind == "event"
         if is_event_method and not is_event_window:
