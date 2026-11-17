@@ -128,7 +128,7 @@ jobs:
 
       - name: repo-gates
         if: steps.live.outputs.active == 'true' && github.event_name == 'pull_request'
-        uses: sophieships/repo-gates@87fea0c7bc3525277391af6f70e90b9240d9f9c2
+        uses: sophieships/repo-gates@4fd748427ca8a679541f9c6592302186b19bd68d
 
       # The backend audit runs where a pull request changes what is installed, and weekly in
       # dependency-audit.yml, so a newly published advisory never reddens unrelated work.

@@ -116,7 +116,10 @@ tests run on pull requests that change them and nightly
 nightly and on manual dispatch, never on pull requests or main
 (`.github/workflows/contract-conformance.yml`): a failing night opens or
 comments on the one open `contract-conformance` issue, never `main-red`, and the next
-passing night closes it.
+passing night closes it. Each CI job has a time budget in seconds in `.repo-gates.toml`
+(`[ci_budget.jobs."ci.yml"]`); the weekly audit (`.github/workflows/ci-audit.yml`)
+compares it with the job's median over the last 150 pull-request runs and reports a job
+over budget in the open `CI over budget` issue.
 
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
