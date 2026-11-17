@@ -175,10 +175,8 @@ describe('MetricPanelGrid hover beside an assay-only panel (#587)', () => {
 
     const card = screen.getByTestId('metric-hover-card');
     expect(within(card).getByTestId('hover-row-detail-ph')).toHaveTextContent(/^S-06$/);
-    const swatches = screen
-      .getByTestId('hover-card-rows')
-      .querySelectorAll('span[aria-hidden="true"][style]');
-    expect([...swatches].map((swatch) => (swatch as HTMLElement).style.backgroundColor)).toEqual([
+    const swatches = screen.getByTestId('hover-card-rows').querySelectorAll('line');
+    expect([...swatches].map((swatch) => swatch.getAttribute('stroke'))).toEqual([
       'rgb(3, 0, 0)',
       'rgb(5, 0, 0)',
     ]);

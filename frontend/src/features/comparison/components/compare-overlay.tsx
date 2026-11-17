@@ -30,8 +30,7 @@ import {
   overlayPickerNote,
 } from '@/features/comparison/lib/compare-overlay-option';
 import {
-  type HoverCardPosition,
-  hoverCardPosition,
+  type HoverCardAnchor,
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
@@ -81,9 +80,8 @@ export function CompareOverlay({
   highlightRunId,
 }: CompareOverlayProps) {
   const theme = useChartTheme();
-  const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
+  const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
 
   const plotRef = useRef<HTMLDivElement>(null);
   const [plotWidthPx, setPlotWidthPx] = useState(OVERLAY_FALLBACK_WIDTH_PX);
@@ -168,9 +166,7 @@ export function CompareOverlay({
   }, []);
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const box = containerRef.current?.getBoundingClientRect();
-    if (!box) return;
-    setPointer(hoverCardPosition(event, box));
+    setPointer({ x: event.clientX, y: event.clientY });
   }, []);
 
   const plotted = axes.flat();
@@ -193,7 +189,6 @@ export function CompareOverlay({
         setCursorHours(null);
         setPointer(null);
       }}
-      ref={containerRef}
     >
       <header className="flex flex-wrap items-center gap-x-3.5 gap-y-1">
         <span className="text-sm font-medium">Overlay</span>
@@ -252,7 +247,7 @@ export function CompareOverlay({
           xMode={xMode}
           rows={rows}
           slotColor={slotColor}
-          position={pointer}
+          anchor={pointer}
         />
       )}
     </section>

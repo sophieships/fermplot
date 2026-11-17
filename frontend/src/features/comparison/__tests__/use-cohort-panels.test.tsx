@@ -14,6 +14,9 @@ vi.mock('../hooks/use-cohort-metrics', () => ({
   }),
 }));
 
+vi.mock('../hooks/use-run-conditions', () => ({ useRunConditions: () => NO_CONDITIONS }));
+const NO_CONDITIONS = new Map();
+
 vi.mock('../hooks/use-comparison-data', () => ({
   useComparisonData: () => ({
     comparison: {

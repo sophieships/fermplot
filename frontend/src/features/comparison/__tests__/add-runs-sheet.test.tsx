@@ -54,6 +54,8 @@ function cohortOf(count: number): CohortRun[] {
     id: String(entry.id),
     name: entry.name,
     slot: index,
+    dash: 0,
+    condition: null,
     failed: false,
   }));
 }

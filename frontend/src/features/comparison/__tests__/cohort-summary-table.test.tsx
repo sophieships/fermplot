@@ -29,7 +29,7 @@ function panel(samples: CohortSample[]): CohortPanel {
 function summaryCell(samples: CohortSample[], column: CompareColumn, header: string): HTMLElement {
   render(
     <CohortSummaryTable
-      cohort={[{ id: 'run-a', name: 'Run A', slot: 0 }]}
+      cohort={[{ id: 'run-a', name: 'Run A', slot: 0, dash: 0, condition: null }]}
       runsById={new Map()}
       panels={[panel(samples)]}
       metricOptions={[{ code: 'titer', name: 'Titer', unit: 'g/L' }]}

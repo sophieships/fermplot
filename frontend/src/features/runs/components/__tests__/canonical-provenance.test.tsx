@@ -45,7 +45,7 @@ describe('canonical value provenance', () => {
         clockOriginMs={null}
         rows={[converted]}
         slotColor={() => '#000'}
-        position={{ left: 0, top: 0 }}
+        anchor={{ x: 0, y: 0 }}
       />
     );
 
@@ -60,7 +60,7 @@ describe('canonical value provenance', () => {
         clockOriginMs={null}
         rows={[{ ...converted, reported: { value: 1, unit: 'g/L' } }]}
         slotColor={() => '#000'}
-        position={{ left: 0, top: 0 }}
+        anchor={{ x: 0, y: 0 }}
       />
     );
 

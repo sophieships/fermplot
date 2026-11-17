@@ -1,10 +1,11 @@
+import { SERIES_LINE_DASHES } from '@/components/charts/metric-panel-option';
 import { CHART_SLOT_COUNT } from '@/lib/chart-theme';
 
 // A run's slot holds still across the overlay, the panels, the legend and the table:
 // colouring by position in the filtered series array repainted every run when the metric
 // filter changed.
 
-/** More runs than slots wraps; the comparison cap is above the slot count. */
+/** More runs than slots wraps onto the next dash; the comparison cap is above the slot count. */
 export const RUN_COLOR_SLOT_COUNT = CHART_SLOT_COUNT;
 
 /** Slots for `runIds`: a still-selected run keeps its slot; gaps take the lowest free slot. */
@@ -44,10 +45,81 @@ export function sameRunColorSlots(
   return true;
 }
 
+export interface RunCondition {
+  key: string;
+  label: string;
+  /** Per factor in name order: the numeric value, or the level text. */
+  order: readonly (number | string)[];
+}
+
+/** How a run is drawn: a palette slot, a dash, and the condition the slot stands for. */
+export interface RunStyle {
+  slot: number;
+  dash: number;
+  condition: string | null;
+}
+
+const NO_CONDITION_LABEL = 'No condition';
+
+function compareOrder(left: RunCondition, right: RunCondition): number {
+  for (let index = 0; index < Math.max(left.order.length, right.order.length); index += 1) {
+    const a = left.order[index];
+    const b = right.order[index];
+    if (a === b) continue;
+    if (a === undefined) return -1;
+    if (b === undefined) return 1;
+    if (typeof a === 'number' && typeof b === 'number') return a - b;
+    return String(a).localeCompare(String(b), undefined, { numeric: true });
+  }
+  return left.label.localeCompare(right.label);
+}
+
 /**
- * Runs 9–12 reuse the eight colours. They are drawn with a heavier line, not a dash: in
- * Overlay a dash marks the second metric, and one chart cannot use a dash for both.
+ * Runs that share a condition share a color and take a dash each, in selection order. That
+ * needs two to eight conditions and no more replicates in one than there are dashes; any other
+ * cohort keeps each run its own slot, and runs past the palette take the next dash.
  */
-export function runSlotReusesColor(slot: number): boolean {
-  return slot >= RUN_COLOR_SLOT_COUNT;
+export function assignRunStyles(
+  runIds: readonly string[],
+  slots: ReadonlyMap<string, number>,
+  conditions: ReadonlyMap<string, RunCondition>
+): Map<string, RunStyle> {
+  const dashCount = SERIES_LINE_DASHES.length;
+  const groups = new Map<string, { condition: RunCondition | null; runIds: string[] }>();
+  for (const runId of runIds) {
+    const condition = conditions.get(runId) ?? null;
+    const key = condition?.key ?? '';
+    const group = groups.get(key) ?? { condition, runIds: [] };
+    group.runIds.push(runId);
+    groups.set(key, group);
+  }
+  const ordered = [...groups.values()].sort((left, right) =>
+    left.condition && right.condition
+      ? compareOrder(left.condition, right.condition)
+      : Number(!left.condition) - Number(!right.condition)
+  );
+  const grouped =
+    conditions.size > 0 &&
+    ordered.length >= 2 &&
+    ordered.length <= RUN_COLOR_SLOT_COUNT &&
+    ordered.every((group) => group.runIds.length <= dashCount);
+
+  const styles = new Map<string, RunStyle>();
+  if (grouped) {
+    ordered.forEach((group, slot) =>
+      group.runIds.forEach((runId, dash) =>
+        styles.set(runId, { slot, dash, condition: group.condition?.label ?? NO_CONDITION_LABEL })
+      )
+    );
+    return styles;
+  }
+  for (const runId of runIds) {
+    const slot = slots.get(runId) ?? 0;
+    styles.set(runId, {
+      slot: slot % RUN_COLOR_SLOT_COUNT,
+      dash: Math.floor(slot / RUN_COLOR_SLOT_COUNT) % dashCount,
+      condition: null,
+    });
+  }
+  return styles;
 }

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import type { ChartWindow } from '@/components/charts/chart-window';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import type {
@@ -12,8 +12,7 @@ import type {
 } from '@/components/charts/metric-panel-option';
 import type { RunEventMarker } from '@/components/charts/run-event-markers';
 import {
-  type HoverCardPosition,
-  hoverCardPosition,
+  type HoverCardAnchor,
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
@@ -90,9 +89,8 @@ export function MetricPanelGrid({
   logMetrics,
   onMetricScaleChange,
 }: MetricPanelGridProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
+  const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
 
   const { failedCount, markFailed, retryFailed, boundaryKey } = usePanelFailures(panels);
 
@@ -123,9 +121,7 @@ export function MetricPanelGrid({
   );
 
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const box = containerRef.current?.getBoundingClientRect();
-    if (!box) return;
-    setPointer(hoverCardPosition(event, box));
+    setPointer({ x: event.clientX, y: event.clientY });
   }, []);
 
   const clear = useCallback(() => {
@@ -186,7 +182,6 @@ export function MetricPanelGrid({
     <div className="@container">
       {/* biome-ignore lint/a11y/noStaticElementInteractions: pointer tracking positions a decorative hover card; every chart remains keyboard-readable by name. */}
       <div
-        ref={containerRef}
         className="relative"
         onMouseMove={trackPointer}
         onMouseLeave={clear}
@@ -234,7 +229,7 @@ export function MetricPanelGrid({
             clockOriginMs={clockOriginMs}
             rows={rows}
             slotColor={slotColor}
-            position={pointer}
+            anchor={pointer}
           />
         )}
       </div>

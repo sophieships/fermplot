@@ -102,8 +102,8 @@ export interface MetricPanelSeriesInput {
   key: string;
   name: string;
   slot: number;
-  /** Drawn with the heavier line that marks a run reusing an earlier run's colour. */
-  heavy?: boolean;
+  /** Index into `SERIES_LINE_DASHES`: tells apart series that share a color. Absent is solid. */
+  dash?: number;
   /** Faded behind a highlighted run. */
   dimmed?: boolean;
   /** Ascending by hours; a null value is drawn as a gap. */
@@ -397,12 +397,20 @@ export function assaySeries(
   return series;
 }
 
-const SERIES_LINE_WIDTH_PX = 1.5;
-const HEAVY_SERIES_LINE_WIDTH_PX = 3;
+export const SERIES_LINE_WIDTH_PX = 1.5;
 const DIMMED_SERIES_OPACITY = 0.15;
 
-export function seriesLineWidth(heavy: boolean | undefined): number {
-  return heavy ? HEAVY_SERIES_LINE_WIDTH_PX : SERIES_LINE_WIDTH_PX;
+/** Solid, dashed, dotted and dash-dot, in pixels at `SERIES_LINE_WIDTH_PX`. */
+export const SERIES_LINE_DASHES: readonly (readonly number[] | null)[] = [
+  null,
+  [6, 3],
+  [1.5, 2.5],
+  [8, 3, 1.5, 3],
+];
+
+export function seriesLineDash(dash: number | undefined): number[] | null {
+  const pattern = SERIES_LINE_DASHES[(dash ?? 0) % SERIES_LINE_DASHES.length];
+  return pattern ? [...pattern] : null;
 }
 
 /**
@@ -438,6 +446,7 @@ export function dimSeries<T extends LineSeriesOption | ScatterSeriesOption>(
 
 function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSeriesOption {
   const color = panelSlotColor(entry.slot, theme);
+  const dash = seriesLineDash(entry.dash);
   return {
     ...baseSeries(),
     name: entry.name,
@@ -448,7 +457,9 @@ function lineSeries(entry: MetricPanelSeriesInput, theme: ChartTheme): LineSerie
     showSymbol: false,
     symbol: 'circle',
     symbolSize: 6,
-    lineStyle: { width: seriesLineWidth(entry.heavy) },
+    lineStyle: dash
+      ? { width: SERIES_LINE_WIDTH_PX, type: dash, cap: 'round' }
+      : { width: SERIES_LINE_WIDTH_PX },
     itemStyle: { color },
     emphasis: {
       scale: false,

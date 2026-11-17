@@ -38,7 +38,7 @@ function decimalKey(value: string): string {
   return `${negative ? '-' : ''}${digits}e${power}`;
 }
 
-function levelKey(condition: SummaryPlotCondition | null): string {
+export function levelKey(condition: SummaryPlotCondition | null): string {
   return condition
     ? JSON.stringify([
         versionKey(condition),

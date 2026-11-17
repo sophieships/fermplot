@@ -18,7 +18,7 @@ import type { Quality } from '@/lib/validation/common.schema';
 import type { RunComparisonResponse, RunComparisonSeries } from '@/lib/validation/runs.schema';
 import type { ObservationOrigin, SeriesDescriptor } from '@/lib/validation/series.schema';
 import type { UnitReconciliation } from '../hooks/use-comparison-params';
-import { runSlotReusesColor } from './run-color-slots';
+import type { RunStyle } from './run-color-slots';
 
 const MS_PER_HOUR = 3_600_000;
 
@@ -40,8 +40,8 @@ export interface CohortRunSeries {
   runId: string;
   runName: string;
   slot: number;
-  /** Past the eighth colour slot: drawn with the heavier line. */
-  reusesColor: boolean;
+  dash: number;
+  condition: string | null;
   samples: CohortSample[];
   points: [number, number | null][];
   gapSpans: ChartGapSpan[];
@@ -175,7 +175,7 @@ export interface CohortPanelInput {
   comparison: RunComparisonResponse;
   metricCodes: readonly string[];
   runIds: readonly string[];
-  runSlots: ReadonlyMap<string, number>;
+  runStyles: ReadonlyMap<string, RunStyle>;
   runNames: ReadonlyMap<string, string>;
   units: UnitReconciliation;
   mode: CohortAxisMode;
@@ -183,7 +183,7 @@ export interface CohortPanelInput {
 }
 
 export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
-  const { comparison, metricCodes, runIds, runSlots, runNames, units, mode } = input;
+  const { comparison, metricCodes, runIds, runStyles, runNames, units, mode } = input;
   const order = new Map(runIds.map((id, index) => [id, index]));
   return metricCodes.flatMap((code) => {
     const entries = comparison.series
@@ -218,7 +218,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           samples.map((sample) => [sample.hours, sample.value]),
           samples.map((sample) => sample.gapAfter)
         );
-        const slot = runSlots.get(entry.run_id) ?? 0;
+        const style = runStyles.get(entry.run_id) ?? { slot: 0, dash: 0, condition: null };
         return {
           seriesId: entry.series_id,
           acquisitionId: entry.acquisition_id,
@@ -226,8 +226,7 @@ export function cohortPanels(input: CohortPanelInput): CohortPanel[] {
           seriesName: names[position],
           runId: entry.run_id,
           runName,
-          slot,
-          reusesColor: runSlotReusesColor(slot),
+          ...style,
           samples,
           points: offline ? [] : chart.points,
           gapSpans: offline ? [] : chart.gapSpans,
@@ -327,7 +326,7 @@ export function cohortHoverRows(
   cursorHours: number,
   rowName: (entry: CohortRunSeries) => string
 ): MetricHoverRow[] {
-  return panel.series.map((entry) => {
+  const rows = panel.series.map((entry) => {
     const match = nearestTemporalObservation(
       entry.samples,
       cursorHours,
@@ -343,7 +342,23 @@ export function cohortHoverRows(
       observationHours: match.observationHours,
       nearby: match.withinTolerance,
       slot: entry.slot,
+      dash: entry.dash,
+      group: entry.condition ?? undefined,
       quality: match.withinTolerance ? sample?.quality : undefined,
     };
+  });
+  return sortHoverRows(rows);
+}
+
+/** Grouped by condition in palette order, then highest value first; rows without one last. */
+export function sortHoverRows(rows: readonly MetricHoverRow[]): MetricHoverRow[] {
+  const shown = (row: MetricHoverRow) => (row.nearby ? row.value : null);
+  return [...rows].sort((left, right) => {
+    const group = (left.group === undefined ? 0 : left.slot) - (right.group === undefined ? 0 : right.slot);
+    if (group !== 0) return group;
+    const a = shown(left);
+    const b = shown(right);
+    if (a === null || b === null) return Number(a === null) - Number(b === null);
+    return b - a;
   });
 }

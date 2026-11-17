@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { MetricPanel } from '@/components/charts/metric-panel';
 import {
   type MetricPanelEventBand,
@@ -18,8 +18,7 @@ import {
 } from '@/features/comparison/lib/compare-cohort';
 import { cohortPanelXAxisName } from '@/features/comparison/lib/compare-alignment';
 import {
-  type HoverCardPosition,
-  hoverCardPositionInColumn,
+  type HoverCardAnchor,
   MetricHoverCard,
   type MetricHoverRow,
 } from '@/features/runs/components/metric-hover-card';
@@ -84,10 +83,8 @@ export function CohortPanelGrid({
   onExportCsv,
   onViewAsTable,
 }: CohortPanelGridProps) {
-  const containerRef = useRef<HTMLDivElement>(null);
-  const cardRef = useRef<HTMLDivElement>(null);
   const [cursorHours, setCursorHours] = useState<number | null>(null);
-  const [pointer, setPointer] = useState<HoverCardPosition | null>(null);
+  const [pointer, setPointer] = useState<HoverCardAnchor | null>(null);
   const [hoveredCode, setHoveredCode] = useState<string | null>(null);
   const [logCodes, setLogCodes] = useState<ReadonlySet<string>>(() => new Set());
 
@@ -104,7 +101,7 @@ export function CohortPanelGrid({
           key: cohortSeriesKey(entry),
           name: entry.seriesName,
           slot: entry.slot,
-          heavy: entry.reusesColor,
+          dash: entry.dash,
           points: entry.points,
           gapSpans: entry.gapSpans,
           assayPoints: entry.assayPoints,
@@ -174,8 +171,6 @@ export function CohortPanelGrid({
   // put a twelve-row card over the neighbouring panel, which is the one the shared crosshair
   // exists to be read against.
   const trackPointer = useCallback((event: React.MouseEvent<HTMLDivElement>) => {
-    const box = containerRef.current?.getBoundingClientRect();
-    if (!box) return;
     const target = event.target as Element | null;
     const panel = target?.closest<HTMLElement>('[data-panel-code]') ?? null;
     setHoveredCode(panel?.dataset.panelCode ?? null);
@@ -183,12 +178,12 @@ export function CohortPanelGrid({
       setPointer(null);
       return;
     }
-    setPointer(
-      hoverCardPositionInColumn(event, box, panel.getBoundingClientRect(), {
-        widthPx: COHORT_HOVER_CARD_WIDTH_PX,
-        heightPx: cardRef.current?.offsetHeight ?? 0,
-      })
-    );
+    const column = panel.getBoundingClientRect();
+    setPointer({
+      x: event.clientX,
+      y: event.clientY,
+      column: { left: column.left, right: column.right },
+    });
   }, []);
 
   const clear = useCallback(() => {
@@ -208,7 +203,6 @@ export function CohortPanelGrid({
       {/* biome-ignore lint/a11y/noStaticElementInteractions: the handlers only place the hover
           card; every control inside is focusable. */}
       <div
-        ref={containerRef}
         className="relative"
         onMouseMove={trackPointer}
         onMouseLeave={clear}
@@ -268,7 +262,6 @@ export function CohortPanelGrid({
         </div>
         {cursorHours !== null && pointer && rows.length > 0 && hovered && (
           <MetricHoverCard
-            ref={cardRef}
             hours={cursorHours}
             clockOriginMs={clockOriginMs}
             xMode={xMode}
@@ -286,7 +279,7 @@ export function CohortPanelGrid({
             }
             rows={rows}
             slotColor={slotColor}
-            position={pointer}
+            anchor={pointer}
           />
         )}
       </div>

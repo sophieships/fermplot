@@ -16,6 +16,7 @@ import {
   type CompareAlignment,
 } from '../lib/compare-alignment';
 import { type CohortPanel, cohortPanels, cohortXDomain } from '../lib/compare-cohort';
+import { assignRunStyles } from '../lib/run-color-slots';
 import {
   bandsInDomain,
   bandsNarrowerThanHalf,
@@ -31,6 +32,7 @@ import { type ComparisonWarningGroup, groupComparisonWarnings } from '../lib/com
 import { useCohortMetrics } from './use-cohort-metrics';
 import type { ComparisonSnapshot } from '../lib/comparison-provenance';
 import { useComparisonData } from './use-comparison-data';
+import { useRunConditions } from './use-run-conditions';
 import type { UnitReconciliation } from './use-comparison-params';
 
 export interface CohortPanelsInput {
@@ -130,16 +132,22 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
     return new Set(runIds.filter((runId) => !withSeries.has(runId) && !excluded.has(runId)));
   }, [comparison, runIds, exclusions]);
 
+  const conditions = useRunConditions(runIds, runsById);
+  const runStyles = useMemo(
+    () => assignRunStyles(runIds, runSlots, conditions),
+    [runIds, runSlots, conditions]
+  );
+
   // Memoised: this hook runs on every cursor move and the strip re-renders on a new array.
   const cohort: CohortRun[] = useMemo(
     () =>
       runIds.map((runId) => ({
         id: runId,
         name: runNames.get(runId) ?? runId,
-        slot: runSlots.get(runId) ?? 0,
+        ...(runStyles.get(runId) ?? { slot: 0, dash: 0, condition: null }),
         failed: failedRunIds.has(runId),
       })),
-    [runIds, runNames, runSlots, failedRunIds]
+    [runIds, runNames, runStyles, failedRunIds]
   );
 
   const plottedMetrics = useMemo(
@@ -161,14 +169,14 @@ export function useCohortPanels(input: CohortPanelsInput): CohortPanelsResult {
             comparison,
             metricCodes: plottedCodes,
             runIds,
-            runSlots,
+            runStyles,
             runNames,
             units,
             mode: axisMode,
             offlineCodes,
           })
         : [],
-    [comparison, plottedCodes, runIds, runSlots, runNames, units, axisMode, offlineCodes]
+    [comparison, plottedCodes, runIds, runStyles, runNames, units, axisMode, offlineCodes]
   );
 
   // Memoised: a fresh tuple would rebuild every ECharts option on every cursor move.

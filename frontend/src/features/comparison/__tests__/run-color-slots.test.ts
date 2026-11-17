@@ -10,7 +10,8 @@ import type { RunComparisonResponse } from '@/lib/validation/runs.schema';
 import { cohortPanels } from '../lib/compare-cohort';
 import {
   assignRunColorSlots,
-  runSlotReusesColor,
+  assignRunStyles,
+  type RunCondition,
   sameRunColorSlots,
 } from '../lib/run-color-slots';
 
@@ -100,7 +101,7 @@ function panelsFor(runIds: string[], slots: ReadonlyMap<string, number>) {
     comparison: COMPARISON,
     metricCodes: ['OD600'],
     runIds,
-    runSlots: slots,
+    runStyles: assignRunStyles(runIds, slots, new Map()),
     runNames: new Map([
       [RUN_A, 'Run A'],
       [RUN_B, 'Run B'],
@@ -129,7 +130,7 @@ describe('comparison colours follow the run, not the panel', () => {
         key: entry.runId,
         name: entry.runName,
         slot: entry.slot,
-        heavy: entry.reusesColor,
+        dash: entry.dash,
         points: entry.points,
         gapSpans: entry.gapSpans,
         flaggedPoints: entry.flaggedPoints,
@@ -159,8 +160,103 @@ describe('comparison colours follow the run, not the panel', () => {
   });
 });
 
-describe('runSlotReusesColor', () => {
-  it('marks only the runs past the eight palette slots', () => {
-    expect([0, 7, 8, 11].map(runSlotReusesColor)).toEqual([false, false, true, true]);
+function methanol(gramsPerLiter: number): RunCondition {
+  return {
+    key: `methanol:${gramsPerLiter}`,
+    label: `Methanol setpoint ${gramsPerLiter} g/L`,
+    order: [gramsPerLiter],
+  };
+}
+
+const TWELVE = Array.from({ length: 12 }, (_, index) => `run-${index + 1}`);
+
+describe('assignRunStyles', () => {
+  it('colors runs by condition in setpoint order and dashes the replicates', () => {
+    const setpoints = [2, 0.5, 4, 1];
+    const conditions = new Map(
+      TWELVE.map((runId, index) => [runId, methanol(setpoints[index % 4])])
+    );
+
+    const styles = assignRunStyles(TWELVE, assignRunColorSlots(new Map(), TWELVE), conditions);
+
+    expect(TWELVE.map((runId) => styles.get(runId))).toEqual([
+      { slot: 2, dash: 0, condition: 'Methanol setpoint 2 g/L' },
+      { slot: 0, dash: 0, condition: 'Methanol setpoint 0.5 g/L' },
+      { slot: 3, dash: 0, condition: 'Methanol setpoint 4 g/L' },
+      { slot: 1, dash: 0, condition: 'Methanol setpoint 1 g/L' },
+      { slot: 2, dash: 1, condition: 'Methanol setpoint 2 g/L' },
+      { slot: 0, dash: 1, condition: 'Methanol setpoint 0.5 g/L' },
+      { slot: 3, dash: 1, condition: 'Methanol setpoint 4 g/L' },
+      { slot: 1, dash: 1, condition: 'Methanol setpoint 1 g/L' },
+      { slot: 2, dash: 2, condition: 'Methanol setpoint 2 g/L' },
+      { slot: 0, dash: 2, condition: 'Methanol setpoint 0.5 g/L' },
+      { slot: 3, dash: 2, condition: 'Methanol setpoint 4 g/L' },
+      { slot: 1, dash: 2, condition: 'Methanol setpoint 1 g/L' },
+    ]);
+  });
+
+  it('puts runs without a condition in their own color after the conditions', () => {
+    const styles = assignRunStyles(
+      [RUN_A, RUN_B, RUN_C],
+      assignRunColorSlots(new Map(), [RUN_A, RUN_B, RUN_C]),
+      new Map([[RUN_B, methanol(1)]])
+    );
+
+    expect([RUN_A, RUN_B, RUN_C].map((runId) => [runId, styles.get(runId)])).toEqual([
+      [RUN_A, { slot: 1, dash: 0, condition: 'No condition' }],
+      [RUN_B, { slot: 0, dash: 0, condition: 'Methanol setpoint 1 g/L' }],
+      [RUN_C, { slot: 1, dash: 1, condition: 'No condition' }],
+    ]);
+  });
+
+  it('gives unconditioned runs a color each and dashes the ones past the eighth', () => {
+    const styles = assignRunStyles(TWELVE, assignRunColorSlots(new Map(), TWELVE), new Map());
+
+    expect(TWELVE.map((runId) => styles.get(runId))).toEqual([
+      { slot: 0, dash: 0, condition: null },
+      { slot: 1, dash: 0, condition: null },
+      { slot: 2, dash: 0, condition: null },
+      { slot: 3, dash: 0, condition: null },
+      { slot: 4, dash: 0, condition: null },
+      { slot: 5, dash: 0, condition: null },
+      { slot: 6, dash: 0, condition: null },
+      { slot: 7, dash: 0, condition: null },
+      { slot: 0, dash: 1, condition: null },
+      { slot: 1, dash: 1, condition: null },
+      { slot: 2, dash: 1, condition: null },
+      { slot: 3, dash: 1, condition: null },
+    ]);
+  });
+
+  it('keeps a color per run when one condition has more replicates than there are dashes', () => {
+    const five = TWELVE.slice(0, 5);
+    const conditions = new Map([
+      ...five.map((runId): [string, RunCondition] => [runId, methanol(1)]),
+      [TWELVE[5], methanol(2)],
+    ]);
+    const six = TWELVE.slice(0, 6);
+
+    const styles = assignRunStyles(six, assignRunColorSlots(new Map(), six), conditions);
+
+    expect(six.map((runId) => styles.get(runId)?.slot)).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(six.map((runId) => styles.get(runId)?.condition)).toEqual([
+      null, null, null, null, null, null,
+    ]);
+  });
+
+  it('keeps a color per run when every run shares one condition', () => {
+    const styles = assignRunStyles(
+      [RUN_A, RUN_B],
+      assignRunColorSlots(new Map(), [RUN_A, RUN_B]),
+      new Map([
+        [RUN_A, methanol(1)],
+        [RUN_B, methanol(1)],
+      ])
+    );
+
+    expect([...styles.values()]).toEqual([
+      { slot: 0, dash: 0, condition: null },
+      { slot: 1, dash: 0, condition: null },
+    ]);
   });
 });
