@@ -1,4 +1,4 @@
-"""Re-run ingestion for every time-series data source in a workspace that holds no normalized rows.
+"""Re-run ingestion for every time-series data source in a workspace that holds no channel rows.
 
 The workspace-wide form of ``POST /api/ingestions/{data_source_id}/reprocess``.
 """
@@ -18,7 +18,7 @@ from app.models.domain import (
     DataSource,
     DataSourceKind,
     IngestionJob,
-    MeasurementNormalized,
+    MeasurementChannel,
     MeasurementType,
     Run,
     Workspace,
@@ -82,16 +82,15 @@ def _workspace(db: Session, slug: str) -> Workspace:
 
 
 def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]:
-    """Return time-series data sources with no normalized rows and no in-flight job.
+    """Return time-series data sources with no channel rows and no in-flight job.
 
-    Assay sources are excluded: an empty ``measurements_normalized`` is their
-    normal state, so every healthy one would be swept (#644).
+    Assay sources are excluded: holding no channel rows is their normal state, so
+    every healthy one would be swept (#644).
     """
-    normalized_source_ids = {
+    channel_source_ids = {
         row[0]
-        for row in db.query(MeasurementNormalized.data_source_id)
-        .join(DataSource, DataSource.id == MeasurementNormalized.data_source_id)
-        .filter(DataSource.workspace_id == workspace_id)
+        for row in db.query(MeasurementChannel.data_source_id)
+        .filter(MeasurementChannel.workspace_id == workspace_id)
         .distinct()
         .all()
     }
@@ -107,7 +106,7 @@ def find_empty_data_sources(db: Session, workspace_id: UUID) -> list[DataSource]
 
     empty: list[DataSource] = []
     for data_source in candidates:
-        if data_source.id in normalized_source_ids:
+        if data_source.id in channel_source_ids:
             continue
         newest_job = (
             db.query(IngestionJob)
@@ -241,7 +240,7 @@ def _report(result: ReprocessResult) -> None:
     print(
         f"Workspace {result.workspace_slug!r} ({result.workspace_id}): "
         f"{result.metric_catalog_size} metric catalog rows, "
-        f"{result.empty_data_sources} data source(s) with no normalized rows"
+        f"{result.empty_data_sources} data source(s) with no channel rows"
     )
     for outcome in result.outcomes:
         suffix = _outcome_detail(outcome)

@@ -24,8 +24,10 @@ def _catalog_fingerprint(monkeypatch, request):
     """Keep endpoint tests focused on bundle transmission."""
     for module in ("app.services.run_export", "app.services.series_queries"):
         monkeypatch.setattr(f"{module}.scientific_catalog_fingerprint", lambda db: "a" * 64)
-        if request.node.get_closest_marker("integration") is None:
-            monkeypatch.setattr(f"{module}.unit_evidence_fingerprints", lambda db: {})
+    if request.node.get_closest_marker("integration") is None:
+        monkeypatch.setattr(
+            "app.services.run_export.unit_evidence_fingerprints", lambda db: {}
+        )
     use_channel_doubles(monkeypatch)
     monkeypatch.setattr(
         "app.api.endpoints.runs.scientific_read_session", lambda db: nullcontext(db)

@@ -70,7 +70,7 @@ dcp exec -T backend python -m app.db.reprocess_uploads --workspace alpha-studies
 ```
 
 It lists every time-series data source in that workspace with no
-`measurements_normalized` rows (assay sources are excluded; see the ingestion-worker
+`measurement_channels` rows (assay sources are excluded; see the ingestion-worker
 contract). Drop `--dry-run` to write:
 
 ```bash

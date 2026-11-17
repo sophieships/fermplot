@@ -1,4 +1,4 @@
-"""Discovery counts and gap rules for plot-ready measurement series."""
+"""Count the native series and points a channel selection can hold, before reading it."""
 
 from __future__ import annotations
 
@@ -31,10 +31,6 @@ from app.services.channel_series import point_reasons
 from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.scientific_catalog import unit_evidence_fingerprints
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
-
-GAP_FACTOR = 4
-CADENCE_GAP = "cadence"
-SOURCE_UNAVAILABLE_GAP = "source_unavailable"
 
 
 @dataclass(frozen=True)

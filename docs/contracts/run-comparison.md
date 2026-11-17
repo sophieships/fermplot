@@ -130,9 +130,9 @@ commands before merge.
 
 The warning vocabulary gains one code:
 
-- `no_curated_measurements` — emitted once per compared run that holds **no**
-  curated `Measurement` rows at all, independent of the request's metric, quality,
-  phase, or anchor filters. `detail` carries `run_id` and
+- `no_curated_measurements` — emitted once per compared run whose channel rows
+  (`measurement_channels`) hold **no** points at all, independent of the request's
+  metric, quality, phase, or anchor filters. `detail` carries `run_id` and
   `unresolved_mapping_count`, the number of that run's `metric_mappings` rows with
   a null `measurement_type_id`, so the reader is pointed at mapping review.
 
