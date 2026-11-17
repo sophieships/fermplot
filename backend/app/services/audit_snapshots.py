@@ -14,7 +14,6 @@ from sqlalchemy.sql.elements import Null
 from app.models.domain import (
     ChannelIgnoreReason,
     DataSource,
-    DerivedMetric,
     IngestionJob,
     Measurement,
     MeasurementNormalized,
@@ -40,11 +39,6 @@ def json_safe(value: object) -> JsonValue:
     if isinstance(value, np.generic):
         return cast(JsonValue, value.item())
     return cast(JsonValue, value)
-
-
-def json_object(value: object) -> dict[str, JsonValue]:
-    """Convert a mapping to a plain JSON object."""
-    return cast(dict[str, JsonValue], json_safe(value))
 
 
 class MeasurementSnapshot(TypedDict):
@@ -141,52 +135,15 @@ class WorkerFailureSnapshot(TypedDict):
     attempt: int
 
 
-class DerivedMetricMaterializationSnapshot(TypedDict):
-    """Audit payload for one derived-metric recomputation."""
-
-    run_id: str
-    analysis_run_id: str
-    derived_metric_ids: list[str]
-    method_version: str
-    quality_filter: list[str]
-    lineage_hash: str
-    count: int
-
-
-class AnalysisVariableState(TypedDict):
-    """In-memory grouped measurements for analysis calculations."""
-
-    code: str
-    times: list[float]
-    values: list[float]
-    measurement_ids: list[str]
-    display_name: str
-    unit: str | None
-    units: list[str]
-    method: str | None
-    basis: str | None
-    qualities: list[str]
-    measurement_type_id: UUID | None
-
-
-class AnalysisMethodVersion(StrEnum):
-    """Stable method-version identifiers for persisted analysis artifacts."""
-
-    BIOPROCESS_CALCULATOR_V4 = "bioprocess-calculator:v4"
-
-
 class AnalysisWarningCode(StrEnum):
     """Canonical compatibility warning codes shared by analysis and comparison."""
 
     UNIT_MISMATCH = "unit_mismatch"
     BASIS_MISMATCH = "basis_mismatch"
     METHOD_MISMATCH = "method_mismatch"
-    MISSING_ROLE = "missing_role"
     MISSING_ANCHOR = "missing_anchor"
     MISSING_PHASE = "missing_phase"
     UNSAFE_CONVERSION = "unsafe_conversion"
-    SPARSE_DATA = "sparse_data"
-    LOW_QUALITY_DATA = "low_quality_data"
     LEGACY_METRIC_IDENTITY = "legacy_metric_identity"
     SERIES_DOWNSAMPLED = "series_downsampled"
     MISSING_ABSOLUTE_TIMESTAMPS = "missing_absolute_timestamps"
@@ -195,10 +152,6 @@ class AnalysisWarningCode(StrEnum):
     NON_NUMERIC_SKIPPED = "non_numeric_skipped"
     NO_CURATED_MEASUREMENTS = "no_curated_measurements"
     RESOLVER_EXCLUSION = "resolver_exclusion"
-    INELIGIBLE_OBSERVATIONS = "ineligible_observations"
-    MULTIPLE_SERIES = "multiple_series"
-    NO_ELIGIBLE_SERIES = "no_eligible_series"
-    NO_EXPONENTIAL_WINDOW = "no_exponential_window"
 
 
 class AnalysisWarning(TypedDict):
@@ -207,28 +160,6 @@ class AnalysisWarning(TypedDict):
     code: str
     message: str
     detail: Mapping[str, JsonValue]
-
-
-class AnalysisVariableSnapshot(TypedDict):
-    """Serialized selected-variable identity for analysis runs."""
-
-    code: str
-    display_name: str
-    unit: str | None
-    measurement_type_id: str | None
-
-
-class AnalysisResultSpec(TypedDict, total=False):
-    """Typed intermediate payload for one persisted analysis result."""
-
-    result_type: str
-    measurement_type_id: UUID | None
-    variable_code: str
-    variable_display_name: str
-    scalar_outputs: JsonValue
-    series_outputs: JsonValue
-    window_outputs: JsonValue
-    warnings: list[AnalysisWarning]
 
 
 class RemapBeforeState(TypedDict):
@@ -425,27 +356,6 @@ def job_snapshot(job: IngestionJob) -> JobSnapshot:
     }
 
 
-def derived_metric_materialization_snapshot(
-    metrics: Sequence[DerivedMetric],
-    *,
-    run_id: UUID,
-    analysis_run_id: UUID,
-    method_version: str,
-    quality_filter: Sequence[str],
-    lineage_hash: str,
-) -> DerivedMetricMaterializationSnapshot:
-    """Build the canonical derived-metric materialization audit payload."""
-    return {
-        "run_id": str(run_id),
-        "analysis_run_id": str(analysis_run_id),
-        "derived_metric_ids": [str(metric.id) for metric in metrics],
-        "method_version": method_version,
-        "quality_filter": list(quality_filter),
-        "lineage_hash": lineage_hash,
-        "count": len(metrics),
-    }
-
-
 def remap_audit_metadata(
     db: Session,
     mapping: MetricMapping,
@@ -473,21 +383,6 @@ def remap_audit_metadata(
 def coerce_uuid(value: str | UUID) -> UUID:
     """Return ``value`` as a UUID."""
     return value if isinstance(value, UUID) else UUID(str(value))
-
-
-def analysis_variable_snapshot(
-    variable: AnalysisVariableState,
-) -> AnalysisVariableSnapshot:
-    """Build the persisted selected-variable analysis snapshot."""
-    measurement_type_id = variable.get("measurement_type_id")
-    return {
-        "code": variable["code"],
-        "display_name": variable["display_name"],
-        "unit": variable.get("unit"),
-        "measurement_type_id": (
-            str(measurement_type_id) if measurement_type_id is not None else None
-        ),
-    }
 
 
 def analysis_warning_snapshot(

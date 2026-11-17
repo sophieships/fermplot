@@ -1,4 +1,4 @@
-"""Bounded PostgreSQL selection for plot-ready measurement series."""
+"""Discovery counts and gap rules for plot-ready measurement series."""
 
 from __future__ import annotations
 
@@ -9,9 +9,6 @@ from uuid import UUID
 import numpy as np
 from sqlalchemy import (
     Float,
-    Integer,
-    and_,
-    case,
     cast,
     func,
     literal,
@@ -21,108 +18,23 @@ from sqlalchemy import (
 from sqlalchemy.orm import Session, load_only
 
 from app.core.authorization import active_workspace
-from app.core.measurement_identity import metric_code_expression
 from app.models.domain import (
     CurationAction,
-    Measurement,
     MeasurementChannel,
-    MeasurementNormalized,
     MeasurementPointOverride,
     MeasurementType,
     Unit,
-    ValueCondition,
 )
 from app.schemas.auth import Principal
 from app.services.channel_fetch import fetch_stored_channels
 from app.services.channel_series import point_reasons
 from app.services.channel_windows import in_phase, phase_windows, within
 from app.services.scientific_catalog import unit_evidence_fingerprints
-from app.services.scientific_eligibility import measurement_ineligibility_reason
 from app.services.stored_channel_eligibility import stored_channel_ineligibility
 
 GAP_FACTOR = 4
 CADENCE_GAP = "cadence"
 SOURCE_UNAVAILABLE_GAP = "source_unavailable"
-
-
-def display_name_expression(variable_name):
-    """Public display name: metadata display name, metric name, then code; empty is absent."""
-    return func.coalesce(
-        func.nullif(Measurement.measurement_metadata["variable_display_name"].astext, ""),
-        func.nullif(MeasurementType.name, ""),
-        variable_name,
-    )
-
-
-def _unit_expression():
-    """Unit symbol, read from measurement metadata exactly as the ORM path does."""
-    return func.coalesce(Unit.symbol, Measurement.measurement_metadata["unit_symbol"].astext)
-
-
-def _origin_columns():
-    origin = Measurement.observation_origin
-    return (
-        func.coalesce(origin["data_source_id"].astext, origin["entry_id"].astext, "").label(
-            "origin_source"
-        ),
-        case(
-            (
-                and_(
-                    Measurement.acquisition_id.isnot(None), origin["kind"].astext == "source_cell"
-                ),
-                cast(origin["row_index"].astext, Integer),
-            ),
-            else_=0,
-        ).label("origin_row"),
-        func.coalesce(origin["column_name"].astext, origin["sample_id"].astext, "").label(
-            "origin_column"
-        ),
-        func.coalesce(origin["measurement_type_id"].astext, "").label("origin_metric"),
-    )
-
-
-def _unavailable_expression():
-    return Measurement.value_condition != ValueCondition.FINITE.value
-
-
-def measurement_series_statement(filters, *, unit_fingerprints: dict[str, str]):
-    """Keep native partition and origin-order columns in the shared filtered relation."""
-    variable_name = metric_code_expression()
-    return (
-        select(
-            Measurement.id.label("measurement_id"),
-            Measurement.run_id.label("run_id"),
-            Measurement.acquisition_id,
-            Measurement.measurement_type_id,
-            Measurement.measurement_type_version,
-            Measurement.unit_id,
-            variable_name.label("variable_name"),
-            _unit_expression().label("unit"),
-            MeasurementType.method.label("method"),
-            MeasurementType.basis.label("basis"),
-            MeasurementType.code.isnot(None).label("has_metric_code"),
-            Measurement.time_hours.label("time_hours"),
-            Measurement.ts_utc,
-            Measurement.value_numeric.label("value_numeric"),
-            _unavailable_expression().label("unavailable"),
-            Measurement.quality,
-            case(
-                (Measurement.acquisition_id.is_(None), literal("acquisition_unresolved")),
-                (MeasurementType.id.is_(None), literal("metric_identity_unresolved")),
-                else_=measurement_ineligibility_reason(
-                    Measurement, MeasurementNormalized, unit_fingerprints=unit_fingerprints
-                ),
-            ).label("ineligibility_reason"),
-            *_origin_columns(),
-        )
-        .select_from(Measurement)
-        .outerjoin(MeasurementType, Measurement.measurement_type_id == MeasurementType.id)
-        .outerjoin(Unit, Measurement.unit_id == Unit.id)
-        .outerjoin(
-            MeasurementNormalized, Measurement.normalized_measurement_id == MeasurementNormalized.id
-        )
-        .where(*filters)
-    )
 
 
 @dataclass(frozen=True)

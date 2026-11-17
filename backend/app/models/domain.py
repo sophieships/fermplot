@@ -106,7 +106,6 @@ from app.models.analysis import (
     AnalysisResult as AnalysisResult,
     AnalysisRun as AnalysisRun,
     AnalysisRunStatus as AnalysisRunStatus,
-    DerivedMetric as DerivedMetric,
 )
 from app.models.delegation import (
     DelegatedResourceMode as DelegatedResourceMode,

@@ -32,7 +32,6 @@ from app.services import experiments
 from app.services.artifact_templates import StarterTemplate, TemplateItem, TemplateSlot
 from app.services.catalogue_readiness import catalogue_snapshot
 from app.services.command_receipts import advisory_lock_key, canonical_request_hash
-from app.services.derived_metrics import _advisory_lock_key as derived_metric_lock_key
 from app.services.experiment_context import encoded_context
 from app.services.experiment_responses import canonical_spec_digest
 from app.services.ingestion_pipeline import IngestionPipeline
@@ -302,10 +301,6 @@ def test_a_series_id_is_unchanged():
     assert descriptor.series_id() == (
         "acquisition-v1:7b38f69d98675515edded7e2a6d6c8d52149815dd50bb6059bce0f12ba173dfc"
     )
-
-
-def test_the_derived_metric_lock_key_is_unchanged():
-    assert derived_metric_lock_key("derived", IDENTITY, "µ") == 5914915766044742921
 
 
 def test_an_mcp_draft_command_identity_is_unchanged():

@@ -956,7 +956,6 @@ def publish_retained_scalar(
             method_version=context.spec.calculation.method,
             parameters=context.spec.model_dump(mode="json"),
             input_query={"manifest_id": str(manifest.id), "root_sha256": prepared.root_sha256},
-            input_measurement_ids=null(),
             quality_filter=list(context.spec.selection.quality),
             status=AnalysisRunStatus.COMPLETED,
             created_by=actor.display_name,
