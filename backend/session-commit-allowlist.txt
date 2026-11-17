@@ -36,10 +36,7 @@ backend/app/db/scientific_readiness.py::restamp_workspace
 backend/app/db/scientific_readiness.py::write_inventory
 backend/app/db/seeds/runner.py::seed_development
 backend/app/db/seeds/runner.py::seed_metrics
-backend/app/services/analysis_results.py::AnalysisService._persist
 backend/app/services/attempt_lease.py::AttemptProgress.record
-backend/app/services/derived_metrics.py::DerivedMetricService.materialize_analysis_run
-backend/app/services/derived_metrics.py::DerivedMetricService.recompute_run
 backend/app/services/retained_execution.py::_scientific_snapshot
 backend/app/services/retained_storage.py::storage_transaction
 backend/app/services/retained_storage.py::storage_transaction

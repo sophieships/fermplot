@@ -85,7 +85,6 @@ ignore_imports =
     app.core.demo_access -> app.models.domain
     app.core.duplicate_timestamps -> app.models.domain
     app.core.mail -> app.models.domain
-    app.core.measurement_identity -> app.models.domain
 
 [importlinter:contract:layout-profile-pure]
 name = layout_profile never imports api, models, db or services

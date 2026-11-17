@@ -5,10 +5,10 @@
   "backend.import_cycles": 5,
   "backend.modules_in_cycles": 14,
   "frontend.import_cycles": 3,
-  "backend.vulture_findings": 380,
+  "backend.vulture_findings": 383,
   "frontend.knip_findings": 141,
-  "repo.over_cap_files": 133,
-  "backend.type_errors": 430.0
+  "repo.over_cap_files": 131,
+  "backend.type_errors": 425.0
  },
  "detail": {},
  "split_groups": {},
@@ -16,8 +16,8 @@
  "ignore_lists": {
   "vulture_whitelist": 0,
   "knip_ignores": 1,
-  "importlinter_ignores": 43,
-  "session_commit_allowlist": 60,
+  "importlinter_ignores": 42,
+  "session_commit_allowlist": 57,
   "depcruise_ignores": 9
  }
 }
