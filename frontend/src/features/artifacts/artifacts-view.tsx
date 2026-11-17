@@ -82,18 +82,22 @@ function matchesCapture(artifact: ArtifactRead, filter: CaptureFilter): boolean 
 }
 
 function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
+  const covers = scopeLabel(artifact.scope);
   return (
     <TableRow>
-      <TableCell className="align-top">
+      <TableCell className="min-w-32 align-top break-words whitespace-normal">
         <Link
           href={`/artifacts/${artifact.id}`}
           className="hover:underline focus-visible:underline"
         >
           {artifact.title}
         </Link>
+        <span className="text-muted-foreground mt-0.5 block text-xs md:hidden">
+          {[KIND_LABELS[artifact.kind], covers].filter(Boolean).join(' · ')}
+        </span>
       </TableCell>
-      <TableCell className="align-top">{KIND_LABELS[artifact.kind]}</TableCell>
-      <TableCell className="align-top">{scopeLabel(artifact.scope)}</TableCell>
+      <TableCell className="hidden align-top md:table-cell">{KIND_LABELS[artifact.kind]}</TableCell>
+      <TableCell className="hidden align-top whitespace-normal md:table-cell">{covers}</TableCell>
       <TableCell className="align-top">
         <span className="flex flex-wrap gap-1">
           {artifact.state === 'archived' ? <Badge variant="outline">Archived</Badge> : null}
@@ -111,7 +115,9 @@ function ArtifactRow({ artifact }: { artifact: ArtifactRead }) {
           {formatDate(artifact.created_at)}
         </time>
       </TableCell>
-      <TableCell className="align-top">{artifact.creator.actor_name}</TableCell>
+      <TableCell className="hidden align-top whitespace-normal lg:table-cell">
+        {artifact.creator.actor_name}
+      </TableCell>
     </TableRow>
   );
 }
@@ -198,11 +204,17 @@ export default function ArtifactsView() {
               <TableHeader>
                 <TableRow>
                   <TableHead scope="col">Title</TableHead>
-                  <TableHead scope="col">Kind</TableHead>
-                  <TableHead scope="col">Covers</TableHead>
+                  <TableHead scope="col" className="hidden md:table-cell">
+                    Kind
+                  </TableHead>
+                  <TableHead scope="col" className="hidden md:table-cell">
+                    Covers
+                  </TableHead>
                   <TableHead scope="col">Status</TableHead>
                   <TableHead scope="col">Created</TableHead>
-                  <TableHead scope="col">Created by</TableHead>
+                  <TableHead scope="col" className="hidden lg:table-cell">
+                    Created by
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
