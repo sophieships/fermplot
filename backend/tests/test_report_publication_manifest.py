@@ -82,7 +82,7 @@ def test_an_item_consuming_a_run_at_another_revision_is_refused():
 def test_items_that_read_different_catalogues_are_refused():
     document = manifest_document()
     document["evidence"]["catalog_fingerprint"] = "f" * 64
-    _refused(document, "read a different catalogue")
+    _refused(document, "read a different catalog")
 
 
 def test_totals_that_disagree_with_the_items_are_refused():

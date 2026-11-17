@@ -39,7 +39,7 @@ const REFUSAL_MESSAGES: Record<string, string> = {
   invalid_cursor: 'This page cursor belongs to a different search. Start the listing again.',
   scientific_read_unavailable:
     'The scientific read service is busy and answered nothing. Nothing was saved; try again.',
-  metric_not_found: 'A metric this selection names is not in the current catalogue.',
+  metric_not_found: 'A metric this selection names is not in the current catalog.',
 };
 
 const REFUSAL_LIMITS: Record<string, string> = {

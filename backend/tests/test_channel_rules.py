@@ -185,7 +185,7 @@ def test_a_stale_pin_stops_the_upload_preview_approval_and_job_and_names_the_rul
         preview_digest=copied_revision["preview_digest"],
         source_file_id=staged_id,
     )
-    _ingest(refusal="A channel rule pins a metric or unit the catalogue has changed")
+    _ingest(refusal="A channel rule pins a metric or unit the catalog has changed")
 
     stale = {"code": STALE, "rules": named}
     assert [(row.status_code, row.json()["detail"]) for row in (at_admission, in_command)] == [

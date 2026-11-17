@@ -177,10 +177,10 @@ describe('Descriptive study summary', () => {
       data: { ...page.data, factors: [...page.data.factors, second], total: 2 },
     });
     const user = await openSummary();
-    expect(screen.getByLabelText('Colour by second factor')).toBeDisabled();
+    expect(screen.getByLabelText('Color by second factor')).toBeDisabled();
     await user.selectOptions(screen.getByLabelText('Group by factor'), ids.factor);
-    await waitFor(() => expect(screen.getByLabelText('Colour by second factor')).toBeEnabled());
-    await user.selectOptions(screen.getByLabelText('Colour by second factor'), ids.metric);
+    await waitFor(() => expect(screen.getByLabelText('Color by second factor')).toBeEnabled());
+    await user.selectOptions(screen.getByLabelText('Color by second factor'), ids.metric);
     await waitFor(() =>
       expect(lastParams()).toMatchObject({
         factor_id: ids.factor,
@@ -204,7 +204,7 @@ describe('Descriptive study summary', () => {
         condition_kind: 'recorded',
       })
     );
-    expect(screen.getByLabelText('Colour by second factor')).toHaveValue('');
+    expect(screen.getByLabelText('Color by second factor')).toHaveValue('');
     await user.selectOptions(screen.getByLabelText('Group by factor'), '');
     await waitFor(() => expect(lastParams()).toEqual({ limit: 50, offset: 0 }));
   });

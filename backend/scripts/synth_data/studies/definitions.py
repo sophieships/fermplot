@@ -224,14 +224,14 @@ ECOLI_INDUCTION_DOE = StudySpec(
     scale_l=2.0,
     seed_base=501_000,
     objective=(
-        "Find the induction temperature and IPTG concentration that maximise FP-101 titer at "
+        "Find the induction temperature and IPTG concentration that maximize FP-101 titer at "
         "harvest without acetate exceeding 2 g/L, and check whether the two interact."
     ),
     description=(
         "3 × 3 full factorial in induction temperature (25, 30, 37 C) and IPTG (0.1, 0.5, "
         "1.0 mM) on the 2 L glucose fed-batch platform, run in two blocks two weeks apart "
         f"on separate lots of medium M1, block 2 on lot {BLOCK_TWO_OVERRIDES['medium']}. "
-        "Corners are duplicated and the centre point is run "
+        "Corners are duplicated and the center point is run "
         "in duplicate per block (28 runs). Feed rate, pH 7.0 and DO 30 % are held at the "
         "platform setpoints; induction planned at 14 h EFT. U28 has reduced productivity "
         "and increased cell death and stays in as an "
@@ -313,12 +313,12 @@ CHO_FEED_DOE = StudySpec(
     scale_l=2.0,
     seed_base=502_000,
     objective=(
-        "Choose the daily bolus feed and the day of the 36.5→33 C shift that maximise "
+        "Choose the daily bolus feed and the day of the 36.5→33 C shift that maximize "
         "day-14 titer while keeping lactate in check and final viability above 70 %."
     ),
     description=(
         "3 × 3 factorial in daily bolus feed (3, 5, 7 % of feed-start volume per day) and the "
-        "temperature-shift day (5, 6, 7) for the FP-310 CHO-K1 fed-batch, with the centre "
+        "temperature-shift day (5, 6, 7) for the FP-310 CHO-K1 fed-batch, with the center "
         "point in triplicate (11 runs, 14 days). Nutrients start on day 3; separate glucose "
         "shots trim concentration three times daily. All vessels came from one seed train "
         "inoculated across two days."
@@ -399,14 +399,14 @@ def _pichia_units() -> tuple[UnitSpec, ...]:
 PICHIA_METHANOL = StudySpec(
     key="pichia-methanol-setpoint",
     code="OPT03",
-    name="FP-510 methanol setpoint optimisation",
+    name="FP-510 methanol setpoint optimization",
     experiment_type="optimization",
     program="FP-KOM-510",
     site="Redwood City PD",
     scale_l=2.0,
     seed_base=503_000,
     objective=(
-        "Pick the induction-phase methanol control setpoint that maximises secreted FP-510 "
+        "Pick the induction-phase methanol control setpoint that maximizes secreted FP-510 "
         "at harvest without the methanol excursions above 4 g/L seen in the history."
     ),
     description=(

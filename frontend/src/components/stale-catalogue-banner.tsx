@@ -31,7 +31,7 @@ export function StaleCatalogueBanner(): React.ReactElement | null {
       >
         <AlertTitle id={titleId} className="flex items-center gap-2">
           <IconAlertTriangle aria-hidden="true" className="size-4 shrink-0" />
-          Observations withheld: metric catalogue changed
+          Observations withheld: metric catalog changed
         </AlertTitle>
         <Button variant="outline" size="sm" asChild>
           <a

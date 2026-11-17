@@ -21,7 +21,7 @@ const EXCLUSION_WORDS: Record<EffectsExclusion, string> = {
   unclassified: 'unclassified',
   validation: 'validation',
   levels_missing: 'missing a planned level',
-  centre_point_off_grid: 'centre point off the grid',
+  centre_point_off_grid: 'center point off the grid',
 };
 
 const WITHHELD_TEXT: Record<WithheldReason, string> = {
@@ -173,7 +173,7 @@ function FitDetail({ fit }: { fit: EffectsFit }) {
       )}
       {largest?.standardised_residual != null && (
         <li>
-          Largest standardised residual: {largest.unit_name} (
+          Largest standardized residual: {largest.unit_name} (
           {formatMeasurementValue(largest.standardised_residual)})
         </li>
       )}

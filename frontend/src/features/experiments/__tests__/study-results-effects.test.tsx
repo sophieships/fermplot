@@ -95,7 +95,7 @@ describe('Study effects', () => {
     expect(panel).toHaveTextContent('Runs not in the model: 1 blank, 3 validation');
     expect(panel).toHaveTextContent('Residual standard deviation 0.2345 on 11 df · 16 units used');
     expect(panel).toHaveTextContent('Left out for no value: Flask 17');
-    expect(panel).toHaveTextContent('Largest standardised residual: Flask 15 (-1.8)');
+    expect(panel).toHaveTextContent('Largest standardized residual: Flask 15 (-1.8)');
     expect(screen.getByRole('tabpanel')).not.toHaveTextContent(/significan/i);
   });
 

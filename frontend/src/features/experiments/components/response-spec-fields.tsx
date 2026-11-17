@@ -259,7 +259,7 @@ export function ResponseSpecFields({
                   ? 'Loading reviewed rate choices…'
                   : rateChoices.length
                     ? 'Choose a reviewed fit, input basis and output unit.'
-                    : 'No current reviewed rate choices are available. Reload the catalogue before editing a rate.'}
+                    : 'No current reviewed rate choices are available. Reload the catalog before editing a rate.'}
               </p>
             )}
           </>

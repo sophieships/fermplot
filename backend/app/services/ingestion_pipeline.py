@@ -1138,10 +1138,10 @@ class IngestionPipeline:
         norm_count = len(normalized_batch)
         if read_catalog_epoch(self._db) != catalogue_epoch:
             self._fail_step(
-                job, step, "Scientific catalogue changed during normalization",
+                job, step, "Scientific catalog changed during normalization",
                 code="scientific_catalogue_changed",
             )
-            raise CatalogueEpochChanged("Scientific catalogue changed during normalization")
+            raise CatalogueEpochChanged("Scientific catalog changed during normalization")
         insert_models_in_batches(self._db, normalized_batch)
         ignored_columns = {
             column_name: mapping.ignore_reason
@@ -1216,7 +1216,7 @@ class IngestionPipeline:
         stale = stale_rules(self._db, rules)
         if stale:
             context = {"rules": stale}
-            message = "A channel rule pins a metric or unit the catalogue has changed"
+            message = "A channel rule pins a metric or unit the catalog has changed"
             self._fail_step(job, step, message, code=RULES_STALE, context=context)
             raise CodedIngestionInputError(message, code=RULES_STALE, context=context)
         return rules
@@ -1638,10 +1638,10 @@ class IngestionPipeline:
 
         if read_catalog_epoch(self._db) != catalogue_epoch:
             self._fail_step(
-                job, step, "Scientific catalogue changed during assay conversion",
+                job, step, "Scientific catalog changed during assay conversion",
                 code="scientific_catalogue_changed",
             )
-            raise CatalogueEpochChanged("Scientific catalogue changed during assay conversion")
+            raise CatalogueEpochChanged("Scientific catalog changed during assay conversion")
         self._record_step(
             job,
             step,

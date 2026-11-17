@@ -28,7 +28,7 @@ export const NOT_PREPARED_LABEL = 'No results yet';
 
 export const DATA_STATE_REASON_LABELS: Record<DataStateReason, string> = {
   run_changed: 'a consumed run changed',
-  catalogue_changed: 'the unit catalogue changed',
+  catalogue_changed: 'the unit catalog changed',
   context_changed: 'the experiment context changed',
   spec_changed: 'a response specification changed',
   run_archived: 'a consumed run was archived',

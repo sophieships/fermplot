@@ -20,7 +20,7 @@ const SHARED_INPUT_WORDS: Record<SharedInput, string> = {
   run: 'a run',
   study: 'an experiment',
   response: 'a response specification',
-  catalogue: 'the unit catalogue',
+  catalogue: 'the unit catalog',
 };
 
 /** Per item, the kinds of shared input it consumes at a different revision than another item. */

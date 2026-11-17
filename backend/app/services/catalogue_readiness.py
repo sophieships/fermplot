@@ -48,7 +48,7 @@ def load_bounded_catalogue(
             )
         ).scalar_one()
         if total > limit_bytes:
-            raise CatalogueTooLarge(f"catalogue exceeds {limit_bytes} serialized bytes")
+            raise CatalogueTooLarge(f"catalog exceeds {limit_bytes} serialized bytes")
     metrics, units, aliases = [
         list(db.scalars(select(model).order_by(model.id))) for model in models
     ]
@@ -149,7 +149,7 @@ def validate_pilot_catalogue(
             CatalogueIssue(
                 "catalogue_changed",
                 "catalogue",
-                "Inspect and review the changed catalogue before admission",
+                "Inspect and review the changed catalog before admission",
             )
         )
     by_metric = {metric.id: metric for metric in metrics}

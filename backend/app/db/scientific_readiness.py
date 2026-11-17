@@ -147,7 +147,7 @@ def main() -> int:
     mode.add_argument("--apply", type=Path, help="One reviewed manifest, at most 1000 observations")
     mode.add_argument(
         "--restamp-dry-run", action="store_true",
-        help="Count stale normalized evidence that still holds under the current catalogue",
+        help="Count stale normalized evidence that still holds under the current catalog",
     )
     mode.add_argument(
         "--restamp-apply", action="store_true",

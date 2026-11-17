@@ -16,7 +16,7 @@ const STEPS = [
     detail: 'Confirm the columns, units and valid ranges.',
   },
   {
-    title: 'Plot, compare, analyse',
+    title: 'Plot, compare, analyze',
     detail: 'Open the run, or put several side by side.',
   },
 ] as const;

@@ -161,7 +161,7 @@ def _response_metrics(study: dict, metrics: dict[str, dict]) -> list[dict]:
         if metric_id not in metrics:
             raise ValueError(
                 f"Study {study['name']!r}: response {response['label']!r} names metric "
-                f"{metric_id}, which is not in the active catalogue"
+                f"{metric_id}, which is not in the active catalog"
             )
         if metrics[metric_id] not in chosen:
             chosen.append(metrics[metric_id])

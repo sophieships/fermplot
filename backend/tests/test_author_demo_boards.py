@@ -9,7 +9,7 @@ from app.db.study_api import Journal
 from tests.demo_board_fixtures import FakeDemoApi, demo_study, demo_uuid
 
 SETPOINT = demo_study(
-    "FP-510 methanol setpoint optimisation",
+    "FP-510 methanol setpoint optimization",
     12,
     levels=4,
     responses=(
