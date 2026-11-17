@@ -96,7 +96,7 @@ export function overlayMetricDash(metricIndex: number): [number, number] | null 
  * In Overlay a dash marks the metric, so runs that share a color step up in width instead of
  * taking the dash they draw with in Grid.
  */
-export function overlayRunLineWidth(dash: number): number {
+function overlayRunLineWidth(dash: number): number {
   return SERIES_LINE_WIDTH_PX + dash;
 }
 

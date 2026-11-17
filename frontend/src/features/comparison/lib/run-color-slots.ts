@@ -59,7 +59,7 @@ export interface RunStyle {
   condition: string | null;
 }
 
-export const NO_CONDITION_LABEL = 'No condition';
+const NO_CONDITION_LABEL = 'No condition';
 
 function compareOrder(left: RunCondition, right: RunCondition): number {
   for (let index = 0; index < Math.max(left.order.length, right.order.length); index += 1) {
