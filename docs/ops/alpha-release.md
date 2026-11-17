@@ -27,7 +27,7 @@ scripts/ops/alpha-deploy.sh sha-<short>
 4. It copies the deploy files of the tag's commit to the box. The files come from git,
    not from the working tree, and `.env.prod` is not one of them.
 5. It sets `IMAGE_TAG` in `.env.prod` and runs `deploy.sh`. The run is detached from the
-   ssh session. The log of the run is `~/alpha-deploy-<time>-forward.log` on the box.
+   ssh session. The log of the run is `~/alpha-deploy-<time>-<process id>-forward.log` on the box.
 6. It restarts the compose nginx when an nginx file differs between the two commits.
 7. It waits until `/` answers 200 and `/api/auth/me` answers 401, then runs the smoke
    check `python -m app.db.alpha_smoke` from the Mac against `https://alpha.fermplot.com`.

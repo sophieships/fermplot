@@ -305,6 +305,10 @@ def test_a_dropped_session_waits_for_the_deploy_and_then_runs_the_smoke_check(
 def test_a_rerun_after_a_deploy_left_running_goes_back_to_the_tag_from_before_it(
     releases: Releases,
 ):
+    # Both deploys start in the same second.
+    clock = releases.host / "bin" / "date"
+    clock.write_text("#!/usr/bin/env bash\necho 20261117T010800Z\n")
+    clock.chmod(0o755)
     (releases.host / "state" / "ssh-drops").write_text("during-the-deploy")
     assert releases.deploy(releases.new, FERMPLOT_ALPHA_DEPLOY_WAIT="0").returncode == 1
     (releases.host / "state" / "ssh-drops").unlink()
