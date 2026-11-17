@@ -121,14 +121,27 @@ passing night closes it.
 Main keeps its active run and newest pending snapshot, covering intervening merges.
 Every push to main and every manual dispatch runs every lane. The
 [agent guide](../AGENTS.md#gates) defines the development, merge and repair sequence;
-`make publish-images` requires a green CI run on main for the exact commit.
+`make publish-images` requires a green CI run on main for the exact commit, or the
+merge train's status on it.
+
+A pull request with the `queue` label lands through the merge train
+(`.github/workflows/merge-train.yml`, `repo-gates train`). The train merges the queued
+pull requests whose `CI success` passed, at most five, into a `train/<main sha>` branch
+and dispatches CI on it, which runs every lane. A green run merges them into main in
+order, checks that main's tree is the tree the run tested, and puts a `merge train`
+commit status on main's new head; those merges start no main run. A red run with one
+pull request removes its label and comments with the run; with several it labels each
+`queue-suspect` and retests them one per train. A pull request that conflicts with main
+is removed with a comment. A run that was cancelled, or failed only in jobs no runner
+picked up, rebuilds the train, as does a push to main or to a member while it ran.
 
 Every job runs on the self-hosted runners on the runner host. The Backend lane runs only on
 `fermplot-full`; every other job takes any idle runner, so `fermplot-fast` is always free
 of the Backend lane. The host runs two heavy commands at once across all its
 repositories' runners, and the Backend integration step waits for one of those slots
 (`ci-slot`, installed on the host). While the runners are down, jobs queue instead of moving
-to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` reruns the failed jobs of
+to GitHub-hosted runners. `.github/workflows/ci-recovery.yml` leaves the merge train's
+runs alone. It reruns the failed jobs of
 a pull-request run's first attempt once when the only failures are jobs no runner
 acquired, and of a failed main run's first attempt once whatever failed; it skips a run
 cancelled by hand and a run whose pull request or branch has a newer head. When the rerun
