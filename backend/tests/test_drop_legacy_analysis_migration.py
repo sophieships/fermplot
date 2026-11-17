@@ -12,7 +12,7 @@ from tests.retained_execution_fixtures import scalar_fixture as scalar_fixture
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "study_draft_scope_20261116_01"
+PREVIOUS_REVISION = "artifact_job_kind_20261116_01"
 _AUDIT = (
     "INSERT INTO audit_logs (actor, action, target_type, target_id) "
     "VALUES ('migration-test', 'create', :target_type, :target_id)"

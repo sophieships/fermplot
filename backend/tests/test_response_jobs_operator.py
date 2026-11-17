@@ -175,7 +175,7 @@ def test_populated_upgrade_installs_only_the_empty_control_row_and_keeps_history
             connection.execute(text("INSERT INTO experiments (id,workspace_id,name,status,experiment_type) VALUES (:experiment,:workspace,'Historic','active','unknown')"), ids)
             connection.execute(text("INSERT INTO runs (id,workspace_id,experiment_id,name) VALUES (:run,:workspace,:experiment,'Run')"), ids)
             connection.execute(text("INSERT INTO analysis_runs (id,workspace_id,run_id,analysis_type,method_version) VALUES (:analysis,:workspace,:run,'growth_rate','legacy:v1')"), ids)
-        upgrade = _alembic(target, "upgrade", "study_draft_scope_20261116_01")
+        upgrade = _alembic(target, "upgrade", "artifact_job_kind_20261116_01")
         assert upgrade.returncode == 0, upgrade.stderr
         with engine.connect() as connection:
             assert connection.execute(text("SELECT count(*) FROM analysis_runs")).scalar_one() == 1

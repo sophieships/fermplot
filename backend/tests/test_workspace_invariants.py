@@ -18,7 +18,7 @@ from sqlalchemy.orm import Session
 from app.db.app_role import ensure_app_role
 from app.db.bulk import insert_models_in_batches
 from app.models.domain import (
-    AnalysisResult, AnalysisRun, AssayResult, CurationAction, DataSource, DerivedMetric, Experiment, IngestionJob,
+    AnalysisResult, AnalysisRun, AssayResult, CurationAction, DataSource, Experiment, IngestionJob,
     Measurement, MeasurementNormalized, MeasurementRaw, MeasurementType, MetricMapping,
     ProcessPhase, Run, RunEvent, RunMetric, Sample, UploadedFile, Workspace,
 )
@@ -107,7 +107,7 @@ def _seed_workspace_graph(engine: Engine) -> dict[str, UUID]:
             db.add(DataSource(id=source, workspace_id=workspace, run_id=run,
                               uploaded_file_id=ids[f"file_{suffix}"], source_type="csv_upload", source_name=f"source-{suffix}"))
             db.add(AnalysisRun(id=ids[f"analysis_{suffix}"], workspace_id=workspace, run_id=run,
-                               uploaded_file_id=ids[f"file_{suffix}"], analysis_type="growth", method_version="v1"))
+                               analysis_type="growth", method_version="v1"))
             db.add(RunEvent(id=ids[f"event_{suffix}"], run_id=run, event_type="sample"))
             db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
                                run_id=run, file_id=ids[f"file_{suffix}"], measurement_type_id=metric,
@@ -300,15 +300,6 @@ def test_direct_owner_links_reject_cross_workspace_rows(guarded_database):
         ),
         (
             """
-            INSERT INTO analysis_runs (
-                workspace_id, uploaded_file_id, analysis_type, method_version
-            )
-            VALUES (:workspace, :linked_id, 'growth', 'invalid-file')
-            """,
-            ids["file_b"],
-        ),
-        (
-            """
             INSERT INTO curation_actions (
                 workspace_id, action_type, actor, reversed_action_id
             )
@@ -393,32 +384,10 @@ def test_direct_owner_valid_controls_and_run_delete_restrict(guarded_database):
 
 
 @pytest.mark.integration
-def test_derived_metrics_and_phase_events_follow_run_lineage(guarded_database):
+def test_phase_events_follow_run_lineage(guarded_database):
     engine = create_engine(guarded_database.migration_database_url)
     ids = _seed_workspace_graph(engine)
-    valid_metric_id = uuid4()
-    derived_statement = """
-        INSERT INTO derived_metrics (
-            id, run_id, analysis_run_id, analysis_result_id, result_type,
-            method_version, version, lineage_hash
-        )
-        VALUES (
-            :id, :run_id, :analysis_id, :result_id, :result_type,
-            'v1', 1, :lineage_hash
-        )
-    """
     with engine.begin() as connection:
-        connection.execute(
-            text(derived_statement),
-            {
-                "id": valid_metric_id,
-                "run_id": ids["run_a"],
-                "analysis_id": ids["analysis_a"],
-                "result_id": ids["result_a"],
-                "result_type": "valid",
-                "lineage_hash": "valid",
-            },
-        )
         _insert(
             connection,
             """
@@ -430,46 +399,6 @@ def test_derived_metrics_and_phase_events_follow_run_lineage(guarded_database):
             run_id=ids["run_a"],
             event_id=ids["event_a"],
         )
-
-    for analysis_id, result_id, result_type in (
-        (ids["analysis_a2"], None, "same-workspace-analysis"),
-        (None, ids["result_a2"], "same-workspace-result"),
-        (
-            ids["analysis_a"],
-            ids["result_a2"],
-            "same-workspace-result-analysis-disagree",
-        ),
-        (ids["analysis_b"], None, "cross-analysis"),
-        (None, ids["result_b"], "cross-result"),
-        (ids["analysis_a"], ids["result_b"], "result-analysis-disagree"),
-    ):
-        _reject(
-            engine,
-            derived_statement,
-            {
-                "id": uuid4(),
-                "run_id": ids["run_a"],
-                "analysis_id": analysis_id,
-                "result_id": result_id,
-                "result_type": result_type,
-                "lineage_hash": result_type,
-            },
-            sqlstate="23514",
-        )
-
-    _reject(
-        engine,
-        """
-        UPDATE derived_metrics
-        SET analysis_run_id = :analysis_id, analysis_result_id = NULL
-        WHERE id = :metric_id
-        """,
-        {
-            "analysis_id": ids["analysis_a2"],
-            "metric_id": valid_metric_id,
-        },
-        sqlstate="23514",
-    )
 
     for event_column in ("start_event_id", "end_event_id"):
         _reject(
@@ -494,7 +423,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
     second_raw_id = uuid4()
     initially_unlinked_measurement_id = uuid4()
     initially_unmapped_normalized_id = uuid4()
-    derived_id = uuid4()
     phase_id = uuid4()
     assay_id = uuid4()
     run_metric_id = uuid4()
@@ -522,8 +450,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
         unlinked.run_id = ids["run_a"]
         unmapped.metric_mapping_id = ids["mapping_a"]
         db.add_all([
-            DerivedMetric(id=derived_id, run_id=ids["run_a"], analysis_run_id=ids["analysis_a"],
-                          result_type="parent-update", method_version="v1", version=1, lineage_hash="parent-update"),
             ProcessPhase(id=phase_id, run_id=ids["run_a"], phase_type="production",
                          start_event_id=ids["event_a"], end_event_id=ids["event_a"]),
             AssayResult(id=assay_id, sample_id=ids["sample_a"], run_id=ids["run_a"],
@@ -599,17 +525,6 @@ def test_parent_updates_cannot_invalidate_lineage(guarded_database):
             "UPDATE samples SET run_id = :value WHERE id = :id",
             ids["sample_a"],
             ids["run_a2"],
-        ),
-        (
-            """
-            UPDATE derived_metrics
-            SET run_id = :value,
-                analysis_run_id = :analysis_id,
-                analysis_result_id = :result_id
-            WHERE id = :id
-            """,
-            derived_id,
-            ids["run_b"],
         ),
         (
             """
@@ -725,7 +640,7 @@ def test_composite_links_preserve_locked_delete_semantics(guarded_database):
         analysis_links = connection.execute(
             text(
                 """
-                SELECT run_id, uploaded_file_id, workspace_id
+                SELECT run_id, workspace_id
                 FROM analysis_runs WHERE id IN (:analysis_a, :analysis_a2)
                 ORDER BY id
                 """
@@ -749,12 +664,11 @@ def test_composite_links_preserve_locked_delete_semantics(guarded_database):
     assert source_links == (None, ids["workspace_a"])
     assert all(
         run_id is None or run_id == ids["run_a"]
-        for run_id, _, _ in analysis_links
+        for run_id, _ in analysis_links
     )
-    assert all(file_id is None for _, file_id, _ in analysis_links)
     assert all(
         workspace_id == ids["workspace_a"]
-        for _, _, workspace_id in analysis_links
+        for _, workspace_id in analysis_links
     )
     assert reversal_links == (None, None, ids["workspace_a"])
     engine.dispose()
@@ -1287,60 +1201,25 @@ def test_temp_tables_cannot_shadow_workspace_trigger_lookups(
         password=password,
     )
     ensure_app_role(app_dsn=app_url, migration_dsn=migration_url)
+    shadowed = uuid4()
 
     try:
         with psycopg.connect(app_url, autocommit=True) as connection:
             with connection.cursor() as cursor:
                 cursor.execute(
                     """
-                    CREATE TEMP TABLE runs (
-                        id uuid PRIMARY KEY,
-                        workspace_id uuid
+                    INSERT INTO public.analysis_runs (
+                        id, workspace_id, run_id, analysis_type, method_version
                     )
-                    """
-                )
-                cursor.execute(
-                    """
-                    CREATE TEMP TABLE analysis_runs (
-                        id uuid PRIMARY KEY,
-                        run_id uuid,
-                        workspace_id uuid
-                    )
-                    """
-                )
-                cursor.execute(
-                    """
-                    INSERT INTO runs (id, workspace_id) VALUES (%s, %s)
+                    VALUES (%s, %s, %s, 'temp-shadow', 'v1')
                     """,
-                    (ids["run_a"], ids["workspace_a"]),
+                    (shadowed, ids["workspace_a"], ids["run_a"]),
                 )
-                cursor.execute(
-                    """
-                    INSERT INTO analysis_runs (
-                        id, run_id, workspace_id
-                    )
-                    VALUES (%s, %s, %s)
-                    """,
-                    (
-                        ids["analysis_b"],
-                        ids["run_a"],
-                        ids["workspace_a"],
-                    ),
-                )
+                cursor.execute("CREATE TEMP TABLE runs (id uuid PRIMARY KEY)")
                 with pytest.raises(psycopg.Error) as exc_info:
                     cursor.execute(
-                        """
-                        INSERT INTO public.derived_metrics (
-                            run_id, analysis_run_id, result_type,
-                            method_version, version, lineage_hash
-                        )
-                        VALUES (%s, %s, 'temp-shadow', 'v1', 1, %s)
-                        """,
-                        (
-                            ids["run_a"],
-                            ids["analysis_b"],
-                            f"temp-shadow-{uuid4().hex}",
-                        ),
+                        "UPDATE public.analysis_runs SET run_id = NULL WHERE id = %s",
+                        (shadowed,),
                     )
                 assert exc_info.value.sqlstate == "23514"
     finally:

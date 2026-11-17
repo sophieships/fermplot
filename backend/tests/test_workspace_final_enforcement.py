@@ -1,10 +1,9 @@
-"""Acceptance coverage for final workspace ownership and analysis lineage."""
+"""Acceptance coverage for final workspace ownership."""
 
 from uuid import uuid4
 
 import pytest
-from sqlalchemy import create_engine, select, text
-from sqlalchemy.orm import Session
+from sqlalchemy import create_engine, text
 from sqlalchemy.exc import IntegrityError
 
 from app.db.workspace_readiness import (
@@ -12,8 +11,6 @@ from app.db.workspace_readiness import (
     WorkspaceReadinessError,
     assert_workspace_schema_ready,
 )
-
-from app.models.domain import Measurement, MeasurementType, Run, UploadedFile, Workspace
 
 pytestmark = pytest.mark.core
 
@@ -35,27 +32,6 @@ def _reject(engine, statement: str, parameters: dict[str, object]) -> None:
             connection.execute(text(statement), parameters)
 
     assert exc_info.value.orig.sqlstate == "23514"
-
-
-def _seed_analysis_graph(engine) -> dict[str, object]:
-    ids = {f"{owner}_{suffix}": uuid4()
-           for owner in ("workspace", "run", "file", "measurement") for suffix in ("a", "b")}
-    with Session(engine) as db:
-        ids["measurement_type"] = db.scalar(select(MeasurementType.id).order_by(MeasurementType.code).limit(1))
-        for suffix in ("a", "b"):
-            workspace, run, file = (ids[f"{owner}_{suffix}"] for owner in ("workspace", "run", "file"))
-            db.add(Workspace(id=workspace, slug=f"final-{suffix}", name=f"Final {suffix.upper()}"))
-            db.flush()
-            db.add_all([
-                Run(id=run, workspace_id=workspace, name=f"Run {suffix.upper()}"),
-                UploadedFile(id=file, workspace_id=workspace, filename=f"{suffix}.csv", file_size=1),
-            ])
-            db.flush()
-            db.add(Measurement(id=ids[f"measurement_{suffix}"], workspace_id=workspace,
-                               run_id=run, file_id=file, measurement_type_id=ids["measurement_type"],
-                               time_hours=0, value_numeric=1))
-        db.commit()
-    return ids
 
 
 @pytest.mark.integration
@@ -144,7 +120,7 @@ def test_runtime_readiness_probes_the_application_database(guarded_database):
     (
         """
         ALTER TABLE public.analysis_runs
-        DISABLE TRIGGER trg_analysis_runs_input_workspace
+        ALTER COLUMN workspace_id DROP NOT NULL
         """,
     ),
 )
@@ -159,135 +135,5 @@ def test_runtime_readiness_rejects_same_revision_schema_drift(
         with engine.connect() as connection:
             with pytest.raises(WorkspaceReadinessError, match="incomplete"):
                 assert_workspace_schema_ready(connection)
-    finally:
-        engine.dispose()
-
-
-@pytest.mark.acceptance
-@pytest.mark.integration
-def test_analysis_inputs_and_materialization_stay_in_workspace(guarded_database):
-    engine = create_engine(guarded_database.migration_database_url)
-    ids = _seed_analysis_graph(engine)
-    valid_analysis_id = uuid4()
-    valid_derived_id = uuid4()
-    try:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO analysis_runs (
-                        id, workspace_id, run_id, uploaded_file_id,
-                        analysis_type, method_version, input_query,
-                        input_measurement_ids
-                    )
-                    VALUES (
-                        :analysis_id, :workspace_id, :run_id, :file_id,
-                        'growth', 'v1',
-                        jsonb_build_object(
-                            'run_id', CAST(:run_id AS text),
-                            'file_id', CAST(:file_id AS text)
-                        ),
-                        jsonb_build_array(CAST(:measurement_id AS text))
-                    )
-                    """
-                ),
-                {
-                    "analysis_id": valid_analysis_id,
-                    "workspace_id": ids["workspace_a"],
-                    "run_id": ids["run_a"],
-                    "file_id": ids["file_a"],
-                    "measurement_id": ids["measurement_a"],
-                },
-            )
-            connection.execute(
-                text(
-                    """
-                    INSERT INTO derived_metrics (
-                        id, run_id, analysis_run_id, result_type,
-                        method_version, version, lineage_hash,
-                        input_measurement_ids
-                    )
-                    VALUES (
-                        :derived_id, :run_id, :analysis_id, 'growth_rate',
-                        'v1', 1, 'valid-lineage',
-                        jsonb_build_array(CAST(:measurement_id AS text))
-                    )
-                    """
-                ),
-                {
-                    "derived_id": valid_derived_id,
-                    "run_id": ids["run_a"],
-                    "analysis_id": valid_analysis_id,
-                    "measurement_id": ids["measurement_a"],
-                },
-            )
-
-        _reject(
-            engine,
-            """
-            INSERT INTO analysis_runs (
-                workspace_id, run_id, uploaded_file_id,
-                analysis_type, method_version, input_measurement_ids
-            )
-            VALUES (
-                :workspace_id, :run_id, :file_id, 'growth', 'cross-workspace',
-                jsonb_build_array(CAST(:measurement_id AS text))
-            )
-            """,
-            {
-                "workspace_id": ids["workspace_a"],
-                "run_id": ids["run_a"],
-                "file_id": ids["file_a"],
-                "measurement_id": ids["measurement_b"],
-            },
-        )
-        _reject(
-            engine,
-            """
-            INSERT INTO derived_metrics (
-                run_id, result_type, method_version, version,
-                lineage_hash, input_measurement_ids
-            )
-            VALUES (
-                :run_id, 'yield', 'cross-workspace', 1,
-                'invalid-lineage',
-                jsonb_build_array(CAST(:measurement_id AS text))
-            )
-            """,
-            {
-                "run_id": ids["run_a"],
-                "measurement_id": ids["measurement_b"],
-            },
-        )
-
-        with engine.connect() as connection:
-            persisted = connection.execute(
-                text(
-                    """
-                    SELECT ar.workspace_id, dm.run_id
-                    FROM analysis_runs AS ar
-                    JOIN derived_metrics AS dm
-                      ON dm.analysis_run_id = ar.id
-                    WHERE ar.id = :analysis_id
-                      AND dm.id = :derived_id
-                    """
-                ),
-                {
-                    "analysis_id": valid_analysis_id,
-                    "derived_id": valid_derived_id,
-                },
-            ).one()
-            invalid_rows = connection.execute(
-                text(
-                    """
-                    SELECT count(*)
-                    FROM analysis_runs
-                    WHERE method_version = 'cross-workspace'
-                    """
-                )
-            ).scalar_one()
-
-        assert persisted == (ids["workspace_a"], ids["run_a"])
-        assert invalid_rows == 0
     finally:
         engine.dispose()
