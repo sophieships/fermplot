@@ -32,10 +32,12 @@ vi.mock('@/lib/api/endpoints/boards', () => ({
 vi.mock('@/lib/api/endpoints/artifacts', () => ({
   artifactsAPI: { materialization: vi.fn(), list: vi.fn(), get: vi.fn(), create: vi.fn() },
 }) satisfies ApiModuleMock<typeof import('@/lib/api/endpoints/artifacts')>);
+const session = vi.hoisted(() => ({ role: 'technician' }));
+
 vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({
     scopeKey: 'person:workspace',
-    principal: { active_workspace: { id: 'w', role: 'technician' } },
+    principal: { active_workspace: { id: 'w', role: session.role } },
     isSwitching: false,
   }),
 }));
@@ -61,6 +63,7 @@ function submitted(): BoardDocument {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  session.role = 'technician';
   get.mockResolvedValue(versionedBoard());
   vi.mocked(artifactsAPI.list).mockResolvedValue({
     schema_version: 1,
@@ -170,6 +173,48 @@ describe('board editor states', () => {
       await screen.findByText(/saved by another version of fermPlot/)
     ).toBeInTheDocument();
     expect(screen.getByText(/It is retained exactly as saved\./)).toBeInTheDocument();
+  });
+});
+
+describe('board access by workspace role', () => {
+  const writes = [
+    'Publish',
+    'Add artifact',
+    'Add text',
+    'Archive',
+    'Move up',
+    'Move down',
+    'Remove from board',
+  ];
+
+  it.each(['document', 'grid'] as const)(
+    'shows a viewer a %s board with no control that writes',
+    async (mode) => {
+      session.role = 'viewer';
+      get.mockResolvedValue(versionedBoard(boardDetail(undefined, { mode })));
+      await open();
+      await screen.findByTestId('chart');
+
+      expect(screen.getByRole('heading', { level: 1, name: 'Strain review' })).toBeInTheDocument();
+      expect(screen.getByText('Treatment against control.')).toBeInTheDocument();
+      for (const name of writes) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument();
+      }
+      expect(screen.queryAllByRole('textbox')).toEqual([]);
+      expect(screen.queryAllByRole('combobox')).toEqual([]);
+    }
+  );
+
+  it('gives a technician every board control', async () => {
+    await open();
+    await screen.findByTestId('chart');
+
+    for (const name of writes) {
+      expect(screen.getAllByRole('button', { name }).length).toBeGreaterThan(0);
+    }
+    expect(screen.getByRole('textbox', { name: 'Title' })).toHaveValue('Strain review');
+    expect(screen.getByRole('combobox', { name: 'Arrangement' })).toBeInTheDocument();
+    expect(screen.getAllByRole('textbox', { name: 'Caption' }).length).toBeGreaterThan(0);
   });
 });
 

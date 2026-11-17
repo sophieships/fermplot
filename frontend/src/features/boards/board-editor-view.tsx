@@ -22,7 +22,9 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { designSelectClass } from '@/features/experiments/lib/design-utils';
+import { permitsWorkspaceWrite } from '@/features/runs/lib/workspace-role';
 import { isAPIError } from '@/lib/api/errors';
+import { useCurrentUser } from '@/providers/auth-provider';
 import {
   BOARD_ITEM_LIMIT,
   BoardDocumentSchema,
@@ -49,6 +51,8 @@ import { useBoardCommand } from './hooks/use-board-command';
 
 export default function BoardEditorView({ boardId }: { boardId: string }) {
   const notesId = useId();
+  const { principal } = useCurrentUser();
+  const canEdit = permitsWorkspaceWrite(principal?.active_workspace?.role, 'technician');
   const query = useBoard(boardId);
   const command = useBoardCommand(boardId);
   const templateTitle = useTemplateTitle(Boolean(query.data?.data.board.template));
@@ -72,12 +76,13 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   }, [command, revision, saved]);
 
   // An unsaved edit is never replaced by a refetch; a moved board is reviewed explicitly.
+  // A reader who cannot edit holds no draft, so they always follow the saved board.
   useEffect(() => {
-    if (saved && revision !== null && loadedRevision === null) {
+    if (saved && revision !== null && (loadedRevision === null || !canEdit)) {
       setDraft(saved);
       setLoadedRevision(revision);
     }
-  }, [loadedRevision, revision, saved]);
+  }, [canEdit, loadedRevision, revision, saved]);
 
   const items = useMemo(() => draft?.items ?? [], [draft]);
   const materializations = useItemMaterializations(
@@ -112,6 +117,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
   // lands before the command resolves.
   const ownRevision = command.receipt ? Number(command.receipt.result.record_revision) : null;
   const moveOutOfDate =
+    canEdit &&
     loadedRevision !== null &&
     revision !== null &&
     revision !== loadedRevision &&
@@ -204,81 +210,83 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           className="bg-background sticky top-0 z-10 py-2"
           title={board.title}
           actions={
-            <div className="flex flex-col items-end gap-1">
-              <div className="flex flex-wrap items-center justify-end gap-2">
-                {dirty ? (
-                  <>
-                    <span className="text-muted-foreground text-xs">Unsaved changes</span>
-                    <Button
-                      disabled={moveOutOfDate || command.busy || textSaving}
-                      onClick={() => void save()}
-                    >
-                      {command.busy ? 'Saving…' : 'Save board'}
-                    </Button>
-                    <Button variant="ghost" disabled={command.busy || textSaving} onClick={adopt}>
-                      Cancel
-                    </Button>
-                  </>
+            canEdit ? (
+              <div className="flex flex-col items-end gap-1">
+                <div className="flex flex-wrap items-center justify-end gap-2">
+                  {dirty ? (
+                    <>
+                      <span className="text-muted-foreground text-xs">Unsaved changes</span>
+                      <Button
+                        disabled={moveOutOfDate || command.busy || textSaving}
+                        onClick={() => void save()}
+                      >
+                        {command.busy ? 'Saving…' : 'Save board'}
+                      </Button>
+                      <Button variant="ghost" disabled={command.busy || textSaving} onClick={adopt}>
+                        Cancel
+                      </Button>
+                    </>
+                  ) : null}
+                  <PublicationDialog
+                    boardId={boardId}
+                    title={board.title}
+                    disabled={
+                      !publishable ||
+                      archived ||
+                      pending ||
+                      moveOutOfDate ||
+                      command.busy ||
+                      etag === null
+                    }
+                    describedBy={notes.length ? notesId : undefined}
+                  />
+                  <BoardAddItem
+                    items={items}
+                    disabled={archived || full || textSaving}
+                    onPlace={(placed) =>
+                      setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
+                    }
+                  />
+                  <Button
+                    variant="outline"
+                    disabled={archived || full || writing}
+                    onClick={() => setWriting(true)}
+                  >
+                    Add text
+                  </Button>
+                  <AlertDialog>
+                    <AlertDialogTrigger asChild>
+                      <Button
+                        variant="outline"
+                        disabled={archived || pending || etag === null || command.busy}
+                        aria-describedby={pending ? notesId : undefined}
+                      >
+                        Archive
+                      </Button>
+                    </AlertDialogTrigger>
+                    <AlertDialogContent>
+                      <AlertDialogHeader>
+                        <AlertDialogTitle>Archive this board?</AlertDialogTitle>
+                        <AlertDialogDescription>
+                          An archived board cannot be edited or restored.
+                        </AlertDialogDescription>
+                      </AlertDialogHeader>
+                      <AlertDialogFooter>
+                        <AlertDialogCancel>Cancel</AlertDialogCancel>
+                        <AlertDialogAction onClick={() => void archive()}>
+                          Archive board
+                        </AlertDialogAction>
+                      </AlertDialogFooter>
+                    </AlertDialogContent>
+                  </AlertDialog>
+                </div>
+                {notes.length ? (
+                  <p id={notesId} className="text-muted-foreground text-right text-xs">
+                    {notes.join(' ')}
+                  </p>
                 ) : null}
-                <PublicationDialog
-                  boardId={boardId}
-                  title={board.title}
-                  disabled={
-                    !publishable ||
-                    archived ||
-                    pending ||
-                    moveOutOfDate ||
-                    command.busy ||
-                    etag === null
-                  }
-                  describedBy={notes.length ? notesId : undefined}
-                />
-                <BoardAddItem
-                  items={items}
-                  disabled={archived || full || textSaving}
-                  onPlace={(placed) =>
-                    setItems([...items, placedItem({ ...placed, itemKey: nextItemKey(items) })])
-                  }
-                />
-                <Button
-                  variant="outline"
-                  disabled={archived || full || writing}
-                  onClick={() => setWriting(true)}
-                >
-                  Add text
-                </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button
-                      variant="outline"
-                      disabled={archived || pending || etag === null || command.busy}
-                      aria-describedby={pending ? notesId : undefined}
-                    >
-                      Archive
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Archive this board?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        An archived board cannot be edited or restored.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={() => void archive()}>
-                        Archive board
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
               </div>
-              {notes.length ? (
-                <p id={notesId} className="text-muted-foreground text-right text-xs">
-                  {notes.join(' ')}
-                </p>
-              ) : null}
-            </div>
+            ) : undefined
           }
         >
           <div className="mt-2 flex flex-wrap gap-1">
@@ -344,35 +352,39 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
           </Alert>
         ) : null}
 
-        <div className="flex flex-wrap items-end gap-3">
-          <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Title</span>
-            <Input
-              value={draft.title}
-              disabled={archived}
-              onChange={(event) => setDraft({ ...draft, title: event.target.value })}
-            />
-          </label>
-          <label className="text-sm">
-            <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
-            <select
-              className={designSelectClass}
-              value={draft.mode}
-              disabled={archived}
-              onChange={(event) => setDraft({ ...draft, mode: event.target.value as BoardMode })}
-            >
-              {(['grid', 'document'] as const).map((mode) => (
-                <option key={mode} value={mode}>
-                  {MODE_LABELS[mode]}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        {canEdit ? (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">Title</span>
+              <Input
+                value={draft.title}
+                disabled={archived}
+                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+              />
+            </label>
+            <label className="text-sm">
+              <span className="text-muted-foreground mb-1 block text-xs">Arrangement</span>
+              <select
+                className={designSelectClass}
+                value={draft.mode}
+                disabled={archived}
+                onChange={(event) => setDraft({ ...draft, mode: event.target.value as BoardMode })}
+              >
+                {(['grid', 'document'] as const).map((mode) => (
+                  <option key={mode} value={mode}>
+                    {MODE_LABELS[mode]}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
+        ) : null}
 
         {items.length === 0 && !composing ? (
           <p className="text-muted-foreground text-sm">
-            This board holds nothing yet. Add an artifact or text.
+            {canEdit
+              ? 'This board holds nothing yet. Add an artifact or text.'
+              : 'This board holds nothing yet.'}
           </p>
         ) : (
           <div
@@ -390,6 +402,7 @@ export default function BoardEditorView({ boardId }: { boardId: string }) {
                 index={index}
                 mode={draft.mode}
                 disabled={archived}
+                editable={canEdit}
                 result={{
                   data: materializations[index]?.data,
                   isPending: materializations[index]?.isPending ?? true,
