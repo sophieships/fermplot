@@ -40,6 +40,7 @@ from app.services.audit import (
     _normalize_json_payload,
     log_event,
     resolve_audit_actor_name,
+    stage_required_audit,
     warn_if_audit_not_staged,
 )
 from app.services.audit_context import AuditContext
@@ -261,6 +262,34 @@ def test_log_event_truncates_large_payloads(audit_db, audit_request):
         assert row.after_json["_truncated"] is True
         assert len(json.dumps(row.before_json, sort_keys=True)) <= MAX_PAYLOAD_BYTES
         assert len(json.dumps(row.after_json, sort_keys=True)) <= MAX_PAYLOAD_BYTES
+
+
+@requires_guarded_postgres
+def test_stage_required_audit_returns_the_existing_row_for_a_repeated_key(audit_db):
+    key = f"replay-{uuid4()}"
+
+    def stage() -> int:
+        with audit_db() as db:
+            audit_id = stage_required_audit(
+                db,
+                ctx=_ctx("svc-replay"),
+                action=AuditAction.UPDATE,
+                target_type="metric",
+                target_id="metric-1",
+                after={"attempt": "any"},
+                idempotency_key=key,
+            )
+            db.commit()
+            return audit_id
+
+    first = stage()
+    second = stage()
+
+    with audit_db() as db:
+        rows = db.query(AuditLog).filter(AuditLog.idempotency_key == key).all()
+    assert [row.id for row in rows] == [first]
+    assert second == first
+    assert rows[0].after_json == {"attempt": "any"}
 
 
 def test_log_event_raises_on_db_error_when_strict():
