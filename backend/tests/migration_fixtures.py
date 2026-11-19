@@ -369,11 +369,12 @@ def legacy_execution(connection, run_id) -> tuple[UUID, UUID]:
 
 def stored_response_job(
     connection, *, version_id, run_id, admission_order, state="queued", attempts=0,
-    revision=0, failure=None, detail=None, cancelled=False, result=None,
+    revision=0, failure=None, detail=None, cancelled=False, result=None, dependency=None,
 ) -> UUID:
     """Insert one response job with its batch and receipt into the schema before revision 0096.
 
-    The job pins the active plan; ``result`` holds its execution and result ids.
+    The job pins the active plan; ``result`` holds its execution and result ids, and
+    ``dependency`` its dependency digest, a fresh one when absent.
     """
     version_id, run_id = UUID(str(version_id)), UUID(str(run_id))
     pins = connection.execute(_PINS, {"version": version_id}).one()
@@ -404,7 +405,7 @@ def stored_response_job(
             "version": version_id,
             "digest": DIGEST,
             "epoch": pins.catalogue_epoch,
-            "dependency": uuid4().hex * 2,
+            "dependency": dependency or uuid4().hex * 2,
             "admission": admission_order,
             "method": pins.method,
             "plan": pins.plan_id,

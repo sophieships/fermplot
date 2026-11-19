@@ -22,7 +22,7 @@ from app.workers.artifact_control import ARTIFACT_KIND, run_attempt
 from app.workers.attempt_updates import control_engine
 from app.workers.job_loop import KindLoop
 from app.workers.job_queue import ClaimGuard, JobRefused
-from app.workers.response_control import ResponseGuard
+from app.workers.response_publication import ResponseGuard
 from tests.artifact_fixtures import (
     _async_refresh,
     _created_artifact,

@@ -91,6 +91,7 @@ _STORED = {
 }
 _HELD = {"running"}
 _PUBLISHED = {"older", "succeeded"}
+_PUBLISHED_DEPENDENCY = "d" * 64
 _MOVED = {
     "queued": ("queued", 0, None, 0, None),
     "queued_at_limit": ("failed", 3, "lease_expired", 1, "stamped"),
@@ -136,7 +137,8 @@ def _seed(engine, version_id, run_id, published) -> tuple[dict, dict]:
         for order, (name, stored) in enumerate(_STORED.items(), start=_FIRST_ORDER):
             seeded[name] = stored_response_job(
                 connection, version_id=version_id, run_id=run_id, admission_order=order,
-                result=result if name in _PUBLISHED else None, **stored,
+                result=result if name in _PUBLISHED else None,
+                dependency=_PUBLISHED_DEPENDENCY if name in _PUBLISHED else None, **stored,
             )
             if name in _HELD:
                 connection.execute(_HELD_ATTEMPT, {"job": seeded[name]})

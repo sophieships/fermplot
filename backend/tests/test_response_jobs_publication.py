@@ -7,7 +7,6 @@ Every audit row the job writes names the principal and receipt that queued it.
 from datetime import timedelta
 from time import sleep
 from types import SimpleNamespace
-from uuid import UUID, uuid4
 
 import pytest
 from sqlalchemy import select
@@ -18,18 +17,14 @@ from app.models.domain import (
     AnalysisRun,
     AuditLog,
     ExperimentResponseResult,
-    MeasurementType,
 )
 from app.workers import job_queue, response_control
 from app.workers.job_queue import transact
 from tests.response_fixtures import (
     _activate_plan,
-    _put_responses,
-    _recompute,
-    _spec,
-    _versions,
     claim_response,
     database_clock,
+    publish_under_second_plan,
     release_claim,
     response_job,
     response_kind,
@@ -39,56 +34,11 @@ from tests.response_fixtures import (
 from tests.response_fixtures import (
     responses as responses,
 )
-from tests.retained_execution_fixtures import attach_retained_source, retained_run
+from tests.response_fixtures import (
+    retained_study as retained_study,
+)
 
 pytestmark = pytest.mark.integration
-
-
-@pytest.fixture
-def retained_study(responses, guarded_database, tmp_path):
-    """Admit one response job over a run with a retained source, so it can really publish."""
-    client, engine, actor, catalogue = responses
-    created = client.post(
-        "/api/experiments",
-        headers={"Idempotency-Key": str(uuid4())},
-        json={"name": "Retained study", "experiment_type": "optimization"},
-    )
-    experiment_id = UUID(created.json()["result"]["id"])
-    with Session(engine) as db:
-        metric = db.get(MeasurementType, catalogue["metric_id"])
-        run = retained_run(
-            db,
-            metric,
-            name="Retained run",
-            experiment_id=experiment_id,
-            unit_id=catalogue["unit_id"],
-        )
-        attach_retained_source(db, run, tmp_path)
-        db.commit()
-        run_id = run.id
-    registration_id = _activate_plan(engine, catalogue, source_unit_ids=[catalogue["unit_id"]])
-    written = _put_responses(
-        client,
-        experiment_id,
-        {"responses": [{
-            "label": "Mean", "position": 1, "is_primary": True,
-            "spec": _spec(catalogue, "sample_mean:v1"),
-        }]},
-    )
-    assert written.status_code == 200, written.text
-    definition = _versions(client, experiment_id)["Mean"]
-    admitted = _recompute(
-        client,
-        experiment_id,
-        {"run_ids": [str(run_id)], "spec_version_ids": [definition["active_spec"]["id"]]},
-    )
-    assert admitted.status_code == 202, admitted.text
-    return SimpleNamespace(
-        client=client, engine=engine, root=tmp_path, database_url=guarded_database.database_url,
-        experiment_id=experiment_id, run_id=run_id, response_id=definition["id"],
-        registration_id=registration_id, job_id=response_job(engine)[1].id,
-        principal_id=actor.id, receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
-    )
 
 
 def _run(study, claim):
@@ -272,3 +222,35 @@ def test_a_claim_that_lost_its_lease_publishes_nothing(
     assert [(entry["analysis_run_id"], entry["publication"])
             for entry in published.history["entries"]] == [(execution_id, {"freshness_reasons": []})]
     assert published.cell["analysis_run_id"] == execution_id
+
+
+def test_a_job_whose_plan_is_switched_away_and_back_publishes_the_current_cell(
+    retained_study, monkeypatch
+):
+    study = retained_study
+    first = claim_response(study.engine)
+    original = response_control.prepare_retained_scalar
+    switched = []
+
+    def switch_plan_away_and_back(*args, **kwargs):
+        prepared = original(*args, **kwargs)
+        if not switched:
+            switched.append(True)
+            second = publish_under_second_plan(study)
+            assert _published(study).cell["plan_registration_id"] == str(second)
+            assert _activate_plan(study.engine, study.catalogue, **study.plan) == (
+                study.registration_id
+            )
+        return prepared
+
+    monkeypatch.setattr(response_control, "prepare_retained_scalar", switch_plan_away_and_back)
+    assert _run(study, first) is None
+    job = study.client.get(f"/api/response-jobs/{first.job_id}").json()
+    assert job["state"] == "succeeded"
+    cell = _published(study).cell
+    assert (cell["freshness"], cell["freshness_reasons"]) == ("current", [])
+    assert cell["analysis_run_id"] == job["result"]["analysis_run_id"]
+    assert cell["plan_registration_id"] == str(study.registration_id)
+    with Session(study.engine) as db:
+        pointer = db.query(ExperimentResponseResult).one()
+        assert pointer.job_id == first.job_id

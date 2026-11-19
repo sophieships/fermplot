@@ -1,23 +1,19 @@
-"""Scalar response computation as a job kind: its body, its publication fence and its audit.
+"""Scalar response computation as a job kind: its body and its audit.
 
 The body rechecks the initiating credential and the pinned method, plan, version and
 dependencies, reserves retained storage, and prepares the execution in a read-only
-scientific snapshot whose backend it registers on the job so the reaper can end it.
-Publication is one transaction that locks the response, the claimed job, its subject row,
-the run's current pointer and the active plan, installs the execution, advances the
-pointer when this job is newer, and ends the job ``succeeded``. A claim whose lease was
-lost or ran out, or whose job was cancelled, publishes nothing.
+scientific snapshot whose backend it registers on the job so the reaper can end it. It
+publishes through the fence in ``response_publication``.
 """
 
 from __future__ import annotations
 
 import logging
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import replace
 from functools import partial
 from pathlib import Path
 from time import monotonic
-from uuid import UUID, uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import Engine, select
@@ -26,11 +22,9 @@ from sqlalchemy.orm import Session
 
 from app.core.attempt_policies import FAMILY_POLICIES
 from app.core.authorization import (
-    assert_deferred_credential_current,
     assert_live_workspace_authority,
 )
 from app.core.capabilities import configured_capabilities, require_capability_enabled
-from app.core.clock import database_now
 from app.core.digests import ASCII_COMPACT_FINITE, canonical_bytes
 from app.core.env import env_int
 from app.core.job_status import JobRefusal, JobState
@@ -45,15 +39,12 @@ from app.kernel.database_waits import is_bounded_wait_error
 from app.models.domain import (
     AuditAction,
     Experiment,
-    ExperimentResponseDefinition,
-    ExperimentResponseResult,
     ExperimentResponseSpecVersion,
     Job,
     ResponseJob,
     Run,
     TargetType,
 )
-from app.schemas.auth import Principal
 from app.schemas.scientific_specs import ScientificSpecV1
 from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
@@ -62,7 +53,6 @@ from app.services.initiating_authority import initiating_actor
 from app.services.pilot_catalogue_plans import active_plan, registered_plan
 from app.services.retained_execution import (
     RESOLVER_IMPLEMENTATION_DIGEST,
-    PublishedScalarExecution,
     begin_retained_publication,
     prepare_retained_scalar,
     publish_retained_scalar,
@@ -78,203 +68,31 @@ from app.services.scientific_admission import ACTIVE_LIMIT_PER_WORKSPACE
 from app.services.scientific_catalog import CatalogueEpochChanged, read_catalog_epoch
 from app.services.scientific_methods import IMPLEMENTATION_DIGEST
 from app.services.upload_storage import resolve_upload_storage_dir
-from app.workers import job_queue
 from app.workers.attempt_updates import (
     CONTROL_LOCK_TIMEOUT_MS,
     bound_control_session,
     control_engine,
 )
 from app.workers.job_kinds import JobKind, register_kind
-from app.workers.job_queue import ClaimGuard, JobClaim, JobRefused
+from app.workers.job_queue import JobClaim, JobRefused
 from app.workers.response_policy import (
     PUBLICATION_BUDGET_MS,
     configured_policy,
     require_lease_outlasts_publication,
 )
-from app.workers.response_run import response_run_state
+from app.workers.response_publication import (
+    ResponseGuard,
+    ResponseRequest,
+    publish_job_outcome,
+)
 
 logger = logging.getLogger(__name__)
-BACKEND_APPLICATION_PREFIX = "fermplot-response"
 WORKER_ACTOR = "job-worker"
 _CODES = frozenset(ResponseFailureCode)
 
 
-@dataclass(frozen=True)
-class _Request:
-    """The immutable subject row of the claimed job, read once before the work."""
-
-    experiment_id: UUID
-    run_id: UUID
-    response_id: UUID
-    spec_version_id: UUID
-
-
 def _refuse(code: ResponseFailureCode | JobRefusal, **detail: object) -> JobRefused:
     return JobRefused(code, dict(detail) if detail else None)
-
-
-class ResponseGuard(ClaimGuard):
-    """The fence the retained-execution service calls at every checkpoint.
-
-    ``fence_publication`` locks response, job, subject, pointer and active plan after the
-    caller's experiment and run locks, and refuses a claim that may no longer publish.
-    """
-
-    def __init__(
-        self,
-        control: Engine,
-        claim: JobClaim,
-        request: _Request,
-        *,
-        stop: threading.Event,
-        wall_deadline_monotonic: float,
-    ) -> None:
-        super().__init__(
-            control,
-            claim,
-            stop=stop,
-            wall_deadline_monotonic=wall_deadline_monotonic,
-            application_prefix=BACKEND_APPLICATION_PREFIX,
-        )
-        self.request = request
-        self.job: Job | None = None
-        self.subject: ResponseJob | None = None
-        self.pointer: ExperimentResponseResult | None = None
-        self.member = False
-        self.editable = False
-
-    def fence_publication(self, db: Session) -> None:
-        """Lock response, job, subject, pointer and plan; refuse a claim that may not publish.
-
-        Raises:
-            JobRefused: The response was retired or revised, the plan changed, or the
-                claim lost its lease, ran out of it or was cancelled.
-        """
-        self.check_active()
-        request, workspace_id = self.request, self.claim.workspace_id
-        definition = db.execute(
-            select(ExperimentResponseDefinition)
-            .where(
-                ExperimentResponseDefinition.id == request.response_id,
-                ExperimentResponseDefinition.workspace_id == workspace_id,
-            )
-            .with_for_update(read=True)
-        ).scalar_one_or_none()
-        if definition is None or definition.retired_at is not None:
-            raise _refuse(ResponseFailureCode.RESPONSE_RETIRED)
-        if latest_spec_version(db, request.response_id).id != request.spec_version_id:
-            raise _refuse(ResponseFailureCode.SPEC_VERSION_STALE)
-        self.job = job_queue.publishable(db, self.claim)
-        self.subject = db.execute(
-            select(ResponseJob).where(ResponseJob.id == self.claim.job_id).with_for_update()
-        ).scalar_one()
-        self.pointer = db.execute(
-            select(ExperimentResponseResult)
-            .where(
-                ExperimentResponseResult.workspace_id == workspace_id,
-                ExperimentResponseResult.response_id == request.response_id,
-                ExperimentResponseResult.run_id == request.run_id,
-            )
-            .with_for_update()
-        ).scalar_one_or_none()
-        self.editable, self.member = response_run_state(db, self.subject)
-        plan = active_plan(db, lock=True)
-        if plan is None or plan.registration.id != self.subject.plan_registration_id:
-            raise _refuse(ResponseFailureCode.PLAN_CHANGED)
-
-
-def _advance_pointer(
-    db: Session,
-    guard: ResponseGuard,
-    job: Job,
-    subject: ResponseJob,
-    published: PublishedScalarExecution,
-) -> bool:
-    pointer = guard.pointer
-    if not (published.generation_matches and guard.member and guard.editable):
-        return False
-    version = db.get_one(ExperimentResponseSpecVersion, subject.spec_version_id)
-    if pointer is not None:
-        previous_order = db.execute(
-            select(Job.enqueue_order).where(Job.id == pointer.job_id)
-        ).scalar_one()
-        if not (
-            job.enqueue_order >= previous_order
-            and version.version >= pointer.spec_version
-            and int(published.run_revision) >= pointer.run_data_revision
-            and published.catalog_epoch >= pointer.catalogue_epoch
-        ):
-            return False
-    else:
-        pointer = ExperimentResponseResult(
-            id=uuid4(),
-            workspace_id=subject.workspace_id,
-            experiment_id=subject.experiment_id,
-            response_id=subject.response_id,
-            run_id=subject.run_id,
-        )
-        db.add(pointer)
-    pointer.spec_version_id = version.id
-    pointer.spec_version = version.version
-    pointer.analysis_run_id = published.execution_id
-    pointer.analysis_result_id = published.result_id
-    pointer.input_manifest_id = published.manifest_id
-    pointer.job_id = subject.id
-    pointer.method = subject.method
-    pointer.implementation_digest = subject.implementation_digest
-    pointer.run_data_revision = int(published.run_revision)
-    pointer.catalogue_epoch = published.catalog_epoch
-    pointer.plan_registration_id = subject.plan_registration_id
-    pointer.plan_digest = subject.plan_digest
-    pointer.published_at = database_now(db)
-    return True
-
-
-def publish_job_outcome(
-    db: Session,
-    guard: ResponseGuard,
-    published: PublishedScalarExecution,
-    actor: Principal,
-    audit: AuditContext,
-) -> bool:
-    """Record the result on the rows the fence holds and end the job ``succeeded``.
-
-    Returns whether the run's current pointer advanced. Runs after
-    ``guard.fence_publication`` in the same transaction and takes no new row locks.
-
-    Raises:
-        JobRefused: The fence did not run, the claim may no longer publish, or the
-            credential or the responses capability is gone.
-    """
-    job, subject = guard.job, guard.subject
-    if job is None or subject is None:
-        raise _refuse(ResponseFailureCode.FENCE_MISSING)
-    advanced = _advance_pointer(db, guard, job, subject, published)
-    subject.analysis_run_id = published.execution_id
-    subject.analysis_result_id = published.result_id
-    db.flush()
-    if job_queue.finish(db, guard.claim, JobState.SUCCEEDED) is None:
-        raise _refuse(ResponseFailureCode.PUBLICATION_FENCE_FAILED)
-    stage_required_audit(
-        db,
-        ctx=audit,
-        action=AuditAction.UPDATE,
-        target_type=TargetType.RESPONSE_JOB,
-        target_id=str(job.id),
-        before={"state": JobState.RUNNING},
-        after={
-            "state": job.state,
-            "analysis_run_id": str(published.execution_id),
-            "analysis_result_id": str(published.result_id),
-            "input_manifest_id": str(published.manifest_id),
-            "pointer_advanced": advanced,
-            "control_revision": str(job.control_revision),
-        },
-        workspace_id=job.workspace_id,
-    )
-    require_capability_enabled("responses")
-    assert_deferred_credential_current(db, actor)
-    return advanced
 
 
 def _resolve(control: Engine, claim: JobClaim):
@@ -311,7 +129,7 @@ def _resolve(control: Engine, claim: JobClaim):
         spec = ScientificSpecV1.model_validate_json(
             canonical_bytes(version.spec, ASCII_COMPACT_FINITE)
         )
-        request = _Request(
+        request = ResponseRequest(
             experiment_id=subject.experiment_id,
             run_id=subject.run_id,
             response_id=subject.response_id,
