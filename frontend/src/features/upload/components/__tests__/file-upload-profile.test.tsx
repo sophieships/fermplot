@@ -1,0 +1,136 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { act, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import { createTestQueryClient } from '@/__tests__/query-client';
+import { profileMatch } from '@/lib/validation/__tests__/source-profile-fixtures';
+import { plainUploadAccepted as accepted } from '../../__tests__/upload-fixtures';
+import FileUpload from '../file-upload';
+
+const STAGED = 'ffffffff-ffff-4fff-8fff-ffffffffffff';
+
+const getTimezone = vi.hoisted(() => vi.fn());
+const readJob = vi.hoisted(() => vi.fn());
+const plainUpload = vi.hoisted(() => vi.fn());
+const sourceFiles = vi.hoisted(() => ({ stage: vi.fn(), inspect: vi.fn(), preview: vi.fn() }));
+const profiles = vi.hoisted(() => ({ revision: vi.fn() }));
+
+vi.mock(
+  '@/lib/api',
+  () =>
+    ({ apiClient: { get: getTimezone, post: vi.fn(), upload: vi.fn() } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/ingestions',
+  () =>
+    ({ ingestionsAPI: { get: readJob } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/ingestions')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/upload',
+  () =>
+    ({ uploadAPI: { inferFileKind: vi.fn(), plain: plainUpload } }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/upload')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/source-files',
+  () =>
+    ({ sourceFilesAPI: sourceFiles }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/source-files')
+    >
+);
+vi.mock(
+  '@/lib/api/endpoints/source-profiles',
+  () =>
+    ({ sourceProfilesAPI: profiles }) satisfies ApiModuleMock<
+      typeof import('@/lib/api/endpoints/source-profiles')
+    >
+);
+vi.mock('@/providers/auth-provider', () => ({
+  useCurrentUser: () => ({ scopeKey: 'user:workspace', principal: null }),
+}));
+
+function inspection(overrides: object) {
+  return {
+    schema_version: 1,
+    container: { kind: 'delimited', encoding: 'utf-8', delimiter: 'tab' },
+    header_row: 1,
+    sheets: [],
+    groups: [],
+    sample: [{ row: 1, cells: ['Time (min)'] }],
+    proposal: { fields: {}, questions: [] },
+    channels: [],
+    refusal: null,
+    matches: [],
+    ...overrides,
+  };
+}
+
+async function reviewLayout() {
+  const client = createTestQueryClient();
+  render(
+    <QueryClientProvider client={client}>
+      <FileUpload scopeKey="user:workspace" />
+    </QueryClientProvider>
+  );
+  const input = document.getElementById('file-browse-input') as HTMLInputElement;
+  fireEvent.change(input, {
+    target: { files: [new File(['a,b\n1,2'], 'export.txt', { type: 'text/plain' })] },
+  });
+  await act(async () => {});
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Review layout' }));
+  });
+  await act(async () => vi.advanceTimersByTimeAsync(10));
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.clearAllMocks();
+  getTimezone.mockResolvedValue({ timezone: 'UTC' });
+  readJob.mockResolvedValue({
+    id: accepted.job_id,
+    data_source_id: accepted.data_source_id,
+    run_id: accepted.run_id,
+    status: 'pending',
+    current_step: 'queued',
+    step_details: {},
+    retry_allowed: false,
+    job_attempt: 0,
+    created_at: '2026-11-19T12:00:00Z',
+    updated_at: '2026-11-19T12:00:00Z',
+  });
+  sourceFiles.stage.mockResolvedValue({ result: { kind: 'staged_source_file', id: STAGED } });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
+
+it('queues a staged file under the profile it matches exactly and names it', async () => {
+  const match = profileMatch('exact');
+  sourceFiles.inspect.mockResolvedValue(inspection({ matches: [match] }));
+  profiles.revision.mockResolvedValue({ layout: { target: 'samples' } });
+  plainUpload.mockResolvedValue({ ...accepted, source_profile: match.profile });
+  await reviewLayout();
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }));
+  });
+
+  const formData = plainUpload.mock.calls[0][0] as FormData;
+  expect(formData.get('staged_file_id')).toBe(STAGED);
+  expect(formData.get('source_profile_revision_id')).toBe(match.profile.revision.id);
+  expect(formData.get('file_kind')).toBe('assay');
+  expect(sourceFiles.preview).not.toHaveBeenCalled();
+  expect(screen.getByText('Upload queued')).toBeInTheDocument();
+  expect(screen.getByText('Profile Bioreactor export, revision 1')).toBeInTheDocument();
+  const { id, revision: read } = match.profile;
+  expect(screen.getByRole('link', { name: 'Batch ingest' })).toHaveAttribute(
+    'href',
+    `/data-library/source-profiles/${id}/batch?revision=${read.id}`
+  );
+});
