@@ -114,8 +114,10 @@ capability and session recheck → commit. `finish` names the claim's lease toke
 refuses a lost, lapsed or cancelled claim, so a superseded or reaped owner, or one whose
 body outlived its lease in another worker, publishes nothing. The pointer advances only
 for the latest version, the current plan, a matching run/catalogue generation and current
-membership, and the database refuses moving it to an older version, run revision or epoch.
-A valid older computation stays history with a succeeded job.
+membership, and the database refuses moving it to an older version, run revision or epoch,
+or to an earlier admission with the same dependency digest. A job admitted earlier with
+other dependencies replaces it, as after a plan is switched away and back while the job
+runs. A valid older computation stays history with a succeeded job.
 
 Every audit row a job writes, the RUN and RESPONSE_JOB rows of its publication and the row
 of each settled attempt, carries `request_id` `worker:<job id>` and the job's

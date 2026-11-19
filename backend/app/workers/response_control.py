@@ -195,11 +195,16 @@ def _advance_pointer(
         return False
     version = db.get_one(ExperimentResponseSpecVersion, subject.spec_version_id)
     if pointer is not None:
-        previous_order = db.execute(
-            select(Job.enqueue_order).where(Job.id == pointer.job_id)
-        ).scalar_one()
+        previous_order, previous_dependencies = db.execute(
+            select(Job.enqueue_order, ResponseJob.dependency_digest)
+            .join(ResponseJob, ResponseJob.id == Job.id)
+            .where(Job.id == pointer.job_id)
+        ).one()
         if not (
-            job.enqueue_order >= previous_order
+            (
+                job.enqueue_order >= previous_order
+                or subject.dependency_digest != previous_dependencies
+            )
             and version.version >= pointer.spec_version
             and int(published.run_revision) >= pointer.run_data_revision
             and published.catalog_epoch >= pointer.catalogue_epoch

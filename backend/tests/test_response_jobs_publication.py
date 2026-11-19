@@ -86,6 +86,7 @@ def retained_study(responses, guarded_database, tmp_path):
     return SimpleNamespace(
         client=client, engine=engine, root=tmp_path, database_url=guarded_database.database_url,
         experiment_id=experiment_id, run_id=run_id, response_id=definition["id"],
+        spec_version_id=definition["active_spec"]["id"], catalogue=catalogue,
         registration_id=registration_id, job_id=response_job(engine)[1].id,
         principal_id=actor.id, receipt_id=UUID(admitted.headers["Command-Receipt-ID"]),
     )
@@ -272,3 +273,40 @@ def test_a_claim_that_lost_its_lease_publishes_nothing(
     assert [(entry["analysis_run_id"], entry["publication"])
             for entry in published.history["entries"]] == [(execution_id, {"freshness_reasons": []})]
     assert published.cell["analysis_run_id"] == execution_id
+
+
+def test_a_job_whose_plan_is_switched_away_and_back_publishes_the_current_cell(
+    retained_study, monkeypatch
+):
+    study = retained_study
+    plan_a = {"source_unit_ids": [study.catalogue["unit_id"]]}
+    selection = {"run_ids": [str(study.run_id)], "spec_version_ids": [study.spec_version_id]}
+    first = claim_response(study.engine)
+    original = response_control.prepare_retained_scalar
+    later = []
+
+    def switch_plan_away_and_back(*args, **kwargs):
+        prepared = original(*args, **kwargs)
+        if not later:
+            plan_b = _activate_plan(
+                study.engine, study.catalogue, **plan_a, rationale="A second reviewed plan"
+            )
+            admitted = _recompute(study.client, study.experiment_id, selection)
+            assert admitted.status_code == 202, admitted.text
+            later.append(claim_response(study.engine, owner="later"))
+            assert _run(study, later[0]) is None
+            assert _published(study).cell["plan_registration_id"] == str(plan_b)
+            assert _activate_plan(study.engine, study.catalogue, **plan_a) == study.registration_id
+        return prepared
+
+    monkeypatch.setattr(response_control, "prepare_retained_scalar", switch_plan_away_and_back)
+    assert _run(study, first) is None
+    job = study.client.get(f"/api/response-jobs/{first.job_id}").json()
+    assert job["state"] == "succeeded"
+    cell = _published(study).cell
+    assert (cell["freshness"], cell["freshness_reasons"]) == ("current", [])
+    assert cell["analysis_run_id"] == job["result"]["analysis_run_id"]
+    assert cell["plan_registration_id"] == str(study.registration_id)
+    with Session(study.engine) as db:
+        pointer = db.query(ExperimentResponseResult).one()
+        assert pointer.job_id == first.job_id
