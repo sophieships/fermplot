@@ -22,16 +22,22 @@ before responses can be activated. Legacy upload admission is permitted only whe
 capacity is configured and responses are disabled. Once configured, volume protection
 continues even when responses are disabled.
 
-A scalar attempt reserves inside its extraction snapshot, before its first chunk, the most
-its chunks can hold: 64 KiB, plus 1,536 bytes per observation and 256 per provenance
+A scalar attempt estimates, inside its extraction snapshot and before its first chunk, the
+most its chunks can hold: 64 KiB, plus 1,536 bytes per observation and 256 per provenance
 record, plus six times the PostgreSQL text bytes of what varies between records (per point,
 a channel's column name, unit resolution, unit evidence and unit review; an assay result's
 proof, method and unit resolution; each source, upload, acquisition, mapping and curation
 row whole). An observation's fixed fields encode to at most 1,375 bytes and a provenance
 record's to 203, and one byte of PostgreSQL text becomes at most six canonical ASCII bytes,
-so the reservation is never smaller than what the attempt writes. It is capped at
-`RESPONSE_MAX_RETAINED_BYTES`; an input whose chunks exceed that is refused
-`storage_refused` with `retained_reservation_exhausted` at the chunk that does not fit.
+so the estimate is never smaller than what the attempt writes.
+
+The attempt reserves the smaller of the estimate and `RESPONSE_MAX_RETAINED_BYTES`. That
+limit must be 1 byte to 2 GiB; any other value fails every attempt with `internal_error`
+before it reserves. Only newly written blob bytes are charged: a chunk that deduplicates
+against a stored blob charges nothing. The writer refuses a new blob whose bytes exceed what
+remains of the reservation, with `storage_refused` and `retained_reservation_exhausted`, so
+an attempt whose estimate exceeds the limit still publishes when its new bytes fit. The
+database separately holds one manifest's chunks to 2 GiB.
 
 The accounting transaction takes the volume control before the workspace allowance
 and reservation. Admission authority precedes accounting. Domain locks follow it;
