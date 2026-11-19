@@ -7,10 +7,10 @@ from sqlalchemy import Connection, Engine, create_engine, text
 from sqlalchemy.orm import Session
 from sqlalchemy.pool import NullPool
 
+from app.core.attempt_policies import TERMINATE_WAIT_SECONDS
 
 CONTROL_LOCK_TIMEOUT_MS = 2_000
 CONTROL_STATEMENT_TIMEOUT_MS = 5_000
-BACKEND_TERMINATE_WAIT_MS = 1_000
 
 
 class RegisteredBackend(Protocol):
@@ -57,7 +57,7 @@ def stop_registered_backend(db: Session, row: RegisteredBackend, *, terminate: b
             "pid": row.backend_pid,
             "started": row.backend_start,
             "name": row.backend_application_name,
-            "wait_ms": BACKEND_TERMINATE_WAIT_MS,
+            "wait_ms": int(TERMINATE_WAIT_SECONDS * 1000),
         },
     ).scalar_one_or_none()
     return result is None or (terminate and result is True)

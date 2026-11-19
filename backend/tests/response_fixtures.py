@@ -12,7 +12,6 @@ import pytest
 from sqlalchemy import create_engine, func, select, text
 from sqlalchemy.orm import Session
 
-from app.core.clock import utc_now
 from app.core.rate_limit import limiter
 from app.db.seeds.runner import seed_development
 from app.db.seeds.workspaces import DEVELOPER_USER_ID, DEVELOPMENT_SANDBOX_ID
@@ -39,11 +38,6 @@ from app.workers.response_control import RESPONSE_KIND, ResponseGuard, run_attem
 
 
 IN_PROCESS_WALL_SECONDS = 600
-
-
-def clock_after(seconds: float):
-    """Return a wall clock running ``seconds`` ahead, so a watchdog sees leases and deadlines lapse."""
-    return lambda: utc_now() + timedelta(seconds=seconds)
 
 
 APPLICATION_CLOCK_SKEW = timedelta(hours=1)
@@ -364,7 +358,7 @@ def backend_alive(engine, pid: int, started: datetime, name: str) -> bool:
 
 def job_loop_kinds(monkeypatch, tmp_path) -> dict[str, JobKind]:
     """Return each kind the worker gives a loop, keyed by kind name."""
-    for setting in ("ATTEMPT_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
+    for setting in ("JOB_LEASE", "HEARTBEAT", "SQL_DEADLINE", "WALL_DEADLINE"):
         monkeypatch.delenv(f"RESPONSE_{setting}_SECONDS", raising=False)
     monkeypatch.setenv("UPLOAD_STORAGE_DIR", str(tmp_path))
     loop = mock.MagicMock()

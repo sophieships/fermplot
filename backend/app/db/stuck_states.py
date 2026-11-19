@@ -18,7 +18,7 @@ from sqlalchemy import ColumnElement
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.engine import make_url
 
-from app.core.attempt_policies import FAMILY_POLICIES, watchdog_pass
+from app.core.attempt_policies import FAMILY_POLICIES, reaper_pass
 from app.core.ingestion_status import INGESTION_ACTIVE
 from app.db.corpus.workspace_lock import workspace_lock_key
 from app.db.operator_read import bounded_read_cursor
@@ -217,7 +217,7 @@ def _jobs(cursor: psycopg.Cursor) -> list[dict[str, object]]:
                AND j.finished_at < now() - %(pass)s)
         ORDER BY j.enqueue_order
         """,
-        {"claim": CLAIM_DEADLINE, "pass": watchdog_pass()},
+        {"claim": CLAIM_DEADLINE, "pass": reaper_pass()},
     )
     return _records(cursor)
 
@@ -234,7 +234,7 @@ def _preparation_admissions(cursor: psycopg.Cursor) -> list[dict[str, object]]:
           )
         ORDER BY p.expires_at, p.id
         """,
-        {"grace": EXPIRY_SWEEP_AGE + watchdog_pass()},
+        {"grace": EXPIRY_SWEEP_AGE + reaper_pass()},
     )
     return _records(cursor)
 

@@ -9,12 +9,12 @@ This inventory places every machine in
 hand-written guard, or left implicit. Paths are relative to `backend/app/`; migrations are named by number in
 `backend/alembic/versions/`.
 
-The evidence's 40 that remain are 4 declared, 16 enforced by a hand-written guard and 20
+The evidence's 39 that remain are 4 declared, 15 enforced by a hand-written guard and 20
 left implicit (11 backend, and 9 frontend in "Frontend client machines"); the census's
-seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 47 in all. Source
-profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 49 in
-all. A materialization request and a response job are jobs, and their subject rows have no
-states of their own. The analysis run row is
+seven that remain are 2 enforced by a hand-written guard and 5 left implicit, 46 in all. Source
+profile revisions, added since, are enforced by a hand-written guard, and the job is declared, 48 in
+all. A materialization request, a response job and a preview are jobs. Their subject rows
+have no states of their own, except a preview's payload delivery (below). The analysis run row is
 not a machine, and states computed on read (artifact data, definition and render state,
 report source and pin state, board citation state, prepared refresh status,
 readiness status) have no stored moves and are not placed.
@@ -26,7 +26,7 @@ readiness status) have no stored moves and are not placed.
 | Run | `RUN_STATUS` (`core/run_status.py`) | `fermplot_guard_run_status` (0052) |
 | Ingestion job, uploaded file | `INGESTION_JOB`, `UPLOADED_FILE` (`core/ingestion_status.py`) | `fermplot_guard_ingestion_job_status`, `fermplot_guard_uploaded_file_status` (0057) |
 | Study | `EXPERIMENT_STATUS` (`core/experiment_status.py`) | `fermplot_guard_experiment_status` (0060) |
-| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0096) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
+| Job | `JOB` (`core/job_status.py`) | `fermplot_guard_job` (0093); [jobs](jobs.md). A materialization request is the subject row of a job: `fermplot_guard_artifact_request` and `fermplot_check_artifact_request_outcome` (0094) keep it immutable and published exactly when its job succeeded. A response job's `response_jobs` row is too: `fermplot_guard_response_job` and `fermplot_check_response_job_outcome` (0098) keep it immutable but for its result, set once, and with a result exactly when its job succeeded |
 | Session, delegated credential | predicates only: `session_live`, `delegated_credential_live` | hand-written guards, below |
 
 `backend/tests/test_status_machines.py` makes every listed and unlisted move of each
@@ -44,7 +44,7 @@ A machine with neither is under "Left implicit".
 
 | Machine | Guard (migration) | What it refuses beyond a move |
 |---|---|---|
-| Preview payload delivery | `fermplot_guard_response_preview` (0099) | a changed request, digest, plan or deadline, a payload stored while its job is not `running`, a second payload; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
+| Preview payload delivery | `fermplot_guard_response_preview` (0100) | a changed request, digest, plan or deadline, a payload stored while its job is not `running`, a second payload; `release_preview_payload` (`services/response_preview.py`) clears it on the first read, so a payload is delivered at most once |
 | Active pilot catalogue plan | `fermplot_guard_active_pilot_plan`, singleton CHECK (0023); registrations are immutable (`fermplot_refuse_change`, 0023) | a delete, an update whose `control_revision` does not advance by one, a second control row; `activate_registration` (`services/pilot_catalogue_plans.py`) moves the pointer under the row lock and audits it |
 | Storage reservation | `guard_scientific_reservation`, `check_retained_reservations` (0022) | a delete, changed identity, remaining bytes that grow, any change once it leaves `active`, accounting that differs from the volume's |
 | Artifact and board archive | `fermplot_guard_artifact` (0029), `fermplot_guard_board` (0030), `fermplot_guard_archived_board_child` (0069) | a delete, an edit of an archived artifact or board, an item or citation written under an archived board |
@@ -81,9 +81,9 @@ A machine with neither is under "Left implicit".
 ## Census 2 (2026-11-08)
 
 `docs/evidence/2026-11-08-implicit-state-machines-census-2.md` read the code at `62d04479b`
-against this inventory. This section places what it found beyond the 50 that still
-exists, all left implicit: six stored sub-states, ten machines outside the database and
-twelve client machines, 78 in all. It also names the nine frontend machines counted above. Frontend
+against this inventory. This section places what it found beyond the 48 above that still
+exist, all left implicit: six stored sub-states, eight machines outside the database and
+twelve client machines, 74 in all. It also names the nine frontend machines counted above. Frontend
 paths are relative to `frontend/src/`.
 
 ### Stored sub-states
@@ -106,7 +106,7 @@ paths are relative to `frontend/src/`.
 | Ingestion worker thread set | `workers/__main__.py` | one `stopping` event; a thread's death ends the process (`workers/thread_death.py`) | #1943 |
 | Ingestion lease heartbeat | `workers/ingestion.py` | the fenced final write | none |
 | Ingestion queue wakeup | `workers/ingestion.py` | every state has an exit | none |
-| Backend registration flag | `workers/response_control.py` | mirrors `backend_pid` | none |
+| Backend registration flag | `ClaimGuard` (`workers/job_queue.py`) | mirrors `backend_pid` | none |
 | Uncommitted chunk installs | `services/retained_storage.py` | `reconcile_scalar_reservations` in the ingestion worker's sweep | #1943 |
 | Delegated request phases | `middleware/delegated_policy.py`, `core/delegated_policy.py` | the exit re-check, after a write may have committed | none |
 

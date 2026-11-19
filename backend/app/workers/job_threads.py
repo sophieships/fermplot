@@ -13,7 +13,7 @@ import threading
 
 from sqlalchemy import Engine
 
-from app.core.attempt_policies import watchdog_interval
+from app.core.attempt_policies import reaper_interval
 from app.core.env import env_float
 from app.db.database import DATABASE_URL
 # Importing a kind's module registers it.
@@ -66,7 +66,7 @@ def start_job_threads(
     threads.append(
         threading.Thread(
             target=reaper.run_until_stopped,
-            args=(stopping, watchdog_interval()),
+            args=(stopping, reaper_interval()),
             name="job-reaper",
         )
     )

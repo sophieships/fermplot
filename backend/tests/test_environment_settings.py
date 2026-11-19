@@ -136,7 +136,7 @@ def test_import_worker_setting_policy(monkeypatch, name, default, integer, raw):
 
 
 _LEASE_BOUND_REFUSALS = {
-    ("RESPONSE_ATTEMPT_LEASE_SECONDS", " 2 "): "2 must be longer than",
+    ("RESPONSE_JOB_LEASE_SECONDS", " 2 "): "2 must be longer than",
     ("RESPONSE_HEARTBEAT_SECONDS", "nan"): "120 must be longer than",
     ("RESPONSE_HEARTBEAT_SECONDS", "inf"): "120 must be longer than",
 }
@@ -144,14 +144,14 @@ _LEASE_BOUND_REFUSALS = {
 
 @pytest.mark.parametrize("name,family,key,default,integer", [
     ("RESPONSE_MAX_RETAINED_BYTES", "response-jobs", "max_retained_bytes", 2147483648, True),
-    ("RESPONSE_ATTEMPT_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
+    ("RESPONSE_JOB_LEASE_SECONDS", "response-jobs", "lease_seconds", 120, True),
     ("RESPONSE_HEARTBEAT_SECONDS", "response-jobs", "heartbeat_seconds", 20, False),
     ("RESPONSE_SQL_DEADLINE_SECONDS", "response-jobs", "sql_deadline_seconds", 300, True),
     ("RESPONSE_WALL_DEADLINE_SECONDS", "response-jobs", "wall_deadline_seconds", 600, True),
-    ("RESPONSE_SUPERVISOR_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
-    ("RESPONSE_PREVIEW_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
-    ("ARTIFACT_SUPERVISOR_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
-    ("RESPONSE_WATCHDOG_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
+    ("RESPONSE_JOB_POLL_SECONDS", "response-jobs", "poll_seconds", 5.0, False),
+    ("PREVIEW_JOB_POLL_SECONDS", "preview-jobs", "poll_seconds", 0.2, False),
+    ("ARTIFACT_JOB_POLL_SECONDS", "artifact-materialization-jobs", "poll_seconds", 2.0, False),
+    ("JOB_REAPER_INTERVAL_SECONDS", "job-reaper", "interval", 5.0, False),
 ])
 @pytest.mark.parametrize("raw", FLOAT_INPUTS)
 def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, default, integer, raw):
@@ -186,7 +186,7 @@ def test_worker_job_setting_policy(monkeypatch, tmp_path, name, family, key, def
 
     refusal = _LEASE_BOUND_REFUSALS.get((name, raw))
     if refusal is not None:
-        _check(read, refusal, "RESPONSE_ATTEMPT_LEASE_SECONDS")
+        _check(read, refusal, "RESPONSE_JOB_LEASE_SECONDS")
         return
     invalid = "must be an integer" if integer else "must be a number"
     expected = {

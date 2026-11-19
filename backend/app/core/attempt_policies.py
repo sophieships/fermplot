@@ -281,19 +281,19 @@ def policy_for(code: str | None) -> RetryPolicy:
 
 
 TERMINATE_GRACE_SECONDS = 5.0
-KILL_WAIT_SECONDS = 10.0
+TERMINATE_WAIT_SECONDS = 1.0
 
 
-def watchdog_interval() -> float:
-    """Read the seconds between response watchdog passes from the environment."""
+def reaper_interval() -> float:
+    """Read the seconds between reaper passes from the environment."""
     return env_float(
-        "RESPONSE_WATCHDOG_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
+        "JOB_REAPER_INTERVAL_SECONDS", default=5.0, minimum=0, blank="default"
     )
 
 
-def watchdog_pass() -> timedelta:
-    """Return the longest a watchdog pass takes to reach and contain one attempt."""
-    return timedelta(seconds=watchdog_interval() + TERMINATE_GRACE_SECONDS + KILL_WAIT_SECONDS)
+def reaper_pass() -> timedelta:
+    """Return the longest one reaper pass takes to reach and end one job."""
+    return timedelta(seconds=reaper_interval() + TERMINATE_GRACE_SECONDS + TERMINATE_WAIT_SECONDS)
 
 
 def ingestion_attempt_ceiling(code: str | None = None) -> int:
