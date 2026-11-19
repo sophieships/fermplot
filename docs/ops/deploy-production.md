@@ -179,6 +179,21 @@ It builds `linux/arm64,linux/amd64` through the buildx builder
 `fermplot-multiarch`, pushes `sha-<short>` for the backend and frontend images,
 and moves `:latest` only after both are pushed.
 
+**A published `sha-<short>` tag never moves.** Before it builds an image,
+`make publish-images` asks the registry for that image's `sha-<short>` tag:
+
+- The registry has the tag: the image is not built and not pushed. The recipe prints its
+  digest (`ghcr.io/sophieships/fermplot-<image>@sha256:...`).
+- The registry answers that the tag is not found: the recipe builds and pushes the image
+  and prints the new digest.
+- Any other answer (no network, no login, a registry error): the recipe stops before it
+  builds.
+
+A `-dirty` tag (`FORCE=1` on a dirty tree) that already exists is refused: commit, then
+publish the commit. To replace a bad image, merge a fix and publish the new commit. Do
+not delete a tag to publish it again: a rebuild gives a new digest, and the deploy log
+and the slot records name the old one.
+
 `NEXT_PUBLIC_*` values are compiled into the frontend bundle at publish time. Nothing in
 `.env.prod` on the box can change them; changing one means a new publish.
 
@@ -230,9 +245,12 @@ docker buildx build --builder fermplot-multiarch --platform linux/amd64,linux/ar
   --no-cache --progress=plain /tmp
 ```
 
-If the push stalls on `no active session`, kill the client and re-run
-`make publish-images`: the built layers are still in the builder's cache, so the re-run
-hits `CACHED` on both `next build` legs and only pushes.
+If the push stalls on `no active session`, stop the client (Ctrl-C) and run
+`make publish-images` again. A tag appears in the registry only after its whole image is
+pushed, so the rerun keeps each image whose tag exists and builds only the missing one.
+The built layers are still in the builder's cache, so that build hits `CACHED` on both
+`next build` legs and only pushes. Deploy only after a run that ends with both digests
+printed.
 
 Docker Desktop gives the Mac node as many CPUs as its VM has (Settings > Resources); a
 2-CPU VM made even the native arm64 leg take about 10 minutes.

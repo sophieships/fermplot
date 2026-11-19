@@ -498,27 +498,51 @@ publish-images:
 		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
 		exit 1; \
 	fi
-	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
-		--file docker/backend/Dockerfile --target runner \
-		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
-		--label org.opencontainers.image.source=$(REPO_URL) \
-		--label org.opencontainers.image.revision=$(GIT_SHA) \
-		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
-		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
-		--push ./backend
 	@# Sourced again: every recipe line gets a fresh shell. Bare `--build-arg NAME` reads NAME
 	@# from the environment and buildx says nothing when it is unset (the ARG default wins).
-	unset $(PUBLISH_ENV_VARS); \
+	@# imagetools reports a tag the registry lacks as "<ref>: not found". Any other failure
+	@# refuses: taking an unreachable registry for a missing tag would push over a release.
+	@unset $(PUBLISH_ENV_VARS); \
 	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
-	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
-		--file docker/frontend/Dockerfile --target runner \
-		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )\
-		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
-		--label org.opencontainers.image.source=$(REPO_URL) \
-		--label org.opencontainers.image.revision=$(GIT_SHA) \
-		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
-		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
-		--push ./frontend
+	published() { \
+		if digest="$$(docker buildx imagetools inspect --format '{{.Manifest.Digest}}' "$$1:$(IMAGE_TAG)" 2>&1)"; then \
+			printf '%s\n' "$$digest" | grep -Eqx 'sha256:[0-9a-f]{64}' || { \
+				echo "publish-images: the registry answered '$$digest' for $$1:$(IMAGE_TAG), which is not a digest; refusing." >&2; \
+				exit 1; \
+			}; \
+		else \
+			case "$$digest" in \
+				*": not found"*) digest="" ;; \
+				*) echo "publish-images: cannot read $$1:$(IMAGE_TAG) from the registry, so whether it is published is unknown; refusing: $$digest" >&2; exit 1 ;; \
+			esac; \
+		fi; \
+	}; \
+	publish() { \
+		image="$$1"; \
+		shift; \
+		published "$$image"; \
+		if [ -n "$$digest" ] && [ -n "$(GIT_DIRTY)" ]; then \
+			echo "publish-images: $$image:$(IMAGE_TAG) is already published, and a tree that is not clean may build something else under that tag. Commit, then publish the commit." >&2; \
+			exit 1; \
+		fi; \
+		if [ -n "$$digest" ]; then \
+			echo "publish-images: $$image:$(IMAGE_TAG) is already published as $$image@$$digest; kept, not rebuilt."; \
+			return; \
+		fi; \
+		docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 --target runner \
+			--tag "$$image:$(IMAGE_TAG)" \
+			--label org.opencontainers.image.source=$(REPO_URL) \
+			--label org.opencontainers.image.revision=$(GIT_SHA) \
+			--cache-from "type=registry,ref=$$image:buildcache" \
+			--cache-to "type=registry,ref=$$image:buildcache,mode=max" \
+			--push "$$@" || exit 1; \
+		published "$$image"; \
+		[ -n "$$digest" ] || { echo "publish-images: pushed $$image:$(IMAGE_TAG), but the registry does not have it." >&2; exit 1; }; \
+		echo "publish-images: pushed $$image:$(IMAGE_TAG) as $$image@$$digest."; \
+	}; \
+	publish $(BACKEND_IMAGE) --file docker/backend/Dockerfile ./backend; \
+	publish $(FRONTEND_IMAGE) --file docker/frontend/Dockerfile \
+		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )./frontend
 	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.
