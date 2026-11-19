@@ -5,11 +5,12 @@ from time import monotonic
 from uuid import UUID, uuid4
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import func, select, text
+from sqlalchemy.exc import DBAPIError
 
 from app.db.database import SessionLocal
 from app.db.scientific_readiness import write_inventory
-from app.models.domain import AssayResult, CurationAction, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementChannel, MeasurementPointOverride, MeasurementType, MetricMapping, Run, Unit
+from app.models.domain import AssayResult, AuditLog, CurationAction, DataSource, IngestionJob, UploadedFile, Sample, Measurement, MeasurementChannel, MeasurementPointOverride, MeasurementType, MetricMapping, Run, Unit
 from app.services.audit_context import AuditContext
 from app.services.acquisitions import source_cell_origin
 from app.services.scientific_catalog import unit_evidence_fingerprints
@@ -110,8 +111,8 @@ def test_inventory_reconciles_and_contains_without_rewriting_values(historical, 
     assert run_data_admission(client, API_KEY, str(run_id)) == ({"glucose": [9.25, 2.0]}, [])
 
 
-@pytest.mark.parametrize("change", ["value", "revision", "mapping", "digest", "audit", "epoch"])
-def test_apply_rejects_stale_or_unaudited_evidence_atomically(historical, monkeypatch, change):
+@pytest.mark.parametrize("change", ["value", "revision", "mapping", "digest", "epoch"])
+def test_apply_rejects_stale_evidence_atomically(historical, monkeypatch, change):
     run_id, _, plan = historical
     with SessionLocal() as db:
         batch = _batch(db, historical)
@@ -125,9 +126,7 @@ def test_apply_rejects_stale_or_unaudited_evidence_atomically(historical, monkey
         db.commit()
         if change == "digest":
             batch.observations[0].status = "unresolved"
-        if change == "audit":
-            monkeypatch.setattr("app.services.scientific_readiness.log_event", lambda *a, **kw: False)
-        elif change == "epoch":
+        if change == "epoch":
             from app.services import scientific_readiness
 
             fence = scientific_readiness.fence_catalog_epoch
@@ -146,6 +145,24 @@ def test_apply_rejects_stale_or_unaudited_evidence_atomically(historical, monkey
         assert _channel(db, run_id).unit_review is None
         assert db.get(Run, run_id).data_revision == before_apply
         assert db.query(IngestionJob).filter_by(status="pending").count() == 0
+
+
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_apply_whose_audit_fails_commits_nothing(historical, rejecting_audit, monkeypatch, strict):
+    run_id, _, plan = historical
+    monkeypatch.setenv("AUDIT_STRICT", strict)
+    with SessionLocal() as db:
+        batch = _batch(db, historical)
+        before_apply = db.get(Run, run_id).data_revision
+        db.rollback()
+        with pytest.raises(DBAPIError, match="forced audit failure"):
+            _apply(db, batch, plan)
+        db.rollback()
+        assert _channel(db, run_id).unit_review is None
+        assert db.get(Run, run_id).data_revision == before_apply
+        assert db.scalar(
+            select(func.count()).select_from(AuditLog).where(AuditLog.target_id == str(run_id))
+        ) == 0
 
 
 def test_queued_repair_is_contained_until_a_new_generation_succeeds(historical):

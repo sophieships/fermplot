@@ -20,6 +20,7 @@ from app.db.seeds.workspaces import (
     WORKSPACE_ADMIN_USER_ID,
 )
 from app.models.domain import (
+    AuditLog,
     CommandReceipt,
     Experiment,
     ExperimentChange,
@@ -121,7 +122,12 @@ def test_create_replay_edit_noop_and_activity_commit_as_one(planning):
     assert change["before"] == {"name": "pH screen"}
     assert change["after"] == {"name": "pH screen B"}
     with Session(engine) as db:
-        assert all(row.audit_log_id is not None for row in db.query(ExperimentChange))
+        links = [
+            (str(row.id), db.get(AuditLog, row.audit_log_id).after_json["change_id"])
+            for row in db.query(ExperimentChange)
+        ]
+    assert len(links) == 2
+    assert all(change_id == audited for change_id, audited in links)
 
 
 @pytest.mark.parametrize("header, status", [(None, 428), ("*", 412), ('"experiment:bad:0"', 412)])

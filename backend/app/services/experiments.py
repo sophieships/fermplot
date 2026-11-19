@@ -16,7 +16,6 @@ from app.kernel.refusals import Refusal, RefusalKind
 from app.kernel.wire import NO_STORE
 from app.models.domain import (
     AuditAction,
-    AuditLog,
     Experiment,
     ExperimentChange,
     TargetType,
@@ -25,7 +24,7 @@ from app.models.domain import (
     experiment_editable,
 )
 from app.schemas.auth import Principal
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.services.command_receipts import (
     CommandBusyError,
     CommandContext,
@@ -120,7 +119,7 @@ def record_experiment_change(
     change_id = change_id or uuid4()
     if len(json.dumps(payload, default=str).encode()) > 8 * 1024 * 1024:
         raise HTTPException(status_code=413, detail={"code": "context_snapshot_too_large"})
-    staged = log_event(
+    audit_id = stage_required_audit(
         db,
         ctx=context.audit,
         action=AuditAction.CREATE if before is None else AuditAction.UPDATE,
@@ -134,22 +133,7 @@ def record_experiment_change(
             "changed_fields": sorted(after),
         },
         workspace_id=context.workspace_id,
-        strict=True,
     )
-    if staged is not True:
-        raise RuntimeError("Experiment audit was not staged")
-    audit_id = (
-        db.query(AuditLog.id)
-        .filter(
-            AuditLog.workspace_id == context.workspace_id,
-            AuditLog.target_type == TargetType.EXPERIMENT.value,
-            AuditLog.target_id == str(experiment.id),
-            AuditLog.after_json["change_id"].astext == str(change_id),
-        )
-        .scalar()
-    )
-    if audit_id is None:
-        raise RuntimeError("Experiment audit reference is missing")
     db.add(
         ExperimentChange(
             id=change_id,

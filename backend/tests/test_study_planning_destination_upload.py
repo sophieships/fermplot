@@ -204,7 +204,7 @@ def test_destination_upload_failures_leave_no_binding(
     elif failure == "flag":
         monkeypatch.setenv("FEATURE_PLANNING_ENABLED", "false")
     elif failure == "audit":
-        monkeypatch.setattr(experiments, "log_event", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
+        monkeypatch.setattr(experiments, "stage_required_audit", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
     elif failure == "lease":
         monkeypatch.setattr(IngestionWorker, "_write_attempt_state", lambda *args, **kwargs: (_ for _ in ()).throw(injected_error))
     before = _counts(engine)

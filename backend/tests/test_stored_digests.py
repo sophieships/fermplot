@@ -247,7 +247,7 @@ def test_an_experiment_change_digest_is_unchanged(monkeypatch):
         staged.update(event["after"])
         raise _Staged
 
-    monkeypatch.setattr(experiments, "log_event", capture)
+    monkeypatch.setattr(experiments, "stage_required_audit", capture)
     context = SimpleNamespace(request=SimpleNamespace(operation="update"), audit=None, workspace_id=IDENTITY)
     experiment = SimpleNamespace(id=IDENTITY, record_revision=3, context_revision=2)
     with pytest.raises(_Staged):

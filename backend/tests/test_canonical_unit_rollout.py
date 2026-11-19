@@ -1,5 +1,8 @@
 """Atomic operator catalog adoption and historical assay preservation."""
 
+import subprocess
+import sys
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
@@ -8,7 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db.adopt_canonical_units import CanonicalUnitPlan, adopt_canonical_units
 from app.db.seeds.runner import seed_development
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.db.seeds.workspaces import COMPANY_HISTORY_ID, DEVELOPMENT_SANDBOX_ID
 from app.models.domain import (
     AssayResult, AuditLog, DataSource, Measurement, MeasurementType, MetricRevision, Run,
@@ -122,9 +125,9 @@ def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(rollout_
     def fail_metric_audit(*args, **kwargs):
         if kwargs["target_type"] == TargetType.METRIC:
             raise RuntimeError("injected failure after catalog and run revisions")
-        return log_event(*args, **kwargs)
+        return stage_required_audit(*args, **kwargs)
 
-    monkeypatch.setattr("app.db.adopt_canonical_units.log_event", fail_metric_audit)
+    monkeypatch.setattr("app.db.adopt_canonical_units.stage_required_audit", fail_metric_audit)
     with pytest.raises(RuntimeError, match="injected failure"):
         adopt_canonical_units(db, plan, actor="rollout test", apply=True)
     db.rollback()
@@ -134,6 +137,35 @@ def test_backfill_failure_rolls_back_assays_catalog_revisions_and_audit(rollout_
     assert db.get(MeasurementType, metric_id).current_version == 1
     assert db.scalar(select(func.count()).select_from(MetricRevision)) == 0
     assert db.scalar(select(func.count()).select_from(AuditLog)) == 0
+
+
+@pytest.mark.integration
+@pytest.mark.parametrize("strict", ["true", "false"], ids=["strict", "non-strict"])
+def test_adoption_whose_audit_fails_exits_non_zero_and_commits_nothing(
+    rollout_database, rejecting_audit, guarded_database, tmp_path, strict
+):
+    db, plan, metric_id, _reported, _canonical, ids = rollout_database
+    plan_path = tmp_path / "plan.json"
+    plan_path.write_text(plan.model_dump_json())
+
+    adopted = subprocess.run(
+        [sys.executable, "-m", "app.db.adopt_canonical_units",
+         "--plan", str(plan_path), "--actor", "rollout test", "--apply"],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**guarded_database.child_environment(), "AUDIT_STRICT": strict},
+        capture_output=True, text=True, check=False,
+    )
+
+    assert adopted.returncode != 0
+    assert "forced audit failure" in adopted.stderr
+    with Session(db.get_bind()) as committed:
+        assert committed.get(MeasurementType, metric_id).default_unit_id is None
+        assert all(
+            committed.get(AssayResult, row[1]).canonical_value_numeric is None for row in ids
+        )
+        assert all(committed.get(Run, row[0]).data_revision == 0 for row in ids)
+        assert committed.scalar(select(func.count()).select_from(MetricRevision)) == 0
+        assert committed.scalar(select(func.count()).select_from(AuditLog)) == 0
 
 
 @pytest.mark.integration

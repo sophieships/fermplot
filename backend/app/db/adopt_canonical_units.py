@@ -20,7 +20,7 @@ from app.core.csv_processor import CSVProcessor
 from app.models.domain import (
     AssayResult, AuditAction, IngestionJob, MeasurementType, Run, TargetType, Unit,
 )
-from app.services.audit import log_event
+from app.services.audit import stage_required_audit
 from app.services.audit_context import AuditContext
 from app.services.run_data_revisions import bump_run_data_revisions
 from app.services.metric_revisions import metric_snapshot, stage_metric_revision
@@ -198,7 +198,7 @@ def adopt_canonical_units(
         if apply:
             db.bulk_update_mappings(AssayResult, updates)
             revision, = bump_run_data_revisions(db, workspace_id=workspace_id, run_ids=[run_id])
-            if not log_event(
+            stage_required_audit(
                 db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.RUN,
                 target_id=str(run_id), workspace_id=workspace_id,
                 before={"canonical_sha256": before_hash.hexdigest()},
@@ -209,8 +209,7 @@ def adopt_canonical_units(
                     "reported_values_sha256": reported_hash.hexdigest(),
                     "reported_units_recovered_from_headers": dict(recovered_units),
                 },
-            ):
-                raise RuntimeError("Canonical assay backfill audit was not staged")
+            )
     if apply:
         for change in changes:
             metric = metrics[change["code"]]
@@ -219,12 +218,11 @@ def adopt_canonical_units(
             before = metric_snapshot(db, metric)
             stage_metric_revision(db, metric, actor, before, change_note=f"Canonical plan {digest}")
             metric.default_unit_id = target.id
-            if not log_event(
+            stage_required_audit(
                 db, ctx=ctx, action=AuditAction.UPDATE, target_type=TargetType.METRIC,
                 target_id=str(metric.id), before=before,
                 after={**metric_snapshot(db, metric), "plan_sha256": digest},
-            ):
-                raise RuntimeError("Canonical catalog audit was not staged")
+            )
         db.flush()
     return {
         "apply": apply, "plan_sha256": digest, "catalog_changes": changes,
