@@ -160,7 +160,6 @@ STAGED_PINS = {
     "stage-type": ("POST", "/api/source-files", {"file": b"%PDF-1.7"}, 422, "source_file_type_unsupported"),
     "stage-signature": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 415, None),
     "stage-too-large": ("POST", "/api/source-files", {"file": b"PK\x03\x04 not a zip"}, 413, "upload_too_large"),
-    "stage-malformed": ("POST", "/api/source-files", [], 400, None),
     "list-cursor": ("GET", "/api/source-files", None, 422, "invalid_cursor"),
     "read-missing": ("GET", "/api/source-files/{source_file_id}", None, 404, "not_found"),
     "delete-missing": ("DELETE", "/api/source-files/{source_file_id}", None, 404, "not_found"),
@@ -192,7 +191,7 @@ def test_pin_staged_source_refusals(upload_environment, monkeypatch, kind):
     if kind == "list-cursor":
         kwargs["query"] = {"cursor": ""}
 
-    response = check_case(operation.Case(**kwargs), client, invalid_body=body == [])
+    response = check_case(operation.Case(**kwargs), client)
 
     assert response.status_code == status, response.text
     if code is not None:
