@@ -8,7 +8,7 @@ container stays null.
 Alpha needs no corpus reload. Downgrade drops both columns and their values.
 
 Revision ID: release_label_20261119_01
-Revises: preview_job_kind_20261119_01
+Revises: staged_layouts_20261119_01
 Create Date: 2026-11-19
 """
 
@@ -16,7 +16,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision = "release_label_20261119_01"
-down_revision = "preview_job_kind_20261119_01"
+down_revision = "staged_layouts_20261119_01"
 branch_labels = None
 depends_on = None
 
