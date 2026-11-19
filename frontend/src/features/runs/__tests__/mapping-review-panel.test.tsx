@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { MappingReviewPanel } from '../components/mapping-review-panel';
 import { APIError } from '@/lib/api/errors';
-import { renderWithProviders as render } from './test-utils';
+import { metricMapping as mapping, renderWithProviders as render } from './test-utils';
 
 const auth = vi.hoisted(() => ({ role: 'technician' }));
 
@@ -48,7 +48,7 @@ function metric(code: string, displayName: string) {
   };
 }
 
-const runId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+const runId = mapping.run_id;
 
 beforeAll(() => {
   Element.prototype.hasPointerCapture = vi.fn(() => false);
@@ -67,44 +67,6 @@ const units = [
   { id: '55555555-5555-5555-5555-555555555555', symbol: '%', name: 'percent', unit_type: 'dimensionless', base_unit_id: null },
   { id: '66666666-6666-6666-6666-666666666666', symbol: 'pH', name: 'pH', unit_type: 'acidity', base_unit_id: null },
 ];
-
-const mapping = {
-  id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
-  data_source_id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-  run_id: runId,
-  original_column: 'OD 600 (AU)',
-  current_metric: {
-    id: 'ffffffff-ffff-ffff-ffff-ffffffffffff',
-    code: 'od_600',
-    display_name: 'OD 600',
-    version: 1,
-    is_reviewed: true,
-  },
-  unit: {
-    id: '11111111-1111-1111-1111-111111111111',
-    symbol: 'AU',
-    name: 'absorbance unit',
-    unit_type: 'signal',
-  },
-  unit_resolution: 'resolved',
-  unit_symbol_raw: 'AU',
-  resolution_method: 'auto_created',
-  confidence: 0,
-  candidates: [],
-  is_confirmed: false,
-  data_source: {
-    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
-    run_id: runId,
-    source_type: 'csv_upload',
-  },
-  source_data_context: {
-    raw_count: 2,
-    unit_raw_values: ['AU'],
-    sample_values: [],
-  },
-  created_at: '2026-05-10T00:00:00Z',
-  updated_at: '2026-05-10T00:00:00Z',
-};
 
 describe('MappingReviewPanel', () => {
   beforeEach(() => {
