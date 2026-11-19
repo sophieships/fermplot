@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from collections.abc import Mapping
+from dataclasses import replace
 from typing import IO
 from pathlib import Path
 
@@ -35,7 +36,7 @@ from app.schemas.source_files import (
     TableRead,
 )
 from app.services.metric_resolver import MetricResolver
-from app.services.profile_matching import FileMatches, match_staged_file
+from app.services.profile_matching import FileMatches, match_staged_file, surveyed_tables
 from app.services.source_file_preview import (
     PREVIEW_BYTES,
     admit_size,
@@ -249,12 +250,12 @@ def inspect_staged_file(
         return inspected.refused(db, exc)
 
 
-def staged_fingerprint(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> str | None:
-    """Return the layout fingerprint :func:`inspect_staged_file` reports for a file to stage.
+def staged_matches(db: Session, row: StagedSourceFile, stream: IO[bytes]) -> FileMatches:
+    """Return what :func:`inspect_staged_file` finds a file to stage matches, and its tables.
 
     ``row`` names the file and its workspace and is never written. At most the preview
     bound's bytes are read from ``stream``, so a file past it, or of a name no profile
-    reads, has none.
+    reads, has no fingerprint and no table.
     """
     data = stream.read(max(PREVIEW_BYTES.values()) + 1)
     row.size_bytes = len(data)
@@ -273,4 +274,7 @@ def staged_fingerprint(db: Session, row: StagedSourceFile, stream: IO[bytes]) ->
             draft = read_sheet(data, None)
     except (LayoutRefusal, Refusal):
         draft = None
-    return inspected.matched(db, draft).layout_fingerprint
+    found = inspected.matched(db, draft)
+    if inspected.data is None or inspected.survey is None:
+        return found
+    return replace(found, tables=found.tables | surveyed_tables(inspected.data, inspected.survey))

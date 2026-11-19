@@ -48,9 +48,11 @@ from app.schemas.auth import Principal
 from app.schemas.upload_destination import UploadDestination
 from app.services.command_receipts import CommandContext, CommandRequest, CommandResult
 from app.services.experiments import visible_experiment
-from app.services.source_profiles import approved_layout
+from app.services.source_profiles import approved_layout, approved_revision
 from app.services.staged_source_files import (
+    LAYOUT_NOT_MATCHED,
     claim_staged_file,
+    matching_revision,
     staged_bytes,
     staged_duplicates,
 )
@@ -90,7 +92,9 @@ def _place(
         staged_duplicates(db, workspace_id, [claimed]).get(claimed.id) == "ingested"
     ):
         return None
-    approved_layout(db, workspace_id, file.source_profile_revision_id, hold=True)
+    revision = approved_revision(db, workspace_id, file.source_profile_revision_id, hold=True)
+    if claimed is not None and not matching_revision(db, revision, [claimed.id]):
+        raise Refusal(RefusalKind.INVALID, LAYOUT_NOT_MATCHED)
     experiment, run = None, None
     if file.place == BatchFilePlace.UNIT:
         if file.experiment_id is None or file.unit_id is None:

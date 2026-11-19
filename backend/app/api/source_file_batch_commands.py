@@ -42,7 +42,7 @@ from app.services.source_profiles import approved_revision
 from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
     StagedDuplicate,
-    matches_revision,
+    matching_revision,
     staged_duplicates,
 )
 
@@ -82,13 +82,14 @@ def _problems(
     names = {row.new_run_name.strip() for row in body.rows if row.new_run_name is not None}
     taken = taken_names(db, workspace_id, names)
     room = {key: room_left(db, workspace_id, key) for key in locked.experiments}
+    matched = matching_revision(db, revision, staged)
     seen: set[tuple[str, object]] = set()
 
     def first(row: BatchRow) -> str | None:
         if ("file", row.source_file_id) in seen:
             return "source_file_repeated"
         seen.add(("file", row.source_file_id))
-        if not matches_revision(staged[row.source_file_id], revision):
+        if row.source_file_id not in matched:
             return LAYOUT_NOT_MATCHED
         if row.source_file_id in duplicates or row.run_id is not None:
             return None

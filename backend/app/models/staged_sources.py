@@ -38,6 +38,7 @@ class StagedSourceFile(Base):
         expires_at: Database time from which the file is no longer readable and is swept.
         layout_fingerprint: The fingerprint inspection reported for the file when it was
             staged, absent when its bytes drafted no table and matched no layout.
+            Matching a revision reads :class:`StagedSourceFileLayout`, never this.
     """
 
     __tablename__ = "staged_source_files"
@@ -52,6 +53,7 @@ class StagedSourceFile(Base):
             ondelete="RESTRICT",
         ),
         UniqueConstraint("reservation_id", name="uq_staged_source_files_reservation"),
+        UniqueConstraint("id", "workspace_id", name="uq_staged_source_files_id_workspace"),
         CheckConstraint("sha256 ~ '^[0-9a-f]{64}$'", name="chk_staged_source_files_sha256"),
         CheckConstraint("size_bytes > 0", name="chk_staged_source_files_size"),
         CheckConstraint("expires_at > created_at", name="chk_staged_source_files_expiry"),
@@ -61,9 +63,6 @@ class StagedSourceFile(Base):
         ),
         Index("idx_staged_source_files_workspace_created", "workspace_id", "created_at", "id"),
         Index("idx_staged_source_files_expires", "expires_at"),
-        Index(
-            "idx_staged_source_files_workspace_fingerprint", "workspace_id", "layout_fingerprint"
-        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), primary_key=True)
@@ -82,3 +81,57 @@ class StagedSourceFile(Base):
     )
     expires_at: Mapped[datetime] = mapped_column(TIMESTAMP(timezone=True), nullable=False)
     layout_fingerprint: Mapped[str | None] = mapped_column(Text)
+
+
+class StagedSourceFileLayout(Base):
+    """A table a staged file held when it was staged, which admits the file under a revision.
+
+    A batch or a split takes the file under a revision whose layout's sheet and fingerprint
+    a row holds. Staging writes one row for the table each reviewed layout read exactly,
+    each table a workbook's sheets were surveyed to hold, and a delimited file's drafted
+    table.
+
+    Attributes:
+        id: Identity.
+        staged_source_file_id: The staged file, whose deletion deletes the row.
+        workspace_id: The staged file's workspace.
+        sheet: The worksheet the table stands on, absent for a delimited file.
+        layout_fingerprint: The fingerprint of the table, as read or as drafted.
+    """
+
+    __tablename__ = "staged_source_file_layouts"
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["staged_source_file_id", "workspace_id"],
+            ["staged_source_files.id", "staged_source_files.workspace_id"],
+            name="fk_staged_source_file_layouts_file_owner",
+            ondelete="CASCADE",
+        ),
+        CheckConstraint(
+            "layout_fingerprint ~ '^layout-v[0-9]+:[0-9a-f]{64}$'",
+            name="chk_staged_source_file_layouts_fingerprint",
+        ),
+        Index(
+            "uq_staged_source_file_layouts_table",
+            "staged_source_file_id",
+            "sheet",
+            "layout_fingerprint",
+            unique=True,
+            postgresql_nulls_not_distinct=True,
+        ),
+        Index(
+            "idx_staged_source_file_layouts_workspace_fingerprint",
+            "workspace_id",
+            "layout_fingerprint",
+        ),
+    )
+
+    id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), primary_key=True, server_default=text("uuid_generate_v4()")
+    )
+    staged_source_file_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    workspace_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("workspaces.id", ondelete="RESTRICT"), nullable=False
+    )
+    sheet: Mapped[str | None] = mapped_column(Text)
+    layout_fingerprint: Mapped[str] = mapped_column(Text, nullable=False)

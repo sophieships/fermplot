@@ -171,7 +171,10 @@ from app.models.retained import (
     ScientificManifestChunk as ScientificManifestChunk,
     ScientificManifestSource as ScientificManifestSource,
 )
-from app.models.staged_sources import StagedSourceFile as StagedSourceFile
+from app.models.staged_sources import (
+    StagedSourceFile as StagedSourceFile,
+    StagedSourceFileLayout as StagedSourceFileLayout,
+)
 from app.models.source_profiles import (
     ChannelIgnoreReason as ChannelIgnoreReason,
     SourceProfileRevisionState as SourceProfileRevisionState,

@@ -50668,7 +50668,7 @@
     },
     "/api/source-files": {
       "get": {
-        "description": "List this workspace's unexpired staged source files newest first.\n\n``source_profile_revision_id`` keeps the files whose layout fingerprint, stored when\neach was staged, is that revision's.",
+        "description": "List this workspace's unexpired staged source files newest first.\n\n``source_profile_revision_id`` keeps the files that held, when each was staged, the\ntable that revision reads.",
         "operationId": "list_source_files",
         "parameters": [
           {
@@ -51204,7 +51204,7 @@
     },
     "/api/source-files/count": {
       "get": {
-        "description": "Count the staged source files the listing holds for ``source_profile_revision_id``.\n\nThese are this workspace's unexpired staged files whose layout fingerprint, stored\nwhen each was staged, is that revision's.",
+        "description": "Count the staged source files the listing holds for ``source_profile_revision_id``.\n\nThese are this workspace's unexpired staged files that held, when each was staged, the\ntable that revision reads.",
         "operationId": "count_source_files",
         "parameters": [
           {

@@ -9,10 +9,12 @@ from sqlalchemy.orm import Session
 
 from app.core.layout_profile.adaptation import Adaptation, kept_rules
 from app.core.layout_profile.fingerprint import draft_signature, fingerprint
+from app.core.layout_profile.grammar import DelimitedContainer, WorkbookContainer
 from app.core.layout_profile.matching import Known, match
 from app.core.layout_profile.proposal import Proposal
 from app.core.layout_profile.sniff import Sheet
-from app.core.layout_profile.workbook_survey import Survey
+from app.core.layout_profile.workbook_survey import SheetCells, Survey
+from app.core.layout_profile.xlsx_grid import read_grid
 from app.models.domain import (
     SourceProfile,
     SourceProfileRevision,
@@ -27,6 +29,7 @@ from app.schemas.source_profile_matches import (
 )
 from app.services.channel_rules import revision_rules
 from app.services.source_profiles import revision_layout
+from app.services.staged_source_files import TableLayout
 
 MATCHED_REVISIONS = 64
 
@@ -59,11 +62,14 @@ class FileMatches:
             table; absent when there is neither.
         matches: Exact matches, then partial ones, each by profile name.
         limited: True when more profiles were left out than ``MATCHED_REVISIONS`` allows.
+        tables: The table each exact match reads, and a delimited file's drafted table.
+            Staging adds each table a workbook's sheets were surveyed to hold.
     """
 
     layout_fingerprint: str | None
     matches: list[SourceProfileMatchRead]
     limited: bool
+    tables: frozenset[TableLayout] = frozenset()
 
 
 def reviewed_revisions(db: Session, workspace_id: UUID, kind: str) -> tuple[list[Reviewed], bool]:
@@ -114,6 +120,28 @@ def _next_revision(
     )
 
 
+def _sheet(container: DelimitedContainer | WorkbookContainer) -> str | None:
+    return container.sheet if isinstance(container, WorkbookContainer) else None
+
+
+def surveyed_tables(data: bytes, survey: Survey) -> frozenset[TableLayout]:
+    """Return each table a workbook's sheets were surveyed to hold, by sheet and fingerprint."""
+    tables: set[TableLayout] = set()
+    for sheet in survey.sheets:
+        cells: SheetCells | None = None
+        for candidate in sheet.candidates:
+            groups = None
+            if candidate.header_rows == 2:
+                cells = cells or SheetCells(read_grid(data, sheet.name)[1])
+                groups = cells.groups(candidate.header_row, candidate.left, candidate.right)
+            container = WorkbookContainer(
+                kind="workbook", sheet=sheet.name, header_rows=candidate.header_rows
+            )
+            found = draft_signature(container, candidate.header, candidate.unit_cells, groups)
+            tables.add(TableLayout(sheet.name, fingerprint(found)))
+    return frozenset(tables)
+
+
 def _by_name(keys: Iterable[UUID], reviewed: dict[UUID, Reviewed]) -> list[UUID]:
     return sorted(keys, key=lambda key: (reviewed[key].profile.name, str(reviewed[key].profile.id)))
 
@@ -141,6 +169,10 @@ def match_staged_file(
     ]
     found = match(data, known, survey=survey, draft=draft, proposal=proposal)
     exact = _by_name(found.exact, reviewed)
+    layouts = {item.key: item.layout for item in known}
+    tables = {
+        TableLayout(_sheet(layouts[key].container), fingerprint(found.exact[key])) for key in exact
+    }
     reads = [
         SourceProfileMatchRead(
             kind="exact",
@@ -163,11 +195,12 @@ def match_staged_file(
         )
         for key in _by_name(found.partial, reviewed)
     )
-    if exact:
-        layout_fingerprint: str | None = fingerprint(found.exact[exact[0]])
-    elif draft is not None:
-        drafted = draft_signature(draft.container, draft.header, draft.units, draft.groups)
-        layout_fingerprint = fingerprint(drafted)
-    else:
-        layout_fingerprint = None
-    return FileMatches(layout_fingerprint, reads, limited)
+    drafted = None
+    if draft is not None:
+        drafted = fingerprint(
+            draft_signature(draft.container, draft.header, draft.units, draft.groups)
+        )
+    if survey is None and drafted is not None:
+        tables.add(TableLayout(None, drafted))
+    layout_fingerprint = fingerprint(found.exact[exact[0]]) if exact else drafted
+    return FileMatches(layout_fingerprint, reads, limited, frozenset(tables))

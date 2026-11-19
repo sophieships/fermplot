@@ -46,7 +46,7 @@ from app.services.source_profiles import approved_revision, revision_layout, wor
 from app.services.staged_source_files import (
     LAYOUT_NOT_MATCHED,
     StagedBytes,
-    matches_revision,
+    matching_revision,
     staged_bytes,
 )
 
@@ -84,9 +84,9 @@ def _split_layout(
     Raises:
         Refusal: ``422 invalid_source_file_split_request`` when the request names no
             layout, ``422 upload_layout_conflict`` when it names both, ``422
-            layout_not_matched`` when the staged file's stored fingerprint is not the
-            revision's, or the ``409`` of a revision that is not approved, whose profile is
-            retired or whose rules are stale.
+            layout_not_matched`` when the staged file held no table the revision reads, or
+            the ``409`` of a revision that is not approved, whose profile is retired or
+            whose rules are stale.
         HTTPException: ``422 layout_profile_invalid`` for an inline profile not grammar 1.
         NotVisible: No revision in the active workspace has this id.
     """
@@ -106,7 +106,7 @@ def _split_layout(
         revision = workspace_revision(db, workspace_id, revision_id)
     else:
         revision = approved_revision(db, workspace_id, revision_id)
-        if not matches_revision(staged, revision):
+        if not matching_revision(db, revision, [staged.id]):
             raise Refusal(RefusalKind.INVALID, LAYOUT_NOT_MATCHED)
     return revision_layout(revision).model_copy(update={"series": None}), revision_id
 

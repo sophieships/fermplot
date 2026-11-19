@@ -60,6 +60,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "response_jobs",
         "scientific_preparation_admissions",
         "staged_source_files",
+        "staged_source_file_layouts",
         "source_profiles",
         "source_profile_revisions",
         "source_file_split_series",
