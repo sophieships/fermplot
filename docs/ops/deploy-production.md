@@ -364,7 +364,8 @@ role and seeds the metric catalogue with them, then starts the server through
 `backend/drop-owner-credentials.sh`, which unsets the three names and `exec`s the
 command. The worker skips the entrypoint and starts through the same script. So the
 server and the worker hold only `DATABASE_URL`, the restricted `fermplot_app` role that
-cannot change the audit ledger. A command run with `docker exec` gets the container's
+cannot change the audit ledger. The code and the start scripts in the image are owned by
+root, so the application user cannot change what runs with the owner credentials. A command run with `docker exec` gets the container's
 configured environment, owner credentials included. `make ci-compose` refuses a compose
 file in which either service skips the script.
 
