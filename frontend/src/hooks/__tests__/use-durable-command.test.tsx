@@ -2,7 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { beforeEach, expect, it, vi } from 'vitest';
 import { z } from 'zod';
-import { testQueryWrapper } from '@/__tests__/query-client';
+import { createTestQueryClient, testQueryWrapper } from '@/__tests__/query-client';
 import { blockSessionStorage, sessionStore } from '@/__tests__/session-storage';
 import { APIError, isAPIError, NetworkError } from '@/lib/api/errors';
 import { removeSignedInStorage, signedInStorageKey } from '@/lib/storage';
@@ -17,8 +17,8 @@ const refusal = (failure: unknown) =>
   isAPIError(failure) && failure.status < 500 ? { error: 'Refused.' } : null;
 let store: Map<string, string>;
 
-function mount(target = 'target-1') {
-  const Query = testQueryWrapper();
+function mount(target = 'target-1', { client = createTestQueryClient(), invalidate = [['things']] } = {}) {
+  const Query = testQueryWrapper(client);
   return renderHook(
     (props: { target: string }) =>
       useDurableCommand({
@@ -27,6 +27,7 @@ function mount(target = 'target-1') {
         input: z.object({ name: z.string() }),
         send,
         refusal,
+        invalidate,
       }),
     {
       initialProps: { target },
@@ -50,6 +51,16 @@ function later() {
 
 function sendA(view: ReturnType<typeof mount>) {
   act(() => void view.result.current.run({ name: 'A' }));
+}
+
+function slowRefresh(client: ReturnType<typeof createTestQueryClient>) {
+  const refresh = { done: () => {} };
+  vi.spyOn(client, 'invalidateQueries').mockReturnValueOnce(
+    new Promise<void>((resolve) => {
+      refresh.done = resolve;
+    })
+  );
+  return refresh;
 }
 
 async function settle() {
@@ -306,4 +317,42 @@ it('keeps a lost command for the next mount on the page while session storage is
   const second = mount();
   await waitFor(() => expect(second.result.current.receipt).toEqual({ id: 'made' }));
   expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+});
+
+it('sends a held command for the new target once the answered one has refreshed its queries', async () => {
+  send.mockRejectedValueOnce(new NetworkError('Response lost'));
+  const before = mount('target-2');
+  await act(() => before.result.current.run({ name: 'B' }));
+  before.unmount();
+
+  const client = createTestQueryClient();
+  const refresh = slowRefresh(client);
+  const running = later();
+  send.mockResolvedValueOnce({ id: 'made' });
+  const view = mount('target-1', { client });
+  sendA(view);
+  view.rerender({ target: 'target-2' });
+  await act(async () => running.resolve({ id: 'a' }));
+  await settle();
+  expect(send).toHaveBeenCalledTimes(2);
+
+  await act(async () => refresh.done());
+  await waitFor(() => expect(send).toHaveBeenCalledTimes(3));
+  expect(send.mock.calls[2]).toEqual(send.mock.calls[0]);
+});
+
+it('stays busy and sends nothing more until an answered command has refreshed its queries', async () => {
+  const client = createTestQueryClient();
+  const refresh = slowRefresh(client);
+  send.mockResolvedValue({ id: 'made' });
+  const view = mount('target-1', { client });
+  sendA(view);
+  await waitFor(() => expect(view.result.current.receipt).toEqual({ id: 'made' }));
+  expect(view.result.current.busy).toBe(true);
+  sendA(view);
+  await settle();
+  expect(send).toHaveBeenCalledTimes(1);
+
+  await act(async () => refresh.done());
+  expect(view.result.current.busy).toBe(false);
 });

@@ -23,7 +23,8 @@ type CommandState<R> = {
 const IDLE = { busy: false, error: null, conflict: false, receipt: null };
 
 /**
- * Runs receipt-returning commands one at a time. A lost-response retry reuses the key
+ * Runs receipt-returning commands one at a time, and stays `busy` until an answered command's
+ * queries are refreshed, since no other runs before then. A lost-response retry reuses the key
  * only for the same signature; a refusal clears that key unless it asks to retain it.
  * `refusal` returns null when the failure may have committed. With a `hold` that outlives
  * the component, a refusal that arrives after unmount still settles its key, and a receipt
@@ -59,7 +60,7 @@ export function useReceiptCommand<R>({
       const receipt = await send(attempt.key);
       if (replay.isMounted()) {
         replay.confirm(attempt);
-        setState({ ...IDLE, receipt });
+        setState({ ...IDLE, busy: true, receipt });
         onReceipt?.(receipt);
       }
       await refetch();
@@ -71,6 +72,7 @@ export function useReceiptCommand<R>({
       if (!replay.isMounted()) return null;
       setState({
         ...IDLE,
+        busy: true,
         conflict: refused?.conflict ?? false,
         error:
           refused?.error ??
@@ -80,6 +82,7 @@ export function useReceiptCommand<R>({
       return null;
     } finally {
       replay.finish();
+      if (replay.isMounted()) setState((current) => ({ ...current, busy: false }));
     }
   }
 
