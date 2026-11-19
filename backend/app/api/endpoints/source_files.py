@@ -31,7 +31,13 @@ from app.core.layout_profile.refusal import LAYOUT_WORKBOOK_PROFILE_REQUIRED, La
 from app.core.rate_limit import DATA_LIMIT, STAGE_LIMIT, limiter
 from app.db.database import get_db
 from app.kernel.refusals import Refusal, RefusalKind
-from app.models.domain import AuditAction, CommandReceipt, StagedSourceFile, TargetType
+from app.models.domain import (
+    AuditAction,
+    CommandReceipt,
+    StagedSourceFile,
+    StagedSourceFileLayout,
+    TargetType,
+)
 from app.schemas.auth import Principal
 from app.schemas.source_files import (
     SOURCE_FILE_PAGE_MAX,
@@ -55,7 +61,7 @@ from app.services.retained_storage import (
     reserve_retained_upload,
     staged_copy_path,
 )
-from app.services.source_file_inspection import staged_fingerprint
+from app.services.source_file_inspection import staged_matches
 from app.services.staged_source_files import (
     STAGED_FILE_LIFETIME,
     count_staged_files,
@@ -215,7 +221,7 @@ def stage_source_file(
     temp_path: Path | None = None
     reservation_id = None
     committed = False
-    fingerprint = staged_fingerprint(
+    found = staged_matches(
         db,
         StagedSourceFile(id=staged_id, workspace_id=workspace_id, original_name=original_name),
         file.file,
@@ -256,9 +262,19 @@ def stage_source_file(
                     media_type=media_type,
                     staged_by=context.audit.actor_name,
                     expires_at=transaction_time() + STAGED_FILE_LIFETIME,
-                    layout_fingerprint=fingerprint,
+                    layout_fingerprint=found.layout_fingerprint,
                 )
                 db.add(staged)
+                db.flush()
+                db.add_all(
+                    StagedSourceFileLayout(
+                        staged_source_file_id=staged_id,
+                        workspace_id=workspace_id,
+                        sheet=table.sheet,
+                        layout_fingerprint=table.fingerprint,
+                    )
+                    for table in found.tables
+                )
                 log_event(
                     db,
                     ctx=context.audit,
@@ -327,8 +343,8 @@ def list_source_files(
 ):
     """List this workspace's unexpired staged source files newest first.
 
-    ``source_profile_revision_id`` keeps the files whose layout fingerprint, stored when
-    each was staged, is that revision's.
+    ``source_profile_revision_id`` keeps the files that held, when each was staged, the
+    table that revision reads.
     """
     workspace_id = active_workspace(actor).id
     rows, next_cursor = read_staged_files(
@@ -353,8 +369,8 @@ def count_source_files(
 ):
     """Count the staged source files the listing holds for ``source_profile_revision_id``.
 
-    These are this workspace's unexpired staged files whose layout fingerprint, stored
-    when each was staged, is that revision's.
+    These are this workspace's unexpired staged files that held, when each was staged, the
+    table that revision reads.
     """
     workspace_id = active_workspace(actor).id
     return SourceFileCount(count=count_staged_files(db, workspace_id, source_profile_revision_id))

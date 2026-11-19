@@ -1,14 +1,15 @@
-"""Staged source files: who can see one, the upload that consumes it, and its expiry."""
+"""Staged source files: who can see one, the revisions it is taken under, its upload and expiry."""
 
+import json
 import logging
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, Connection, Engine, delete, false, func, select
+from sqlalchemy import ColumnElement, Connection, Engine, delete, exists, false, func, select
 from sqlalchemy.orm import Session
 
 from app.core.clock import statement_time, transaction_time
@@ -18,6 +19,7 @@ from app.models.domain import (
     DataSource,
     SourceProfileRevision,
     StagedSourceFile,
+    StagedSourceFileLayout,
     UploadedFile,
 )
 from app.services.retained_storage import (
@@ -33,6 +35,14 @@ STAGED_FILE_LIFETIME = timedelta(days=7)
 LAYOUT_NOT_MATCHED = "layout_not_matched"
 
 StagedDuplicate = Literal["staged", "ingested"]
+
+
+@dataclass(frozen=True)
+class TableLayout:
+    """A table a file holds: its sheet, none in a delimited file, and its fingerprint."""
+
+    sheet: str | None
+    fingerprint: str
 
 
 @dataclass(frozen=True)
@@ -61,17 +71,48 @@ def visible_staged_file(
     return row
 
 
-def matches_revision(row: StagedSourceFile, revision: SourceProfileRevision) -> bool:
-    """Return whether the staged file's stored layout fingerprint is the revision's."""
-    return row.layout_fingerprint is not None and row.layout_fingerprint == (
-        revision.layout_fingerprint
+def _revision_table(revision: SourceProfileRevision) -> TableLayout | None:
+    """Return the table a revision reads: its layout's sheet, with the revision's fingerprint.
+
+    A revision with no fingerprint names none.
+    """
+    if revision.layout_fingerprint is None:
+        return None
+    container = json.loads(revision.body)["layout"]["container"]
+    return TableLayout(container.get("sheet"), revision.layout_fingerprint)
+
+
+def _holding(revision: SourceProfileRevision) -> ColumnElement[bool]:
+    """Return the filter of the staged files that held, when staged, the table a revision reads."""
+    table = _revision_table(revision)
+    if table is None:
+        return false()
+    layout = StagedSourceFileLayout
+    return exists().where(
+        layout.staged_source_file_id == StagedSourceFile.id,
+        layout.workspace_id == StagedSourceFile.workspace_id,
+        layout.layout_fingerprint == table.fingerprint,
+        layout.sheet.is_(None) if table.sheet is None else layout.sheet == table.sheet,
+    )
+
+
+def matching_revision(
+    db: Session, revision: SourceProfileRevision, staged_ids: Iterable[UUID]
+) -> set[UUID]:
+    """Return the staged files among ``staged_ids`` a batch or a split takes under a revision."""
+    return set(
+        db.scalars(
+            select(StagedSourceFile.id).where(
+                StagedSourceFile.id.in_(set(staged_ids)), _holding(revision)
+            )
+        )
     )
 
 
 def _listed(
     db: Session, workspace_id: UUID, revision_id: UUID | None
 ) -> list[ColumnElement[bool]]:
-    """Return the filter of the workspace's unexpired staged files, of a revision's layout if named.
+    """Return the filter of the workspace's unexpired staged files, those a revision takes if named.
 
     Raises:
         NotVisible: No revision in the workspace has ``revision_id``.
@@ -90,12 +131,7 @@ def _listed(
     )
     if revision is None:
         raise NotVisible()
-    return [
-        *criteria,
-        StagedSourceFile.layout_fingerprint == revision.layout_fingerprint
-        if revision.layout_fingerprint is not None
-        else false(),
-    ]
+    return [*criteria, _holding(revision)]
 
 
 def read_staged_files(
@@ -108,8 +144,8 @@ def read_staged_files(
 ) -> tuple[list[StagedSourceFile], str | None]:
     """List the workspace's unexpired staged files newest first behind a scoped cursor.
 
-    With a ``revision_id``, only the files whose stored layout fingerprint is that
-    revision's.
+    With a ``revision_id``, only the files that held, when staged, the table that revision
+    reads.
 
     Raises:
         NotVisible: No revision in the workspace has ``revision_id``.
