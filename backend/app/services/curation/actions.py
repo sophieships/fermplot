@@ -7,6 +7,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.clock import clock_time
 from app.models.domain import AuditAction, CurationAction, TargetType
 from app.services.audit import log_event
 from app.services.audit_context import AuditContext
@@ -63,6 +64,9 @@ def record_curation_action(
         after_state=dict(after_state),
         audit_target_metadata=audit_target_metadata,
         reversed_action_id=reversed_action_id,
+        # The column default is the transaction's start, which predates a wait for the
+        # sources; readers order overrides by this stamp, so it is the apply instant.
+        created_at=clock_time(),
     )
     db.add(action)
     db.flush()

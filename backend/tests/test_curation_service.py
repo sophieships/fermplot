@@ -7,6 +7,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from app.core.clock import transaction_now
 from app.db.database import SessionLocal
 from app.models.domain import CurationAction, MeasurementPointOverride
 from app.services.correction_service import CorrectionService
@@ -155,6 +156,23 @@ def test_edit_value_preserves_before_state_and_reverse_restores(source):
             service.reverse_action(reversal.id, ctx=_ctx(), reason="Reverse the reversal")
         with pytest.raises(CurationConflictError, match="not applied"):
             service.reverse_action(edit_action.id, ctx=_ctx(), reason="Undo again")
+
+
+def test_the_edit_applied_last_wins_whichever_transaction_began_first(source):
+    cell = _glucose(source)
+    with SessionLocal() as began_first, SessionLocal() as began_second:
+        transaction_now(began_first)
+        _service(began_second).edit_value(
+            cell, ctx=_ctx(), reason="Applied first", value_numeric=7.0
+        )
+        began_second.commit()
+        _service(began_first).edit_value(
+            cell, ctx=_ctx(), reason="Applied second", value_numeric=9.0
+        )
+        began_first.commit()
+
+    with SessionLocal() as db:
+        assert _state(db, cell) == ("good", 9.0)
 
 
 def test_reversal_refuses_a_change_that_recorded_no_before_state(source):

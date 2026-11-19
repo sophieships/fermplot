@@ -396,7 +396,10 @@ An action holds at most one row per point; any number of actions may hold a row 
 same point. A reader takes the rows whose action is `applied`, in the order replay uses,
 `(curation_actions.created_at, curation_actions.id)`, and lets each non-NULL column
 replace what came before. So each field of a point is the one the latest applied action
-that set it left, and the channel's own where none did.
+that set it left, and the channel's own where none did. An action's `created_at` is the
+database wall clock at the moment the action is written, after its command holds the data
+sources of its points, and not the start of its transaction. So "latest" is the action
+that applied last, also when its command began first and waited.
 
 A `reversed` action's rows are not read; the `reverse_action` that retired it holds the
 restored field. An orphan ("Orphans") replays none of its targets, so it holds no rows
