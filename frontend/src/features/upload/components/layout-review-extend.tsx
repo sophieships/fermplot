@@ -11,8 +11,9 @@ import { LayoutRefusalAlert, LayoutReviewPreview } from './layout-review-preview
 import { ruleControls } from './layout-review-rules';
 
 /**
- * A partly matching profile's next revision, reviewed on the file's new headers only: the
- * known headers keep their layout and channel rules.
+ * A partly matching profile's next revision, reviewed on the file's new headers and on any
+ * known header whose unit its rule contradicts: the other known headers keep their layout
+ * and channel rules.
  */
 export function LayoutReviewExtend({
   stagedId,
@@ -67,7 +68,7 @@ export function LayoutReviewExtend({
           zone={timezone}
           stale={current === null || preview.isFetching}
           rule={ruleControls(rules, channels, working)}
-          shows={(series) => isNew(series.channel)}
+          shows={(series) => rules.choices.has(series.channel)}
         />
       )}
       {bound && <LayoutRefusalAlert title="Too large to preview" refusal={bound} />}

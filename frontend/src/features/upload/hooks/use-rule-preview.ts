@@ -10,11 +10,13 @@ import { useCurrentUser } from '@/providers/auth-provider';
 import { type ChannelChoice, choicesFor, rulesOf, unitMissing } from '../lib/channel-choices';
 
 const NO_RULES: ChannelRules = {};
+const NO_EDITS: Readonly<Record<string, ChannelChoice>> = {};
 const EVERY_CHANNEL = () => true;
 
 /**
  * Previews a staged file under a layout and channel rules: the `kept` rules, and those a
- * person sets on each editable series the file holds under the kept rules alone.
+ * person sets on the series the file holds under the kept rules alone: each editable one,
+ * and each whose kept rule the file's unit contradicts.
  */
 export function useRulePreview(
   stagedId: string | null,
@@ -26,7 +28,13 @@ export function useRulePreview(
   }: { kept?: ChannelRules; editable?: (channel: string) => boolean } = {}
 ) {
   const { scopeKey } = useCurrentUser();
-  const [edits, setEdits] = useState<Readonly<Record<string, ChannelChoice>>>({});
+  const [edited, setEdited] = useState<
+    Readonly<Record<string, Readonly<Record<string, ChannelChoice>>>>
+  >({});
+  // A channel name on another sheet or under another header is another column, so edits
+  // stay with the table they were made on.
+  const table = JSON.stringify([layout?.container, layout?.header]);
+  const edits = edited[table] ?? NO_EDITS;
 
   const previewUnder = (channels: ChannelRules) =>
     queryOptions({
@@ -51,7 +59,16 @@ export function useRulePreview(
   // changes which channels are offered.
   const listing = useQuery(previewUnder(kept));
   const series = listing.data && !listing.isPlaceholderData ? listing.data.preview.series : [];
-  const choices = choicesFor(series, edits, editable);
+  const contradicted = new Set(
+    series
+      .filter((entry) => entry.withheld === 'layout_unit_conflict')
+      .map((entry) => entry.channel)
+  );
+  const choices = choicesFor(
+    series,
+    edits,
+    (channel) => editable(channel) || contradicted.has(channel)
+  );
   const preview = useQuery(previewUnder({ ...kept, ...rulesOf(choices) }));
   const units = useUnitList();
 
@@ -60,11 +77,16 @@ export function useRulePreview(
     choices,
     unitMissing: unitMissing(choices, new Set(units?.map((unit) => unit.id))),
     choose: (channel: string, choice: ChannelChoice | null) =>
-      setEdits((current) =>
-        choice === null
-          ? Object.fromEntries(Object.entries(current).filter(([key]) => key !== channel))
-          : { ...current, [channel]: choice }
-      ),
+      setEdited((current) => {
+        const mine = current[table] ?? NO_EDITS;
+        return {
+          ...current,
+          [table]:
+            choice === null
+              ? Object.fromEntries(Object.entries(mine).filter(([key]) => key !== channel))
+              : { ...mine, [channel]: choice },
+        };
+      }),
   };
 }
 

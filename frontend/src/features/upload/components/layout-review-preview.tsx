@@ -122,56 +122,60 @@ export function LayoutReviewPreview({
   rule?: (series: PreviewSeries) => ReactNode;
   shows?: (series: PreviewSeries) => boolean;
 }) {
-  if (preview.refusal) {
-    return <LayoutRefusalAlert title="Refused under these answers" refusal={preview.refusal} />;
-  }
-  const { accounting } = preview;
+  const { refusal, accounting } = preview;
+  const refused = refusal && (
+    <LayoutRefusalAlert title="Refused under these answers" refusal={refusal} />
+  );
+  if (refused && preview.series.length === 0) return refused;
   return (
-    <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Channel</TableHead>
-            {rule && <TableHead>Rule</TableHead>}
-            <TableHead>Readings</TableHead>
-            <TableHead>First</TableHead>
-            <TableHead>Last</TableHead>
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {preview.series.filter(shows).map((series) => (
-            <TableRow key={series.channel}>
-              <TableCell className="whitespace-normal">
-                {series.channel}
-                <span className="text-muted-foreground block text-xs">
-                  {series.ignore_reason
-                    ? `Ignored: ${humanizeCode(series.ignore_reason)}`
-                    : (series.binding?.metric?.name ?? 'No metric')}
-                </span>
-                {series.withheld && (
-                  <span className="text-warning block text-xs">
-                    Withheld: {humanizeCode(series.withheld)}
-                  </span>
-                )}
-              </TableCell>
-              {rule && <TableCell className="align-top">{rule(series)}</TableCell>}
-              <TableCell>{formatCount(series.record_count)}</TableCell>
-              <TableCell>
-                <Reading reading={series.first} unit={series.unit_symbol} zone={zone} />
-              </TableCell>
-              <TableCell>
-                <Reading reading={series.last} unit={series.unit_symbol} zone={zone} />
-              </TableCell>
+    <>
+      {refused}
+      <section aria-label="Readings" aria-busy={stale} className={stale ? 'opacity-50' : undefined}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Channel</TableHead>
+              {rule && <TableHead>Rule</TableHead>}
+              <TableHead>Readings</TableHead>
+              <TableHead>First</TableHead>
+              <TableHead>Last</TableHead>
             </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {accounting && (
-        <p className="text-muted-foreground mt-2 text-xs">
-          {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
-          excluded, {formatCount(accounting.blank_rows)} blank
-        </p>
-      )}
-    </section>
+          </TableHeader>
+          <TableBody>
+            {preview.series.filter(shows).map((series) => (
+              <TableRow key={series.channel}>
+                <TableCell className="whitespace-normal">
+                  {series.channel}
+                  <span className="text-muted-foreground block text-xs">
+                    {series.ignore_reason
+                      ? `Ignored: ${humanizeCode(series.ignore_reason)}`
+                      : (series.binding?.metric?.name ?? 'No metric')}
+                  </span>
+                  {series.withheld && (
+                    <span className="text-warning block text-xs">
+                      Withheld: {humanizeCode(series.withheld)}
+                    </span>
+                  )}
+                </TableCell>
+                {rule && <TableCell className="align-top">{rule(series)}</TableCell>}
+                <TableCell>{formatCount(series.record_count)}</TableCell>
+                <TableCell>
+                  <Reading reading={series.first} unit={series.unit_symbol} zone={zone} />
+                </TableCell>
+                <TableCell>
+                  <Reading reading={series.last} unit={series.unit_symbol} zone={zone} />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+        {accounting && (
+          <p className="text-muted-foreground mt-2 text-xs">
+            {formatCount(accounting.rows_read)} rows read, {formatCount(accounting.rows_excluded)}{' '}
+            excluded, {formatCount(accounting.blank_rows)} blank
+          </p>
+        )}
+      </section>
+    </>
   );
 }
