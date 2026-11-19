@@ -79,6 +79,30 @@ def test_loaded_assays_are_an_audited_assay_upload_of_the_run(guarded_database, 
 
 
 @pytest.mark.integration
+def test_an_assay_column_whose_unit_reaches_the_cut_loads_no_assay(guarded_database, tmp_path):
+    engine = create_engine(guarded_database.database_url)
+    db = sessionmaker(bind=engine)()
+    try:
+        workspace = _seed_workspace(db, "assay-cut-unit")
+        renamed = {"Acetate (g/L)": f"Acetate (g/L{' ' * 47}x)"}
+        manifest_path = _one_entry_manifest(tmp_path / "corpus", renamed=renamed)
+
+        result = load_corpus(db, manifest_path, workspace=workspace, actor="acceptance-test")
+
+        assert result.created == 1, result.errors
+        loaded = {
+            code
+            for (code,) in db.query(MeasurementType.code).join(
+                AssayResult, AssayResult.measurement_type_id == MeasurementType.id
+            )
+        }
+        assert loaded and "acetate_conc" not in loaded
+    finally:
+        db.close()
+        engine.dispose()
+
+
+@pytest.mark.integration
 def test_run_loaded_before_assay_uploads_is_adopted_with_a_warning(guarded_database, tmp_path):
     engine = create_engine(guarded_database.database_url)
     db = sessionmaker(bind=engine)()

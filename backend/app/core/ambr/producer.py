@@ -27,6 +27,7 @@ from app.core.record_producers import (
     ParseResult,
     RawRecord,
     implements,
+    stated_unit,
     unsupported_interpretation_result,
 )
 from app.core.source_interpretation import SourceInterpretation
@@ -38,7 +39,6 @@ from app.core.strict_timestamp import (
 
 logger = logging.getLogger(__name__)
 
-UNIT_RAW_LIMIT = 50
 MAX_RECORDS = 2_000_000
 
 
@@ -196,7 +196,7 @@ class Ambr250Producer:
             variable_key = str(descriptor["variable_key"])
             token = channel_token(path, plan.station, variable_key)
             units = descriptor["units"]
-            unit_raw = units[:UNIT_RAW_LIMIT] if units else None
+            unit_raw = stated_unit(units)
             summary: dict[str, Any] = {
                 "column_name": token,
                 "variable_key": variable_key,

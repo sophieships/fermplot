@@ -138,7 +138,7 @@ def _unit_origin(
     if normalized.original_unit_id is not None and mapping.resolution_method == PROFILE_METHOD:
         return "profile"
     if normalized.original_unit_id is not None:
-        header = resolver.resolve(mapping.unit_symbol_raw).unit
+        header = resolver.resolve_stated(mapping.unit_symbol_raw).unit
         if header is not None and header.id == normalized.original_unit_id:
             return "header"
         return "mapping"

@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.core.clock import utc_now
 from app.core.csv_processor import CSVProcessor
 from app.core.digests import sha256_hex
+from app.core.record_producers import unit_may_be_cut
 from app.models.domain import DataSource, Run, UploadedFile, Workspace
 from app.services.ingestion_pipeline import IngestionPipeline
 from app.services.metric_resolver import MetricResolver
@@ -102,7 +103,7 @@ def derive_assay_csv(
     rows = []
     for record in parsed["raw_records"]:
         analyte = analytes.get(record["column_name"])
-        if analyte is None or not record["unit_raw"]:
+        if analyte is None or not record["unit_raw"] or unit_may_be_cut(record["unit_raw"]):
             continue
         hours = float(record["time_hours"])
         rows.append(

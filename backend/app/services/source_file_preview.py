@@ -10,22 +10,21 @@ from sqlalchemy.orm import Session
 
 from app.core.digests import ARTIFACT_V1, canonical_digest
 from app.core.layout_profile.admission import admit_name
-from app.core.layout_profile.executor import UNIT_RAW_LIMIT
-from app.core.layout_profile.series_listing import list_series
 from app.core.layout_profile.grammar import LayoutProfile, profile_digest
 from app.core.layout_profile.refusal import (
-    LAYOUT_UNIT_CONFLICT,
     LAYOUT_BOUND_EXCEEDED,
     LAYOUT_PROFILE_INVALID,
+    LAYOUT_UNIT_CONFLICT,
     LayoutRefusal,
 )
+from app.core.layout_profile.series_listing import list_series
 from app.core.profiled_table import (
     PARSER_VERSION,
     TIMESTAMP_POLICY,
     ProfiledTableProducer,
     profiled_interpretation,
 )
-from app.core.record_producers import ParseResult, RawRecord
+from app.core.record_producers import ParseResult, RawRecord, unit_may_be_cut
 from app.db.database import scientific_read_session
 from app.kernel.refusals import Refusal, RefusalKind
 from app.models.domain import MeasurementType, StagedSourceFile, Unit
@@ -158,7 +157,7 @@ def _binding(
 
 def _stated(unit_raw: str | None) -> str | None:
     """Return the unit a channel states, or None when the reader's cut may have changed it."""
-    return None if unit_raw is not None and len(unit_raw) >= UNIT_RAW_LIMIT else unit_raw
+    return None if unit_may_be_cut(unit_raw) else unit_raw
 
 
 def _withheld(

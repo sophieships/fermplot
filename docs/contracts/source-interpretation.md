@@ -462,13 +462,14 @@ each part its UTF-8 byte length as 8 bytes big-endian followed by the bytes. The
 member's descriptor from the options is stored on its acquisition segment as
 `segment_metadata.channel_descriptor`. A token that already names a segment of
 the source with another descriptor is refused with `channel_token_collision`.
-Metric resolution reads the VariableKey, `unit_raw` is the catalog UNITS as
-written, cut to 50 characters, and `variable_display_name` is the VariableKey.
+Metric resolution reads the VariableKey, `unit_raw` is the catalog UNITS kept as
+every reader keeps a stated unit (trimmed, then cut to 50 characters;
+`metric-identity.md`), and `variable_display_name` is the VariableKey.
 
 **Eligibility.** A requested VariableKey is imported only when its catalog
 definition is single, ROLE is `PresentValue` without the `No present value`
 flag, DATATYPE is `double` or `int`, MODE is `Continuous` or `Discontinuous`,
-UNITS is not empty, and the ZIP holds a history member for it. Catalog blocks
+UNITS is not blank, and the ZIP holds a history member for it. Catalog blocks
 of one KEY that differ only outside NAME, UNITS, MODE, DATATYPE, ROLE and the
 bare flag lines are one definition. Each refused key is reported in
 `refused_channels` with its code, and the first one's code is the response code:

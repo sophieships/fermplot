@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import pytest
 
+from app.core.record_producers import UNIT_RAW_LIMIT
 from app.models.domain import MeasurementType, Unit, UnitResolutionState
 from app.services.unit_conversion import conversion_rule_identity, units_share_dimension
 from app.services.unit_resolution import (
@@ -77,6 +78,21 @@ class TestSymbolMatching:
 
         assert resolver.resolve(f"{MICRO_SIGN}g/L").unit is catalog["ug/L"]
         assert resolver.resolve(f"{GREEK_MU}g/L").unit is catalog["ug/L"]
+
+    def test_a_stated_unit_that_reaches_the_reader_cut_is_explicit_unresolved(self, catalog):
+        resolver = UnitResolver(catalog.values())
+        under = "g/L".ljust(UNIT_RAW_LIMIT - 1)
+
+        reached = [
+            resolver.resolve_stated(text)
+            for text in ("g/L".ljust(UNIT_RAW_LIMIT), " " * UNIT_RAW_LIMIT)
+        ]
+
+        assert resolver.resolve_stated(under).unit is catalog["g/L"]
+        assert [(item.state, item.unit) for item in reached] == [
+            (UnitResolutionState.EXPLICIT_UNRESOLVED, None),
+            (UnitResolutionState.EXPLICIT_UNRESOLVED, None),
+        ]
 
     def test_surrounding_whitespace_is_trimmed(self, catalog):
         assert UnitResolver(catalog.values()).resolve(" g/L ").unit is catalog["g/L"]

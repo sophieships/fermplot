@@ -153,6 +153,19 @@ def test_a_conflicting_catalog_key_is_refused_and_other_keys_still_import(ambr_s
     assert default["channels"] == ["Temperature (°C)", "pH (pH)"]
 
 
+def test_a_blank_unit_is_refused_as_unitless(ambr_station_zip):
+    with zipfile.ZipFile(ambr_station_zip()) as archive:
+        catalog = archive.read("VariableIdentifiers.txt")
+    blank = catalog.replace(
+        b"KEY=pH (pH)\r\nNAME=pH\r\nUNITS=pH", b"KEY=pH (pH)\r\nNAME=pH\r\nUNITS=   "
+    )
+    assert blank != catalog
+
+    refusal = _refusal(ambr_station_zip({"VariableIdentifiers.txt": blank}), ["pH (pH)"])
+
+    assert refusal.code == "ambr_channel_unitless"
+
+
 def test_every_refused_channel_is_listed_and_the_first_sets_the_code(ambr_station_zip):
     refusal = _refusal(
         ambr_station_zip(), ["pH (pH)", "Temperature_SP (°C)", "RQ", "DO (% air sat.)"]

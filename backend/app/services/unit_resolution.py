@@ -16,6 +16,7 @@ from uuid import UUID
 
 from sqlalchemy.orm import Session
 
+from app.core.record_producers import unit_may_be_cut
 from app.models.domain import MeasurementType, Unit, UnitAlias, UnitResolutionState
 from app.services.unit_conversion import normalize_value, units_share_dimension
 
@@ -142,6 +143,17 @@ class UnitResolver:
         if unit is None:
             return UnitResolution(UnitResolutionState.EXPLICIT_UNRESOLVED, None, symbol)
         return UnitResolution(UnitResolutionState.RESOLVED, unit, symbol)
+
+    def resolve_stated(self, unit_raw: str | None) -> UnitResolution:
+        """Classify the unit a source file states, as a reader keeps it in ``unit_raw``.
+
+        A reader cuts the unit at ``UNIT_RAW_LIMIT`` characters, and the cut can change it:
+        ``C``, 49 spaces and ``K`` becomes ``C`` and spaces. So text that long is explicitly
+        unresolved, never resolved and never absent.
+        """
+        if unit_may_be_cut(unit_raw):
+            return UnitResolution(UnitResolutionState.EXPLICIT_UNRESOLVED, None, unit_raw)
+        return self.resolve(unit_raw)
 
     def by_id(self, unit_id: UUID | None) -> Unit | None:
         """Return a catalog unit by identity."""

@@ -13,6 +13,22 @@ from app.core.strict_timestamp import SOURCE_INTERPRETATION_UNSUPPORTED
 
 OriginKind = Literal["declared", "derived"]
 
+UNIT_RAW_LIMIT = 50
+
+
+def stated_unit(text: str | None) -> str | None:
+    """Return a source's stated unit as every reader keeps it in ``unit_raw``.
+
+    Surrounding whitespace is no part of a unit, so it is trimmed before the cut at
+    ``UNIT_RAW_LIMIT``, and blank text states no unit.
+    """
+    return (text or "").strip()[:UNIT_RAW_LIMIT] or None
+
+
+def unit_may_be_cut(unit_raw: str | None) -> bool:
+    """Whether the reader's cut may have changed a stated unit, so it names no unit."""
+    return unit_raw is not None and len(unit_raw) >= UNIT_RAW_LIMIT
+
 
 class RawRecord(TypedDict):
     """One source observation, persisted as one ``measurements_raw`` row."""
