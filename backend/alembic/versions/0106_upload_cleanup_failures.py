@@ -12,7 +12,7 @@ before and after it. Nothing existing is altered, so alpha needs no corpus reloa
 downgrade drops the table; the audit rows still name every failure.
 
 Revision ID: cleanup_failures_20261119_01
-Revises: assay_censoring_20261118_01
+Revises: release_label_20261119_01
 Create Date: 2026-11-19
 """
 
@@ -21,7 +21,7 @@ from alembic import op
 from sqlalchemy.dialects.postgresql import UUID
 
 revision = "cleanup_failures_20261119_01"
-down_revision = "assay_censoring_20261118_01"
+down_revision = "release_label_20261119_01"
 branch_labels = None
 depends_on = None
 

@@ -9,7 +9,7 @@ from tests.migration_fixtures import _alembic, _refused, prepared_target
 
 pytestmark = pytest.mark.integration
 
-PREVIOUS_REVISION = "assay_censoring_20261118_01"
+PREVIOUS_REVISION = "release_label_20261119_01"
 FAILURES_REVISION = "cleanup_failures_20261119_01"
 
 _WORKSPACE = "INSERT INTO workspaces (id, slug, name) VALUES (:id, :slug, :slug)"
