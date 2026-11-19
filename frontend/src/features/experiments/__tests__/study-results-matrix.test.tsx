@@ -769,7 +769,7 @@ it('opens immutable history, compares exact science separately from metadata, an
   const newer = {
     ...entry,
     analysis_run_id: ids.secondRun,
-    is_current: true,
+    publication: { freshness_reasons: [] },
     science: {
       ...entry.science,
       scalar: { ...entry.science.scalar, value: 0 },

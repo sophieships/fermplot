@@ -5,6 +5,7 @@ import { experimentResponsesAPI } from '@/lib/api/endpoints/experiment-responses
 import { ResponseHistory } from '../components/response-history';
 import { historyEntry, ids } from './study-results-fixtures';
 import type { ApiModuleMock } from '@/__tests__/api-module-mock';
+import type { ResponseHistoryEntry } from '@/lib/validation/response-history.schema';
 
 vi.mock('@/lib/api/endpoints/experiment-responses', () => ({
   experimentResponsesAPI: { history: vi.fn(), diff: vi.fn() },
@@ -13,12 +14,12 @@ vi.mock('@/providers/auth-provider', () => ({
   useCurrentUser: () => ({ scopeKey: 'person:workspace' }),
 }));
 
-async function executionLabelFor(createdAt: string) {
+async function executionLabelFor(overrides: Partial<ResponseHistoryEntry>) {
   vi.mocked(experimentResponsesAPI.history).mockResolvedValue({
     experiment_id: ids.experiment,
     response_id: ids.response,
     run_id: ids.run,
-    entries: [historyEntry({ created_at: createdAt })],
+    entries: [historyEntry({ created_at: '2025-02-19T12:00:00Z', ...overrides })],
     total: 1,
     limit: 20,
     offset: 0,
@@ -44,12 +45,29 @@ beforeEach(() => {
 
 describe('Response history execution label', () => {
   it('prints when the execution was retained in the en-GB form', async () => {
-    expect(await executionLabelFor('2025-02-19T12:00:00Z')).toMatch(
+    expect(await executionLabelFor({})).toMatch(
       /^13\.5 frozen g\/L · 19 Feb 2025, \d{2}:\d{2} \S+$/
     );
   });
 
   it('prints an unparseable retention time as a dash', async () => {
-    expect(await executionLabelFor('not-a-date')).toBe('13.5 frozen g/L · --');
+    expect(await executionLabelFor({ created_at: 'not-a-date' })).toBe('13.5 frozen g/L · --');
+  });
+
+  it('calls the published result current only while nothing it consumed has changed', async () => {
+    expect(
+      await executionLabelFor({ created_at: 'not-a-date', publication: { freshness_reasons: [] } })
+    ).toBe('13.5 frozen g/L · -- · Current');
+  });
+
+  it('names why a stale published result is no longer current', async () => {
+    expect(
+      await executionLabelFor({
+        created_at: 'not-a-date',
+        publication: { freshness_reasons: ['run_changed', 'method_changed'] },
+      })
+    ).toBe(
+      '13.5 frozen g/L · -- · Published · stale: the run data changed, the method implementation changed'
+    );
   });
 });

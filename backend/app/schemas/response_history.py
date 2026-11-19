@@ -8,6 +8,7 @@ from pydantic import Field, JsonValue
 
 from app.core.listing import OffsetPage
 from app.schemas.common import ClosedStrict, Digest, Revision
+from app.schemas.prepared_study import FreshnessReason
 from app.schemas.rate_interval import RateInterval
 from app.schemas.retained_inputs import (
     ResolverReason,
@@ -69,8 +70,14 @@ class ResponseHistoryMetadata(ClosedStrict):
     runtime_implementation: str
 
 
+class ResponsePublication(ClosedStrict):
+    """The result a cell's pointer names, stale for the reasons the study matrix gives."""
+
+    freshness_reasons: list[FreshnessReason]
+
+
 class ResponseHistoryEntry(ClosedStrict):
-    """One retained execution with immutable lineage and an independent current marker."""
+    """One retained execution with immutable lineage, and its publication if the cell names it."""
 
     job_id: UUID
     spec_version_id: UUID
@@ -78,7 +85,7 @@ class ResponseHistoryEntry(ClosedStrict):
     analysis_result_id: UUID
     input_manifest_id: UUID
     created_at: datetime
-    is_current: bool
+    publication: ResponsePublication | None
     science: ResponseHistoryScience
     rate_interval: RateInterval | None = Field(default=None, exclude_if=lambda v: v is None)
     dependencies: ResponseHistoryDependencies

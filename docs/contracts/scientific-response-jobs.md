@@ -369,6 +369,10 @@ return generic 404. Compare scientific evidence, including window proof, separat
 from incidental execution/build identifiers. Historical formats remain readable; no
 legacy admission dependency is reconstructed from today's state. Retention, capacity,
 signed-expiry and live revocation checks remain in force without new delegation.
+The entry whose result the cell's pointer names carries `publication`, with the
+`freshness_reasons` that `stale_reasons` (`services/response_dependencies.py`) gives the
+study matrix's cell; every other entry's `publication` is null. A published result is
+current only when it has no reason.
 
 ## Results matrix treatment view amendment (2026-09-18)
 

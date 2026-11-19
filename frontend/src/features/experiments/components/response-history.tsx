@@ -24,7 +24,7 @@ import type {
 } from '@/lib/validation/response-history.schema';
 import { useCurrentUser } from '@/providers/auth-provider';
 import { humanizeCode } from '@/lib/status';
-import { scalarDisplay } from '@/lib/results-display';
+import { FRESHNESS_REASON_LABELS, scalarDisplay } from '@/lib/results-display';
 import { designSelectClass } from '../lib/design-utils';
 
 export type ResponseHistoryTarget = {
@@ -34,12 +34,18 @@ export type ResponseHistoryTarget = {
   responseLabel: string;
 };
 
+function publicationLabel({ publication }: ResponseHistoryEntry): string {
+  if (publication === null) return '';
+  if (!publication.freshness_reasons.length) return ' · Current';
+  return ` · Published · stale: ${publication.freshness_reasons.map((code) => FRESHNESS_REASON_LABELS[code]).join(', ')}`;
+}
+
 function executionLabel(entry: ResponseHistoryEntry): string {
   const display = scalarDisplay(entry.science.scalar, {
     symbol: entry.science.output_unit?.symbol ?? null,
     dimensionless: entry.science.spec.output.dimensionless,
   });
-  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${entry.is_current ? ' · Current' : ''}`;
+  return `${display.text}${display.detail ? ` · ${display.detail}` : ''} · ${formatTimestamp(entry.created_at)}${publicationLabel(entry)}`;
 }
 
 function changeLabel(path: string): string {

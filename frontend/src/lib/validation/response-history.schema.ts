@@ -5,6 +5,7 @@ import { RecomputeRequestSchema, ScientificSpecV1Schema } from './experiment-res
 import { RevisionSchema } from './experiments.schema';
 import {
   DigestSchema,
+  FreshnessReasonSchema,
   RateIntervalSchema,
   ResolverReasonSchema,
   ReasonCodeSchema,
@@ -27,7 +28,10 @@ const ResponseHistoryEntrySchema = z
     analysis_result_id: UuidSchema,
     input_manifest_id: UuidSchema,
     created_at: DatetimeSchema,
-    is_current: z.boolean(),
+    publication: z
+      .object({ freshness_reasons: z.array(FreshnessReasonSchema) })
+      .strict()
+      .nullable(),
     rate_interval: RateIntervalSchema.optional(),
     science: z
       .object({
