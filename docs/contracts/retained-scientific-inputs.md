@@ -22,6 +22,17 @@ before responses can be activated. Legacy upload admission is permitted only whe
 capacity is configured and responses are disabled. Once configured, volume protection
 continues even when responses are disabled.
 
+A scalar attempt reserves inside its extraction snapshot, before its first chunk, the most
+its chunks can hold: 64 KiB, plus 1,536 bytes per observation and 256 per provenance
+record, plus six times the PostgreSQL text bytes of what varies between records (per point,
+a channel's column name, unit resolution, unit evidence and unit review; an assay result's
+proof, method and unit resolution; each source, upload, acquisition, mapping and curation
+row whole). An observation's fixed fields encode to at most 1,375 bytes and a provenance
+record's to 203, and one byte of PostgreSQL text becomes at most six canonical ASCII bytes,
+so the reservation is never smaller than what the attempt writes. It is capped at
+`RESPONSE_MAX_RETAINED_BYTES`; an input whose chunks exceed that is refused
+`storage_refused` with `retained_reservation_exhausted` at the chunk that does not fit.
+
 The accounting transaction takes the volume control before the workspace allowance
 and reservation. Admission authority precedes accounting. Domain locks follow it;
 job, catalogue and audit locks follow domain locks. Helpers that open an accounting

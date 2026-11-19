@@ -88,8 +88,9 @@ volume's floor and outstanding reserve at admission.
 
 An operator plan for such a workspace measures and applies like any other; it reviews the
 granted row as the existing budget and can raise or replace the allowance. Alpha sets
-`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four 2 GiB scalar
-reservations, two of which a response job holds at once.
+`RETAINED_DEFAULT_WORKSPACE_ALLOWANCE_BYTES=8589934592` (8 GiB): four attempts at the
+2 GiB scalar reservation ceiling. A scalar attempt reserves what its snapshot sizes, so
+small attempts hold far less.
 
 ## Reconcile storage reservations
 

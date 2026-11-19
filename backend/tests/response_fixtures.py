@@ -250,12 +250,14 @@ def release_claim(engine, claim: JobClaim, code: str, *, backend_confirmed: bool
     )
 
 
-def run_claimed(claim: JobClaim, *, database_url, storage_root, stop=None) -> JobRefused | None:
+def run_claimed(
+    claim: JobClaim, *, database_url, storage_root, stop=None, max_retained_bytes=8 * 1024**2
+) -> JobRefused | None:
     """Run one claimed job in this process with ten minutes left; return its refusal, if any."""
     try:
         run_attempt(
             claim, database_url=database_url, storage_root=storage_root,
-            max_retained_bytes=8 * 1024**2, stop=stop or Event(),
+            max_retained_bytes=max_retained_bytes, stop=stop or Event(),
             wall_deadline_monotonic=monotonic() + IN_PROCESS_WALL_SECONDS,
         )
     except JobRefused as refused:

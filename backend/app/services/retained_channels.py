@@ -7,7 +7,7 @@ from collections.abc import Iterator
 from uuid import UUID
 
 import numpy as np
-from sqlalchemy import func, select
+from sqlalchemy import BigInteger, cast, func, select
 from sqlalchemy.orm import Session
 
 from app.core.digests import ASCII_COMPACT, canonical_bytes
@@ -16,6 +16,7 @@ from app.schemas.retained_inputs import ResolverReason, RetainedNumber, Retained
 from app.services.acquisitions import source_cell_origin
 from app.services.channel_cells import NO_CELLS, point_reviews, read_channel_cells, reported_values
 from app.services.channel_fetch import EPOCH, MICROSECOND, NO_INSTANT, StoredChannel
+from app.services.retained_reservation import text_bytes
 from app.services.retained_snapshot import MAX_RECORD_BYTES, ORIGIN_ADAPTER, RecordContext
 from app.services.retained_storage import RetainedStorageError
 
@@ -81,6 +82,23 @@ class ChannelInputs:
             )
         ).scalar_one()
         return total > limit
+
+    def retained_size(self) -> tuple[int, int]:
+        """Return the point count and the database bytes of what varies between their records."""
+        channel = MeasurementChannel
+        varying = (
+            text_bytes(channel.column_name)
+            + text_bytes(channel.unit_resolution)
+            + text_bytes(channel.unit_evidence)
+            + text_bytes(channel.unit_review)
+        )
+        points, size = self._db.execute(
+            select(
+                func.coalesce(func.sum(channel.point_count), 0),
+                func.coalesce(func.sum(cast(channel.point_count, BigInteger) * varying), 0),
+            ).where(*self._scope)
+        ).one()
+        return int(points), int(size)
 
     def exclude(self, approval, unavailable: set[UUID], log_incompatible=()) -> None:
         """Read the points and choose each one's primary resolver exclusion.

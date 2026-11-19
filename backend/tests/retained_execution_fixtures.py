@@ -32,7 +32,8 @@ from app.schemas.scientific_specs import ScientificSpecV1
 from app.services import retained_execution as execution
 from app.services.acquisitions import ensure_source_segment
 from app.services.catalogue_readiness import catalogue_snapshot
-from app.services.retained_storage import reserve_scientific_storage, retained_file_exclusion
+from app.services.retained_reservation import ScalarReservation
+from app.services.retained_storage import retained_file_exclusion
 
 from tests.scientific_read_fixtures import curated_measurement, establish_scientific_read_fixture
 
@@ -273,22 +274,14 @@ def scalar_fixture(guarded_database, monkeypatch, tmp_path, request):
         engine.dispose()
 
 
-def prepare(fixture, guard=None):
-    reservation_id = reserve_scientific_storage(
-        fixture.engine,
-        fixture.actor,
-        request_id=uuid4(),
-        attempt_id=uuid4(),
-        max_bytes=8 * 1024**2,
-        storage_root=fixture.root,
-    )
+def prepare(fixture, guard=None, limit_bytes=8 * 1024**2):
     guard = guard or SyntheticAttemptGuard()
     prepared = execution.prepare_retained_scalar(
         fixture.engine,
         fixture.actor,
         fixture.run_id,
         fixture.spec,
-        reservation_id,
+        ScalarReservation(uuid4(), uuid4(), limit_bytes),
         guard,
         catalogue_plan=fixture.plan,
         storage_root=fixture.root,
