@@ -1,5 +1,23 @@
 import { z } from 'zod';
 import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import { UploadDestinationSchema } from './upload-destination.schema';
+
+/** One staged file, the zone of its naive times, and at most one place it is read into. */
+const BatchRowBodySchema = z
+  .object({
+    source_file_id: UuidSchema,
+    timezone: z.string().nullable(),
+    run_id: UuidSchema.optional(),
+    destination: UploadDestinationSchema.optional(),
+    new_run_name: z.string().optional(),
+  })
+  .strict();
+
+export const SourceFileBatchBodySchema = z.object({
+  source_profile_revision_id: UuidSchema,
+  rows: z.array(BatchRowBodySchema),
+  experiment_etags: z.record(UuidSchema, z.string()),
+});
 
 export const StagedSourceFilePageSchema = z.object({
   items: z.array(
@@ -57,6 +75,8 @@ export const BatchRowsRefusalSchema = z.object({
   error_total: CountSchema,
 });
 
+export type BatchRowBody = z.infer<typeof BatchRowBodySchema>;
+export type SourceFileBatchBody = z.infer<typeof SourceFileBatchBodySchema>;
 export type StagedSourceFilePage = z.infer<typeof StagedSourceFilePageSchema>;
 export type StagedSourceFile = StagedSourceFilePage['items'][number];
 export type SourceFileBatchReceipt = z.infer<typeof SourceFileBatchReceiptSchema>;

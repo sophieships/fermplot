@@ -1,7 +1,21 @@
 import { z } from 'zod';
-import { CountSchema, DatetimeSchema, UuidSchema } from './common.schema';
+import { CountSchema, DatetimeSchema, JsonValueSchema, UuidSchema } from './common.schema';
 import { IngestionJobStatusSchema } from './ingestion-status.schema';
 import { UploadDestinationSchema } from './upload-destination.schema';
+
+/** One series and exactly one place it is read into. */
+const SplitRowBodySchema = z.union([
+  z.object({ series: z.string(), run_id: UuidSchema }).strict(),
+  z.object({ series: z.string(), destination: UploadDestinationSchema }).strict(),
+  z.object({ series: z.string(), new_run_name: z.string() }).strict(),
+]);
+
+export const SourceFileSplitBodySchema = z.object({
+  layout_profile: z.record(z.string(), JsonValueSchema),
+  timezone: z.string().nullable(),
+  rows: z.array(SplitRowBodySchema),
+  experiment_etags: z.record(UuidSchema, z.string()),
+});
 
 export const SourceFileSplitReceiptSchema = z.object({
   receipt_id: UuidSchema,
@@ -40,5 +54,7 @@ export const SplitRowsRefusalSchema = z.object({
   error_total: CountSchema,
 });
 
+export type SplitRowBody = z.infer<typeof SplitRowBodySchema>;
+export type SourceFileSplitBody = z.infer<typeof SourceFileSplitBodySchema>;
 export type SourceFileSplitReceipt = z.infer<typeof SourceFileSplitReceiptSchema>;
 export type SourceFileSplit = z.infer<typeof SourceFileSplitSchema>;
