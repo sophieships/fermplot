@@ -26,6 +26,7 @@
     "canonical_unit_id": "data_revision",
     "canonical_unit_symbol": "data_revision+catalog_fingerprint",
     "canonical_value_numeric": "data_revision",
+    "censoring": "data_revision",
     "created_at": "data_revision",
     "data_source_id": "data_revision",
     "descriptor": "data_revision+catalog_fingerprint+request",

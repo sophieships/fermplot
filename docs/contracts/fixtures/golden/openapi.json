@@ -2732,6 +2732,21 @@
             ],
             "title": "Canonical Value Numeric"
           },
+          "censoring": {
+            "anyOf": [
+              {
+                "enum": [
+                  "left",
+                  "right"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Censoring"
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",

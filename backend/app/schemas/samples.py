@@ -105,6 +105,7 @@ class AssayResultRead(BaseModel):
     observation_origin: ObservationOrigin | None = None
     descriptor: SeriesDescriptor | None = None
     value_numeric: Optional[float] = None
+    censoring: Literal["left", "right"] | None = None
     canonical_value_numeric: Optional[float] = None
     value_text: Optional[str] = None
     value_json: Optional[dict[str, Any] | list[Any]] = None
