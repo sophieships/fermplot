@@ -31,6 +31,7 @@ DIRECT_OWNER_TABLES = frozenset(
         "command_receipt_experiments",
         "condition_assignments",
         "curation_actions",
+        "curation_replay_outcomes",
         "data_sources",
         "experiment_changes",
         "experiment_completion_snapshots",
