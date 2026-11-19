@@ -9,6 +9,7 @@
     "sha256": "9266fccc4924a3637c7777d461fcb57feb4a6a250f90c2bcf64548e1e57187e2",
     "licence": "MIT",
     "attribution": "Copyright (c) 2021 nahanoo",
-    "documentation": "https://github.com/HarrisonSteel/ChiBio/blob/4ada15479b6db10d3e15abc5d1f6c83733c07418/app.py"
+    "documentation": "https://github.com/HarrisonSteel/ChiBio/blob/4ada15479b6db10d3e15abc5d1f6c83733c07418/app.py",
+    "accounting": {"rows_read": 4, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
   }
 }

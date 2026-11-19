@@ -1,0 +1,15 @@
+{
+  "software": "DASGIP (by its channel names; the deposit does not name it)",
+  "version": "not stated in the deposit",
+  "name": "DASGIP, 99 columns",
+  "skeleton": "skeleton.xlsx",
+  "origin": {
+    "file": "Additional file 3_v2.0.xlsx",
+    "url": "https://dataverse.csuc.cat/api/access/datafile/230523",
+    "sha256": "6a4df8c81d9c4f2bb11746701f6f6299667fb1c9f87071b288ba1510f9bf6581",
+    "licence": "CC0-1.0",
+    "attribution": "Sílvia Àvila-Cabré, Joan Albiol, Pau Ferrer, Additional file 3_v2.0.xlsx, CORA.RDR (2025), https://doi.org/10.34810/data1807, CC0 1.0; layout kept, every value replaced",
+    "documentation": "https://doi.org/10.34810/data1807",
+    "accounting": {"rows_read": 4417, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 348}
+  }
+}

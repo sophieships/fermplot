@@ -1,0 +1,48 @@
+{
+  "layout": {
+    "grammar_version": 1,
+    "container": {"header_rows": 1, "kind": "workbook", "sheet": "Online1"},
+    "header": {"find": [
+      "ProcTime [h]", "Time", "OPC_AgitatorSpeed [rpm]", "OPC_Temperature [Celsius]", "OPC_pH []",
+      "OPC_DO2 [%]", "OPC_AIR_in [Nl/min]", "OPC_O2_in [l/min]", "OPC_O2_offgas [%]",
+      "OPC_CO2_offgas [%]", "OPC_WeightAcid [g]", "OPC_WeightBase [g]", "OPC_WeightNP [g]",
+      "OPC_WeightBleed [g]", "OPC_WeightHarvest [g]", "OPC_WeightReactor [g]", "Humidity_abs [%]",
+      "Humidity_rel [%]", "Pressure [bar]", "Induction []"
+    ]},
+    "columns": [
+      {"role": "time", "time": {"kind": "elapsed", "unit": "h"}},
+      {"reason": "other", "role": "unread"},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0},
+      {"role": "value", "time_column": 0}
+    ],
+    "units": "in_header",
+    "number": {"decimal": ".", "missing": []},
+    "shape": "wide",
+    "series": null,
+    "target": "timeseries"
+  },
+  "channels": {
+    "OPC_AgitatorSpeed [rpm]": {"action": "metric", "metric": "agitation", "unit": "RPM"},
+    "OPC_Temperature [Celsius]": {"action": "metric", "metric": "temperature", "unit": "C"},
+    "OPC_pH []": {"action": "metric", "metric": "ph", "unit": "pH"},
+    "OPC_DO2 [%]": {"action": "metric", "metric": "do", "unit": "%"},
+    "OPC_O2_offgas [%]": {"action": "metric", "metric": "o2_percent", "unit": "%"},
+    "OPC_CO2_offgas [%]": {"action": "metric", "metric": "co2_percent", "unit": "%"}
+  }
+}

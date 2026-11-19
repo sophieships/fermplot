@@ -220,15 +220,19 @@ upload refuses it with `409 source_profile_rules_stale`.
 
 ## Library
 
-`backend/app/profile_library/` is the public library: one directory per instrument software
-and version, named by its entry id. An entry holds `entry.json` (software, version, the
+`backend/app/profile_library/` is the public library: one directory per export layout of an
+instrument's software, named by its entry id. An entry holds `entry.json` (software, version, the
 profile's default name, the skeleton's file name, and its origin: the public export it was
-approved on, with URL, SHA-256, licence and attribution, and the documentation that settled
-the layout), `profile.json` (the layout part, and channel rules that name a metric `code`
-and a unit `symbol` or alias, never an id, because identities differ between deployments),
-a skeleton made by `scripts/layout_skeleton/` that holds no real value, and `records.json`,
-the records the layout reads from the skeleton. `tests/test_profile_library.py` reads every
-skeleton under its entry and compares the result with `records.json`.
+approved on, with URL, SHA-256, licence and attribution, the documentation that settled
+the layout, and the export's `accounting`: the rows it reads, excludes, leaves unread and
+finds blank under the layout), `profile.json` (the layout part, and channel rules that name
+a metric `code` and a unit `symbol` or alias, never an id, because identities differ
+between deployments), a skeleton made by `scripts/layout_skeleton/` that holds no real
+value, and `records.json`, the records the layout reads from the skeleton. A workbook
+skeleton holds the one worksheet the layout reads, every blank row of it, and the first
+table rows that fit. `tests/test_profile_library.py` reads every skeleton under its entry,
+compares the result with `records.json`, and requires the export's excluded, unread and
+blank row counts and no more rows read than the export's.
 `app/services/profile_library.py` reads and resolves entries, and
 `app/api/endpoints/profile_library.py` holds both routes.
 
