@@ -139,6 +139,7 @@ def _rows_add_up(result):
         + units_rows
         + accounting["rows_read"]
         + accounting["rows_excluded"]
+        + accounting["rows_unread"]
         + accounting["blank_rows"]
     ) == result["metadata"]["total_rows"]
 
@@ -206,7 +207,9 @@ def test_metadata_preamble_is_counted_and_never_read():
         "units_row": None,
         "rows_read": 2,
         "rows_excluded": 0,
+        "rows_unread": 0,
         "blank_rows": 0,
+        "unread_row_numbers": [],
         "records_per_channel": {TEMP: 2, "DO (%)": 2},
     }
 

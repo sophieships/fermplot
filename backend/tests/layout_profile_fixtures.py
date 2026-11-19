@@ -62,9 +62,10 @@ def document(
     shape: str = "wide",
     series: str | None = None,
     target: str = "timeseries",
+    unread_rows: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """Return a grammar 1 profile document."""
-    return {
+    """Return a grammar 1 profile document, with ``unread_rows`` only when one is given."""
+    body = {
         "grammar_version": 1,
         "container": {"kind": "delimited", "encoding": encoding, "delimiter": delimiter},
         "header": {"find": find},
@@ -75,6 +76,9 @@ def document(
         "series": None if series is None else {"select": series},
         "target": target,
     }
+    if unread_rows is not None:
+        body["unread_rows"] = unread_rows
+    return body
 
 
 def profile(find: list[str], columns: list[dict[str, Any]], **fields: Any) -> LayoutProfile:

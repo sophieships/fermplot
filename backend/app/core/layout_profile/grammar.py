@@ -16,6 +16,8 @@ REPORTED_PROBLEM_LIMIT = 20
 METRIC_CODE_CHARS = 50
 UNIT_CHARS = 50
 SERIES_LABEL_CHARS = 100
+UNREAD_TEXTS = 100
+UNREAD_TEXT_CHARS = 100
 
 Encoding = Literal["utf-8", "utf-16", "cp1252", "latin-1"]
 Delimiter = Literal["comma", "semicolon", "tab", "pipe"]
@@ -219,6 +221,29 @@ class Series(_Closed):
         return select
 
 
+class UnreadRows(_Closed):
+    """The data rows left unread: those whose trimmed cell at ``column`` is one of ``texts``.
+
+    ``column`` is a position in ``columns``; a text matches only exactly, case included.
+    """
+
+    column: int = Field(ge=0)
+    texts: tuple[Annotated[str, Field(min_length=1, max_length=UNREAD_TEXT_CHARS)], ...] = Field(
+        min_length=1, max_length=UNREAD_TEXTS
+    )
+
+    @field_validator("texts")
+    @classmethod
+    def _distinct_texts(cls, texts: tuple[str, ...]) -> tuple[str, ...]:
+        padded = sorted(text for text in texts if text != text.strip())
+        if padded:
+            raise ValueError(f"unread texts {padded} have surrounding whitespace")
+        repeated = sorted(text for text, count in Counter(texts).items() if count > 1)
+        if repeated:
+            raise ValueError(f"unread texts {repeated} repeat")
+        return tuple(sorted(texts))
+
+
 class LayoutProfile(_Closed):
     """A closed, frozen description of one export's layout.
 
@@ -234,6 +259,8 @@ class LayoutProfile(_Closed):
     columns: tuple[Column, ...]
     shape: Literal["wide", "long"]
     series: Series | None = None
+    # Absent from the dump when undeclared, so a profile without it keeps its digest.
+    unread_rows: UnreadRows | None = Field(default=None, exclude_if=lambda rule: rule is None)
     target: Literal["timeseries", "samples"]
 
     def positions(self, role: str) -> list[int]:
@@ -270,6 +297,10 @@ class LayoutProfile(_Closed):
         if len(self.columns) != len(find):
             raise ValueError(
                 f"columns gives {len(self.columns)} roles for {len(find)} header cells"
+            )
+        if self.unread_rows is not None and self.unread_rows.column >= len(find):
+            raise ValueError(
+                f"unread_rows names column {self.unread_rows.column} of {len(find)} header cells"
             )
         times = set(self.positions("time"))
         values = self.positions("value")

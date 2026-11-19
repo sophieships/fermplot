@@ -35,6 +35,7 @@ from app.core.layout_profile.refusal import (
     cell_refusal,
     echo,
 )
+from app.core.layout_profile.unread_rows import Unread
 from app.core.layout_profile.workbook import SheetTable, read_sheet
 from app.core.layout_profile.workbook_cells import Cell, cell_text, cell_time, cell_value
 from app.core.parse_refusal_codes import (
@@ -81,7 +82,8 @@ class _Execution:
         self.first_at_instant: dict[tuple[str, datetime], int] = {}
         self.identifiers: dict[int, tuple[int, str]] = {}
         self.first_key: tuple[int, str] | None = None
-        self.counts = {"rows_read": 0, "rows_excluded": 0, "blank_rows": 0}
+        self.counts = {"rows_read": 0, "rows_excluded": 0, "rows_unread": 0, "blank_rows": 0}
+        self.unread = Unread(profile.unread_rows, self.find)
 
     def _value_column(self, position: int) -> ValueColumn:
         column = self.profile.columns[position]
@@ -142,11 +144,14 @@ class _Execution:
         for index, cells in self.table.rows(len(self.find)):
             if cells is None:
                 self.counts["blank_rows"] += 1
+            elif self.unread.holds(index, cells):
+                self.counts["rows_unread"] += 1
             elif self._selected(index, cells):
                 self.counts["rows_read"] += 1
                 self._read_row(index, cells)
             else:
                 self.counts["rows_excluded"] += 1
+        self.unread.require_texts()
 
     def series_key(self, index: int, cells: Sequence[Cell]) -> str | None:
         """Return the row's series key, None without one, checking its identifier columns."""
@@ -420,6 +425,7 @@ class _Execution:
                         else header_index + self.table.header_rows + 1
                     ),
                     **self.counts,
+                    "unread_row_numbers": self.unread.rows,
                     "records_per_channel": per_channel,
                     **self.table.accounting(),
                 },

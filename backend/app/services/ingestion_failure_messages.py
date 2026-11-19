@@ -98,6 +98,9 @@ SAFE_FAILURE_MESSAGES: Mapping[str, str] = MappingProxyType(
         "layout_unit_missing": (
             "An analyte column has no unit in the file or in the layout profile."
         ),
+        "layout_unread_text_absent": (
+            "No row of the file holds a text the layout profile leaves unread."
+        ),
         "layout_workbook_format_unsupported": (
             "Only .xlsx workbooks can be read. Save the file as .xlsx and upload it again."
         ),
@@ -236,6 +239,11 @@ def _whole_file_message(code: str, detail: Mapping[str, object]) -> str | None:
         return (
             f"Row {row} has {detail.get('fields')} fields, but a Cedex Bio HT row of this "
             f"version has {detail.get('expected')}."
+        )
+    if code == "layout_unread_text_absent" and detail.get("text") is not None:
+        return (
+            f"No row of the file holds {_quoted(detail['text'])} in column "
+            f"{_quoted(detail.get('column'))}, a text the layout profile leaves unread."
         )
     header = detail.get("header")
     if code == "layout_header_not_found" and isinstance(header, list) and header:
