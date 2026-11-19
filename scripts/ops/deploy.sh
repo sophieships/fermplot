@@ -11,7 +11,11 @@
 # `deploy.sh --classify [image-tag]` pulls the backend image and prints the kind of that tag
 # (default: the env file's), changing nothing: code-only, migration, rebuild, or behind when
 # the image does not know the revision the database is at.
+# `deploy.sh --image-digests [image-tag]` prints the registry digest (repo@sha256:...) of each
+# image of that tag (default: the env file's) on the box, comma-separated, changing nothing.
 # FERMPLOT_SKIP_PULL=1 skips the pull, for a deploy whose images are already on the box.
+# FERMPLOT_IMAGE_DIGESTS=<repo@sha256:...>[,...] deploys exactly those builds of IMAGE_TAG:
+# each must be on the box, the tag is pointed at it, and nothing is pulled.
 
 set -euo pipefail
 
@@ -25,7 +29,7 @@ WRITERS=(backend worker)
 mode="${1:-}"
 case "$mode" in
     "" | --image-generation) ;;
-    --classify)
+    --classify | --image-digests)
         if [ -n "${2:-}" ]; then
             if ! [[ "$2" =~ ^[A-Za-z0-9._-]+$ ]]; then
                 echo "deploy.sh: '$2' is not an image tag" >&2
@@ -35,7 +39,7 @@ case "$mode" in
         fi
         ;;
     *)
-        echo "usage: deploy.sh [--image-generation | --classify [image-tag]]" >&2
+        echo "usage: deploy.sh [--image-generation | --classify [image-tag] | --image-digests [image-tag]]" >&2
         exit 1
         ;;
 esac
@@ -125,6 +129,63 @@ running_tag() {
     echo "${image##*:}"
 }
 
+# postgres and nginx are not tagged by IMAGE_TAG and do not change with a release.
+release_images() {
+    local image
+    for image in $(compose config --images); do
+        if [ -n "${IMAGE_TAG:-}" ] && [[ "$image" == *":$IMAGE_TAG" ]]; then
+            echo "$image"
+        fi
+    done | sort -u
+}
+
+# Prints the first line on stdin that is a registry digest of the image $1.
+digest_of() {
+    awk -v prefix="${1%:*}@sha256:" 'index($0, prefix) == 1 { print; exit }'
+}
+
+image_digests() {
+    local image digest digests=""
+    for image in $(release_images); do
+        digest="$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" 2> /dev/null | digest_of "$image")" || true
+        if [ -z "$digest" ]; then
+            echo "$image has no registry digest on this box: it is not here, or it was not pulled from a registry." >&2
+            return 1
+        fi
+        digests="${digests:+$digests,}$digest"
+    done
+    if [ -z "$digests" ]; then
+        echo "IMAGE_TAG '${IMAGE_TAG:-}' names no image of this release." >&2
+        return 1
+    fi
+    echo "$digests"
+}
+
+pin_images() {
+    local image images ref pins=""
+    images="$(release_images)"
+    if [ -z "$images" ]; then
+        echo "Refusing to deploy: IMAGE_TAG '${IMAGE_TAG:-}' names no image of this release; nothing was stopped." >&2
+        exit 1
+    fi
+    for image in $images; do
+        ref="$(tr , '\n' <<< "$FERMPLOT_IMAGE_DIGESTS" | digest_of "$image")"
+        if [ -z "$ref" ]; then
+            echo "Refusing to deploy: FERMPLOT_IMAGE_DIGESTS names no digest of $image; nothing was stopped." >&2
+            exit 1
+        fi
+        if ! docker image inspect "$ref" > /dev/null 2>&1; then
+            echo "Refusing to deploy: $ref is not on the box; nothing was stopped." >&2
+            exit 1
+        fi
+        pins+="$ref $image"$'\n'
+    done
+    while read -r ref image; do
+        docker tag "$ref" "$image"
+        echo "Pointed $image at $ref"
+    done <<< "${pins%$'\n'}"
+}
+
 refuse_a_copy_that_will_not_fit() {
     local size free_kb
     size="$(sql "SELECT pg_database_size('$database')")"
@@ -173,12 +234,18 @@ if [ -z "${IMAGE_TAG:-}" ]; then
         unset IMAGE_TAG
     fi
 fi
+if [ "$mode" = --image-digests ]; then
+    image_digests
+    exit 0
+fi
 if [ -z "$mode" ]; then
     take_deploy_lock "$DEPLOY_DIR" deploy.sh || exit 1
     trap release_deploy_lock EXIT
 fi
 
-if [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
+if [ -z "$mode" ] && [ -n "${FERMPLOT_IMAGE_DIGESTS:-}" ]; then
+    pin_images
+elif [ "${FERMPLOT_SKIP_PULL:-}" = 1 ]; then
     :
 elif [ "$mode" = "--classify" ]; then
     # A pull of every service could bring a newer postgres or nginx image, and the next

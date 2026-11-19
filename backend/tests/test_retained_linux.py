@@ -107,7 +107,13 @@ def test_launcher_does_not_accept_non_pg16_images(tmp_path):
         )
 
 
-def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(tmp_path, monkeypatch):
+DIGEST = f"ghcr.io/sophieships/fermplot-backend@sha256:{'b' * 64}"
+
+
+@pytest.mark.parametrize("digest", [DIGEST, None], ids=["registry-image", "local-build"])
+def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(
+    tmp_path, monkeypatch, digest
+):
     import io
     import os
 
@@ -119,6 +125,7 @@ def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(tmp_
     popen = Mock(return_value=process)
     monkeypatch.setattr(retained_linux.subprocess, "Popen", popen)
     monkeypatch.setattr(retained_linux, "image_identity", lambda _: "sha256:" + "a" * 64)
+    monkeypatch.setattr(retained_linux, "registry_digest", lambda _: digest)
     cleanup = Mock()
     monkeypatch.setattr(retained_linux, "remove_owned_container", cleanup)
     try:
@@ -144,6 +151,35 @@ def test_linux_operator_mounts_shared_lock_parent_and_host_private_evidence(tmp_
     assert report["clients"] == []
     cleanup.assert_called_once()
     assert report["app_image_id"] == "sha256:" + "a" * 64
+    assert report["app_image_digest"] == digest
+    assert ("IMAGE_DIGEST" in command) == (digest is not None)
+    assert popen.call_args.kwargs["env"].get("IMAGE_DIGEST") == digest
+
+
+@pytest.mark.parametrize(
+    ("reference", "repo_digests", "expected"),
+    [
+        ("owned-backend:sha-1", [DIGEST], DIGEST),
+        (DIGEST, [f"mirror.example/fermplot-backend@sha256:{'c' * 64}", DIGEST], DIGEST),
+        (
+            "owned-backend:sha-1",
+            [DIGEST, f"mirror.example/fermplot-backend@sha256:{'c' * 64}"],
+            None,
+        ),
+        ("fermplot-retained-rehearsal:abc", [], None),
+    ],
+    ids=["pulled", "named-by-digest", "two-registries", "local-build"],
+)
+def test_the_registry_digest_is_the_one_docker_pulled_the_image_by(
+    monkeypatch, reference, repo_digests, expected
+):
+    monkeypatch.setattr(
+        retained_linux.subprocess,
+        "run",
+        Mock(return_value=Mock(stdout=json.dumps(repo_digests) + "\n")),
+    )
+
+    assert retained_linux.registry_digest(reference) == expected
 
 
 @pytest.mark.parametrize("present", [False, True])

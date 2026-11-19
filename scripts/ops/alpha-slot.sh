@@ -227,7 +227,7 @@ up() {
 }
 
 swap() {
-    local stamp live_tag next_tag started missing prev
+    local stamp live_tag live_images next_tag started missing prev
     check_next_env
     $SUDO test -e "$NEXT_ROOT/$MARKER" || die "$NEXT_ROOT has no $MARKER"
     holds_database "$NEXT_ROOT" || die "$NEXT_ROOT holds no database; run up first"
@@ -237,6 +237,8 @@ swap() {
     [ -n "$next_tag" ] && [ -n "$live_tag" ] || die "IMAGE_TAG is blank in .env.next or .env.prod"
     missing="$(missing_images .env.next "$next_tag")$(missing_images .env.prod "$live_tag")"
     [ -z "$missing" ] || die "not on the box, so a swap or rollback would pull while live is down: $missing"
+    live_images="$(deploy .env.prod --image-digests "$live_tag")" \
+        || die "cannot read the registry digests of $live_tag, so a rollback could not start that exact build"
     stamp="$(timestamp)"
     prev="$PREV_ROOT/$stamp"
     $SUDO test ! -e "$prev" || die "$prev exists"
@@ -246,6 +248,7 @@ swap() {
     fi
     $SUDO mkdir -p "$prev"
     printf '%s\n' "$live_tag" | $SUDO tee "$prev/image-tag" > /dev/null
+    printf '%s\n' "$live_images" | $SUDO tee "$prev/image-digests" > /dev/null
 
     started=$SECONDS
     advice="the swap stopped before it finished; run alpha-slot.sh rollback"
@@ -258,20 +261,29 @@ swap() {
     FERMPLOT_SKIP_PULL=1 deploy .env.prod
     health "$LIVE_PORT"
     advice=""
-    echo "Swapped in $next_tag; the previous data and tag $live_tag are in $prev."
+    echo "Swapped in $next_tag; the previous data, tag $live_tag and its digests $live_images are in $prev."
     echo "Downtime: $((SECONDS - started)) s"
 }
 
 rollback() {
-    local name prev tag live_tag stamp failed started missing entry
+    local name prev tag images image live_tag stamp failed started missing entry
     name="$(newest_in "$PREV_ROOT")"
     prev="$PREV_ROOT/$name"
     $SUDO test -e "$prev/image-tag" || die "$prev has no image-tag"
     holds_database "$prev" || holds_database "$LIVE_ROOT" || die "neither $prev nor $LIVE_ROOT holds a database"
     tag="$($SUDO cat "$prev/image-tag")"
+    images=""
+    if $SUDO test -e "$prev/image-digests"; then
+        images="$($SUDO cat "$prev/image-digests")"
+    else
+        echo "$prev records no image digests; the rollback starts $tag by its tag."
+    fi
     live_tag="$(env_value .env.prod IMAGE_TAG)"
     missing="$(missing_images .env.prod "$tag")"
-    [ -z "$missing" ] || die "not on the box, so the rollback would pull while live is down: $missing"
+    for image in ${images//,/ }; do
+        docker image inspect "$image" > /dev/null 2>&1 || missing+="$image "
+    done
+    [ -z "$missing" ] || die "not on the box, and a rollback does not pull while live is down: $missing"
     stamp="$(timestamp)"
     failed="$FAILED_ROOT/$stamp"
     $SUDO test ! -e "$failed" || die "$failed exists"
@@ -289,10 +301,11 @@ rollback() {
     if $SUDO test -e "$failed"; then
         printf '%s\n' "$live_tag" | $SUDO tee "$failed/image-tag" > /dev/null
     fi
+    $SUDO rm -f "$prev/image-digests"
     $SUDO rm "$prev/image-tag"
     $SUDO rmdir "$prev"
     set_env_value .env.prod IMAGE_TAG "$tag"
-    FERMPLOT_SKIP_PULL=1 deploy .env.prod
+    FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS="$images" deploy .env.prod
     health "$LIVE_PORT"
     if $SUDO test -e "$failed"; then
         echo "Rolled back to $tag; the swapped-in data and tag $live_tag are in $failed."

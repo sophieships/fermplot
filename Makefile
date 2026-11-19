@@ -397,10 +397,6 @@ REPO_URL := https://github.com/$(IMAGE_OWNER)/fermplot
 BACKEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-backend
 FRONTEND_IMAGE := ghcr.io/$(IMAGE_OWNER)/fermplot-frontend
 
-# Add a --build-arg here for every new ARG in docker/{backend,frontend}/Dockerfile; only
-# NEXT_PUBLIC_* names are checked by scripts/check-next-public-args.sh.
-# A registry cache export failure is only a buildx WARNING: a twenty-minute publish means
-# write access to :buildcache is gone.
 publish-images:
 	@if [ -z "$(GIT_SHA)" ]; then \
 		echo "publish-images: cannot resolve HEAD; refusing to publish an image tagged 'sha-'." >&2; \
@@ -498,27 +494,14 @@ publish-images:
 		echo "  It exists, so it is never re-created. Remove it and re-run: docker buildx rm $(BUILDX_BUILDER)" >&2; \
 		exit 1; \
 	fi
-	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
-		--file docker/backend/Dockerfile --target runner \
-		--tag $(BACKEND_IMAGE):$(IMAGE_TAG) \
-		--label org.opencontainers.image.source=$(REPO_URL) \
-		--label org.opencontainers.image.revision=$(GIT_SHA) \
-		--cache-from type=registry,ref=$(BACKEND_IMAGE):buildcache \
-		--cache-to type=registry,ref=$(BACKEND_IMAGE):buildcache,mode=max \
-		--push ./backend
 	@# Sourced again: every recipe line gets a fresh shell. Bare `--build-arg NAME` reads NAME
 	@# from the environment and buildx says nothing when it is unset (the ARG default wins).
-	unset $(PUBLISH_ENV_VARS); \
+	@unset $(PUBLISH_ENV_VARS); \
 	set -a; . "./$(PUBLISH_ENV_FILE)" || exit 1; set +a; \
-	docker buildx build --builder $(BUILDX_BUILDER) --platform linux/arm64,linux/amd64 \
-		--file docker/frontend/Dockerfile --target runner \
-		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )\
-		--tag $(FRONTEND_IMAGE):$(IMAGE_TAG) \
-		--label org.opencontainers.image.source=$(REPO_URL) \
-		--label org.opencontainers.image.revision=$(GIT_SHA) \
-		--cache-from type=registry,ref=$(FRONTEND_IMAGE):buildcache \
-		--cache-to type=registry,ref=$(FRONTEND_IMAGE):buildcache,mode=max \
-		--push ./frontend
+	PUBLISH_TAG="$(IMAGE_TAG)" PUBLISH_REVISION="$(GIT_SHA)" PUBLISH_DIRTY="$(GIT_DIRTY)" \
+		PUBLISH_BUILDER="$(BUILDX_BUILDER)" PUBLISH_SOURCE="$(REPO_URL)" \
+		scripts/ops/publish-images.sh $(BACKEND_IMAGE) $(FRONTEND_IMAGE) \
+		$(foreach v,$(PUBLISH_ENV_VARS),--build-arg $(v) )
 	@# :latest moves only after every image exists: pushing it per build left the host pulling
 	@# a new backend against the previous frontend when the frontend build failed. :latest is
 	@# what production pulls, so nothing that skipped a guard may claim it.

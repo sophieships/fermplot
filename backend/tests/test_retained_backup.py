@@ -293,6 +293,25 @@ def test_bundle_completes_atomically_after_every_directory_is_durable(tmp_path, 
         read_bundle_manifest(output)
 
 
+@pytest.mark.parametrize(
+    "digest",
+    [f"ghcr.io/sophieships/fermplot-backend@sha256:{'b' * 64}", None],
+    ids=["registry-image", "local-build"],
+)
+def test_the_bundle_records_the_registry_digest_of_the_image_that_wrote_it(
+    tmp_path, monkeypatch, digest
+):
+    if digest is None:
+        monkeypatch.delenv("IMAGE_DIGEST", raising=False)
+    else:
+        monkeypatch.setenv("IMAGE_DIGEST", digest)
+    staging, inventory = _staged_bundle(tmp_path)
+
+    _publish(staging, tmp_path / "bundle", inventory)
+
+    assert read_bundle_manifest(tmp_path / "bundle")["build"]["image_digest"] == digest
+
+
 def test_no_completion_manifest_is_published_after_the_deadline(tmp_path):
     staging, inventory = _staged_bundle(tmp_path)
 

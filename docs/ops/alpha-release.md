@@ -23,7 +23,10 @@ scripts/ops/alpha-deploy.sh sha-<short>
    `deploy.sh`.
 3. It asks the box for the kind of the release. It stops here, with the stack, the tag
    and the deploy files on the box unchanged, when the kind is `rebuild` or `behind`, or
-   when the kind is `migration` and `--allow-migration` is not given.
+   when the kind is `migration` and `--allow-migration` is not given. Then it asks the
+   box for the registry digests (`repo@sha256:...`) of the previous tag's images. It
+   stops here when an image of the previous tag is not on the box or was not pulled from
+   a registry.
 4. It copies the deploy files of the tag's commit to the box. The files come from git,
    not from the working tree, and `.env.prod` is not one of them.
 5. It sets `IMAGE_TAG` in `.env.prod` and runs `deploy.sh`. The run is detached from the
@@ -31,8 +34,10 @@ scripts/ops/alpha-deploy.sh sha-<short>
 6. It restarts the compose nginx when an nginx file differs between the two commits.
 7. It waits until `/` answers 200 and `/api/auth/me` answers 401, then runs the smoke
    check `python -m app.db.alpha_smoke` from the Mac against `https://alpha.fermplot.com`.
-8. It adds one line to `~/.config/fermplot/alpha-deploys.log`: the time, the tag before,
-   the tag after, the kind, the smoke result and whether it went back.
+8. It adds one line to `~/.config/fermplot/alpha-deploys.log`: the time, the tag and the
+   image digests before (`from=`, `from_images=`), the tag and the image digests after
+   (`to=`, `to_images=`), the kind, the smoke result and whether it went back.
+   `to_images=none` means the box did not give the digests of the new tag.
 
 ### After a failure
 
@@ -40,8 +45,9 @@ When one of the steps 4 to 7 fails, `alpha-deploy.sh` asks the box for the kind 
 previous tag against the database as it is at that moment.
 
 - If the kind is `code-only`, it copies the previous commit's deploy files back, sets the
-  previous tag, deploys it and runs the smoke check again. It exits with an error in all
-  cases. The last message says if the previous tag is live and passes.
+  previous tag, points that tag at the digests from step 3, deploys it without a pull and
+  runs the smoke check again. Thus the build that ran before starts again. It exits with
+  an error in all cases. The last message says if the previous tag is live and passes.
 - If the release is a `migration` release and the previous tag is `behind`, the database
   is already migrated, and the previous code cannot run on it. Nothing goes back.
   `alpha-deploy.sh` prints the commands that continue the migration and the commands

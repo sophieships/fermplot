@@ -4,9 +4,10 @@
 # It refuses a release that is not code-only before the stack on the box changes, syncs
 # the deploy files of the tag's commit, deploys, and runs the timed smoke check. After a
 # failure it goes back to the previous tag when that tag needs no migration against the
-# database as it is then; otherwise it says what to do. --allow-migration records that
-# Sophie gave her go for a migration release. Each deploy appends one line to
-# ~/.config/fermplot/alpha-deploys.log.
+# database as it is then, starting the exact builds that ran before (repo@sha256:...), and
+# otherwise it says what to do. --allow-migration records that Sophie gave her go for a
+# migration release. Each deploy appends one line with the tag and the image digests on each
+# side to ~/.config/fermplot/alpha-deploys.log.
 # FERMPLOT_ALPHA_SSH, FERMPLOT_ALPHA_URL, FERMPLOT_ALPHA_DEPLOY_DIR and
 # FERMPLOT_ALPHA_DEPLOY_LOG name another host, public URL, deploy directory and log, for
 # a rehearsal. FERMPLOT_ALPHA_DEPLOY_WAIT is how many seconds to wait for a deploy whose
@@ -110,6 +111,13 @@ classify() {
     remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR ${2:-} $TOOLS/deploy.sh --classify $1" | tail -n 1
 }
 
+images_of() {
+    local images
+    images="$(remote "FERMPLOT_DEPLOY_DIR=$REMOTE_DIR $TOOLS/deploy.sh --image-digests $1" | tail -n 1)" || return 1
+    [[ "$images" =~ ^[A-Za-z0-9._/:@,-]+$ ]] || return 1
+    echo "$images"
+}
+
 # deploy.sh runs detached on the box, so a dropped session leaves it running; this side
 # then waits for the exit status the run writes. A run that outlasts the wait is not a
 # failed run: going back under it would start the old writers while it migrates.
@@ -174,8 +182,9 @@ smoke() {
 }
 
 record() {
-    printf '%s from=%s to=%s kind=%s smoke=%s rolled_back=%s\n' \
-        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$previous" "$tag" "$kind" "$1" "$2" >> "$LOG"
+    printf '%s from=%s from_images=%s to=%s to_images=%s kind=%s smoke=%s rolled_back=%s\n' \
+        "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$previous" "$previous_images" "$tag" "$to_images" \
+        "$kind" "$1" "$2" >> "$LOG"
 }
 
 refuse() {
@@ -219,7 +228,7 @@ fi
 resumed_kind=""
 if [ "$previous" = "$tag" ] && [ -f "$LOG" ]; then
     last="$(tail -n 1 "$LOG")"
-    if [[ "$last" == *" to=$tag kind="*" smoke=still-running rolled_back=no" ]]; then
+    if [[ "$last" == *" to=$tag "*"kind="*" smoke=still-running rolled_back=no" ]]; then
         previous="$(sed -n 's/.* from=\([^ ]*\) .*/\1/p' <<< "$last")"
         resumed_kind="$(sed -n 's/.* kind=\([^ ]*\) .*/\1/p' <<< "$last")"
         echo "The last run left the deploy of $tag running. $previous is the tag from before it."
@@ -247,6 +256,8 @@ case "$kind" in
         ;;
     *) refuse "deploy.sh --classify printed '$kind' for $tag." ;;
 esac
+previous_images="$(images_of "$previous")" \
+    || refuse "the box has no registry digest for the images of $previous, so a failed deploy could not start that exact build again."
 if [ -n "$resumed_kind" ]; then
     kind="$resumed_kind"
 fi
@@ -254,10 +265,12 @@ echo "$tag is a $kind release."
 
 status=0
 release "$previous_commit" "$commit" "$tag" forward || status=$?
+to_images=none
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     record still-running no
     die "deploy.sh for $tag is still running on the box, so nothing was put back. When it ends, run this command again: it finds $tag deployed, runs the smoke check and, after a failure, takes the way back to $previous."
 fi
+to_images="$(images_of "$tag")" || to_images=none
 result=not-run
 if [ "$status" -eq 0 ]; then
     if healthy && smoke; then
@@ -303,7 +316,8 @@ fi
 echo "alpha-deploy: $problem; going back to $previous." >&2
 rolled_back=failed
 status=0
-release "$commit" "$previous_commit" "$previous" back FERMPLOT_SKIP_PULL=1 || status=$?
+release "$commit" "$previous_commit" "$previous" back \
+    "FERMPLOT_SKIP_PULL=1 FERMPLOT_IMAGE_DIGESTS=$previous_images" || status=$?
 if [ "$status" -eq "$STILL_RUNNING" ]; then
     rolled_back=still-running
 elif [ "$status" -eq 0 ] && healthy && smoke; then
