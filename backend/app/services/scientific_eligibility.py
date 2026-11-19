@@ -21,6 +21,7 @@ from app.services.unit_resolution import UnitResolver
 EVIDENCE_KEY = "scientific_unit_evidence"
 REVIEW_KEY = "scientific_unit_review"
 MAPPING_UNCONFIRMED = "mapping_unconfirmed"
+RESULT_CENSORED = "result_censored"
 
 
 class UnitFingerprints(dict[str, str]):
@@ -116,7 +117,9 @@ def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
     """Return the assay exclusion run reads report, naming a metric with no canonical unit.
 
     Unit evidence recorded while the metric had no canonical unit never resolves, so the
-    missing canonical unit is the cause a scientist can act on.
+    missing canonical unit is the cause a scientist can act on. A censored result is
+    ``result_censored`` only when nothing else withholds it, as censoring is a fact about
+    its numeric value, which ranks after its identity and unit meaning.
     """
     unit_reason = assay_ineligibility_reason(result, unit_fingerprints=unit_fingerprints)
     return case(
@@ -128,7 +131,9 @@ def run_assay_ineligibility_reason(result, metric, *, unit_fingerprints):
             ),
             "canonical_unit_missing",
         ),
-        else_=unit_reason,
+        (unit_reason.is_not(None), unit_reason),
+        (result.censoring.is_not(None), RESULT_CENSORED),
+        else_=null(),
     )
 
 

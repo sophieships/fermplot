@@ -14129,7 +14129,8 @@
                 "projection_alias",
                 "acquisition_not_selected",
                 "context_unconsumed",
-                "observation_origin_unresolved"
+                "observation_origin_unresolved",
+                "result_censored"
               ]
             },
             "title": "Resolver Exclusions",
@@ -18381,7 +18382,8 @@
                 "projection_alias",
                 "acquisition_not_selected",
                 "context_unconsumed",
-                "observation_origin_unresolved"
+                "observation_origin_unresolved",
+                "result_censored"
               ]
             },
             "title": "Resolver Exclusions",
@@ -22014,7 +22016,7 @@
         "type": "object"
       },
       "RunEligibilityExclusion": {
-        "description": "Rows withheld before quality/reduction because their scientific identity is unresolved.",
+        "description": "Rows withheld before quality/reduction for an unresolved identity or a censored value.",
         "properties": {
           "acquisition_id": {
             "anyOf": [
@@ -22048,7 +22050,8 @@
               "reported_unit_missing",
               "canonical_unit_missing",
               "source_unit_assumed",
-              "unit_evidence_unreviewed"
+              "unit_evidence_unreviewed",
+              "result_censored"
             ],
             "title": "Ineligibility Reason",
             "type": "string"
@@ -23974,7 +23977,8 @@
                 "projection_alias",
                 "acquisition_not_selected",
                 "context_unconsumed",
-                "observation_origin_unresolved"
+                "observation_origin_unresolved",
+                "result_censored"
               ]
             },
             "title": "Resolver Exclusions",

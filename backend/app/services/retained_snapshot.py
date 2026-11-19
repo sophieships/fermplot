@@ -48,7 +48,7 @@ from app.services.catalogue_readiness import (
 from app.services.retained_storage import RetainedStorageError
 from app.services.retained_windows import window_row
 from app.services.scientific_catalog import scientific_catalog_fingerprint
-from app.services.scientific_eligibility import assay_ineligibility_reason
+from app.services.scientific_eligibility import RESULT_CENSORED, assay_ineligibility_reason
 from app.services.scientific_methods import ReasonCode
 from app.services.unit_conversion import normalize_value
 
@@ -172,6 +172,7 @@ def assay_query(
             model.quality.label("quality"),
             model.measurement_type_version.label("metric_version"),
             model.value_numeric.label("reported_value"),
+            model.censoring.label("censoring"),
             model.canonical_value_numeric.label("normalized_value"),
             model.sample_id.label("sample_id"),
             model.method.label("assay_method"),
@@ -410,9 +411,14 @@ class RecordContext:
         value: float | None,
         native: float | None,
         timestamp: datetime | None,
+        censored: bool = False,
         **fields: Any,
     ) -> RetainedObservation:
-        """Complete one observation with its last exclusions, output value and evaluation time."""
+        """Complete one observation with its last exclusions, output value and evaluation time.
+
+        A censored result still counts towards its acquisition's eligibility, as numeric
+        availability never chooses an acquisition, so it is withheld only here, last.
+        """
         if exclusion is None and origin is None:
             exclusion = "observation_origin_unresolved"
         if (
@@ -423,6 +429,8 @@ class RecordContext:
             exclusion = "acquisition_not_selected"
         if exclusion is None and self.context_unresolved:
             exclusion = "context_unconsumed"
+        if exclusion is None and censored:
+            exclusion = RESULT_CENSORED
         basis = evaluator_input_basis(self.spec)
         converted = value
         overflow = False
@@ -551,6 +559,7 @@ class AssayInputs:
                     value=row.value,
                     native=row.native_time,
                     timestamp=row.timestamp,
+                    censored=row.censoring is not None,
                     assay_result_id=row.assay_result_id,
                     acquisition_id=row.acquisition_id,
                     reported_value=RetainedNumber.encode(row.reported_value),
