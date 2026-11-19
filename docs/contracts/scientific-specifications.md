@@ -60,6 +60,10 @@ NULL/NaN values are missing markers. A selected infinity returns incompatible.
 Time coordinates must be finite; observations and resolved times reject booleans.
 Untimed observations cannot enter interval/phase/event windows; all-window extrema
 and mean can use untimed observations. Text/censoring interpretation is not a method.
+The input resolver withholds a censored assay result (`metric-identity.md`) as the
+resolver exclusion `result_censored`, after acquisition selection and only when no
+other resolver reason applies, so a censored result never decides which acquisition is
+selected and never reaches a method.
 
 Results distinguish `value`, `missing`, `incompatible` and `ambiguous`; only value
 outcomes carry a scalar. Counts have mutually exclusive precedence: quality excluded,
@@ -240,6 +244,9 @@ changes a response an existing baseline records without moving either version.
 `RESOLVER_VERSION` is 7, the version that reads observations
 from channel rows (`retained-scientific-inputs.md`, "Retained observations (2026-11-16)"). An evaluator bump also widens the accepted `evaluator_version`
 in `schemas/retained_inputs.py` and `frontend/src/lib/validation/prepared-study.schema.ts`.
+Withholding a censored assay result as `result_censored` carries no bump: every row
+stored before `assay_results.censoring` existed is uncensored, so no stored input
+resolves differently and no regression baseline moves.
 
 Stored digests are opaque identities. Rows recorded before this amendment hold
 source-file digests, are not rewritten, and compare unequal to the version digests, so

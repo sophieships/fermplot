@@ -267,6 +267,15 @@ the analyte's canonical unit beside the reported `value_numeric` and `unit_id`,
 which are never overwritten. The database keeps the two canonical fields set or
 unset together.
 
+`assay_results.censoring` marks a `value_numeric` that is an analyser's reporting
+bound, not a measured value: `left` when the true value is below it (`< 10.04`),
+`right` when it is above it (`> 0.264`), and NULL for a measured value. The check
+`chk_assay_results_censoring` allows a non-null `censoring` only on a row that holds a
+`value_numeric`. The bound converts to the canonical value like any other value. A
+censored result is stored, and the assay read APIs return it with its `censoring`, but
+it is never used as a number: run reads, run exports and input resolution withhold it
+under `result_censored` (`run-data.md`, `scientific-specifications.md`).
+
 The assay read APIs return both, plus `canonical_status`, which separates the
 reasons a canonical value can be missing: `no_canonical_unit` when the analyte
 defines none, `no_value` when the result is not numeric, and `unconvertible` when

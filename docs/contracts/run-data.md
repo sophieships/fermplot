@@ -771,7 +771,9 @@ observation origins. An assay linked to a measurement, or carrying a source-cell
 origin in a timeseries acquisition, is a projection of that observation and is
 excluded from the independent overlay. `assay_projection_count` reports those
 aliases. Eligibility exclusions precede quality exclusions, and each has its own
-counted response field. `assay_result_total` counts eligible selected independent
+counted response field. A censored assay (`metric-identity.md`) is an eligibility
+exclusion, `result_censored`, when no acquisition or unit reason already withholds
+it. `assay_result_total` counts eligible selected independent
 assays before the existing 5,000-result limit. Standalone assay reads retain
 projection provenance so callers can identify it.
 
