@@ -2,13 +2,15 @@
 
 import { skipToken, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { commandSignature } from '@/hooks/use-command-replay';
-import { type CommandRefusal, useReceiptCommand } from '@/hooks/use-receipt-command';
+import { useDurableCommand } from '@/hooks/use-durable-command';
+import type { CommandRefusal } from '@/hooks/use-receipt-command';
 import { sourceFilesAPI } from '@/lib/api/endpoints/source-files';
 import { isAccessRefusal, isAPIError } from '@/lib/api/errors';
 import { problemDetail } from '@/lib/api/problem';
 import { humanizeCode } from '@/lib/status';
 import {
+  type SourceFileSplitBody,
+  SourceFileSplitBodySchema,
   type SourceFileSplitReceipt,
   SplitRowsRefusalSchema,
 } from '@/lib/validation/source-file-splits.schema';
@@ -60,9 +62,15 @@ export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone
   });
   const [places, setPlaces] = useState<Readonly<Record<string, SplitPlace>>>({});
   const [refused, setRefused] = useState<Refused>({});
-  const command = useReceiptCommand<SourceFileSplitReceipt>({
-    invalidate: [],
+  const command = useDurableCommand<SourceFileSplitBody, SourceFileSplitReceipt>({
+    operation: 'source_files.split',
+    target: stagedId,
+    input: SourceFileSplitBodySchema,
+    send: (body, key) => sourceFilesAPI.split(stagedId, body, key),
     refusal: (failure) => splitRefusal(failure, setRefused),
+    resumes: (body) =>
+      body.timezone === timezone &&
+      JSON.stringify(body.layout_profile) === JSON.stringify(profile),
   });
   const splitId = command.receipt?.result.id ?? null;
   const outcome = useQuery({
@@ -99,9 +107,7 @@ export function useLayoutSplit(stagedId: string, profile: LayoutFields, timezone
   const submit = () => {
     const body = splitRequest(rows, profile, timezone);
     setRefused({});
-    return command.run(commandSignature('source_files.split', [stagedId, body]), (key) =>
-      sourceFilesAPI.split(stagedId, body, key)
-    );
+    return command.run(body);
   };
 
   return {
