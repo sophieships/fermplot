@@ -848,7 +848,9 @@ def test_summary_plot_leaves_factor_free_kpi_payload_and_pins_unchanged(monkeypa
     prepared = study()
     workspace = uuid4()
     monkeypatch.setattr(artifact_kinds, "active_workspace", lambda actor: SimpleNamespace(id=workspace))
-    monkeypatch.setattr(artifact_kinds, "build_prepared_study", lambda *args: prepared)
+    monkeypatch.setattr(
+        artifact_kinds, "build_prepared_study_and_cohort", lambda *args: (prepared, prepared)
+    )
     monkeypatch.setattr(artifact_kinds, "_cohort_revisions", lambda *args: {
         run.id: int(run.data_revision) for run in prepared.rows
     })
@@ -1313,8 +1315,7 @@ def test_table_artifact_pins_the_first_512_candidates_even_when_filter_matches_n
                 for run_id in run_ids
             )
             db.commit()
-            edges = artifact_kinds._prepared_edges(db, DEVELOPMENT_SANDBOX_ID, study,
-                                                   response_ids=None)
+            edges = artifact_kinds._prepared_edges(db, DEVELOPMENT_SANDBOX_ID, study, [])
     finally:
         engine.dispose()
 

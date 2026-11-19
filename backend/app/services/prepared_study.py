@@ -722,12 +722,23 @@ def prepare_study(
     workspace_id: UUID,
     experiment_id: UUID,
     selection: PreparedSelection,
+) -> PreparedStudy:
+    """Read a complete supported cohort, filtered, sorted and grouped."""
+    return project_matrix(prepare_cohort(db, workspace_id, experiment_id, selection))
+
+
+def prepare_cohort(
+    db: Session,
+    workspace_id: UUID,
+    experiment_id: UUID,
+    selection: PreparedSelection,
     *,
     require_complete: bool = True,
 ) -> PreparedStudy:
-    """Read a complete supported cohort, or an explicitly incomplete bounded legacy page.
+    """Read every candidate run before any filter, sort or grouping.
 
-    The caller owns a scientific read-only snapshot, or the completion command's fenced
+    The cohort is complete, or an explicitly incomplete bounded legacy page. The caller
+    owns a scientific read-only snapshot, or the completion command's fenced
     transaction. Complete operations never silently accept a truncated cohort.
     """
     experiment = visible_experiment(db, workspace_id, experiment_id)
@@ -847,7 +858,7 @@ def prepare_study(
         if size > PREPARED_BYTES:
             raise ExperimentRefused("prepared_payload_too_large", RefusalKind.TOO_LARGE)
         rows.append(prepared)
-    result = PreparedStudy(
+    return PreparedStudy(
         experiment_id=experiment.id,
         experiment_name=experiment.name,
         record_revision=str(experiment.record_revision),
@@ -864,7 +875,6 @@ def prepare_study(
         specs=sorted(specs.values(), key=lambda spec: (spec.response_id, spec.version)),
         rows=rows,
     )
-    return project_matrix(result)
 
 
 def read_study_matrix(
@@ -874,5 +884,5 @@ def read_study_matrix(
     selection: PreparedSelection,
 ) -> PreparedStudy:
     """Return a bounded matrix page with complete scope identities and totals."""
-    prepared = prepare_study(db, workspace_id, experiment_id, selection, require_complete=False)
-    return page_matrix(prepared)
+    cohort = prepare_cohort(db, workspace_id, experiment_id, selection, require_complete=False)
+    return page_matrix(project_matrix(cohort))

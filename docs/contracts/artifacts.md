@@ -168,7 +168,9 @@ attribute.
   by `stale_reasons` (`services/response_dependencies.py`), the function the study
   matrix uses, so the artifact is stale exactly when a cell it shows is: `spec_changed`,
   `method_changed`, `resolver_changed`, `run_changed`, `catalogue_changed` or
-  `plan_changed`. Every displayed cell is judged, computed or empty. A computed cell is
+  `plan_changed`. Every displayed cell is judged, computed or empty. So is the cell a
+  response value filter or response sort reads on every candidate run, displayed or
+  not, because a first or new result there changes which runs the page shows. A computed cell is
   a `response_result` edge; a cell with no result has no execution to pin and is named
   in the manifest's `selection.uncomputed_cells`. A cell whose current result is not the
   pinned one, or that now has a first result, is `result_changed`. Archival makes

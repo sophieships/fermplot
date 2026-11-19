@@ -9,6 +9,7 @@ from tests.artifact_fixtures import (
     _created_artifact,
     _detail,
     _kpi_spec,
+    _table_query,
     _table_spec,
     author_response,
     compute_responses,
@@ -122,3 +123,88 @@ def test_a_kpi_over_an_empty_cell_is_stale_once_that_cell_has_a_result(series_st
     after = _detail(study, kpi_id)
     assert after["head_materialization"]["payload"]["value"] == 2
     assert after["artifact"]["freshness"]["data_state"] == "fresh"
+
+
+def _filtered_table(study, **controls):
+    return {
+        "kind": "response_table:v1",
+        "title": "Response table",
+        "query": _table_query(study, **controls),
+    }
+
+
+def _at_least(study, threshold):
+    return {
+        "value_filter": {
+            "kind": "response",
+            "response_id": str(study.response_id),
+            "operator": "gte",
+            "value": threshold,
+        }
+    }
+
+
+def _shown_runs(study, artifact_id):
+    payload = _detail(study, artifact_id)["head_materialization"]["payload"]
+    return [row["id"] for row in payload["matrix"]["rows"]]
+
+
+def test_a_first_result_that_passes_the_filter_makes_the_filtered_table_stale(
+    series_study, tmp_path
+):
+    study = author_response(series_study, tmp_path)
+    below, empty = study.run_ids
+    compute_responses(study, tmp_path, [below])
+    table_id = _created_artifact(study, _filtered_table(study, **_at_least(study, "5")))
+    assert _shown_runs(study, table_id) == []
+    assert _freshness(study, table_id)["data_state"] == "fresh"
+
+    compute_responses(study, tmp_path, [empty])
+
+    freshness = _freshness(study, table_id)
+    assert freshness["data_state"] == "stale"
+    assert freshness["reasons"] == ["result_changed"]
+    _refresh(study, table_id)
+    assert _shown_runs(study, table_id) == [str(empty)]
+    assert _freshness(study, table_id)["data_state"] == "fresh"
+
+
+def test_a_filtered_table_rebuilt_over_stale_cells_is_stale_before_and_after_the_recompute(
+    artifact_study, tmp_path, monkeypatch
+):
+    table_id = _created_artifact(
+        artifact_study, _filtered_table(artifact_study, **_at_least(artifact_study, "1"))
+    )
+    assert len(_shown_runs(artifact_study, table_id)) == 2
+    _bump_evaluator(monkeypatch)
+
+    _refresh(artifact_study, table_id)
+
+    assert _shown_runs(artifact_study, table_id) == []
+    freshness = _freshness(artifact_study, table_id)
+    assert freshness["data_state"] == "stale"
+    assert freshness["reasons"] == ["method_changed"]
+
+    compute_responses(artifact_study, tmp_path, artifact_study.run_ids)
+
+    freshness = _freshness(artifact_study, table_id)
+    assert freshness["data_state"] == "stale"
+    assert "result_changed" in freshness["reasons"]
+
+
+def test_a_first_result_that_sorts_onto_the_page_makes_the_paged_table_stale(
+    series_study, tmp_path
+):
+    study = author_response(series_study, tmp_path)
+    lower, empty = study.run_ids
+    compute_responses(study, tmp_path, [lower])
+    page = {"sort_response_id": str(study.response_id), "direction": "desc", "limit": 1}
+    table_id = _created_artifact(study, _filtered_table(study, **page))
+    assert _shown_runs(study, table_id) == [str(lower)]
+    assert _freshness(study, table_id)["data_state"] == "fresh"
+
+    compute_responses(study, tmp_path, [empty])
+
+    assert _freshness(study, table_id)["reasons"] == ["result_changed"]
+    _refresh(study, table_id)
+    assert _shown_runs(study, table_id) == [str(empty)]

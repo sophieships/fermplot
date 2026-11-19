@@ -9,7 +9,6 @@ reaches an observation table, and neither recomputes a scalar.
 from __future__ import annotations
 
 from collections import Counter
-from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any
@@ -69,7 +68,10 @@ from app.core.digests import (
     presentation_digest,
 )
 from app.services.cohort import resolve_cohort
-from app.services.scientific_queries import build_prepared_study, build_series_result
+from app.services.scientific_queries import (
+    build_prepared_study_and_cohort,
+    build_series_result,
+)
 from app.services.study_summary import summarize_study, summary_exclusion
 
 
@@ -315,17 +317,43 @@ def _cohort_revisions(db: Session, workspace_id: UUID, study: PreparedStudy) -> 
     return revisions
 
 
-def _scoped_cells(
-    study: PreparedStudy, response_ids: set[UUID] | None
-) -> Iterator[tuple[PreparedRun, PreparedCell]]:
-    for row in study.rows:
-        for cell in row.cells:
-            if response_ids is None or cell.response_id in response_ids:
-                yield row, cell
+def _deciding_responses(selection) -> set[UUID]:
+    """Name the responses whose values decide which runs the page shows."""
+    deciding = {selection.sort_response_id}
+    for control in (selection.value_filter, selection.sort):
+        if control is not None and control.kind == "response":
+            deciding.add(control.response_id)
+    return deciding - {None}
 
 
-def _frozen_cells(study: PreparedStudy, response_ids: set[UUID] | None) -> list[FrozenCell]:
-    """Freeze every displayed cell, computed or empty, with the matrix's own judgement."""
+def _pinned_cells(
+    study: PreparedStudy, cohort: PreparedStudy, response_ids: set[UUID] | None
+) -> list[tuple[PreparedRun, PreparedCell]]:
+    """Return every cell the evidence depends on: the displayed ones, then the deciding ones.
+
+    A value filter or a response sort reads one response's cell on every candidate run,
+    and a run it leaves out today enters the page when that cell gets a value. Those
+    cells are pinned for the whole cohort, displayed or not.
+    """
+    pinned = [
+        (row, cell)
+        for row in study.rows
+        for cell in row.cells
+        if response_ids is None or cell.response_id in response_ids
+    ]
+    seen = {(row.id, cell.response_id) for row, cell in pinned}
+    deciding = _deciding_responses(study.selection)
+    pinned.extend(
+        (row, cell)
+        for row in cohort.rows
+        for cell in row.cells
+        if cell.response_id in deciding and (row.id, cell.response_id) not in seen
+    )
+    return pinned
+
+
+def _frozen_cells(pinned: list[tuple[PreparedRun, PreparedCell]]) -> list[FrozenCell]:
+    """Freeze every pinned cell, computed or empty, with the matrix's own judgement."""
     return [
         FrozenCell(
             response_id=cell.response_id,
@@ -333,12 +361,15 @@ def _frozen_cells(study: PreparedStudy, response_ids: set[UUID] | None) -> list[
             analysis_result_id=cell.analysis_result_id,
             reasons=frozenset(cell.freshness_reasons),
         )
-        for row, cell in _scoped_cells(study, response_ids)
+        for row, cell in pinned
     ]
 
 
 def _prepared_edges(
-    db: Session, workspace_id: UUID, study: PreparedStudy, *, response_ids: set[UUID] | None
+    db: Session,
+    workspace_id: UUID,
+    study: PreparedStudy,
+    pinned: list[tuple[PreparedRun, PreparedCell]],
 ) -> list[dict]:
     """Pin the study context, every resolved run and every immutable scalar execution.
 
@@ -365,7 +396,7 @@ def _prepared_edges(
         }
         for run_id in revisions
     )
-    for row, cell in _scoped_cells(study, response_ids):
+    for row, cell in pinned:
         if cell.analysis_run_id is None or cell.analysis_result_id is None:
             continue
         edges.append(
@@ -422,15 +453,16 @@ def _prepare_response_table(
     db: Session, actor: Principal, spec: ResponseTableSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
-    study = build_prepared_study(db, actor, spec.query)
+    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     payload = ResponseTablePayload(kind="response_table:v1", matrix=study)
     warnings = [
         {"code": "prepared_cohort_incomplete", "message": "The selected cohort is truncated"}
     ] if not study.cohort_complete else []
-    cells = _frozen_cells(study, None)
+    pinned = _pinned_cells(study, cohort, None)
+    cells = _frozen_cells(pinned)
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(db, workspace_id, study, response_ids=None),
+        _prepared_edges(db, workspace_id, study, pinned),
         _prepared_manifest(study, cells),
         {"warnings": warnings, "cells": cells},
     )
@@ -524,7 +556,7 @@ def _prepare_kpi(
     db: Session, actor: Principal, spec: KpiSpec
 ) -> tuple[dict, list[dict], dict, dict]:
     workspace_id = active_workspace(actor).id
-    study = build_prepared_study(db, actor, spec.query)
+    study, cohort = build_prepared_study_and_cohort(db, actor, spec.query)
     summary, response = _summary_for(study, spec.response_id)
     scope = _kpi_scope(study, spec.response_id, spec)
     value = _kpi_value(summary, spec, scope)
@@ -553,7 +585,8 @@ def _prepare_kpi(
             for row, cell in scope.entries
         ],
     )
-    cells = _frozen_cells(study, {spec.response_id})
+    pinned = _pinned_cells(study, cohort, {spec.response_id})
+    cells = _frozen_cells(pinned)
     manifest = _prepared_manifest(study, cells)
     manifest["selection"]["response_id"] = str(spec.response_id)
     manifest["selection"]["statistic"] = spec.statistic
@@ -561,7 +594,7 @@ def _prepare_kpi(
     manifest["selection"]["sample_role"] = spec.sample_role
     return (
         payload.model_dump(mode="json"),
-        _prepared_edges(db, workspace_id, study, response_ids={spec.response_id}),
+        _prepared_edges(db, workspace_id, study, pinned),
         manifest,
         {"warnings": [], "cells": cells},
     )

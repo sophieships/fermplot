@@ -52,7 +52,7 @@ from app.schemas.scientific_queries import (
 )
 from app.schemas.series import SERIES_REPRESENTATION
 from app.services.experiments import visible_experiment
-from app.services.prepared_study import read_study_matrix
+from app.services.prepared_study import page_matrix, prepare_cohort, project_matrix
 from app.services.channel_discovery import (
     DiscoveredSeriesCounts,
     count_discovered_series,
@@ -345,10 +345,18 @@ def _assert_visible_experiment(db: Session, actor: Principal, experiment_id: UUI
 
 
 def _read_prepared(db: Session, actor: Principal, query: PreparedQuery) -> PreparedStudy:
+    return _read_prepared_and_cohort(db, actor, query)[0]
+
+
+def _read_prepared_and_cohort(
+    db: Session, actor: Principal, query: PreparedQuery
+) -> tuple[PreparedStudy, PreparedStudy]:
     try:
-        return read_study_matrix(
-            db, active_workspace(actor).id, query.experiment_id, _prepared_selection(query)
+        cohort = prepare_cohort(
+            db, active_workspace(actor).id, query.experiment_id, _prepared_selection(query),
+            require_complete=False,
         )
+        return page_matrix(project_matrix(cohort)), cohort
     except HTTPException as exc:
         if exc.status_code == 404:
             raise NotVisible() from exc
@@ -588,16 +596,21 @@ def run_responses_query(db: Session, actor: Principal, query: ResponsesQuery) ->
     return _bounded_json_response(result)
 
 
-def build_prepared_study(db: Session, actor: Principal, query: PreparedQuery) -> PreparedStudy:
-    """Read one bounded prepared cohort, resolving visibility before any refusal."""
+def build_prepared_study_and_cohort(
+    db: Session, actor: Principal, query: PreparedQuery
+) -> tuple[PreparedStudy, PreparedStudy]:
+    """Read one bounded prepared page and every candidate run it was filtered from.
+
+    Visibility is resolved before any refusal.
+    """
     refusals = _shape_refusals(query)
     _assert_visible_experiment(db, actor, query.experiment_id)
     if refusals:
         raise QueryRefused(refusals)
-    prepared = _read_prepared(db, actor, query)
+    prepared, cohort = _read_prepared_and_cohort(db, actor, query)
     if cohort_refusals := _cohort_refusals(prepared):
         raise QueryRefused(cohort_refusals)
-    return prepared
+    return prepared, cohort
 
 
 def run_table_query(db: Session, actor: Principal, query: TableQuery) -> Response:
