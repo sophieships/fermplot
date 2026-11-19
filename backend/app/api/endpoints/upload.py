@@ -364,22 +364,22 @@ def upload_file(
     existing_run = get_run_or_404(db, run_id) if run_id else None
     if existing_run is not None and existing_run.workspace_id != workspace_id:
         raise workspace_not_found()
+    effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
+    if ambr_request is not None:
+        interpretation = ambr_interpretation(file.file, effective_timezone, ambr_request)
+    elif profile is not None and profile.target == "samples":
+        interpretation = samples_interpretation(profile, effective_timezone)
+    elif profile is not None:
+        interpretation = profiled_interpretation(profile, effective_timezone)
+    elif reader is not None:
+        interpretation = reader.interpretation(effective_timezone)
+    else:
+        interpretation = current_interpretation(file_kind, effective_timezone)
     # The worker module reaches this endpoint through the pipeline; handing the queue
     # functions to the command modules keeps them out of that import cycle.
     enqueue = enqueue_assay_ingestion_job if source_kind == "assay" else enqueue_ingestion_job
 
     def queue(streamed: StreamedUpload):
-        effective_timezone = _resolve_effective_timezone(db, timezone, existing_run)
-        if ambr_request is not None:
-            interpretation = ambr_interpretation(streamed.path, effective_timezone, ambr_request)
-        elif profile is not None and profile.target == "samples":
-            interpretation = samples_interpretation(profile, effective_timezone)
-        elif profile is not None:
-            interpretation = profiled_interpretation(profile, effective_timezone)
-        elif reader is not None:
-            interpretation = reader.interpretation(effective_timezone)
-        else:
-            interpretation = current_interpretation(file_kind, effective_timezone)
         staged = StagedUpload(
             file_id=file_id,
             safe_name=safe_name,
